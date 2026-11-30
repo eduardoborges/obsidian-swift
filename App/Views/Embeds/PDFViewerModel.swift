@@ -514,6 +514,13 @@ final class VaultPDFView: PDFView {
         }
     }
 
+    /// PDFKit registers the view for dragged files even though it refuses them, and the drag stops there. Without
+    /// the registration, a file dragged over a PDF embedded in a note reaches the note's editor, which adds it.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        unregisterDraggedTypes()
+    }
+
     /// PDFKit lays its pages out for the new size first, so the model's fit and page wait a turn.
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
