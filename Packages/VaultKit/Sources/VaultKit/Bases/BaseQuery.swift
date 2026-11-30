@@ -110,6 +110,8 @@ public struct BaseTable: Sendable {
         public let cells: [BaseValue]
         /// Property keys whose cells stay read-only, see `BaseRecord.inexactKeys`.
         public let readOnlyKeys: Set<String>
+        /// The value of the view's `image` column, which a card shows as its cover. `nil` when the view has none.
+        public var image: BaseValue? = nil
         public var id: String { item.path }
     }
 
@@ -217,7 +219,10 @@ public final class BaseQuery {
         }
 
         var rows = matching.map { record, row in
-            BaseTable.Row(item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys)
+            BaseTable.Row(
+                item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys,
+                image: view.layout.image.map { row.column($0) }
+            )
         }
         var evaluations = matching.map(\.row)
         let terms = BaseTable.searchTerms(in: search)

@@ -80,3 +80,43 @@ extension BaseFile.View {
         }
     }
 }
+
+/// What a card shows at its top when its view names an `image` column: a picture from the vault or the web, or a
+/// plain color.
+public enum BaseCover: Equatable, Sendable {
+    case file(VaultItem)
+    case web(URL)
+    /// `#RRGGBB`, as written.
+    case color(String)
+
+    /// The cover `value` gives the card of the file at `source`, read as Obsidian reads it. A list counts as its
+    /// first item. A link or a file has to be an image in the vault. Text can be a web address, a color such as
+    /// `#3A7D44`, or the path of an image, which resolves from `source` like a link's.
+    public static func cover(for value: BaseValue, from source: String, resolver: LinkResolver) -> BaseCover? {
+        var value = value
+        while case .list(let items) = value {
+            guard let first = items.first else { return nil }
+            value = first
+        }
+        let file: VaultItem?
+        switch value {
+        case .file(let path):
+            file = resolver.file(atPath: path)
+        case .link(let link):
+            file = resolver.resolve(link.wikiLink, from: source) ?? resolver.resolve(baseCellLink: link.target)?.file
+        // Obsidian's web addresses, images, icons and markup are all text underneath, and its covers read that text.
+        case .string(let text), .url(let text, _), .image(let text), .icon(let text), .html(let text):
+            if text.hasPrefix("http://") || text.hasPrefix("https://") {
+                return URL(string: text).map(BaseCover.web)
+            }
+            if text.wholeMatch(of: /#[0-9a-fA-F]{6}/) != nil {
+                return .color(text)
+            }
+            file = text.isEmpty ? nil : resolver.resolve(WikiLink(target: text), from: source)
+        default:
+            return nil
+        }
+        guard let file, FileFormat(path: file.path) == .image else { return nil }
+        return .file(file)
+    }
+}
