@@ -108,3 +108,23 @@ import Testing
         #expect(matches("x", in: "𝐀x x", PDFFindOptions(matchesWholeWords: true)) == ["x"])
     }
 }
+
+@Suite struct MediaFixtureTests {
+    @Test func embedsEveryKindOfMediaInTheFixtureNote() throws {
+        let path = "PDF e mídia.md"
+        let text = try NoteStore.load(sampleVault.appending(path: path)).text
+        let embeds = ReadingModel.embeds(in: ReadingModel.blocks(for: text))
+        let resolver = LinkResolver(tree: try VaultScanner.scan(sampleVault))
+        let files = embeds.map { resolver.resolve($0, from: path).map { EmbedKind(file: $0) } }
+
+        #expect(embeds.map(\.displayText) == [
+            "manual.pdf", "manual.pdf › page=3&height=300", "manual.pdf › height=240", "exame.pdf", "Manual",
+            "demo.mp4", "clipe.mkv", "nota de voz.m4a", "dados.csv", "sumiu.pdf",
+        ])
+        #expect(files == [.pdf, .pdf, .pdf, .pdf, .pdf, .video, .video, .audio, .other, nil])
+        #expect(embeds.map { $0.subpath.map(PDFSubpath.init) ?? PDFSubpath() } == [
+            PDFSubpath(), PDFSubpath(page: 3, height: 300), PDFSubpath(height: 240), PDFSubpath(), PDFSubpath(page: 2),
+            PDFSubpath(), PDFSubpath(), PDFSubpath(), PDFSubpath(), PDFSubpath(),
+        ])
+    }
+}
