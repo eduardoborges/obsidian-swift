@@ -16,6 +16,10 @@ struct QuickOpenPanel: View {
     private static let limit = 100
     static let rowHeight: CGFloat = 44
     static let visibleRows = 8
+    private static let cornerRadius: CGFloat = 22
+    private static let listPadding: CGFloat = 6
+    /// Concentric with the panel's corners, as the row at the bottom sits close to one.
+    static let rowCornerRadius = cornerRadius - listPadding
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -77,15 +81,15 @@ struct QuickOpenPanel: View {
                 Text(emptyMessage)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: Self.rowHeight)
-                    .padding(6)
+                    .padding(Self.listPadding)
             } else {
                 results
             }
         }
         .frame(maxWidth: 600)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .glassEffect(.regular, in: .rect(cornerRadius: Self.cornerRadius))
         // Clicks between the rows stay in the panel instead of closing it.
-        .contentShape(.rect(cornerRadius: 22))
+        .contentShape(.rect(cornerRadius: Self.cornerRadius))
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
@@ -109,9 +113,9 @@ struct QuickOpenPanel: View {
                         .accessibilityAddTraits(row.id == selection ? .isSelected : [])
                     }
                 }
-                .padding(6)
+                .padding(Self.listPadding)
             }
-            .frame(height: CGFloat(min(rows.count, Self.visibleRows)) * Self.rowHeight + 12)
+            .frame(height: CGFloat(min(rows.count, Self.visibleRows)) * Self.rowHeight + 2 * Self.listPadding)
             .onChange(of: selection) { _, selection in
                 if let selection {
                     proxy.scrollTo(selection)
@@ -255,7 +259,7 @@ private struct QuickOpenRowView: View {
         .foregroundStyle(isSelected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
         .background(
             isSelected ? Color(nsColor: .selectedContentBackgroundColor) : .clear,
-            in: .rect(cornerRadius: 8)
+            in: .rect(cornerRadius: QuickOpenPanel.rowCornerRadius)
         )
         .contentShape(.rect)
     }
