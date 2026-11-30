@@ -4,15 +4,19 @@ import VaultKit
 struct ContentView: View {
     @Bindable var vault: VaultModel
     @State private var search = ""
+    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView(vault: vault, search: search)
                 .searchable(text: $search, placement: .sidebar, prompt: "Search")
+                .searchFocused($isSearchFocused)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 400)
         } detail: {
             DetailView(vault: vault)
         }
+        .focusedSceneValue(\.searchInVault, vault.root == nil ? nil : SearchInVaultAction(perform: focusSearch))
         .fileImporter(isPresented: $vault.isChoosingVault, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 vault.openVault(at: url)
@@ -35,6 +39,19 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             vault.closeOpenNote()
+        }
+    }
+
+    private func focusSearch() {
+        guard columnVisibility == .detailOnly else {
+            isSearchFocused = true
+            return
+        }
+        columnVisibility = .all
+        // A hidden sidebar has no search field until it slides back in.
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            isSearchFocused = true
         }
     }
 }

@@ -13,6 +13,7 @@ struct ObsidianSwiftApp: App {
         .commands {
             VaultCommands(vault: vault)
             BacklinksCommands()
+            SearchCommands()
         }
     }
 }
