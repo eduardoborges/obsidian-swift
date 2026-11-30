@@ -270,10 +270,15 @@ private struct BlockView: View {
 struct InlineText: View {
     let runs: [InlineRun]
     let context: BlockContext
+    @Environment(\.showsPagePreviews) private var showsPagePreviews
+    @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
         if runs.contains(where: { context.imageLocation(for: $0) != nil || $0.isMath }) {
             InlineImageText(runs: runs, context: context)
+        } else if showsPagePreviews, !rendersStill, context.vault?.showsPagePreviews == true,
+                  let previewable = Self.previewable(runs, context: context) {
+            PreviewableText(text: previewable.text, links: previewable.links, context: context)
         } else {
             Text(Self.attributed(runs, context: context))
                 .lineSpacing(Typography.lineSpacing)
