@@ -110,6 +110,8 @@ public struct BaseTable: Sendable {
         public let cells: [BaseValue]
         /// Property keys whose cells stay read-only, see `BaseRecord.inexactKeys`.
         public let readOnlyKeys: Set<String>
+        /// The value of the view's `image` column, which a card shows as its cover. `nil` when the view has none.
+        public var image: BaseValue? = nil
         public var id: String { item.path }
     }
 
@@ -209,7 +211,7 @@ public final class BaseQuery {
         // Rows of the groups `groupOrder` hides are left out like filtered rows, so they don't count toward the
         // limit, the result count or the summaries.
         if let groupBy = view.groupBy, let groupOrder = view.groupOrder {
-            let shown = Set(groupOrder.map { $0 ?? "" })
+            let shown = Set(groupOrder.map(Self.groupKey))
             matching = matching.filter { shown.contains(Self.groupKey($0.row.column(groupBy.property))) }
         }
         if let limit = view.limit {
@@ -217,7 +219,10 @@ public final class BaseQuery {
         }
 
         var rows = matching.map { record, row in
-            BaseTable.Row(item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys)
+            BaseTable.Row(
+                item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys,
+                image: view.layout.image.map { row.column($0) }
+            )
         }
         var evaluations = matching.map(\.row)
         let terms = BaseTable.searchTerms(in: search)
@@ -259,9 +264,10 @@ public final class BaseQuery {
 
     /// Groups keep the order of their rows. Rows whose values read the same share a group. With a
     /// `groupOrder`, the groups go in its order, and a value it lists that no row has still gets a group, so a
-    /// new one shows before it holds anything.
+    /// new one shows before it holds anything. That group's value is the item as `groupOrder` writes it, and a
+    /// group with rows takes its first row's value, as in Obsidian.
     private func grouped(
-        _ rows: [BaseTable.Row], evaluations: [RowEvaluation], by order: BaseFile.View.Order, order groupOrder: [String?]?
+        _ rows: [BaseTable.Row], evaluations: [RowEvaluation], by order: BaseFile.View.Order, order groupOrder: [BaseValue]?
     ) -> [(BaseValue, [BaseTable.Row])] {
         var groups: [(value: BaseValue, rows: [BaseTable.Row])] = []
         var indexByText: [String: Int] = [:]
@@ -282,15 +288,15 @@ public final class BaseQuery {
         }
         var listed: Set<String> = []
         return groupOrder.compactMap { item in
-            let text = item ?? ""
+            let text = Self.groupKey(item)
             guard listed.insert(text).inserted else { return nil }
             if let index = indexByText[text] { return (groups[index].value, groups[index].rows) }
-            return (item.map(BaseValue.string) ?? .null, [])
+            return (item, [])
         }
     }
 
     /// The text that names a value's group, as `groupOrder` lists it: empty for no value.
-    static func groupKey(_ value: BaseValue) -> String {
+    public static func groupKey(_ value: BaseValue) -> String {
         value.isEmpty ? "" : value.text
     }
 
@@ -438,5 +444,12 @@ public final class BaseQuery {
         case "Unique": return .number(Double(Set(values.filter { !$0.isEmpty }.map(\.text)).count))
         default: return .error("Unknown summary \(name)")
         }
+    }
+}
+
+extension BaseValue {
+    /// Whether `groupOrder` takes the two values for the same group, which it decides by their text.
+    public func sameGroup(as other: BaseValue) -> Bool {
+        BaseQuery.groupKey(self) == BaseQuery.groupKey(other)
     }
 }

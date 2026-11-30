@@ -3,7 +3,8 @@ import SwiftUI
 import VaultKit
 
 /// A base as a Notion-style table: one row per note, one column per property or formula, and the
-/// view's summaries in a row under the columns. A click on a property cell edits it in place.
+/// view's summaries in a row under the columns. A click on a property cell edits it in place. A cards, list or
+/// kanban view draws in its own layout under the same toolbar.
 struct BaseView: View {
     let document: BaseDocument
     let vault: VaultModel
@@ -37,25 +38,13 @@ struct BaseView: View {
                         WarningLine(text: problem)
                     }
                     Divider()
-                    ScrollViewReader { proxy in
-                        BaseTableView(table: table, document: document, vault: vault)
-                            // The menu can open the formula editor on a column scrolled out of sight.
-                            .onChange(of: document.formulaEditor) { _, target in
-                                if let target { proxy.scrollTo(target.anchor) }
-                            }
-                            // The keyboard can move onto a cell out of sight.
-                            .onChange(of: document.selection?.active) {
-                                if let cell = document.activeCell { proxy.scrollTo(BaseTableView.cellAnchor(for: cell)) }
-                            }
-                            // Base › Summarize can open Add Summary on a column out of sight too.
-                            .onChange(of: document.summaryEditor) { _, key in
-                                if let key { proxy.scrollTo(BaseTableView.headerAnchor(for: key)) }
-                            }
-                            // Undo and Redo can change a column out of sight. The table gets the column in
-                            // this update, so the scroll waits for the next one.
-                            .onChange(of: document.revealed) { _, revealed in
-                                if let anchor = revealed?.location.anchor { Task { proxy.scrollTo(anchor) } }
-                            }
+                    Group {
+                        if document.layoutKind == .table {
+                            tableView(table)
+                        } else {
+                            BaseLayoutContent(table: table, document: document, vault: vault)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
                     }
                     // Over the table rather than in its place, so the headers stay, and so does a formula editor hung off one.
                     .overlay {
@@ -69,10 +58,19 @@ struct BaseView: View {
                             } actions: {
                                 Button("Choose Groups…") { document.openPanel = .group }
                             }
+                        } else if table.rows.isEmpty, document.layoutKind != .table,
+                                  // A board keeps its columns, which take drops and new notes, even with no cards.
+                                  document.kanban.map({ $0.grouping != .none && $0.columns.isEmpty }) ?? true {
+                            ContentUnavailableView {
+                                Label("No Notes", systemImage: document.layoutKind.symbol)
+                            } description: {
+                                Text("No files pass this view's filters.")
+                            }
                         }
                     }
                 }
             } else if document.base?.views.isEmpty == true {
+
                 ContentUnavailableView {
                     Label("No Views", systemImage: "tablecells")
                 } description: {
@@ -115,6 +113,29 @@ struct BaseView: View {
         // A file changed on disk, in this app or another.
         .onChange(of: vault.indexGeneration) {
             Task { await document.load() }
+        }
+    }
+
+    private func tableView(_ table: BaseTable) -> some View {
+        ScrollViewReader { proxy in
+            BaseTableView(table: table, document: document, vault: vault)
+                // The menu can open the formula editor on a column scrolled out of sight.
+                .onChange(of: document.formulaEditor) { _, target in
+                    if let target { proxy.scrollTo(target.anchor) }
+                }
+                // The keyboard can move onto a cell out of sight.
+                .onChange(of: document.selection?.active) {
+                    if let cell = document.activeCell { proxy.scrollTo(BaseTableView.cellAnchor(for: cell)) }
+                }
+                // Base › Summarize can open Add Summary on a column out of sight too.
+                .onChange(of: document.summaryEditor) { _, key in
+                    if let key { proxy.scrollTo(BaseTableView.headerAnchor(for: key)) }
+                }
+                // Undo and Redo can change a column out of sight. The table gets the column in
+                // this update, so the scroll waits for the next one.
+                .onChange(of: document.revealed) { _, revealed in
+                    if let anchor = revealed?.location.anchor { Task { proxy.scrollTo(anchor) } }
+                }
         }
     }
 }
@@ -512,7 +533,7 @@ private struct HTMLLabelView: View {
 }
 
 /// The line above a group: its value and how many rows it has. The chevron folds the group.
-private struct GroupHeader: View {
+struct GroupHeader: View {
     let group: BaseTable.Group
     let isCollapsed: Bool
     let vault: VaultModel

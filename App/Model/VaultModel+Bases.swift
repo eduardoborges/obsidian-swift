@@ -29,10 +29,24 @@ extension VaultModel {
 
     /// The base toolbar's New: creates `Untitled.md` with the folder and properties the view's filters ask for,
     /// so it shows in the view, and opens it for editing. Without a folder filter, the note goes where
-    /// Obsidian's settings put new notes.
-    func createNote(inViewOf document: BaseDocument) {
+    /// Obsidian's settings put new notes. A kanban `column`'s + also gives the note the column's value, or puts it in
+    /// the column's folder, as Obsidian does.
+    func createNote(inViewOf document: BaseDocument, column: BaseKanban.Column? = nil) {
         guard let root, let base = document.base else { return }
-        let template = base.newNote(forView: document.viewIndex)
+        var template = base.newNote(forView: document.viewIndex)
+        if let column, let grouping = document.kanban?.grouping {
+            switch grouping {
+            case .property(let key):
+                template.properties.removeAll { $0.key == key }
+                if let value = BaseKanban.propertyValue(for: column.value, type: document.propertyType(of: key)) {
+                    template.properties.append(.init(key: key, value: value))
+                }
+            case .folder:
+                template.folder = BaseKanban.folder(for: column.value) ?? template.folder
+            case .none, .readOnly:
+                break
+            }
+        }
         let folder = template.folder ?? NewNoteLocation(vault: root).folder(currentFile: document.item.path, in: tree)
         let folderURL = folder.isEmpty ? root : root.appending(path: folder)
         let rootPath = root.standardizedFileURL.path(percentEncoded: false)

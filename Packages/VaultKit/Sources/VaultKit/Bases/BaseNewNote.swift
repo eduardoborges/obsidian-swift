@@ -8,6 +8,11 @@ public struct BaseNewNote: Equatable, Sendable {
     public struct Property: Equatable, Sendable {
         public let key: String
         public let value: BaseValue
+
+        public init(key: String, value: BaseValue) {
+            self.key = key
+            self.value = value
+        }
     }
 
     /// Relative to the vault. `nil` when no filter names one.

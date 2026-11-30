@@ -1,0 +1,36 @@
+# Os livros de Leituras em cartões, em lista e num quadro por nota.
+filters:
+  and:
+    - file.inFolder("Leituras")
+    - 'tipo == "livro"'
+formulas:
+  capa: 'if(nota >= 5, "Anexos/paisagem.png", if(lido, "#3A7D44", "#C2410C"))'
+properties:
+  autor:
+    displayName: Autor
+  nota:
+    displayName: Nota
+  paginas:
+    displayName: Páginas
+views:
+  - type: cards
+    name: Capas
+    order:
+      - file.name
+      - autor
+      - nota
+    image: formula.capa
+  - type: list
+    name: Lista
+    order:
+      - file.name
+      - autor
+      - paginas
+  - type: kanban
+    name: Quadro
+    order:
+      - file.name
+      - autor
+    groupBy:
+      property: nota
+      direction: DESC

@@ -42,10 +42,14 @@ final class BaseDocument {
         didSet { if let base { for target in formulaDrafts.keys { formulaDrafts[target]?.rebase(on: base) } } }
     }
     private(set) var table: BaseTable?
+    /// The board a kanban view shows, worked out with the table. See `BaseDocument+Layouts`.
+    private(set) var kanban: BaseKanban?
     private(set) var loadError: String?
     var viewIndex = 0 {
         didSet {
             guard viewIndex != oldValue else { return }
+            // The card that had the keyboard was on the other view's board.
+            focusedCard = nil
             // Obsidian draws new numbers for `random()` each time a view loads.
             query?.drawRandomNumbers()
             updateTable()
@@ -210,9 +214,12 @@ final class BaseDocument {
     private func updateTable() {
         guard let base, let query, base.views.indices.contains(viewIndex) else {
             table = nil
+            kanban = nil
             return
         }
-        let table = query.table(for: base.views[viewIndex], search: searchText)
+        let view = base.views[viewIndex]
+        let table = query.table(for: view, search: searchText)
+        kanban = view.type == BaseViewKind.kanban.rawValue ? board(for: view, table: table, query: query) : nil
         columnTypes = Dictionary(uniqueKeysWithValues: table.columns.enumerated().map { index, column in
             (column.key, declaredTypes[column.key] ?? .inferred(forKey: column.key, from: table.rows.map { $0.cells[index] }))
         })
@@ -328,10 +335,10 @@ final class BaseDocument {
         write([(cell, .bool(!isOn))], actionName: isOn ? "Uncheck" : "Check")
     }
 
-    /// Writes `values` into their notes' frontmatter, as one step that Undo takes back under `actionName`.
-    /// Each note is read again instead of trusting the table, so a change made in Obsidian since the table
-    /// loaded survives, and a note that changes in between isn't written.
-    func write(_ values: [(cell: Cell, value: BaseValue)], actionName: String) {
+    /// Writes `values` into their notes' frontmatter, as one step that Undo takes back under `actionName`. `nil`
+    /// takes the property out of the note. Each note is read again instead of trusting the table, so a change made
+    /// in Obsidian since the table loaded survives, and a note that changes in between isn't written.
+    func write(_ values: [(cell: Cell, value: BaseValue?)], actionName: String) {
         var steps: [CellWriteStep] = []
         var errors: [String] = []
         let paths = values.map(\.cell.path).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
@@ -340,7 +347,7 @@ final class BaseDocument {
             do {
                 let snapshot = try NoteStore.load(note.url)
                 let text = values.filter { $0.cell.path == path }.reduce(snapshot.text) { text, write in
-                    PropertyWriter.setting(write.cell.key, to: write.value, in: text)
+                    write.value.map { PropertyWriter.setting(write.cell.key, to: $0, in: text) } ?? PropertyWriter.removing(write.cell.key, in: text)
                 }
                 if text != snapshot.text {
                     let written = try NoteStore.save(text, to: note.url, replacing: snapshot)
@@ -467,6 +474,13 @@ final class BaseDocument {
     /// Widths given to an embed's columns, by view and column. An embed can't write its base, so they last until it
     /// goes away.
     var embeddedColumnWidths: [Int: [String: Int]] = [:]
+    /// The order an embed's kanban columns were dragged into, by view, as column ids. It lasts until the embed goes
+    /// away, like its column widths.
+    var embeddedBoardOrder: [Int: [String]] = [:] {
+        didSet { updateTable() }
+    }
+    /// The kanban card with the keyboard, by path, which Base › Move Card to Column moves.
+    var focusedCard: String?
     /// The column whose Resize Column… alert is up.
     var columnToResize: String?
     /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.

@@ -148,8 +148,8 @@ struct BaseGroupPanel: View {
     }
 
     @ViewBuilder
-    private func manualGroups(shown: [String?]) -> some View {
-        let hidden = document.groupChoices.filter { !shown.contains($0) }
+    private func manualGroups(shown: [BaseValue]) -> some View {
+        let hidden = document.groupChoices.filter { choice in !shown.contains { $0.sameGroup(as: choice) } }
         List {
             Section("Shown") {
                 ForEach(Array(shown.enumerated()), id: \.offset) { position, value in
@@ -181,12 +181,12 @@ struct BaseGroupPanel: View {
         }
     }
 
-    private func groupToggle(_ value: String?, isShown: Bool) -> some View {
+    private func groupToggle(_ value: BaseValue, isShown: Bool) -> some View {
         Toggle(isOn: Binding(get: { isShown }, set: { document.setGroup(value, shown: $0) })) {
-            if let value {
-                Text(value)
-            } else {
+            if value.isEmpty {
                 Text("No value").foregroundStyle(.secondary)
+            } else {
+                Text(value.text)
             }
         }
         .help(isShown ? "Hide this group" : "Show this group")

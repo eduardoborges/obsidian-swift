@@ -88,11 +88,14 @@ import Testing
                   - Planned
                   - null
                   - 3
+                  - "[[Todo]]"
+                  - true
               - type: table
                 groupOrder: []
               - type: table
             """)
-        #expect(base.views[0].groupOrder == ["Planned", nil, "3"])
+        // Each item keeps its type, as Obsidian reads it, and a link is a link.
+        #expect(base.views[0].groupOrder == [.string("Planned"), .null, .number(3), .link(BaseLink(target: "Todo")), .bool(true)])
         #expect(base.views[1].groupOrder == [])
         #expect(base.views[2].groupOrder == nil)
     }

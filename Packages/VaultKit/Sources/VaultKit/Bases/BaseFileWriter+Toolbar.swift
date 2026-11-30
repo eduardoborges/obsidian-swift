@@ -221,12 +221,13 @@ extension BaseFileWriter {
         .text(ascending ? "ASC" : "DESC")
     }
 
-    /// A group's value as `groupOrder` lists it. Numbers and booleans go in as they are, so they read back as
-    /// the same group.
+    /// A group's value as `groupOrder` lists it. Numbers and booleans go in as they are, and a link as
+    /// `[[target]]`, as Obsidian writes them, so they read back as the same group with the same type.
     private static func groupNode(_ value: BaseValue) -> Node {
         switch value {
         case .null: .nullValue
         case .bool(let bool): .boolean(bool)
+        case .link(let link): .text(link.wikiText)
         case .number(let number) where number == number.rounded() && abs(number) < 1e15: .integer(Int(number))
         case .number(let number): .scalar(.init(BaseValue.plain(number), Tag(.float)))
         default: value.isEmpty ? .nullValue : .text(value.text)
