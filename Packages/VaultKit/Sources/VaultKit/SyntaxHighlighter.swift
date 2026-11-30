@@ -1,0 +1,162 @@
+import Foundation
+import Markdown
+
+public struct SyntaxSpan: Equatable, Sendable {
+    public enum Role: Equatable, Sendable {
+        case frontmatter
+        case heading(level: Int)
+        case strong
+        case emphasis
+        case strikethrough
+        /// Inline code and code blocks.
+        case code
+        /// Markdown links and wikilinks.
+        case link
+        case tag
+        case quote
+        /// Syntax characters shown dimmed: `#`, `**`, `[[`, `]]`.
+        case marker
+    }
+
+    public let range: NSRange
+    public let role: Role
+}
+
+/// Styles for the source editor, in the order to apply them, so markers end up on top.
+public enum SyntaxHighlighter {
+    public static func spans(in text: String) -> [SyntaxSpan] {
+        var collector = SpanCollector(text: text)
+        let frontmatter = Frontmatter.find(in: text)
+
+        var parsed = text
+        if let frontmatter {
+            collector.add(frontmatter.blockRange, .frontmatter)
+            collector.excluded.append(frontmatter.blockRange)
+            // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
+            parsed = String(repeating: "\n", count: frontmatter.lineCount) + text[frontmatter.blockRange.upperBound...]
+        }
+
+        collector.visit(Document(parsing: parsed))
+        collector.addObsidianSyntax()
+        return collector.spans + collector.markers
+    }
+}
+
+private struct SpanCollector {
+    let text: String
+    let map: SourceMap
+    var spans: [SyntaxSpan] = []
+    var markers: [SyntaxSpan] = []
+    /// Code and frontmatter, where wikilinks and tags don't apply.
+    var excluded: [Range<String.Index>] = []
+
+    init(text: String) {
+        self.text = text
+        map = SourceMap(text: text)
+    }
+
+    mutating func visit(_ markup: Markup) {
+        if let range = markup.range.flatMap(map.range(of:)) {
+            style(markup, in: range)
+        }
+        for child in markup.children {
+            visit(child)
+        }
+    }
+
+    private mutating func style(_ markup: Markup, in range: Range<String.Index>) {
+        switch markup {
+        case let heading as Heading:
+            add(range, .heading(level: heading.level))
+            if text[range].hasPrefix("#") {
+                addMarker(prefixOf: range, length: heading.level)
+            }
+        case is Strong:
+            add(range, .strong)
+            addDelimiters(of: range, length: 2)
+        case is Emphasis:
+            add(range, .emphasis)
+            addDelimiters(of: range, length: 1)
+        case is Strikethrough:
+            add(range, .strikethrough)
+            addDelimiters(of: range, length: text[range].prefix { $0 == "~" }.count)
+        case is InlineCode, is CodeBlock, is HTMLBlock, is InlineHTML:
+            if !(markup is HTMLBlock || markup is InlineHTML) {
+                add(range, .code)
+            }
+            excluded.append(range)
+        case is Markdown.Link:
+            add(range, .link)
+        case is BlockQuote:
+            add(range, .quote)
+        case is ThematicBreak:
+            addMarker(range)
+        default:
+            break
+        }
+    }
+
+    mutating func addObsidianSyntax() {
+        for match in InlineScanner.matches(in: text) where !excluded.contains(where: { $0.overlaps(match.range) }) {
+            switch match.kind {
+            case .wikiLink(let link):
+                add(match.range, .link)
+                addMarker(prefixOf: match.range, length: link.isEmbed ? 3 : 2)
+                addMarker(suffixOf: match.range, length: 2)
+            case .tag:
+                add(match.range, .tag)
+            }
+        }
+    }
+
+    mutating func add(_ range: Range<String.Index>, _ role: SyntaxSpan.Role) {
+        spans.append(SyntaxSpan(range: NSRange(range, in: text), role: role))
+    }
+
+    private mutating func addMarker(_ range: Range<String.Index>) {
+        markers.append(SyntaxSpan(range: NSRange(range, in: text), role: .marker))
+    }
+
+    private mutating func addMarker(prefixOf range: Range<String.Index>, length: Int) {
+        let end = text.index(range.lowerBound, offsetBy: length, limitedBy: range.upperBound) ?? range.upperBound
+        addMarker(range.lowerBound..<end)
+    }
+
+    private mutating func addMarker(suffixOf range: Range<String.Index>, length: Int) {
+        let start = text.index(range.upperBound, offsetBy: -length, limitedBy: range.lowerBound) ?? range.lowerBound
+        addMarker(start..<range.upperBound)
+    }
+
+    private mutating func addDelimiters(of range: Range<String.Index>, length: Int) {
+        guard length > 0 else { return }
+        addMarker(prefixOf: range, length: length)
+        addMarker(suffixOf: range, length: length)
+    }
+}
+
+/// swift-markdown reports columns in UTF-8 bytes, but NSTextView works in UTF-16 offsets.
+private struct SourceMap {
+    let text: String
+    private let lineStarts: [String.Index]
+
+    init(text: String) {
+        self.text = text
+        var starts = [text.startIndex]
+        for index in text.indices where text[index].isLineBreak {
+            starts.append(text.index(after: index))
+        }
+        lineStarts = starts
+    }
+
+    func range(of source: SourceRange) -> Range<String.Index>? {
+        guard let lower = index(of: source.lowerBound),
+              let upper = index(of: source.upperBound),
+              lower <= upper else { return nil }
+        return lower..<upper
+    }
+
+    private func index(of location: SourceLocation) -> String.Index? {
+        guard location.line >= 1, location.line <= lineStarts.count else { return nil }
+        return text.utf8.index(lineStarts[location.line - 1], offsetBy: location.column - 1, limitedBy: text.endIndex)
+    }
+}

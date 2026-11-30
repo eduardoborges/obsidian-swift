@@ -1,0 +1,123 @@
+import Foundation
+import Observation
+
+/// The note being edited. Saves itself shortly after the last change.
+@MainActor
+@Observable
+public final class NoteSession {
+    public let item: VaultItem
+    public private(set) var snapshot: NoteSnapshot
+    /// The file changed on disk while there were unsaved edits here.
+    public private(set) var hasConflict = false
+    public private(set) var saveError: String?
+
+    public var text: String {
+        didSet {
+            guard text != oldValue else { return }
+            scheduleAutosave()
+        }
+    }
+
+    @ObservationIgnored private let autosaveDelay: Duration
+    @ObservationIgnored private var autosave: Task<Void, Never>?
+
+    public init(item: VaultItem, autosaveDelay: Duration = .seconds(1)) throws {
+        let snapshot = try NoteStore.load(item.url)
+        self.item = item
+        self.snapshot = snapshot
+        self.autosaveDelay = autosaveDelay
+        text = snapshot.text
+    }
+
+    public var isDirty: Bool { text != snapshot.text }
+
+    public func saveIfNeeded() {
+        autosave?.cancel()
+        guard isDirty, !hasConflict else { return }
+        do {
+            snapshot = try NoteStore.save(text, to: item.url, replacing: snapshot)
+            saveError = nil
+        } catch NoteStoreError.changedOnDisk {
+            hasConflict = true
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    /// Call before leaving the note. Edits that can't be saved in place (after a conflict, a deleted
+    /// file or a write error) go to a "conflicted copy" next to it, so they are never lost.
+    /// Returns the copy's URL when it writes one.
+    @discardableResult
+    public func close() -> URL? {
+        saveIfNeeded()
+        guard isDirty else { return nil }
+        let copy = try? NoteStore.writeConflictedCopy(of: item.url, text: text)
+        if copy != nil {
+            snapshot = NoteSnapshot(text: text, data: Data(text.utf8))
+        }
+        return copy
+    }
+
+    /// Resolves a conflict by dropping the edits made here.
+    public func useVersionOnDisk() {
+        guard let fresh = try? NoteStore.load(item.url) else { return }
+        snapshot = fresh
+        text = fresh.text
+        hasConflict = false
+    }
+
+    /// Resolves a conflict by writing the edits made here over the file.
+    public func keepMyVersion() {
+        do {
+            snapshot = try NoteStore.overwrite(text, at: item.url)
+            hasConflict = false
+        } catch {
+            saveError = error.localizedDescription
+        }
+    }
+
+    /// Picks up a change made elsewhere, unless there are edits here that it would throw away.
+    public func reloadIfUntouched() {
+        guard !isDirty, let fresh = try? NoteStore.load(item.url), fresh != snapshot else { return }
+        snapshot = fresh
+        text = fresh.text
+    }
+
+    private func scheduleAutosave() {
+        autosave?.cancel()
+        autosave = Task { [weak self, autosaveDelay] in
+            try? await Task.sleep(for: autosaveDelay)
+            guard !Task.isCancelled else { return }
+            self?.saveIfNeeded()
+        }
+    }
+}
+
+extension NoteStore {
+    /// Writes `Name (conflicted copy).md` beside the note, numbered when that name is taken.
+    public static func writeConflictedCopy(of url: URL, text: String) throws -> URL {
+        let folder = url.deletingLastPathComponent()
+        let name = url.deletingPathExtension().lastPathComponent
+        var candidate = folder.appending(path: "\(name) (conflicted copy).md")
+        var counter = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = folder.appending(path: "\(name) (conflicted copy \(counter)).md")
+            counter += 1
+        }
+        try Data(text.utf8).write(to: candidate, options: .withoutOverwriting)
+        return candidate
+    }
+
+    /// Creates an empty `Untitled.md`, or `Untitled 1.md` and so on when the name is taken.
+    public static func createUntitledNote(in folder: URL) throws -> URL {
+        var name = "Untitled.md"
+        var counter = 1
+        while FileManager.default.fileExists(atPath: folder.appending(path: name).path) {
+            name = "Untitled \(counter).md"
+            counter += 1
+        }
+        let url = folder.appending(path: name)
+        try Data().write(to: url, options: .withoutOverwriting)
+        return url
+    }
+}

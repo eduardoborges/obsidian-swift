@@ -1,0 +1,223 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+/// `Fixtures/SampleVault`, shared with the app's snapshot script.
+let sampleVault = URL(filePath: #filePath)
+    .deletingLastPathComponent()
+    .appending(path: "../../../../Fixtures/SampleVault")
+    .standardizedFileURL
+
+/// A throwaway copy of the sample vault, for tests that write.
+func copyOfSampleVault() throws -> URL {
+    let copy = FileManager.default.temporaryDirectory.appending(path: "VaultKitTests-\(UUID().uuidString)")
+    try FileManager.default.copyItem(at: sampleVault, to: copy)
+    return copy
+}
+
+@Suite struct ScannerTests {
+    @Test func listsFoldersFirstAndSkipsHiddenEntries() throws {
+        let tree = try VaultScanner.scan(sampleVault)
+        #expect(tree.map(\.path) == [
+            "Anexos", "Áreas", "Diário", "Projetos",
+            "Bem-vindo.md", "Ideias soltas.md", "Rascunho vazio.md",
+        ])
+    }
+
+    @Test func nestsChildrenWithRelativePaths() throws {
+        let tree = try VaultScanner.scan(sampleVault)
+        let treino = try #require(tree.item(atPath: "Áreas/Saúde/Treino.md"))
+        #expect(treino.kind == .note)
+        #expect(treino.name == "Treino")
+        #expect(treino.children == nil)
+
+        let image = try #require(tree.item(atPath: "Anexos/grafico-cargas.png"))
+        #expect(image.kind == .attachment)
+        #expect(image.name == "grafico-cargas.png")
+    }
+
+    @Test func flattensFiles() throws {
+        let files = try VaultScanner.scan(sampleVault).allFiles
+        #expect(files.count == 7)
+        #expect(!files.contains { $0.kind == .folder })
+    }
+}
+
+@Suite struct NoteStoreTests {
+    @Test func savingUnchangedTextKeepsTheExactBytes() throws {
+        let vault = try copyOfSampleVault()
+        let url = vault.appending(path: "Projetos/Roteiro do app.md")
+        let original = try Data(contentsOf: url)
+
+        let snapshot = try NoteStore.load(url)
+        _ = try NoteStore.save(snapshot.text, to: url, replacing: snapshot)
+
+        #expect(try Data(contentsOf: url) == original)
+    }
+
+    @Test func savesEdits() throws {
+        let vault = try copyOfSampleVault()
+        let url = vault.appending(path: "Ideias soltas.md")
+
+        let snapshot = try NoteStore.load(url)
+        let saved = try NoteStore.save(snapshot.text + "\nNova linha", to: url, replacing: snapshot)
+
+        #expect(try String(contentsOf: url, encoding: .utf8) == snapshot.text + "\nNova linha")
+        #expect(saved.text == snapshot.text + "\nNova linha")
+    }
+
+    @Test func refusesToOverwriteAChangeMadeElsewhere() throws {
+        let vault = try copyOfSampleVault()
+        let url = vault.appending(path: "Ideias soltas.md")
+
+        let snapshot = try NoteStore.load(url)
+        try Data("editado no Obsidian".utf8).write(to: url)
+
+        #expect(throws: NoteStoreError.changedOnDisk) {
+            try NoteStore.save("minha versão", to: url, replacing: snapshot)
+        }
+        #expect(try String(contentsOf: url, encoding: .utf8) == "editado no Obsidian")
+    }
+
+    @Test func refusesToRecreateADeletedNote() throws {
+        let vault = try copyOfSampleVault()
+        let url = vault.appending(path: "Ideias soltas.md")
+
+        let snapshot = try NoteStore.load(url)
+        try FileManager.default.removeItem(at: url)
+
+        #expect(throws: NoteStoreError.changedOnDisk) {
+            try NoteStore.save("minha versão", to: url, replacing: snapshot)
+        }
+    }
+
+    @Test func overwritesWhenTheUserKeepsTheirVersion() throws {
+        let vault = try copyOfSampleVault()
+        let url = vault.appending(path: "Ideias soltas.md")
+        try Data("editado no Obsidian".utf8).write(to: url)
+
+        let saved = try NoteStore.overwrite("minha versão", at: url)
+
+        #expect(try String(contentsOf: url, encoding: .utf8) == "minha versão")
+        #expect(try NoteStore.load(url) == saved)
+    }
+
+    @Test func loadsAnEmptyNote() throws {
+        let snapshot = try NoteStore.load(sampleVault.appending(path: "Rascunho vazio.md"))
+        #expect(snapshot.text.isEmpty)
+    }
+
+    @Test func rejectsBinaryFiles() {
+        #expect(throws: NoteStoreError.notUTF8) {
+            try NoteStore.load(sampleVault.appending(path: "Anexos/grafico-cargas.png"))
+        }
+    }
+}
+
+@Suite struct FrontmatterTests {
+    @Test func findsTheBlockAndItsYAML() throws {
+        let text = "---\ntags: [a]\n---\n# Title\n"
+        let frontmatter = try #require(Frontmatter.find(in: text))
+        #expect(text[frontmatter.yamlRange] == "tags: [a]\n")
+        #expect(frontmatter.lineCount == 3)
+        #expect(Frontmatter.body(of: text) == "# Title\n")
+    }
+
+    @Test func handlesWindowsLineEndings() throws {
+        let text = "---\r\ntags: [a]\r\n---\r\nBody"
+        #expect(Frontmatter.body(of: text) == "Body")
+    }
+
+    @Test func needsAClosingFence() {
+        #expect(Frontmatter.find(in: "---\ntags: [a]\n# Title") == nil)
+    }
+
+    @Test func mustStartOnTheFirstLine() {
+        #expect(Frontmatter.find(in: "\n---\ntags: [a]\n---\n") == nil)
+    }
+}
+
+@Suite struct InlineScannerTests {
+    @Test func parsesWikiLinkParts() {
+        let pieces = InlineScanner.pieces(of: "ver [[Saúde/Treino#Semana atual|treino]] hoje")
+        #expect(pieces == [
+            .text("ver "),
+            .match(.wikiLink(WikiLink(target: "Saúde/Treino", heading: "Semana atual", alias: "treino"))),
+            .text(" hoje"),
+        ])
+    }
+
+    @Test func showsHeadingLinksLikeObsidian() {
+        #expect(WikiLink(target: "Treino", heading: "Semana atual").displayText == "Treino > Semana atual")
+        #expect(WikiLink(target: "Treino").displayText == "Treino")
+        #expect(WikiLink(target: "Treino", alias: "academia").displayText == "academia")
+    }
+
+    @Test func findsEmbeds() {
+        let pieces = InlineScanner.pieces(of: "![[grafico-cargas.png]]")
+        #expect(pieces == [.match(.wikiLink(WikiLink(target: "grafico-cargas.png", isEmbed: true)))])
+    }
+
+    @Test func findsNestedTagsOnlyAtWordStart() {
+        let tags = InlineScanner.matches(in: "#guia/inicio e email#nao, #2026 nem #ideia-boa.").compactMap { match in
+            if case .tag(let name) = match.kind { name } else { nil }
+        }
+        #expect(tags == ["guia/inicio", "ideia-boa"])
+    }
+
+    @Test func ignoresHeadingMarkers() {
+        #expect(InlineScanner.matches(in: "## Fase 1").isEmpty)
+    }
+}
+
+@Suite struct LinkResolverTests {
+    let resolver: LinkResolver
+
+    init() throws {
+        resolver = LinkResolver(tree: try VaultScanner.scan(sampleVault))
+    }
+
+    @Test(arguments: [
+        ("Roteiro do app", "Projetos/Roteiro do app.md"),
+        ("roteiro DO app", "Projetos/Roteiro do app.md"),
+        ("Saúde/Treino", "Áreas/Saúde/Treino.md"),
+        ("Treino", "Áreas/Saúde/Treino.md"),
+        ("2026-11-29", "Diário/2026-11-29.md"),
+        ("grafico-cargas.png", "Anexos/grafico-cargas.png"),
+        ("Bem-vindo.md", "Bem-vindo.md"),
+    ])
+    func resolvesWikiLinks(target: String, path: String) {
+        #expect(resolver.resolve(WikiLink(target: target))?.path == path)
+    }
+
+    @Test func matchesDecomposedNames() {
+        let decomposed = "Sau\u{301}de/Treino"
+        #expect(resolver.resolve(WikiLink(target: decomposed))?.path == "Áreas/Saúde/Treino.md")
+    }
+
+    @Test func handlesEmojiFoldersLikeTheRealVault() throws {
+        let vault = FileManager.default.temporaryDirectory.appending(path: "VaultKitTests-\(UUID().uuidString)")
+        let diary = vault.appending(path: "🏠 Pessoal/📓 Diario")
+        try FileManager.default.createDirectory(at: diary, withIntermediateDirectories: true)
+        try Data("# Domingo".utf8).write(to: diary.appending(path: "2026-11-29.md"))
+        try Data().write(to: vault.appending(path: "🏠 Pessoal/📸 Evidencias.md"))
+
+        let tree = try VaultScanner.scan(vault)
+        let resolver = LinkResolver(tree: tree)
+
+        #expect(tree.allFiles.map(\.path).sorted() == ["🏠 Pessoal/📓 Diario/2026-11-29.md", "🏠 Pessoal/📸 Evidencias.md"])
+        #expect(resolver.resolve(WikiLink(target: "2026-11-29"))?.path == "🏠 Pessoal/📓 Diario/2026-11-29.md")
+        #expect(resolver.resolve(WikiLink(target: "📓 Diario/2026-11-29"))?.path == "🏠 Pessoal/📓 Diario/2026-11-29.md")
+        #expect(resolver.resolve(WikiLink(target: "📸 Evidencias"))?.path == "🏠 Pessoal/📸 Evidencias.md")
+    }
+
+    @Test func leavesBrokenLinksUnresolved() {
+        #expect(resolver.resolve(WikiLink(target: "Nota que não existe")) == nil)
+    }
+
+    @Test func resolvesMarkdownPaths() {
+        #expect(resolver.resolve(markdownPath: "Projetos/Roteiro%20do%20app.md", from: "Bem-vindo.md")?.path
+            == "Projetos/Roteiro do app.md")
+        #expect(resolver.resolve(markdownPath: "https://obsidian.md", from: "Bem-vindo.md") == nil)
+    }
+}

@@ -1,0 +1,137 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@MainActor
+@Suite struct NoteSessionTests {
+    let vault: URL
+    let item: VaultItem
+
+    init() throws {
+        vault = try copyOfSampleVault()
+        item = try #require(try VaultScanner.scan(vault).item(atPath: "Projetos/Roteiro do app.md"))
+    }
+
+    private func disk() throws -> String {
+        try String(contentsOf: item.url, encoding: .utf8)
+    }
+
+    @Test func autosavesAfterTypingStops() async throws {
+        let session = try NoteSession(item: item, autosaveDelay: .milliseconds(20))
+        session.text += "\nLinha nova"
+        #expect(try disk() != session.text)
+
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try disk() == session.text)
+        #expect(!session.isDirty)
+    }
+
+    @Test func doesNotTouchTheFileWithoutEdits() throws {
+        let before = try Data(contentsOf: item.url)
+        let session = try NoteSession(item: item)
+        session.saveIfNeeded()
+        #expect(try Data(contentsOf: item.url) == before)
+    }
+
+    @Test func flagsAConflictInsteadOfOverwriting() throws {
+        let session = try NoteSession(item: item)
+        session.text += " minha edição"
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+
+        session.saveIfNeeded()
+
+        #expect(session.hasConflict)
+        #expect(try disk() == "escrito no Obsidian")
+    }
+
+    @Test func resolvesAConflictWithTheDiskVersion() throws {
+        let session = try NoteSession(item: item)
+        session.text += " minha edição"
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+        session.saveIfNeeded()
+
+        session.useVersionOnDisk()
+
+        #expect(!session.hasConflict)
+        #expect(session.text == "escrito no Obsidian")
+        #expect(!session.isDirty)
+    }
+
+    @Test func resolvesAConflictKeepingMyVersion() throws {
+        let session = try NoteSession(item: item)
+        session.text = "minha versão"
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+        session.saveIfNeeded()
+
+        session.keepMyVersion()
+
+        #expect(!session.hasConflict)
+        #expect(try disk() == "minha versão")
+    }
+
+    @Test func reloadsOutsideChangesWhenClean() throws {
+        let session = try NoteSession(item: item)
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+
+        session.reloadIfUntouched()
+
+        #expect(session.text == "escrito no Obsidian")
+    }
+
+    @Test func keepsLocalEditsWhenReloading() throws {
+        let session = try NoteSession(item: item)
+        session.text = "minha versão"
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+
+        session.reloadIfUntouched()
+
+        #expect(session.text == "minha versão")
+    }
+
+    @Test func closingWithAConflictKeepsTheEditsInACopy() throws {
+        let session = try NoteSession(item: item)
+        session.text = "minha versão"
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+
+        let copy = try #require(session.close())
+
+        #expect(copy.lastPathComponent == "Roteiro do app (conflicted copy).md")
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "minha versão")
+        #expect(try disk() == "escrito no Obsidian")
+    }
+
+    @Test func closingADeletedNoteKeepsTheEditsInACopy() throws {
+        let session = try NoteSession(item: item)
+        session.text = "minha versão"
+        try FileManager.default.removeItem(at: item.url)
+
+        let copy = try #require(session.close())
+
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "minha versão")
+    }
+
+    @Test func closingCleanlyWritesNoCopy() throws {
+        let session = try NoteSession(item: item)
+        session.text += " editado"
+
+        #expect(session.close() == nil)
+        #expect(try disk() == session.text)
+    }
+
+    @Test func numbersConflictedCopies() throws {
+        let first = try NoteStore.writeConflictedCopy(of: item.url, text: "a")
+        let second = try NoteStore.writeConflictedCopy(of: item.url, text: "b")
+        #expect(first.lastPathComponent == "Roteiro do app (conflicted copy).md")
+        #expect(second.lastPathComponent == "Roteiro do app (conflicted copy 2).md")
+    }
+
+    @Test func createsUntitledNotesWithoutClobbering() throws {
+        let folder = vault.appending(path: "Projetos")
+        let first = try NoteStore.createUntitledNote(in: folder)
+        let second = try NoteStore.createUntitledNote(in: folder)
+
+        #expect(first.lastPathComponent == "Untitled.md")
+        #expect(second.lastPathComponent == "Untitled 1.md")
+        #expect(try Data(contentsOf: first).isEmpty)
+    }
+}

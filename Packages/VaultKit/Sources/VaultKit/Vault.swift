@@ -1,0 +1,71 @@
+import Foundation
+
+public struct VaultItem: Identifiable, Sendable {
+    public enum Kind: Sendable {
+        case folder, note, attachment
+    }
+
+    public let url: URL
+    /// Path relative to the vault root, always "/" separated: `Áreas/Saúde/Treino.md`.
+    public let path: String
+    public let kind: Kind
+    /// `nil` for files, so `OutlineGroup` shows no disclosure arrow.
+    public var children: [VaultItem]?
+
+    public var id: String { path }
+
+    public var name: String {
+        kind == .note ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+    }
+}
+
+public enum VaultScanner {
+    /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`.
+    public static func scan(_ root: URL) throws -> [VaultItem] {
+        try items(in: root, pathPrefix: "")
+    }
+
+    private static func items(in folder: URL, pathPrefix: String) throws -> [VaultItem] {
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )
+
+        let items = try urls.map { url in
+            let path = pathPrefix + url.lastPathComponent
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            if isFolder {
+                let children = try items(in: url, pathPrefix: path + "/")
+                return VaultItem(url: url, path: path, kind: .folder, children: children)
+            }
+            let kind: VaultItem.Kind = url.pathExtension.lowercased() == "md" ? .note : .attachment
+            return VaultItem(url: url, path: path, kind: kind, children: nil)
+        }
+
+        return items.sorted { lhs, rhs in
+            if (lhs.kind == .folder) != (rhs.kind == .folder) {
+                return lhs.kind == .folder
+            }
+            return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
+        }
+    }
+}
+
+extension Array where Element == VaultItem {
+    public var allFiles: [VaultItem] {
+        flatMap { item in
+            item.kind == .folder ? (item.children ?? []).allFiles : [item]
+        }
+    }
+
+    public func item(atPath path: String) -> VaultItem? {
+        for item in self {
+            if item.path == path { return item }
+            if path.hasPrefix(item.path + "/"), let match = item.children?.item(atPath: path) {
+                return match
+            }
+        }
+        return nil
+    }
+}

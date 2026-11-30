@@ -1,0 +1,105 @@
+import Foundation
+
+/// `[[target#heading|alias]]`, or `![[target]]` when embedded.
+public struct WikiLink: Equatable, Hashable, Sendable {
+    public let target: String
+    public let heading: String?
+    public let alias: String?
+    public let isEmbed: Bool
+
+    public init(target: String, heading: String? = nil, alias: String? = nil, isEmbed: Bool = false) {
+        self.target = target
+        self.heading = heading
+        self.alias = alias
+        self.isEmbed = isEmbed
+    }
+
+    /// Parses what sits between the brackets.
+    init(inner: Substring, isEmbed: Bool) {
+        let (destination, alias) = inner.splitOnce("|")
+        let (target, heading) = destination.splitOnce("#")
+        self.init(
+            target: target.trimmingCharacters(in: .whitespaces),
+            heading: heading?.trimmingCharacters(in: .whitespaces),
+            alias: alias?.trimmingCharacters(in: .whitespaces),
+            isEmbed: isEmbed
+        )
+    }
+
+    /// What Obsidian shows in reading view: the alias, or `Note > Heading`.
+    public var displayText: String {
+        if let alias, !alias.isEmpty { return alias }
+        guard let heading, !heading.isEmpty else { return target }
+        return target.isEmpty ? heading : "\(target) > \(heading)"
+    }
+}
+
+public struct InlineMatch: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case wikiLink(WikiLink)
+        /// The tag without `#`.
+        case tag(String)
+    }
+
+    public let range: Range<String.Index>
+    public let kind: Kind
+}
+
+/// Finds Obsidian syntax that CommonMark doesn't know: wikilinks, embeds and tags.
+public enum InlineScanner {
+    public static func matches(in text: String) -> [InlineMatch] {
+        let links = text.matches(of: wikiLinkPattern).map { match in
+            InlineMatch(
+                range: match.range,
+                kind: .wikiLink(WikiLink(inner: match.output.inner, isEmbed: match.output.bang != nil))
+            )
+        }
+
+        let tags = text.matches(of: tagPattern).compactMap { match -> InlineMatch? in
+            let range = match.range
+            let isAtWordStart = range.lowerBound == text.startIndex
+                || text[text.index(before: range.lowerBound)].isWhitespace
+            let isInsideLink = links.contains { $0.range.overlaps(range) }
+            guard isAtWordStart, !isInsideLink else { return nil }
+
+            let name = String(match.output.name)
+            // A tag needs at least one non-digit: `#2026` is not a tag.
+            guard name.contains(where: { !$0.isNumber }) else { return nil }
+            return InlineMatch(range: range, kind: .tag(name))
+        }
+
+        return (links + tags).sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    public enum Piece: Equatable, Sendable {
+        case text(String)
+        case match(InlineMatch.Kind)
+    }
+
+    /// The text split into plain runs and matches, in order.
+    public static func pieces(of text: String) -> [Piece] {
+        var pieces: [Piece] = []
+        var cursor = text.startIndex
+        for match in matches(in: text) {
+            if cursor < match.range.lowerBound {
+                pieces.append(.text(String(text[cursor..<match.range.lowerBound])))
+            }
+            pieces.append(.match(match.kind))
+            cursor = match.range.upperBound
+        }
+        if cursor < text.endIndex {
+            pieces.append(.text(String(text[cursor...])))
+        }
+        return pieces
+    }
+
+    nonisolated(unsafe) private static let wikiLinkPattern = /(?<bang>!)?\[\[(?<inner>[^\[\]\n]+?)\]\]/
+    nonisolated(unsafe) private static let tagPattern = /#(?<name>[\p{L}\p{N}_\/-]+)/
+}
+
+extension Substring {
+    func splitOnce(_ separator: Character) -> (Substring, Substring?) {
+        guard let separatorIndex = firstIndex(of: separator) else { return (self, nil) }
+        return (self[..<separatorIndex], self[index(after: separatorIndex)...])
+    }
+}

@@ -1,0 +1,260 @@
+import Foundation
+import Markdown
+
+public struct InlineStyle: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    public static let bold = InlineStyle(rawValue: 1 << 0)
+    public static let italic = InlineStyle(rawValue: 1 << 1)
+    public static let strikethrough = InlineStyle(rawValue: 1 << 2)
+}
+
+/// A piece of inline text with a single kind and style. Nested Markdown gets flattened into these.
+public struct InlineRun: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case text
+        case code
+        case link(destination: String)
+        case wikiLink(WikiLink)
+        case tag(String)
+        case lineBreak
+    }
+
+    public var text: String
+    public var kind: Kind
+    public var style: InlineStyle
+
+    public init(text: String, kind: Kind = .text, style: InlineStyle = []) {
+        self.text = text
+        self.kind = kind
+        self.style = style
+    }
+}
+
+extension [InlineRun] {
+    public var plainText: String {
+        map { $0.kind == .lineBreak ? " " : $0.text }.joined()
+    }
+}
+
+public indirect enum Block: Equatable, Sendable {
+    case heading(level: Int, runs: [InlineRun])
+    case paragraph([InlineRun])
+    /// `![[file]]` alone in its paragraph.
+    case embed(WikiLink)
+    case list(ListBlock)
+    case quote([Block])
+    case callout(Callout)
+    case code(language: String?, code: String)
+    case table(TableBlock)
+    case rule
+    case html(String)
+}
+
+public struct ListBlock: Equatable, Sendable {
+    public struct Item: Equatable, Sendable {
+        /// `nil` when the item is not a task.
+        public let isDone: Bool?
+        public let blocks: [Block]
+    }
+
+    public let isOrdered: Bool
+    public let start: Int
+    public let items: [Item]
+}
+
+/// `> [!tip] Title` followed by the callout's body.
+public struct Callout: Equatable, Sendable {
+    public let kind: String
+    public let title: [InlineRun]
+    public let blocks: [Block]
+}
+
+public struct TableBlock: Equatable, Sendable {
+    public enum Alignment: Equatable, Sendable {
+        case leading, center, trailing
+    }
+
+    public let alignments: [Alignment]
+    public let header: [[InlineRun]]
+    public let rows: [[[InlineRun]]]
+}
+
+/// Turns a note into blocks for reading view.
+public enum ReadingModel {
+    public static func blocks(for note: String) -> [Block] {
+        let document = Document(parsing: String(Frontmatter.body(of: note)))
+        return document.children.flatMap(blocks(from:))
+    }
+
+    private static func blocks(from markup: Markup) -> [Block] {
+        switch markup {
+        case let heading as Heading:
+            return [.heading(level: heading.level, runs: runs(in: heading))]
+
+        case let paragraph as Paragraph:
+            let runs = runs(in: paragraph)
+            let visible = runs.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+            if visible.count == 1, case .wikiLink(let link) = visible[0].kind, link.isEmbed {
+                return [.embed(link)]
+            }
+            return [.paragraph(runs)]
+
+        case let list as UnorderedList:
+            return [.list(ListBlock(isOrdered: false, start: 1, items: list.listItems.map(item(from:))))]
+
+        case let list as OrderedList:
+            return [.list(ListBlock(isOrdered: true, start: Int(list.startIndex), items: list.listItems.map(item(from:))))]
+
+        case let quote as BlockQuote:
+            if let callout = callout(from: quote) {
+                return [.callout(callout)]
+            }
+            return [.quote(quote.children.flatMap(blocks(from:)))]
+
+        case let code as CodeBlock:
+            let language = code.language.flatMap { $0.isEmpty ? nil : $0 }
+            return [.code(language: language, code: code.code.trimmingSuffix(while: \.isNewline))]
+
+        case let table as Markdown.Table:
+            return [.table(tableBlock(from: table))]
+
+        case is ThematicBreak:
+            return [.rule]
+
+        case let html as HTMLBlock:
+            return [.html(html.rawHTML)]
+
+        default:
+            return markup.children.flatMap(blocks(from:))
+        }
+    }
+
+    private static func item(from item: Markdown.ListItem) -> ListBlock.Item {
+        ListBlock.Item(
+            isDone: item.checkbox.map { $0 == .checked },
+            blocks: item.children.flatMap(blocks(from:))
+        )
+    }
+
+    private static func callout(from quote: BlockQuote) -> Callout? {
+        guard let first = quote.child(at: 0) as? Paragraph else { return nil }
+        var runs = runs(in: first)
+        guard let head = runs.first, head.kind == .text,
+              let match = head.text.prefixMatch(of: /\[!(?<kind>[A-Za-z][\w-]*)\][+-]?[ \t]*/) else { return nil }
+
+        runs[0].text = String(head.text[match.range.upperBound...])
+        let lineEnd = runs.firstIndex { $0.kind == .lineBreak } ?? runs.endIndex
+        let title = runs[..<lineEnd].filter { !$0.text.isEmpty }
+        let firstLines = lineEnd < runs.endIndex ? Array(runs[runs.index(after: lineEnd)...]) : []
+
+        var body: [Block] = firstLines.isEmpty ? [] : [.paragraph(firstLines)]
+        body += quote.children.dropFirst().flatMap(blocks(from:))
+        return Callout(kind: match.output.kind.lowercased(), title: Array(title), blocks: body)
+    }
+
+    private static func tableBlock(from table: Markdown.Table) -> TableBlock {
+        let alignments: [TableBlock.Alignment] = table.columnAlignments.map { alignment in
+            switch alignment {
+            case .center: .center
+            case .right: .trailing
+            default: .leading
+            }
+        }
+        return TableBlock(
+            alignments: alignments,
+            header: table.head.cells.map { runs(in: $0) },
+            rows: table.body.rows.map { row in row.cells.map { runs(in: $0) } }
+        )
+    }
+
+    // MARK: Inline
+
+    private static func runs(in markup: Markup) -> [InlineRun] {
+        var builder = InlineBuilder()
+        for child in markup.children {
+            builder.add(child, style: [])
+        }
+        builder.flush()
+        return builder.runs
+    }
+}
+
+/// cmark splits plain text at brackets, so `[[link]]` can arrive as several Text nodes.
+/// The text is buffered and scanned once per style run.
+private struct InlineBuilder {
+    var runs: [InlineRun] = []
+    private var pendingText = ""
+    private var pendingStyle: InlineStyle = []
+
+    mutating func add(_ markup: Markup, style: InlineStyle) {
+        switch markup {
+        case let text as Markdown.Text:
+            appendText(text.string, style: style)
+        case is SoftBreak, is LineBreak:
+            // Obsidian shows single line breaks by default ("Strict line breaks" is off).
+            append(InlineRun(text: "\n", kind: .lineBreak, style: style))
+        case let code as InlineCode:
+            append(InlineRun(text: code.code, kind: .code, style: style))
+        case is Emphasis:
+            addChildren(of: markup, style: style.union(.italic))
+        case is Strong:
+            addChildren(of: markup, style: style.union(.bold))
+        case is Strikethrough:
+            addChildren(of: markup, style: style.union(.strikethrough))
+        case let link as Markdown.Link:
+            append(InlineRun(text: link.plainText, kind: .link(destination: link.destination ?? ""), style: style))
+        case let image as Markdown.Image:
+            append(InlineRun(text: image.plainText, kind: .link(destination: image.source ?? ""), style: style))
+        case let html as InlineHTML:
+            appendText(html.rawHTML, style: style)
+        default:
+            addChildren(of: markup, style: style)
+        }
+    }
+
+    mutating func flush() {
+        guard !pendingText.isEmpty else { return }
+        for piece in InlineScanner.pieces(of: pendingText) {
+            switch piece {
+            case .text(let text):
+                runs.append(InlineRun(text: text, style: pendingStyle))
+            case .match(.wikiLink(let link)):
+                runs.append(InlineRun(text: link.displayText, kind: .wikiLink(link), style: pendingStyle))
+            case .match(.tag(let name)):
+                runs.append(InlineRun(text: "#" + name, kind: .tag(name), style: pendingStyle))
+            }
+        }
+        pendingText = ""
+    }
+
+    private mutating func addChildren(of markup: Markup, style: InlineStyle) {
+        for child in markup.children {
+            add(child, style: style)
+        }
+    }
+
+    private mutating func appendText(_ text: String, style: InlineStyle) {
+        if style != pendingStyle {
+            flush()
+            pendingStyle = style
+        }
+        pendingText += text
+    }
+
+    private mutating func append(_ run: InlineRun) {
+        flush()
+        runs.append(run)
+    }
+}
+
+extension String {
+    func trimmingSuffix(while predicate: (Character) -> Bool) -> String {
+        var result = self
+        while let last = result.last, predicate(last) {
+            result.removeLast()
+        }
+        return result
+    }
+}
