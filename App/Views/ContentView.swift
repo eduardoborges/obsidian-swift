@@ -176,7 +176,7 @@ private struct DetailView: View {
                 // Each note gets its own properties panel and settings.
                 .id(note.item.path)
         } else if let base = vault.openBase {
-            if vault.showsMarkdownSource {
+            if vault.showsBaseSource {
                 BaseSourceView(document: base, vault: vault)
             } else {
                 BaseView(document: base, vault: vault)

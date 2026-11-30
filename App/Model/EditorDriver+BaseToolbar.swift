@@ -127,9 +127,9 @@ extension EditorDriver {
                 print("drive=bsource text=\((document.sourceSession?.text ?? "none").debugDescription)")
                 return true
             }
-            vault?.showsMarkdownSource = argument != "off"
+            vault?.showsBaseSource = argument != "off"
             try? await Task.sleep(for: .milliseconds(400))
-            print("drive=bsource \(vault?.showsMarkdownSource == true ? "on" : "off")")
+            print("drive=bsource \(vault?.showsBaseSource == true ? "on" : "off")")
             return true
         case "bfile":
             print("drive=bfile \(((try? String(contentsOf: document.item.url, encoding: .utf8)) ?? "unreadable").debugDescription)")

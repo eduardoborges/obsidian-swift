@@ -9,7 +9,7 @@ struct BaseCommands: Commands {
         CommandMenu("Base") {
             Button("New Formula…") { vault.openBase?.openFormulaEditor(.new) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
-                .disabled(vault.openBase?.canEditFormulas != true || vault.showsMarkdownSource)
+                .disabled(vault.openBase?.canEditFormulas != true || vault.showsBaseSource)
             Menu("Edit Formula") {
                 ForEach(formulas, id: \.key) { formula in
                     Button("\(formula.title)…") { vault.openBase?.openFormulaEditor(.formula(formula.key)) }
@@ -64,7 +64,7 @@ struct BaseCommands: Commands {
 
     /// The base open on its own, whose view the toolbar commands change. Its table is on screen, not its source.
     private var toolbarDocument: BaseDocument? {
-        guard let document = vault.openBase, document.canChangeBase, document.table != nil, !vault.showsMarkdownSource else { return nil }
+        guard let document = vault.openBase, document.canChangeBase, document.table != nil, !vault.showsBaseSource else { return nil }
         return document
     }
 
@@ -72,14 +72,14 @@ struct BaseCommands: Commands {
     /// the column's header.
     private var formulas: [(key: String, title: String)] {
         // The source editor holds the file while it shows, so the menu leaves it alone.
-        guard let document = vault.openBase, document.canEditFormulas, !vault.showsMarkdownSource else { return [] }
+        guard let document = vault.openBase, document.canEditFormulas, !vault.showsBaseSource else { return [] }
         return document.table?.columns.compactMap { column in column.formulaKey.map { ($0, column.title) } } ?? []
     }
 
     /// The base's other formulas, by title. One that only groups or filters rows has no header, so this is
     /// the only place to delete it.
     private var otherFormulas: [(key: String, title: String)] {
-        guard let document = vault.openBase, document.canEditFormulas, !vault.showsMarkdownSource, let base = document.base else { return [] }
+        guard let document = vault.openBase, document.canEditFormulas, !vault.showsBaseSource, let base = document.base else { return [] }
         let shown = Set(formulas.map(\.key))
         return base.formulas.keys.filter { !shown.contains($0) }
             .map { ($0, base.title(for: "formula." + $0)) }

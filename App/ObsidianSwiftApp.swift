@@ -51,7 +51,10 @@ private struct VaultCommands: Commands {
             Button(vault.mode == .editing ? "Reading View" : "Editing View") { vault.toggleMode() }
                 .keyboardShortcut("e")
                 .disabled(vault.openNote == nil)
-            Toggle(vault.openBase == nil ? "Show Markdown Source" : "Show Base Source", isOn: $vault.showsMarkdownSource)
+            Toggle(
+                vault.openBase == nil ? "Show Markdown Source" : "Show Base Source",
+                isOn: vault.openBase == nil ? $vault.showsMarkdownSource : $vault.showsBaseSource
+            )
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled((vault.openNote == nil || vault.mode != .editing) && vault.openBase == nil)
             Button(vault.isShowingBacklinks ? "Hide Backlinks" : "Show Backlinks") { vault.isShowingBacklinks.toggle() }

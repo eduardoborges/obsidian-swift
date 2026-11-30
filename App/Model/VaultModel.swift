@@ -43,6 +43,9 @@ final class VaultModel {
     }
     /// Edit the raw Markdown instead of the visual editor.
     var showsMarkdownSource = false
+    /// Show the open base's YAML instead of its table. It's kept apart from `showsMarkdownSource`, so a base always
+    /// opens as a table, whichever way notes show.
+    var showsBaseSource = false
     /// The backlinks inspector, open or closed as it was at the last launch.
     var showsBacklinks = UserDefaults.standard.bool(forKey: "showsBacklinks") {
         didSet { UserDefaults.standard.set(showsBacklinks, forKey: "showsBacklinks") }
@@ -359,6 +362,7 @@ final class VaultModel {
     private func openSelection() {
         closeOpenNote()
         closeBaseSource()
+        showsBaseSource = false
         // A cell left mid-edit is saved, like a note is when you switch away from it.
         openBase?.commitEdit()
         openBase?.close()
