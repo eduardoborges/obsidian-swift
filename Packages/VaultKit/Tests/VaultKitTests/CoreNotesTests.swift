@@ -79,8 +79,10 @@ import Testing
         #expect(filled == "# Reunião\n2026-11-30 21:45\n30/11/2026 21h45")
     }
 
-    @Test func readsNamesLooselyAsObsidianDoes() {
-        #expect(variables().expand("{{ Title }} {{DATE}} {{ time : HH }}") == "Reunião 2026-11-30 21")
+    @Test func readsNamesAsObsidianDoes() {
+        // Case doesn't count, and spaces do.
+        #expect(variables().expand("{{Title}} {{DATE}} {{ time }} {{ title }}") == "Reunião 2026-11-30 {{ time }} {{ title }}")
+        #expect(variables().expand("[{{time: HH}}]") == "[ 21]")
         // An empty format takes the default.
         #expect(variables().expand("{{date:}}") == "2026-11-30")
     }

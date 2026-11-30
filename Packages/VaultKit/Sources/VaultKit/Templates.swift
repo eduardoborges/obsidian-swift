@@ -2,7 +2,8 @@ import Foundation
 
 /// The variables of the Templates core plugin, filled in when a template is inserted or a daily note is made
 /// from one: `{{title}}`, `{{date}}`, `{{time}}`, and `{{date:FORMAT}}` or `{{time:FORMAT}}` with a Moment.js
-/// format. Names ignore case and spaces inside the braces, as in Obsidian.
+/// format. They're read as Obsidian 1.15.1 reads them: names ignore case, but `{{ title }}`, with spaces, stays as
+/// written, and so does a format's leading space.
 public struct TemplateVariables: Sendable {
     /// The note's name, without `.md`.
     public var title: String
@@ -38,18 +39,13 @@ public struct TemplateVariables: Sendable {
     }
 
     public func expand(_ template: String) -> String {
-        template.replacing(Self.pattern) { match in
-            let format = match.output.format.map { $0.dropFirst().trimmingCharacters(in: .whitespaces) }
-            switch match.output.name.lowercased() {
-            case "title":
-                // `{{title:…}}` isn't a variable, so it stays as written.
-                return format == nil ? title : String(match.output.0)
-            case "date":
-                return formatted(format.flatMap { $0.isEmpty ? nil : $0 } ?? dateFormat)
-            default:
-                return formatted(format.flatMap { $0.isEmpty ? nil : $0 } ?? timeFormat)
+        template
+            .replacing(Self.titlePattern) { _ in title }
+            .replacing(Self.dateTimePattern) { match in
+                let format = match.output.format.map(String.init).flatMap { $0.isEmpty ? nil : $0 }
+                let isDate = match.output.name.lowercased() == "date"
+                return formatted(format ?? (isDate ? dateFormat : timeFormat))
             }
-        }
     }
 
     /// `date` in a Moment.js format, in local time.
@@ -57,8 +53,8 @@ public struct TemplateVariables: Sendable {
         MomentFormat.string(from: date, format: format, timeZone: timeZone, locale: locale)
     }
 
-    nonisolated(unsafe) private static let pattern = /\{\{\s*(?<name>title|date|time)\s*(?<format>:[^}]*)?\}\}/
-        .ignoresCase()
+    nonisolated(unsafe) private static let titlePattern = /\{\{title\}\}/.ignoresCase()
+    nonisolated(unsafe) private static let dateTimePattern = /\{\{(?<name>date|time)(?::(?<format>.*?))?\}\}/.ignoresCase()
 }
 
 /// The template notes the Templates plugin offers, and what inserting one does to a note.
