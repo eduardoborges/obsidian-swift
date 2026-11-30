@@ -1,12 +1,12 @@
 import Foundation
 
-/// What a link to a PDF asks for after its `#`. `page=3` opens page 3, `height=400` makes an embed 400 points
-/// tall, and `&` joins them, as in `![[Laudo.pdf#page=3&height=400]]`. The links Obsidian's PDF viewer copies
-/// also hold `selection=` or `annotation=`, and those open their page and nothing more.
+/// What a link to a PDF asks for after its `#`. `page=3` opens page 3, `height=400` gives an embed's pages 400
+/// points under its toolbar, and `&` joins them, as in `![[Laudo.pdf#page=3&height=400]]`. The links Obsidian's
+/// PDF viewer copies also hold `selection=` or `annotation=`, and those open their page and nothing more.
 public struct PDFSubpath: Hashable, Sendable {
     /// One-based, as links count pages.
     public var page: Int?
-    /// In points.
+    /// The height of an embed's pages in points, without its toolbar.
     public var height: Int?
 
     public init(page: Int? = nil, height: Int? = nil) {
@@ -50,6 +50,55 @@ public struct PDFSubpath: Hashable, Sendable {
     /// neither.
     public var text: String {
         [page.map { "page=\($0)" }, height.map { "height=\($0)" }].compactMap(\.self).joined(separator: "&")
+    }
+
+    public var embedHeight: PDFEmbedHeight {
+        height.map(PDFEmbedHeight.points) ?? .onePage
+    }
+}
+
+/// How tall an embedded PDF's pages are, under its toolbar. Without `#height=`, Obsidian makes an embed one
+/// page tall at the width it has, and fits it again when that width changes. With `#height=N`, the pages get N
+/// points and the toolbar comes on top.
+public enum PDFEmbedHeight: Hashable, Sendable {
+    case onePage
+    case points(Int)
+
+    /// The pages' height when they are `width` wide.
+    public func pagesHeight(width: CGFloat, fit: PDFPageFit) -> CGFloat {
+        switch self {
+        case .onePage: ceil(fit.pageHeight(fittingWidth: width))
+        case .points(let points): CGFloat(points)
+        }
+    }
+}
+
+/// A PDF's page as PDFKit's view lays it out to fit the width it's given, which is how it scales by default.
+public struct PDFPageFit: Hashable, Sendable {
+    /// In the page's own points, turned as the page is.
+    public var pageSize: CGSize
+    /// Around each page, in the page's own points: the left and right margins added up, and the top and bottom.
+    public var horizontalMargins: CGFloat
+    public var verticalMargins: CGFloat
+    /// 2 with two pages side by side.
+    public var pagesAcross: Int
+
+    public init(pageSize: CGSize, horizontalMargins: CGFloat = 0, verticalMargins: CGFloat = 0, pagesAcross: Int = 1) {
+        self.pageSize = pageSize
+        self.horizontalMargins = horizontalMargins
+        self.verticalMargins = verticalMargins
+        self.pagesAcross = pagesAcross
+    }
+
+    /// A4 upright, for a PDF that hasn't been read yet.
+    public static let a4 = PDFPageFit(pageSize: CGSize(width: 595, height: 842))
+
+    /// How tall one page is, its margins included, once a row of `pagesAcross` pages and their margins is scaled
+    /// to `width`.
+    public func pageHeight(fittingWidth width: CGFloat) -> CGFloat {
+        let rowWidth = CGFloat(max(pagesAcross, 1)) * (pageSize.width + horizontalMargins)
+        guard width > 0, rowWidth > 0 else { return 0 }
+        return (pageSize.height + verticalMargins) * width / rowWidth
     }
 }
 

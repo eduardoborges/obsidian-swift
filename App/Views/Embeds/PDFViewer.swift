@@ -2,8 +2,8 @@ import PDFKit
 import SwiftUI
 import VaultKit
 
-/// A PDF with its toolbar and sidebar: the whole detail area for a PDF opened on its own, or a box of a fixed
-/// height for one embedded in a note.
+/// A PDF with its toolbar and sidebar: the whole detail area for a PDF opened on its own, or a box in a note for
+/// an embedded one, whose pages are as tall as `embedHeight` says, with the toolbar on top.
 struct PDFViewer: View {
     enum Style {
         case pane, embed
@@ -11,17 +11,30 @@ struct PDFViewer: View {
 
     let model: PDFViewerModel
     let style: Style
+    /// `nil` for the pane, which fills the window.
+    var embedHeight: PDFEmbedHeight? = nil
+
+    /// A locked or broken PDF in a note shows why in a box this tall.
+    private static let embeddedProblemHeight: CGFloat = 260
+
+    private var sidebarWidth: CGFloat {
+        style == .pane ? 200 : 132
+    }
 
     var body: some View {
         switch model.state {
         case .loading:
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            PDFEmbedPagesLayout(height: embedHeight, fit: model.pageFit, sidebarWidth: 0) {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         case .failed:
             PDFProblemView(model: model, title: "Can't Open This PDF", message: "The file isn't a PDF the app can read.")
+                .frame(height: embedHeight == nil ? nil : Self.embeddedProblemHeight)
         case .locked:
             PDFUnlockView(model: model, focusesField: style == .pane)
+                .frame(height: embedHeight == nil ? nil : Self.embeddedProblemHeight)
         case .loaded:
             VStack(spacing: 0) {
                 PDFToolbar(model: model, style: style)
@@ -29,16 +42,43 @@ struct PDFViewer: View {
                     PDFFindBar(model: model)
                 }
                 Divider()
-                HStack(spacing: 0) {
-                    if model.showsSidebar {
-                        PDFSidebar(model: model, style: style)
-                            .frame(width: style == .pane ? 200 : 132)
-                        Divider()
+                PDFEmbedPagesLayout(height: embedHeight, fit: model.pageFit, sidebarWidth: model.showsSidebar ? sidebarWidth + 1 : 0) {
+                    HStack(spacing: 0) {
+                        if model.showsSidebar {
+                            PDFSidebar(model: model, style: style)
+                                .frame(width: sidebarWidth)
+                            Divider()
+                        }
+                        PDFKitView(model: model, adaptsToTheme: model.adaptsToTheme)
+                            .accessibilityLabel("Pages of \(model.file.name)")
                     }
-                    PDFKitView(model: model, adaptsToTheme: model.adaptsToTheme)
-                        .accessibilityLabel("Pages of \(model.file.name)")
                 }
             }
+        }
+    }
+}
+
+/// Makes an embed's pages as tall as `height` says for the width they get, which is what's left beside the
+/// sidebar. Without a height, as in the pane, it takes whatever room it's offered.
+struct PDFEmbedPagesLayout: Layout {
+    let height: PDFEmbedHeight?
+    let fit: PDFPageFit
+    let sidebarWidth: CGFloat
+
+    /// For a proposal without a width, which the note's layouts don't make.
+    private static let fallbackWidth: CGFloat = 600
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let height else {
+            return subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+        let width = proposal.width ?? Self.fallbackWidth
+        return CGSize(width: width, height: height.pagesHeight(width: max(width - sidebarWidth, 0), fit: fit))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
         }
     }
 }
@@ -471,17 +511,11 @@ extension EnvironmentValues {
     @Entry var embedFillsFrame = false
 }
 
-/// A PDF embedded in a note, in reading view or the editor: the viewer, as tall as `#height=` asks or
-/// `defaultHeight`, at the page `#page=` names. On a canvas card it's a picture of that page.
+/// A PDF embedded in a note, in reading view or the editor: the viewer at the page `#page=` names, one page tall
+/// or as tall as `#height=` asks. On a canvas card it's a picture of that page.
 struct PDFEmbedView: View {
     let request: EmbedRequest
     @Environment(\.embedFillsFrame) private var fillsFrame
-
-    /// Obsidian's own default height couldn't be confirmed, so this is a height that shows most of a page at the
-    /// readable width and leaves the note around it in sight.
-    static let defaultHeight = 600
-    /// Room for the toolbar and some of a page.
-    static let minimumHeight = 160
 
     var body: some View {
         let subpath = PDFSubpath(request.subpath ?? "")
@@ -489,8 +523,7 @@ struct PDFEmbedView: View {
             PDFPagePreview(file: request.file, page: subpath.page ?? 1, generation: request.context.vault?.indexGeneration ?? 0)
                 .id(request.file.url)
         } else {
-            PDFEmbedViewer(request: request, page: subpath.page)
-                .frame(height: CGFloat(max(subpath.height ?? Self.defaultHeight, Self.minimumHeight)))
+            PDFEmbedViewer(request: request, page: subpath.page, height: subpath.embedHeight)
                 .id(request.file.url)
         }
     }
@@ -500,11 +533,13 @@ struct PDFEmbedView: View {
 private struct PDFEmbedViewer: View {
     let request: EmbedRequest
     let page: Int?
+    let height: PDFEmbedHeight
     @State private var model: PDFViewerModel
 
-    init(request: EmbedRequest, page: Int?) {
+    init(request: EmbedRequest, page: Int?, height: PDFEmbedHeight) {
         self.request = request
         self.page = page
+        self.height = height
         _model = State(initialValue: PDFViewerModel(
             file: request.file, vault: request.context.vault, linkSource: request.context.notePath, page: page
         ))
@@ -512,10 +547,10 @@ private struct PDFEmbedViewer: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10)
-        PDFViewer(model: model, style: .embed)
+        PDFViewer(model: model, style: .embed, embedHeight: height)
             .focusedValue(\.pdfViewer, model)
             .contextMenu { EmbedFileMenu(request: request) }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
             .background(Color(nsColor: .underPageBackgroundColor))
             .clipShape(shape)
             .overlay(shape.strokeBorder(.separator))

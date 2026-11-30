@@ -111,6 +111,43 @@ import Testing
     }
 }
 
+@Suite struct PDFEmbedHeightTests {
+    @Test func isOnePageTallWithoutAHeight() {
+        #expect(PDFSubpath("page=3").embedHeight == .onePage)
+        #expect(PDFSubpath("height=300").embedHeight == .points(300))
+        #expect(PDFSubpath("height=40").embedHeight == .points(40))
+    }
+
+    /// A4 at 700 points wide is about 990 points tall, a whole page as in Obsidian.
+    @Test func fitsOnePageToTheWidth() {
+        let a4 = PDFPageFit(pageSize: CGSize(width: 595, height: 842))
+        #expect(PDFEmbedHeight.onePage.pagesHeight(width: 700, fit: a4) == 991)
+        #expect(PDFEmbedHeight.onePage.pagesHeight(width: 350, fit: a4) == 496)
+        let landscape = PDFPageFit(pageSize: CGSize(width: 842, height: 595))
+        #expect(PDFEmbedHeight.onePage.pagesHeight(width: 700, fit: landscape) == 495)
+    }
+
+    /// PDFKit's own numbers for a 420 × 595 page with its default page break margins: at 600 points wide it
+    /// scales by 600 / 428 and shows the page 834 points tall, 847 with its margins.
+    @Test func countsThePageBreakMarginsAsPDFKitDoes() {
+        let fit = PDFPageFit(pageSize: CGSize(width: 420, height: 595), horizontalMargins: 8, verticalMargins: 9.5)
+        #expect(abs(fit.pageHeight(fittingWidth: 600) - 847.43) < 0.01)
+        var twoUp = fit
+        twoUp.pagesAcross = 2
+        #expect(abs(twoUp.pageHeight(fittingWidth: 600) - 423.71) < 0.01)
+    }
+
+    @Test func keepsTheHeightALinkAsksFor() {
+        #expect(PDFEmbedHeight.points(300).pagesHeight(width: 700, fit: .a4) == 300)
+        #expect(PDFEmbedHeight.points(300).pagesHeight(width: 200, fit: .a4) == 300)
+    }
+
+    @Test func hasNoHeightWithoutAWidth() {
+        #expect(PDFEmbedHeight.onePage.pagesHeight(width: 0, fit: .a4) == 0)
+        #expect(PDFPageFit(pageSize: .zero).pageHeight(fittingWidth: 600) == 0)
+    }
+}
+
 @Suite struct PDFFindOptionsTests {
     @Test func ignoresCaseAndDiacriticsUntilAskedNotTo() {
         #expect(PDFFindOptions().compareOptions == [.caseInsensitive, .diacriticInsensitive])

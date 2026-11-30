@@ -110,6 +110,8 @@ final class PDFViewerModel {
     @ObservationIgnored private var modified: Date?
     /// A page asked for before the view could show it, one-based.
     @ObservationIgnored private var pendingPage: Int?
+    /// The page an embed opens at, one-based, whose size sets the embed's height.
+    private let openingPage: Int
     @ObservationIgnored private var fitsHeight = false
     @ObservationIgnored nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
@@ -117,6 +119,7 @@ final class PDFViewerModel {
         self.file = file
         self.vault = vault
         self.linkSource = linkSource
+        openingPage = page ?? 1
         pendingPage = page
         #if DEBUG
         EditorDriver.pdfViewers.add(self)
@@ -131,6 +134,25 @@ final class PDFViewerModel {
 
     /// One-based, for the page field and links.
     var pageNumber: Int { pageIndex + 1 }
+
+    /// PDFView's margins around each page, which a view not made yet has too.
+    private static let pageBreakMargins = NSEdgeInsets(top: 4.75, left: 4, bottom: 4.75, right: 4)
+
+    /// The page an embed opens at, as PDFKit fits it to the width, for the embed's height. It's that page and not
+    /// the one on screen, so scrolling through pages of other sizes doesn't move the note around the embed.
+    var pageFit: PDFPageFit {
+        guard let document, document.pageCount > 0,
+              let page = document.page(at: min(max(openingPage, 1), document.pageCount) - 1) else { return .a4 }
+        let box = page.bounds(for: .cropBox).size
+        let size = page.rotation % 180 == 0 ? box : CGSize(width: box.height, height: box.width)
+        let margins = view?.pageBreakMargins ?? Self.pageBreakMargins
+        return PDFPageFit(
+            pageSize: size,
+            horizontalMargins: margins.left + margins.right,
+            verticalMargins: margins.top + margins.bottom,
+            pagesAcross: layout == .single ? 1 : 2
+        )
+    }
 
     // MARK: Loading
 
