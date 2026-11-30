@@ -3,6 +3,7 @@
 # The app opens in the background and never takes focus, so it can run while you work.
 # Usage: scripts/snapshot.sh <out.png> [note path] [editing|source|reading] [light|dark]
 # OS_DRIVE replays edits before the capture (see App/Model/EditorDriver.swift) and prints the diff they left on disk.
+# OS_VAULT opens another vault, which has to sit inside the app's container, or `none` for the empty state.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -48,8 +49,7 @@ prefs="$container/Library/Preferences/dev.obsidianswift.app"
 defaults delete "$prefs" "NSSplitView Subview Frames main, SidebarNavigationSplitView" >/dev/null 2>&1 || true
 defaults delete "$prefs" "NSWindow Frame main" >/dev/null 2>&1 || true
 
-vault="$container/SampleVault"
-[[ "${OS_VAULT:-}" == none ]] && vault=none
+vault="${OS_VAULT:-$container/SampleVault}"
 
 # Exceptions go to stderr, so they land in the same log.
 open -g -n --stdout "$log" --stderr "$log" \
