@@ -31,6 +31,7 @@ private struct MediaEmbedContent: View {
 
     var body: some View {
         content
+            .focusedValue(\.mediaPlayer, model)
             .task(id: request.context.vault?.indexGeneration ?? 0) {
                 await model.load()
             }
@@ -127,6 +128,7 @@ struct MediaPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .focusedSceneValue(\.mediaPlayer, model)
         .task(id: vault.indexGeneration) {
             await model.load()
             // The video player takes the keyboard once it's in the window. Nothing else here does.
