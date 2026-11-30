@@ -42,8 +42,8 @@ private struct BaseTableKeyboard: ViewModifier {
                 .upArrow, .downArrow, .leftArrow, .rightArrow, .pageUp, .pageDown, .home, .end, .tab,
                 .return, .escape, .space, BaseTableFocus.backtab,
             ]) { press in
-                // The field of the cell being edited keeps its keys.
-                if (NSApp.keyWindow?.firstResponder as? NSTextView)?.isFieldEditor == true { return .ignored }
+                // The cell being edited, and any other text field, keeps its keys.
+                if document.editing != nil || (NSApp.keyWindow?.firstResponder as? NSTextView)?.isFieldEditor == true { return .ignored }
                 guard let key = Self.tableKey(for: press, pageRows: pageRows) else { return .ignored }
                 return document.perform(key) ? .handled : .ignored
             }
