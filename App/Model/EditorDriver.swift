@@ -23,6 +23,11 @@ import VaultKit
 /// `fcancel` and `fclose` press Save, press Cancel and click outside the popover, and `fdelete=KEY`
 /// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
 /// window's stack, where the base's changes go.
+///
+/// `quickopen=PATH` picks that file in the open quick switcher, the way Return does, `focus` prints which
+/// view has the keyboard, `key=NAME` (`up`, `down`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`)
+/// sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
+/// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -32,6 +37,92 @@ enum EditorDriver {
             let (command, argument) = split(step)
             if command == "wait" {
                 try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
+                continue
+            }
+            if command == "quickopen" {
+                guard let vault, let item = vault.tree.item(atPath: argument) else {
+                    print("drive=error no file: \(argument)")
+                    return
+                }
+                // The panel closes itself before it opens the file.
+                vault.isShowingQuickOpen = false
+                vault.openFromQuickOpen(item)
+                continue
+            }
+            if command == "key" {
+                let keys: [String: (code: UInt16, characters: String)] = [
+                    "up": (126, String(UnicodeScalar(NSUpArrowFunctionKey)!)),
+                    "down": (125, String(UnicodeScalar(NSDownArrowFunctionKey)!)),
+                    "right": (124, String(UnicodeScalar(NSRightArrowFunctionKey)!)),
+                    "pageup": (116, String(UnicodeScalar(NSPageUpFunctionKey)!)),
+                    "pagedown": (121, String(UnicodeScalar(NSPageDownFunctionKey)!)),
+                    "home": (115, String(UnicodeScalar(NSHomeFunctionKey)!)),
+                    "end": (119, String(UnicodeScalar(NSEndFunctionKey)!)),
+                    "space": (49, " "),
+                ]
+                guard let key = keys[argument], let window = NSApp.windows.first(where: \.isVisible) else {
+                    print("drive=error no key: \(argument)")
+                    return
+                }
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let event = NSEvent.keyEvent(
+                        with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, characters: key.characters,
+                        charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
+                    ) {
+                        window.sendEvent(event)
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+                continue
+            }
+            if command == "drag" {
+                let numbers = argument.split(separator: ",").compactMap { Double($0) }
+                guard numbers.count == 4, let window = NSApp.windows.first(where: \.isVisible) else {
+                    print("drive=error bad drag: \(argument)")
+                    return
+                }
+                let height = window.contentView?.frame.height ?? 0
+                let start = NSPoint(x: numbers[0], y: height - numbers[1])
+                let end = NSPoint(x: numbers[2], y: height - numbers[3])
+                let steps: [(NSEvent.EventType, NSPoint)] = [(.leftMouseDown, start)]
+                    + (1...10).map { (.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * Double($0) / 10, y: start.y + (end.y - start.y) * Double($0) / 10)) }
+                    + [(.leftMouseUp, end)]
+                for (type, point) in steps {
+                    if let event = NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                    ) {
+                        window.sendEvent(event)
+                    }
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                continue
+            }
+            if command == "scroll" {
+                let window = NSApp.windows.first(where: \.isVisible)
+                func scrollViews(in view: NSView) -> [NSScrollView] {
+                    ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+                }
+                let scrollable = (window?.contentView).map(scrollViews)?.filter { scrollView in
+                    let document = scrollView.documentView?.frame.size ?? .zero
+                    let clip = scrollView.contentView.bounds.size
+                    return document.height > clip.height + 1 || document.width > clip.width + 1
+                } ?? []
+                let offsets = scrollable.map { scrollView in
+                    let origin = scrollView.contentView.bounds.origin
+                    return "\(type(of: scrollView))@\(Int(scrollView.frame.minX)):\(Int(origin.x)),\(Int(origin.y))"
+                }
+                print("drive=scroll \(offsets.joined(separator: " "))")
+                continue
+            }
+            if command == "focus" {
+                let window = NSApp.windows.first(where: \.isVisible)
+                let responder = window?.firstResponder
+                let owner = (responder as? NSTextView)?.isFieldEditor == true ? (responder as? NSTextView)?.delegate as AnyObject? : responder
+                let isEditor = owner != nil && owner === textView && textView?.window === window
+                print("drive=focus \(owner.map { String(describing: type(of: $0)) } ?? "none") editor=\(isEditor)")
                 continue
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
