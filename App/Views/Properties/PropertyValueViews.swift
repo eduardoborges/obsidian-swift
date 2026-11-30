@@ -41,7 +41,7 @@ struct PropertyValue: View {
                     .truncationMode(.tail)
             }
             .foregroundStyle(.secondary)
-            .help("Nested properties can only be edited in the Markdown source (View › Show Markdown Source).")
+            .help("Nested properties can only be edited in the Markdown source: in editing view, choose View › Show Markdown Source.")
             .accessibilityLabel("Nested properties, edit them in the Markdown source")
         case .mismatch(let text):
             HStack(spacing: 6) {

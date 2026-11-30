@@ -12,7 +12,8 @@ struct PropertiesPanel: View {
         VStack(alignment: .leading, spacing: 2) {
             if let problem = model.properties.problem {
                 Label {
-                    Text("\(problem) Edit the YAML in the Markdown source (View › Show Markdown Source).")
+                    // Only reading view shows this. The editor shows such YAML as text in the note instead.
+                    Text("\(problem) Switch to editing view (View › Editing View, ⌘E) to fix the YAML, which shows there as text.")
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                 }
