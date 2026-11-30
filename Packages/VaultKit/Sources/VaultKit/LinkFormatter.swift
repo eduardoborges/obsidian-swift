@@ -3,6 +3,7 @@ import Foundation
 /// Writes a new link to a file the way the vault's Files and links settings ask: a wikilink or a Markdown link
 /// (`useMarkdownLinks`), with the file's name when no other file has it, the path from the linking note or the
 /// vault path (`newLinkFormat`). Every link it writes resolves back to the same file from the note it's written in.
+/// A wikilink can't hold `#`, `|`, `[` or `]` in its target, so a file whose name has one gets a Markdown link.
 public struct LinkFormatter: Sendable {
     public let resolver: LinkResolver
     public let format: AppSettings.LinkFormat
@@ -25,7 +26,7 @@ public struct LinkFormatter: Sendable {
     ///   - alias: The text the link shows. A Markdown link shows the file's name without one, and a Markdown
     ///     embed shows nothing.
     ///   - isEmbed: Starts the link with `!`.
-    ///   - inTable: Escapes the pipe before a wikilink's alias, so a table doesn't split its cell there.
+    ///   - inTable: Escapes the pipes in the link, so a table doesn't split its cell there.
     public func link(
         to file: VaultItem,
         from sourcePath: String,
@@ -38,7 +39,7 @@ public struct LinkFormatter: Sendable {
         let subpath = subpath.flatMap { $0.isEmpty ? nil : $0 }
         let target = target(for: file, from: sourcePath)
 
-        guard usesMarkdownLinks else {
+        if !usesMarkdownLinks, !target.contains(where: Self.wikilinkReserved.contains) {
             let heading = subpath.map { "#" + $0 } ?? ""
             let alias = alias.map { (inTable ? "\\|" : "|") + $0 } ?? ""
             return bang + "[[" + target + heading + alias + "]]"
@@ -47,8 +48,10 @@ public struct LinkFormatter: Sendable {
         let path = file.kind == .note ? target + ".md" : target
         let fragment = subpath.map { "#" + $0.split(separator: "#", omittingEmptySubsequences: false).map(Self.encoded).joined(separator: "#") } ?? ""
         let text = alias ?? (isEmbed ? "" : file.name)
-        return bang + "[" + Self.escapedLinkText(text) + "](" + Self.encoded(path) + fragment + ")"
+        return bang + "[" + Self.escapedLinkText(text, inTable: inTable) + "](" + Self.encoded(path) + fragment + ")"
     }
+
+    private static let wikilinkReserved: Set<Character> = ["#", "|", "[", "]"]
 
     /// The target alone, without `.md` for a note: `Treino`, `../Saúde/Treino` or `Áreas/Saúde/Treino`.
     public func target(for file: VaultItem, from sourcePath: String) -> String {
@@ -94,7 +97,15 @@ public struct LinkFormatter: Sendable {
         charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/!$&'*+,;=@^"
     )
 
-    private static func escapedLinkText(_ text: String) -> String {
-        text.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+    /// A backslash first, so the ones added for brackets stay single. In a table, a pipe would end the cell.
+    private static func escapedLinkText(_ text: String, inTable: Bool) -> String {
+        var escaped = text
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "[", with: "\\[")
+            .replacingOccurrences(of: "]", with: "\\]")
+        if inTable {
+            escaped = escaped.replacingOccurrences(of: "|", with: "\\|")
+        }
+        return escaped
     }
 }

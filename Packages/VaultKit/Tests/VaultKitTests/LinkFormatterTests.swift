@@ -19,6 +19,7 @@ import Testing
         "C# & F#.md",
         "Notas (rascunho)/100% pronto.md",
         "Re: reunião.md",
+        "Rascunho [v2].md",
     ])
 
     private func formatter(_ format: AppSettings.LinkFormat, markdown: Bool = false) -> LinkFormatter {
@@ -73,6 +74,14 @@ import Testing
         #expect(links.link(to: treino, from: "Nota.md", subpath: "") == "[[Treino]]")
     }
 
+    /// `#` would start a heading, `|` an alias, and a bracket would end the link.
+    @Test func writesAMarkdownLinkForANameAWikilinkCantHold() throws {
+        let links = formatter(.shortest)
+        #expect(links.link(to: try file("C# & F#.md"), from: "Nota.md") == "[C# & F#](C%23%20&%20F%23.md)")
+        #expect(links.link(to: try file("Rascunho [v2].md"), from: "Nota.md", isEmbed: true) == "![](Rascunho%20%5Bv2%5D.md)")
+        #expect(links.link(to: try file("Áreas/Saúde/Treino.md"), from: "Nota.md") == "[[Treino]]")
+    }
+
     @Test func writesMarkdownLinksPercentEncodedWithTheExtension() throws {
         let links = formatter(.absolute, markdown: true)
         let source = "Nota.md"
@@ -93,9 +102,25 @@ import Testing
         #expect(relative.link(to: try file("Nota.md"), from: "A/Sub/Fundo.md") == "[Nota](../../Nota.md)")
     }
 
-    @Test func escapesBracketsInMarkdownLinkText() throws {
+    @Test func escapesMarkdownLinkText() throws {
         let links = formatter(.shortest, markdown: true)
-        #expect(links.link(to: try file("Nota.md"), from: "Nota.md", alias: "[rascunho]") == "[\\[rascunho\\]](Nota.md)")
+        let nota = try file("Nota.md")
+        #expect(links.link(to: nota, from: "X.md", alias: "[rascunho]") == "[\\[rascunho\\]](Nota.md)")
+        // An escaped closing bracket would leave the link open.
+        #expect(links.link(to: nota, from: "X.md", alias: "pasta\\") == "[pasta\\\\](Nota.md)")
+        #expect(links.link(to: nota, from: "X.md", alias: "a|b", inTable: true) == "[a\\|b](Nota.md)")
+        #expect(links.link(to: nota, from: "X.md", alias: "a|b") == "[a|b](Nota.md)")
+    }
+
+    /// Each link is a whole cell in a table row, and the index still finds it there.
+    @Test func keepsMarkdownLinksWholeInATable() throws {
+        let links = formatter(.shortest, markdown: true)
+        let nota = try file("Nota.md")
+        for alias in ["a|b", "pasta\\", "[x]"] {
+            let link = links.link(to: nota, from: "X.md", alias: alias, inTable: true)
+            let table = "| Nome | Link |\n| --- | --- |\n| x | \(link) |\n"
+            #expect(NoteMetadata(text: table).links.map(\.target) == ["Nota.md"], "\(link)")
+        }
     }
 
     /// Every link the formatter writes, in each format and syntax, from each folder, resolves back to its file.
@@ -104,16 +129,12 @@ import Testing
         let resolver = LinkResolver(tree: files)
         let links = LinkFormatter(resolver: resolver, format: format, usesMarkdownLinks: markdown)
         let sources = ["Nova.md", "A/Nova.md", "A/Sub/Nova.md", "💼 Trabalho/📁 Projetos/Ata.md", "🏠 Pessoal/Nova.md", "Y/Outra/Nova.md"]
-        let reserved: Set<Character> = ["#", "|", "^", "[", "]"]
-
         for source in sources {
             for file in files {
-                // A wikilink can't hold these, in Obsidian either.
-                if !markdown, file.path.contains(where: reserved.contains) { continue }
                 let text = links.link(to: file, from: source, subpath: "Plano#Semana 1")
                 let resolved: VaultItem?
                 let heading: String?
-                if markdown {
+                if !text.hasPrefix("[[") {
                     let match = try #require(text.wholeMatch(of: /!?\[(?:\\.|[^\]])*\]\((?<destination>[^)]*)\)/))
                     let destination = String(match.output.destination)
                     resolved = resolver.resolve(markdownPath: destination, from: source)
