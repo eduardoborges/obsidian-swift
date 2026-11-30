@@ -83,6 +83,10 @@ final class BaseDocument {
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
         self.base = base
         let query = BaseQuery(base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes)
+        // Reading the notes again, after an edit or when the app comes back to the front, isn't loading the view.
+        if let previous = self.query {
+            query.keepRandomNumbers(of: previous)
+        }
         for write in writesDuringLoads where write.serial > startSerial {
             query.replace(BaseRecord.load(write.item))
         }

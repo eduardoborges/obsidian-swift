@@ -258,8 +258,13 @@ public final class BaseQuery {
     /// keeps its numbers, so a formula's preview matches the table.
     public func with(_ base: BaseFile) -> BaseQuery {
         let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver, types: types)
-        query.randomNumbers = randomNumbers
+        query.keepRandomNumbers(of: self)
         return query
+    }
+
+    /// Gives `random()` the numbers `other` gave each note, for notes read again under the same view.
+    public func keepRandomNumbers(of other: BaseQuery) {
+        randomNumbers = other.randomNumbers
     }
 
     /// Draws new numbers for `random()`, as Obsidian does when a view loads.

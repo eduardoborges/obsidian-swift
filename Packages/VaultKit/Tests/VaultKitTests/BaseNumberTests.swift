@@ -137,6 +137,9 @@ import Testing
         #expect(numbers(query.table(for: base.views[1])) == first)
         query.replace(note("edited: true", name: "Nota 1"))
         #expect(numbers(query.with(base).table(for: base.views[1])) == first)
+        let reloaded = BaseQuery(base: base, basePath: "Random.base", records: notes, resolver: LinkResolver(tree: []))
+        reloaded.keepRandomNumbers(of: query)
+        #expect(numbers(reloaded.table(for: base.views[1])) == first)
         query.drawRandomNumbers()
         #expect(numbers(query.table(for: base.views[1])) != first)
     }
