@@ -81,10 +81,13 @@ struct TemplatePicker: View {
     }
 
     private func step(_ offset: Int) -> KeyPress.Result {
-        let paths = templates.map(\.path)
-        guard !paths.isEmpty else { return .handled }
-        let current = selection.flatMap(paths.firstIndex(of:)) ?? -offset
-        selection = paths[min(max(current + offset, 0), paths.count - 1)]
+        let templates = templates
+        guard !templates.isEmpty else { return .handled }
+        let current = selection.flatMap { path in templates.firstIndex { $0.path == path } } ?? -offset
+        let template = templates[min(max(current + offset, 0), templates.count - 1)]
+        selection = template.path
+        // The caret stays in the search field, so VoiceOver wouldn't read the row on its own.
+        AccessibilityNotification.Announcement(template.name).post()
         return .handled
     }
 
