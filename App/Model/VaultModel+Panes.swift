@@ -68,27 +68,3 @@ struct OutlineSnapshot: Equatable {
     var text = ""
     var headings: [OutlineHeading] = []
 }
-
-extension NoteSession {
-    /// Makes `edits` as one step for Edit › Undo: through the editor when one shows the note, and otherwise, as in
-    /// reading view, on `undoManager`, which takes the step back only while the note holds the text it left.
-    func edit(_ edits: [TextEdit], actionName: String, undoManager: UndoManager?) {
-        guard editor == nil else {
-            replace(edits, actionName: actionName)
-            return
-        }
-        let before = text
-        replace(edits, actionName: actionName)
-        record(TextRevision(before: before, after: text), actionName: actionName, undoManager: undoManager)
-    }
-
-    private func record(_ revision: TextRevision, actionName: String, undoManager: UndoManager?) {
-        guard let undoManager else { return }
-        undoManager.registerUndo(withTarget: self) { note in
-            guard let undo = revision.reversed(from: note.text) else { return }
-            note.text = undo.after
-            note.record(undo, actionName: actionName, undoManager: undoManager)
-        }
-        undoManager.setActionName(actionName)
-    }
-}

@@ -66,6 +66,8 @@ struct ReadingView: View {
             if let propertyWriter {
                 undoManager?.removeAllActions(withTarget: propertyWriter)
             }
+            // Like a section moved or a mention linked from a side pane.
+            note.removeUndoSteps(from: undoManager)
         }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
