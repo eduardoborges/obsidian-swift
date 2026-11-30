@@ -237,12 +237,17 @@ final class VaultModel {
     }
 
     func reveal(_ item: VaultItem) {
+        expandFolders(above: item.path)
+        selection = item.path
+    }
+
+    /// Opens the sidebar folders that hold `path`.
+    func expandFolders(above path: String) {
         var folder = ""
-        for component in item.path.split(separator: "/").dropLast() {
+        for component in path.split(separator: "/").dropLast() {
             folder += folder.isEmpty ? String(component) : "/\(component)"
             expandedFolders.insert(folder)
         }
-        selection = item.path
     }
 
     /// Opens `item` with `range` of its text selected and in view.

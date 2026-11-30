@@ -245,7 +245,7 @@ extension VaultModel {
     // MARK: New folders and renaming in place
 
     /// Creates `Untitled` in the folder at `parent`, by default the selected folder or the selected file's, and
-    /// starts renaming it.
+    /// starts renaming it. The selection stays, so the open note stays open, as in Obsidian.
     func createFolder(in parent: String? = nil) {
         guard let root else { return }
         let parent = parent ?? selectedItem.map { item in
@@ -254,9 +254,7 @@ extension VaultModel {
         do {
             let path = try FileOperations.createFolder(in: parent, inVault: root)
             reloadTree()
-            if let folder = tree.item(atPath: path) {
-                reveal(folder)
-            }
+            expandFolders(above: path)
             renamingPath = path
         } catch {
             errorMessage = "Couldn't create a folder: \(error.localizedDescription)"
