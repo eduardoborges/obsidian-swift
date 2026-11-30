@@ -310,7 +310,7 @@ struct BaseTableView: View {
     /// The width the view saves for the column, or the table's own. A drag adds to this, not to the width it has
     /// already dragged to.
     private func restingWidth(of column: BaseTable.Column) -> CGFloat {
-        document.columnWidth(of: column.key).map(CGFloat.init) ?? (column.key == "file.name" ? 180 : 110)
+        CGFloat(document.restingColumnWidth(of: column.key))
     }
 
     private func alignment(of column: BaseTable.Column) -> Alignment {

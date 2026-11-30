@@ -55,16 +55,20 @@ private struct ColumnResizeAlert: ViewModifier {
             ) {
                 TextField("Width", text: $text)
                 Button("Resize") {
-                    if let key, let width = Int(text.trimmingCharacters(in: .whitespaces)) {
-                        document.setColumnWidth(width, forColumn: key)
-                    }
+                    if let key, let width { document.setColumnWidth(width, forColumn: key) }
                 }
+                .disabled(width == nil)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("The width in points, \(BaseDocument.minimumColumnWidth) or more.")
+                Text("The width in points, a whole number of \(BaseDocument.minimumColumnWidth) or more.")
             }
             .onChange(of: key) { _, key in
-                if let key { text = document.columnWidth(of: key).map(String.init) ?? "" }
+                if let key { text = String(document.restingColumnWidth(of: key)) }
             }
+    }
+
+    /// The width typed, when it's one the column can take.
+    private var width: Int? {
+        Int(text.trimmingCharacters(in: .whitespaces)).flatMap { $0 >= BaseDocument.minimumColumnWidth ? $0 : nil }
     }
 }
