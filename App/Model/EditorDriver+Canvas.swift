@@ -25,7 +25,8 @@ extension EditorDriver {
     /// `duplicate`, `group`, `color:N` (0 for none), `align:left|center|right|top|middle|bottom`, `undo`, `redo`
     /// and `save` do what the menus do, `readonly:on|off` sets Read-Only, `snap:grid|objects|none` sets snapping,
     /// and `label:EDGE,TEXT` gives a connection a label. `nodes` prints every node's id, type and frame, and
-    /// every edge's ends, as the canvas holds them now.
+    /// every edge's ends, as the canvas holds them now. `conflict` moves the first card and, before the move
+    /// saves, changes the file on disk, so the conflict banner shows.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
     /// in a card, `KeyViewProxy` for the board).
@@ -244,6 +245,12 @@ extension EditorDriver {
             viewer.beginEditing(.edgeLabel(parts[0]))
             viewer.labelDraft = parts.dropFirst().joined(separator: ",")
             viewer.endEditing()
+        case "conflict":
+            guard let first = viewer.document.canvas?.nodes.first, let text = viewer.document.snapshot?.canvas.text else { return false }
+            viewer.edit("Move Card") { canvas in canvas.moveNodes([first.id], x: 20, y: 0) }
+            // A line break at the end reads the same but makes other bytes, as an edit elsewhere would.
+            guard (try? Data((text + "\n").utf8).write(to: viewer.item.url)) != nil else { return false }
+            viewer.reload()
         case "nodes":
             guard let canvas = viewer.document.canvas else { return false }
             for node in canvas.nodes {
