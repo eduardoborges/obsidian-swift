@@ -141,19 +141,20 @@ struct EmbedPicture: View {
     }
 }
 
-/// Plays a GIF, since `Image` shows only its first frame.
+/// Plays a GIF, since `Image` shows only its first frame. It stays on that frame when the Accessibility
+/// setting for animated images turns autoplay off.
 struct AnimatedImage: NSViewRepresentable {
     let image: NSImage
 
     func makeNSView(context: Context) -> NSImageView {
         let view = PassiveImageView()
-        view.animates = true
         view.imageScaling = .scaleAxesIndependently
         view.setAccessibilityElement(false)
         return view
     }
 
     func updateNSView(_ view: NSImageView, context: Context) {
+        view.animates = context.environment.accessibilityPlayAnimatedImages
         if view.image !== image {
             view.image = image
         }
