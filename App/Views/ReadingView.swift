@@ -4,13 +4,17 @@ import VaultKit
 struct ReadingView: View {
     let note: NoteSession
     let vault: VaultModel
+    let properties: PropertiesPanelModel
 
     var body: some View {
         let blocks = ReadingModel.blocks(for: note.text)
 
         ScrollViewReader { proxy in
             ScrollView {
-                BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
+                VStack(alignment: .leading, spacing: 20) {
+                    propertiesSection
+                    BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
+                }
                     .font(.system(size: Typography.bodySize))
                     .frame(maxWidth: Typography.readableWidth, alignment: .leading)
                     .padding(.horizontal, Typography.horizontalMargin)
@@ -31,6 +35,15 @@ struct ReadingView: View {
                 scrollToPendingAnchor(with: proxy)
             }
         }
+        .onChange(of: note.text, initial: true) {
+            properties.properties = NoteProperties.read(note.text)
+        }
+        .onAppear {
+            // Edits here change the note's text, which saves itself like the editor's does.
+            properties.write = { [note] edit in note.text = PropertyWriter.applying(edit, to: note.text) }
+            properties.follow = { [vault, note] link in vault.follow(link, from: note.item.path) }
+            properties.leave = nil
+        }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
             guard let destination = NoteLink(url: url) else { return .systemAction }
@@ -41,6 +54,20 @@ struct ReadingView: View {
 
     private var context: BlockContext {
         BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
+    }
+
+    /// The panel above the blocks, or the YAML itself when the vault shows properties as source.
+    @ViewBuilder private var propertiesSection: some View {
+        switch properties.settings.display {
+        case .visible where properties.isVisible:
+            PropertiesPanel(model: properties)
+        case .source:
+            if let frontmatter = Frontmatter.find(in: note.text) {
+                CodeBlockView(language: "yaml", code: String(note.text[frontmatter.yamlRange]).trimmingCharacters(in: .newlines))
+            }
+        default:
+            EmptyView()
+        }
     }
 
     /// Scrolls to the top-level block that holds the heading or block the anchor names, which tells apart two

@@ -9,7 +9,7 @@ struct NoteView: View {
     /// The embed selected in the editor, for Edit › Edit Embed Link.
     @State private var selectedEmbed: SelectedEmbed?
     @State private var propertySettings: PropertySettings
-    /// The properties panel above the editor's text.
+    /// The properties panel, shared by the editor and reading view so a row being added survives switching.
     @State private var properties: PropertiesPanelModel
 
     init(note: NoteSession, vault: VaultModel) {
@@ -50,7 +50,7 @@ struct NoteView: View {
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:
-                ReadingView(note: note, vault: vault)
+                ReadingView(note: note, vault: vault, properties: properties)
             }
         }
         .onAppear {
