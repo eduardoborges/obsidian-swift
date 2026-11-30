@@ -310,7 +310,7 @@ final class EditorWidgetHost {
         self.layout = layout
         layout.onLayout = { [weak self] in self?.setNeedsPositioning() }
         publishEmbeds()
-        // In place of a widget the last note's editor had selected.
+        // Clears a selection the last note's editor left behind.
         selectionDidChange(to: nil)
 
         let center = NotificationCenter.default
@@ -475,7 +475,7 @@ final class EditorWidgetHost {
     /// Gives the widgets whose size changed new anchors, so their lines get laid out again.
     private func updateSizes() {
         guard !resized.isEmpty, let textView, let storage = textView.textStorage else { return }
-        // Until the restyle, the anchors go on where the ranges say, so this waits for it.
+        // Until the restyle the ranges point at old places, and the anchors would land on the wrong characters.
         guard pendingEdit() == nil else { return }
         let ids = resized
         resized = []
@@ -596,8 +596,8 @@ final class EditorWidgetHost {
         textView.window?.makeFirstResponder(textView)
     }
 
-    /// Hands the keyboard to the text where text typed or pasted with the widget selected goes, on a new line
-    /// under a block, and has `insert` put it there.
+    /// Hands the keyboard to the text, with the caret where typing or pasting with the widget selected goes (a new
+    /// line under a block), and has `insert` put the text there.
     func insert(from id: Int, _ insert: (NSTextView) -> Void) {
         guard let textView, let widget = widget(id), let storage = textView.textStorage else { return }
         let edit = widget.span.insertion(in: storage.mutableString)

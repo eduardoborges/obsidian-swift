@@ -173,7 +173,7 @@ final class EditorWidgetView: NSView {
 
     // MARK: Edit menu
 
-    // Without these the text view under the widget would cut, copy, paste or delete its own selection, which can be
+    // Without these, the text view under the widget would cut, copy, paste or delete its own selection, which can be
     // anywhere in the note.
 
     @objc func copy(_ sender: Any?) {
