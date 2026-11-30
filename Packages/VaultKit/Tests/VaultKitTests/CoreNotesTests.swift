@@ -1,0 +1,128 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct CoreNotesTests {
+    private let saoPaulo = TimeZone(identifier: "America/Sao_Paulo")!
+    private let english = Locale(identifier: "en_US_POSIX")
+
+    /// `text` is an ISO 8601 date and time with its offset, such as `2026-11-30T23:30:00-03:00`.
+    private func date(_ text: String) -> Date {
+        try! Date(text, strategy: .iso8601)
+    }
+
+    @Test func namesTheDailyNoteInLocalTime() {
+        let settings = DailyNoteSettings()
+        // 23:30 in São Paulo is 02:30 the next day in UTC, and the note is still the local day's.
+        #expect(CoreNotes.dailyNotePath(for: date("2026-11-30T23:30:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "2026-11-30.md")
+        // Ten past midnight starts the next day's note.
+        #expect(CoreNotes.dailyNotePath(for: date("2026-12-01T00:10:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "2026-12-01.md")
+        #expect(CoreNotes.dailyNotePath(for: date("2026-11-30T23:59:59-03:00"), settings: settings, timeZone: .gmt, locale: english)
+            == "2026-12-01.md")
+    }
+
+    @Test func putsTheDailyNoteInItsFolderAndFormat() {
+        var settings = DailyNoteSettings()
+        settings.folder = "Diário"
+        settings.format = "YYYY/MM/YYYY-MM-DD dddd"
+        #expect(CoreNotes.dailyNotePath(for: date("2026-11-30T09:00:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "Diário/2026/11/2026-11-30 Monday.md")
+        settings.format = "D [de] MMMM"
+        #expect(CoreNotes.dailyNotePath(
+            for: date("2026-11-30T09:00:00-03:00"), settings: settings, timeZone: saoPaulo, locale: Locale(identifier: "pt_BR")
+        ) == "Diário/30 de novembro.md")
+    }
+
+    @Test func namesUniqueNotesToTheMinute() {
+        var settings = UniqueNoteSettings()
+        #expect(CoreNotes.uniqueNotePath(for: date("2024-01-01T09:45:30-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "202401010945.md")
+        settings.folder = "Zettel"
+        settings.format = "YYYYMMDDHHmmss"
+        #expect(CoreNotes.uniqueNotePath(for: date("2026-11-30T23:30:05-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "Zettel/20261130233005.md")
+    }
+
+    @Test func numbersATakenPath() {
+        let taken: Set<String> = ["Untitled.md", "Untitled 1.md", "Pasta/Nota.md"]
+        #expect(CoreNotes.freePath(for: "Untitled.md", isTaken: taken.contains) == "Untitled 2.md")
+        #expect(CoreNotes.freePath(for: "Pasta/Nota.md", isTaken: taken.contains) == "Pasta/Nota 1.md")
+        #expect(CoreNotes.freePath(for: "Livre.md", isTaken: taken.contains) == "Livre.md")
+    }
+}
+
+@Suite struct TemplateVariableTests {
+    private let saoPaulo = TimeZone(identifier: "America/Sao_Paulo")!
+
+    private func variables(at text: String = "2026-11-30T21:45:00-03:00", title: String = "Reunião") -> TemplateVariables {
+        TemplateVariables(
+            title: title, date: try! Date(text, strategy: .iso8601), timeZone: saoPaulo, locale: Locale(identifier: "pt_BR")
+        )
+    }
+
+    @Test func fillsEveryVariable() {
+        let filled = variables().expand("# {{title}}\n{{date}} {{time}}\n{{date:DD/MM/YYYY}} {{time:HH[h]mm}}")
+        #expect(filled == "# Reunião\n2026-11-30 21:45\n30/11/2026 21h45")
+    }
+
+    @Test func readsNamesLooselyAsObsidianDoes() {
+        #expect(variables().expand("{{ Title }} {{DATE}} {{ time : HH }}") == "Reunião 2026-11-30 21")
+        // An empty format takes the default.
+        #expect(variables().expand("{{date:}}") == "2026-11-30")
+    }
+
+    @Test func leavesOtherBracesAlone() {
+        #expect(variables().expand("{{author}} {title} {{title:x}} {{ date") == "{{author}} {title} {{title:x}} {{ date")
+    }
+
+    @Test func usesLocalTimeAroundMidnight() {
+        // 23:50 in São Paulo is already the next day in UTC.
+        #expect(variables(at: "2026-11-30T23:50:00-03:00").expand("{{date}} {{time}}") == "2026-11-30 23:50")
+    }
+
+    @Test func takesTheTemplateSettingsFormats() {
+        var settings = TemplateSettings()
+        settings.dateFormat = "DD.MM.YY"
+        settings.timeFormat = "h:mm A"
+        let filled = TemplateVariables(
+            title: "x", date: try! Date("2026-11-30T21:45:00-03:00", strategy: .iso8601), settings: settings,
+            timeZone: saoPaulo, locale: Locale(identifier: "en_US_POSIX")
+        ).expand("{{date}} {{time}}")
+        #expect(filled == "30.11.26 9:45 PM")
+    }
+
+    @Test func fillsVariablesInTheTemplatesProperties() {
+        // The templates in the vault this app was built for put a variable in their properties.
+        let template = "---\ndata: {{date:YYYY-MM-DD}}\nvalor: \n---\n%% notas %%\n"
+        let filled = variables().expand(template)
+        let (note, body) = Templates.insertion(of: filled, into: "---\ntitulo: X\n---\nTexto\n")
+        #expect(note == "---\ntitulo: X\ndata: 2026-11-30\nvalor: \n---\nTexto\n")
+        #expect(body == "%% notas %%\n")
+    }
+}
+
+@Suite struct TemplateListTests {
+    @Test func listsTheNotesInTheFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "templates-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for path in ["Modelos/Diário.md", "Modelos/Reunião.md", "Modelos/Sub/Projeto.md", "Modelos/imagem.png", "Nota.md"] {
+            let url = root.appending(path: path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        let tree = try VaultScanner.scan(root)
+        #expect(Templates.list(in: tree, folder: "Modelos").map(\.path) == ["Modelos/Diário.md", "Modelos/Reunião.md", "Modelos/Sub/Projeto.md"])
+        #expect(Templates.list(in: tree, folder: "").isEmpty)
+        #expect(Templates.list(in: tree, folder: "Nada").isEmpty)
+        #expect(Templates.list(in: tree, folder: "Nota.md").isEmpty)
+
+        let resolver = LinkResolver(tree: tree)
+        #expect(Templates.file(named: "Modelos/Diário", resolver: resolver)?.path == "Modelos/Diário.md")
+        #expect(Templates.file(named: "Modelos/Diário.md", resolver: resolver)?.path == "Modelos/Diário.md")
+        #expect(Templates.file(named: "Projeto", resolver: resolver)?.path == "Modelos/Sub/Projeto.md")
+        #expect(Templates.file(named: "Modelos/imagem.png", resolver: resolver) == nil)
+        #expect(Templates.file(named: "", resolver: resolver) == nil)
+    }
+}
