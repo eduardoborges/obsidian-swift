@@ -14,6 +14,7 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
   - Tab and Shift-Tab nest list items, and a click on a checkbox toggles the task
   - Frontmatter shows as a properties header. Click it to edit the YAML.
   - Markdown tables inside a note still show as source
+  - Typing stays fast in long notes, because a keystroke restyles only the blocks around it
 - View › Show Markdown Source (⇧⌘E) switches to a plain source editor with highlighting
 - Reading view (⌘E) with callouts, tables, tasks, embeds and clickable wikilinks
 - Bases (`.base` files) open as a table: one row per note that passes the filters, formula columns, and the view's summaries in a row under the columns. Click a property cell to edit it in place. Enter saves, Esc cancels, and a checkbox toggles with one click. The new value goes into the note's frontmatter and only that property's lines change, so Obsidian sees the same edit. Formula and file columns are read-only. Clicking under a column picks its summary, which is saved in the `.base` file. Only the lines that change are rewritten, so the file's comments, quoting, key order, blank lines and CRLF line breaks stay as they were. Views sort rows by their `sort` properties and split them into groups by `groupBy`. Each group shows its row count and its own totals, and its chevron folds it.
