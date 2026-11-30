@@ -199,6 +199,11 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
             #expect(evaluate(#"(duration("1d") - duration("6h")).hours"#) == .number(18))
             #expect(evaluate(#"(duration("1d") / 4).hours"#) == .number(6))
             #expect(evaluate(#"(duration("3d") / 2).hours"#) == .number(36))
+            // What doesn't make a whole month carries into days.
+            #expect(evaluate(#"(duration("1M") / 2).days.round(2)"#) == .number(15.22))
+            #expect(evaluate(#"(duration("1M") * 0.5).days.round(2)"#) == .number(15.22))
+            #expect(evaluate(#"(duration("1y") / 24).days.round(2)"#) == .number(15.22))
+            #expect(evaluate(#"(duration("3M") / 2).days.round(2)"#) == .number(45.22))
             #expect(evaluate(#"(duration("1d") * 2 - duration("12h")).toString()"#) == .string("36 hours"))
             guard case .error = evaluate(#"duration("1d") / 0"#) else {
                 Issue.record("dividing by 0 should be an error")

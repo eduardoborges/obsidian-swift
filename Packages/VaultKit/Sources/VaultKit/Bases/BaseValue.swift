@@ -196,12 +196,14 @@ public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
         seconds += (amount - whole) * 86_400
     }
 
-    /// `nil` when the factor isn't finite or the months grow past what a date can take.
+    /// `nil` when the factor isn't finite or the months grow past what a date can take. A fraction of a month
+    /// becomes days, at Moment's average of 146097 / 4800 days a month, so half of `1M` is about 15 days.
     func multiplied(by factor: Double) -> BaseDuration? {
         let scaledMonths = Double(months) * factor
         guard factor.isFinite, abs(scaledMonths) < 1e6 else { return nil }
-        var scaled = BaseDuration(months: Int(scaledMonths), seconds: seconds * factor)
-        scaled.add(days: Double(days) * factor)
+        let wholeMonths = scaledMonths.rounded(.towardZero)
+        var scaled = BaseDuration(months: Int(wholeMonths), seconds: seconds * factor)
+        scaled.add(days: Double(days) * factor + (scaledMonths - wholeMonths) * 146_097 / 4_800)
         return scaled
     }
 
