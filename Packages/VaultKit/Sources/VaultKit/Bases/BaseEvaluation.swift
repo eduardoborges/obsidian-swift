@@ -175,6 +175,13 @@ final class RowEvaluation {
     private func binary(_ operation: String, _ left: BaseValue, _ right: BaseValue) -> BaseValue {
         if case .error = left { return left }
         if case .error = right { return right }
+        // Like Obsidian, `<` and friends read text to the right of a date as a date, and of a duration as a duration.
+        let right: BaseValue = switch (operation, left, right) {
+        case ("==", _, _), ("!=", _, _): right
+        case (_, .date, .string(let text)): BaseDates.parseDateText(text).map(BaseValue.date) ?? right
+        case (_, .duration, .string(let text)): BaseDuration(text).map(BaseValue.duration) ?? right
+        default: right
+        }
         switch operation {
         case "==": return .bool(left.equals(right))
         case "!=": return .bool(!left.equals(right))

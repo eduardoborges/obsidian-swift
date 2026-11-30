@@ -163,6 +163,24 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
+    /// Obsidian reads text beside a date or a duration in a comparison as one, and text with only a date
+    /// matches any time on that day.
+    @Test(arguments: testZones) func comparesDatesAndDurationsWithText(zone: String) {
+        inZone(zone) {
+            let record = note("data: 2026-11-01", modified: instant("2026-11-20 10:00", in: zone))
+            #expect(evaluate(#"data == "2026-11-01""#, on: record) == .bool(true))
+            #expect(evaluate(#""2026-11-01" == data"#, on: record) == .bool(true))
+            #expect(evaluate(#"now() == "2026-11-30""#) == .bool(true))
+            #expect(evaluate(#"now() == "2026-11-30 23:30""#) == .bool(true))
+            #expect(evaluate(#"now() != "2026-11-29""#) == .bool(true))
+            #expect(evaluate(#"data > "2026-01-01""#, on: record) == .bool(true))
+            #expect(evaluate(#"data < "2026-11-01 12:00""#, on: record) == .bool(true))
+            #expect(evaluate(#"(now() - file.mtime) < "30d""#, on: record) == .bool(true))
+            #expect(evaluate(#"(now() - file.mtime) > "1 week""#, on: record) == .bool(true))
+            #expect(evaluate(#"data == "amanhã""#, on: record) == .bool(false))
+        }
+    }
+
     /// A formula can push a date past what a JavaScript date holds, and that gives an error value.
     @Test func refusesDatesPastWhatJavaScriptHolds() {
         inZone("UTC") {

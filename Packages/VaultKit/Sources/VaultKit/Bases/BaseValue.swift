@@ -140,12 +140,16 @@ public enum BaseValue: Equatable, Sendable {
     func equals(_ other: BaseValue) -> Bool {
         switch (self, other) {
         case (.link(let lhs), .string(let rhs)), (.string(let lhs), .link(let rhs)):
-            LinkResolver.normalized(lhs) == LinkResolver.normalized(rhs)
+            return LinkResolver.normalized(lhs) == LinkResolver.normalized(rhs)
+        case (.date(let date), .string(let text)), (.string(let text), .date(let date)):
+            // Obsidian reads the text as a date, and a date without a time matches any time on that day.
+            guard let other = BaseDates.parseDateText(text) else { return false }
+            return text.utf8.count == 10 ? BaseDates.calendar.isDate(date, inSameDayAs: other) : date == other
         case (.duration(let lhs), .duration(let rhs)):
             // Equal when `<` and `>` find neither larger, so `1d` equals `24h`.
-            lhs == rhs || lhs.lengthFromNow.map { $0 == rhs.lengthFromNow } ?? false
+            return lhs == rhs || lhs.lengthFromNow.map { $0 == rhs.lengthFromNow } ?? false
         default:
-            self == other
+            return self == other
         }
     }
 
