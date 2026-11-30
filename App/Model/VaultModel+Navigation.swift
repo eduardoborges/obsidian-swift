@@ -138,13 +138,15 @@ extension VaultModel {
         if let fieldEditor, fieldEditor.isFieldEditor {
             responder = fieldEditor.delegate as? NSResponder
         }
-        guard var view = responder as? NSView else { return true }
-        while let parent = view.superview {
-            if let split = parent as? NSSplitView, let controller = split.delegate as? NSSplitViewController,
-               let item = controller.splitViewItems.first(where: { $0.viewController.view === view }) {
+        guard let view = responder as? NSView else { return true }
+        var ancestor = view.superview
+        while let current = ancestor {
+            // AppKit can wrap an item's view, so the item is the one whose view holds the responder.
+            if let split = current as? NSSplitView, let controller = split.delegate as? NSSplitViewController,
+               let item = controller.splitViewItems.first(where: { view.isDescendant(of: $0.viewController.view) }) {
                 return item.behavior != .sidebar && item.behavior != .inspector
             }
-            view = parent
+            ancestor = current.superview
         }
         // Outside the split view, as in the toolbar.
         return fieldEditor?.isFieldEditor != true
