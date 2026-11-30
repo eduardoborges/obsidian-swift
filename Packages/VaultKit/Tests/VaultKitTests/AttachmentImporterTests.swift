@@ -1,0 +1,196 @@
+import Foundation
+import ImageIO
+import Testing
+import UniformTypeIdentifiers
+@testable import VaultKit
+
+@Suite struct AttachmentImporterTests {
+    /// A vault and a folder beside it for the files that come from outside, removed when the test ends.
+    final class Sandbox {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "AttachmentImporterTests-\(UUID().uuidString)")
+        var vault: URL { folder.appending(path: "Vault") }
+        var outside: URL { folder.appending(path: "Downloads") }
+
+        init() throws {
+            try FileManager.default.createDirectory(at: vault.appending(path: "Projetos"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        func importer(attachmentFolder: String = "/") -> AttachmentImporter {
+            var settings = AppSettings()
+            settings.attachmentFolderPath = attachmentFolder
+            return AttachmentImporter(vault: vault, settings: settings)
+        }
+
+        /// A file in the Downloads folder holding its own name.
+        func download(_ name: String) throws -> URL {
+            let url = outside.appending(path: name)
+            try Data(name.utf8).write(to: url)
+            return url
+        }
+
+        func contents(_ path: String) -> String? {
+            (try? Data(contentsOf: vault.appending(path: path))).map { String(decoding: $0, as: UTF8.self) }
+        }
+
+        func exists(_ path: String) -> Bool {
+            FileManager.default.fileExists(atPath: vault.appending(path: path).path(percentEncoded: false))
+        }
+    }
+
+    // MARK: Sorting
+
+    @Test func sortsWhatWasPastedOrDropped() throws {
+        let sandbox = try Sandbox()
+        let importer = sandbox.importer()
+        let folders: Set<String> = ["Projetos", "Fotos", "Vault"]
+        let items = importer.sort([
+            sandbox.vault.appending(path: "Projetos/Roteiro.md"),
+            sandbox.vault.appending(path: "Projetos"),
+            sandbox.vault,
+            sandbox.outside.appending(path: "grafico.PNG"),
+            sandbox.outside.appending(path: "notas.zip"),
+            sandbox.outside.appending(path: "Fotos"),
+            URL(string: "https://obsidian.md")!,
+        ]) { folders.contains($0.lastPathComponent) }
+        #expect(items == [
+            .vaultFile("Projetos/Roteiro.md"),
+            .folder("Projetos"),
+            .folder("Vault"),
+            .outsideFile(sandbox.outside.appending(path: "grafico.PNG")),
+            .unsupported("notas.zip"),
+            .folder("Fotos"),
+        ])
+    }
+
+    @Test(arguments: [
+        ("/", "Projetos/Nota.md", ""),
+        ("", "Projetos/Nota.md", ""),
+        ("./", "Projetos/Nota.md", "Projetos"),
+        ("./", "Nota.md", ""),
+        ("./Anexos", "Projetos/Nota.md", "Projetos/Anexos"),
+        ("Anexos/Imagens", "Projetos/Nota.md", "Anexos/Imagens"),
+    ])
+    func followsTheAttachmentFolderSetting(setting: String, notePath: String, folder: String) throws {
+        #expect(try Sandbox().importer(attachmentFolder: setting).folder(forNoteAt: notePath) == folder)
+    }
+
+    // MARK: Copying
+
+    @Test func copiesAFileIntoTheVaultFolderByDefault() throws {
+        let sandbox = try Sandbox()
+        let path = try sandbox.importer().copy(try sandbox.download("grafico.png"), forNoteAt: "Projetos/Nota.md")
+        #expect(path == "grafico.png")
+        #expect(sandbox.contents("grafico.png") == "grafico.png")
+        // A copy, so the file outside stays.
+        #expect(FileManager.default.fileExists(atPath: sandbox.outside.appending(path: "grafico.png").path(percentEncoded: false)))
+    }
+
+    @Test func createsTheSubfolderUnderTheNoteOnFirstUse() throws {
+        let sandbox = try Sandbox()
+        let importer = sandbox.importer(attachmentFolder: "./Anexos")
+        #expect(!sandbox.exists("Projetos/Anexos"))
+        let path = try importer.copy(try sandbox.download("laudo.pdf"), forNoteAt: "Projetos/Nota.md")
+        #expect(path == "Projetos/Anexos/laudo.pdf")
+        #expect(sandbox.contents("Projetos/Anexos/laudo.pdf") == "laudo.pdf")
+    }
+
+    @Test func numbersANameThatsTakenInTheFolder() throws {
+        let sandbox = try Sandbox()
+        try Data("old".utf8).write(to: sandbox.vault.appending(path: "foto.png"))
+        let importer = sandbox.importer()
+        let source = try sandbox.download("foto.png")
+        // Several files in one paste, two of them with the same name.
+        let paths = try [source, source].map { try importer.copy($0, forNoteAt: "Nota.md") }
+        #expect(paths == ["foto 1.png", "foto 2.png"])
+        #expect(sandbox.contents("foto.png") == "old")
+        #expect(sandbox.contents("foto 2.png") == "foto.png")
+    }
+
+    @Test func refusesAFolderOutsideTheVault() throws {
+        let sandbox = try Sandbox()
+        let importer = sandbox.importer(attachmentFolder: "../Fora")
+        #expect(throws: AttachmentImportError.folderOutsideVault("../Fora")) {
+            try importer.copy(try sandbox.download("foto.png"), forNoteAt: "Nota.md")
+        }
+        #expect(!FileManager.default.fileExists(atPath: sandbox.folder.appending(path: "Fora").path(percentEncoded: false)))
+    }
+
+    // MARK: Pasted pictures
+
+    @Test func namesAPastedPictureForTheLocalTime() throws {
+        let saoPaulo = try #require(TimeZone(identifier: "America/Sao_Paulo"))
+        // 2026-11-30 17:23:05 UTC is 14:23:05 in São Paulo.
+        let date = Date(timeIntervalSince1970: 1_796_059_385)
+        #expect(AttachmentImporter.pastedImageName(at: date, timeZone: saoPaulo) == "Pasted image 20261130142305.png")
+        #expect(AttachmentImporter.pastedImageName(at: date, timeZone: .gmt) == "Pasted image 20261130172305.png")
+    }
+
+    @Test func numbersTwoPicturesPastedInTheSameSecond() throws {
+        let sandbox = try Sandbox()
+        let importer = sandbox.importer(attachmentFolder: "Anexos")
+        let png = try #require(Self.picture(as: .png))
+        let date = Date()
+        let name = AttachmentImporter.pastedImageName(at: date)
+        let first = try importer.writePastedImage(png, at: date, forNoteAt: "Nota.md")
+        let second = try importer.writePastedImage(png, at: date, forNoteAt: "Nota.md")
+        #expect(first == "Anexos/\(name)")
+        #expect(second == "Anexos/\(name.dropLast(4)) 1.png")
+        #expect(try Data(contentsOf: sandbox.vault.appending(path: second)) == png)
+    }
+
+    @Test func keepsPNGDataAndConvertsOtherPictures() throws {
+        let png = try #require(Self.picture(as: .png))
+        #expect(AttachmentImporter.pngData(fromImageData: png) == png)
+
+        let tiff = try #require(Self.picture(as: .tiff))
+        let converted = try #require(AttachmentImporter.pngData(fromImageData: tiff))
+        let source = try #require(CGImageSourceCreateWithData(converted as CFData, nil))
+        #expect(CGImageSourceGetType(source) as String? == UTType.png.identifier)
+        #expect(CGImageSourceCreateImageAtIndex(source, 0, nil)?.width == 3)
+    }
+
+    @Test func refusesDataThatIsntAPicture() throws {
+        let sandbox = try Sandbox()
+        #expect(AttachmentImporter.pngData(fromImageData: Data("not a picture".utf8)) == nil)
+        #expect(throws: AttachmentImportError.unreadableImage) {
+            try sandbox.importer().writePastedImage(Data("not a picture".utf8), at: Date(), forNoteAt: "Nota.md")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.vault.path(percentEncoded: false)) == ["Projetos"])
+    }
+
+    /// A 3 by 2 red picture.
+    private static func picture(as type: UTType) -> Data? {
+        let context = CGContext(
+            data: nil, width: 3, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        context?.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context?.fill(CGRect(x: 0, y: 0, width: 3, height: 2))
+        guard let image = context?.makeImage() else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? output as Data : nil
+    }
+
+    // MARK: Links
+
+    @Test func embedsAttachmentsAndLinksNotesOnePerLine() throws {
+        let tree = vaultFiles(["Projetos/Nota.md", "Anexos/foto.png", "Outra/foto.png", "Anexos/grafico.png", "Roteiro.md", "Leituras.base"])
+        func file(_ path: String) throws -> VaultItem { try #require(tree.first { $0.path == path }) }
+        let files = [try file("Anexos/grafico.png"), try file("Anexos/foto.png"), try file("Roteiro.md"), try file("Leituras.base")]
+
+        let wikilinks = LinkFormatter(resolver: LinkResolver(tree: tree))
+        #expect(AttachmentImporter.markdown(for: files, from: "Projetos/Nota.md", formatter: wikilinks)
+            == "![[grafico.png]]\n![[Anexos/foto.png]]\n[[Roteiro]]\n[[Leituras.base]]")
+
+        let markdown = LinkFormatter(resolver: LinkResolver(tree: tree), format: .relative, usesMarkdownLinks: true)
+        #expect(AttachmentImporter.markdown(for: [try file("Anexos/grafico.png")], from: "Projetos/Nota.md", formatter: markdown)
+            == "![](../Anexos/grafico.png)")
+    }
+}
