@@ -14,15 +14,22 @@ public struct Mention: Equatable, Sendable {
     public let after: String
 }
 
+/// Why a plain mention can't become a link.
+public enum LinkingError: Error, Equatable {
+    /// The text at the mention isn't what was found there.
+    case textChanged
+    /// A wikilink can't hold the target or the text, as with `[`, `]`, `|`, `#` or `^`.
+    case unlinkableName
+}
+
 extension Mention {
     /// The source note's `text` with this plain mention turned into a link to `note`: `[[Treino]]`, or
     /// `[[Treino|treino]]` when the mention is written another way, as with a different case or an alias.
-    /// `nil` when the text at the mention changed since it was found, or when a wikilink can't hold the name.
-    public func linking(to note: VaultItem, in text: String, resolver: LinkResolver) -> String? {
-        guard let range = Range(range, in: text), text[range] == self.text else { return nil }
+    public func linking(to note: VaultItem, in text: String, resolver: LinkResolver) throws(LinkingError) -> String {
+        guard let range = Range(range, in: text), text[range] == self.text else { throw .textChanged }
         let target = resolver.linkTarget(for: note)
         let reserved: Set<Character> = ["[", "]", "|", "#", "^"]
-        guard !target.contains(where: reserved.contains), !self.text.contains(where: reserved.contains) else { return nil }
+        guard !target.contains(where: reserved.contains), !self.text.contains(where: reserved.contains) else { throw .unlinkableName }
 
         // A table cell ends at a bare pipe, so a link inside a table escapes it.
         let pipe = Self.isInTable(range, in: text) ? "\\|" : "|"

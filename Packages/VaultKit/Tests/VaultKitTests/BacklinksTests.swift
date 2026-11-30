@@ -216,7 +216,7 @@ import Testing
         let mention = try #require(backlinks.unlinked.first?.mentions.first)
         let text = try NoteStore.load(sampleVault.appending(path: "Diário/2026-11-29.md")).text
 
-        let linked = try #require(mention.linking(to: treino, in: text, resolver: resolver))
+        let linked = try mention.linking(to: treino, in: text, resolver: resolver)
         #expect(linked == text.replacingOccurrences(of: "Treino de pernas", with: "[[Treino]] de pernas"))
     }
 
@@ -231,7 +231,7 @@ import Testing
         let before = await index.backlinks(to: treino, resolver: resolver)
         let group = try #require(before.unlinked.first)
         let snapshot = try NoteStore.load(group.source.url)
-        let text = try #require(group.mentions[0].linking(to: treino, in: snapshot.text, resolver: resolver))
+        let text = try group.mentions[0].linking(to: treino, in: snapshot.text, resolver: resolver)
         _ = try NoteStore.save(text, to: group.source.url, replacing: snapshot)
 
         #expect(await index.update(files: tree.allFiles) == [group.source.path])
@@ -244,21 +244,28 @@ import Testing
     @Test func keepsTheTextAsWrittenWhenItDiffers() throws {
         let text = "Hoje tem treino, e a ACADEMIA abre cedo."
         let lowercase = try mention(of: ["Treino"], in: text)
-        #expect(lowercase.linking(to: treino, in: text, resolver: resolver) == "Hoje tem [[Treino|treino]], e a ACADEMIA abre cedo.")
+        #expect(try lowercase.linking(to: treino, in: text, resolver: resolver) == "Hoje tem [[Treino|treino]], e a ACADEMIA abre cedo.")
         let alias = try mention(of: ["Academia"], in: text)
-        #expect(alias.linking(to: treino, in: text, resolver: resolver) == "Hoje tem treino, e a [[Treino|ACADEMIA]] abre cedo.")
+        #expect(try alias.linking(to: treino, in: text, resolver: resolver) == "Hoje tem treino, e a [[Treino|ACADEMIA]] abre cedo.")
     }
 
     @Test func escapesThePipeInATable() throws {
         let text = "| Dia | Foco |\n| --- | --- |\n| Seg | treino |\n"
         let mention = try mention(of: ["Treino"], in: text)
-        #expect(mention.linking(to: treino, in: text, resolver: resolver) == "| Dia | Foco |\n| --- | --- |\n| Seg | [[Treino\\|treino]] |\n")
+        #expect(try mention.linking(to: treino, in: text, resolver: resolver) == "| Dia | Foco |\n| --- | --- |\n| Seg | [[Treino\\|treino]] |\n")
     }
 
     @Test func refusesWhenTheTextChanged() throws {
         let mention = try mention(of: ["Treino"], in: "Treino hoje")
-        #expect(mention.linking(to: treino, in: "Mais um treino hoje", resolver: resolver) == nil)
-        #expect(mention.linking(to: treino, in: "Tre", resolver: resolver) == nil)
+        #expect(throws: LinkingError.textChanged) { try mention.linking(to: treino, in: "Mais um treino hoje", resolver: resolver) }
+        #expect(throws: LinkingError.textChanged) { try mention.linking(to: treino, in: "Tre", resolver: resolver) }
+    }
+
+    @Test func refusesANameALinkCantHold() throws {
+        let note = VaultItem(url: URL(filePath: "/vault/C# & F#.md"), path: "C# & F#.md", kind: .note, children: nil)
+        let text = "Prefiro C# & F# a Java."
+        let mention = try mention(of: ["C# & F#"], in: text)
+        #expect(throws: LinkingError.unlinkableName) { try mention.linking(to: note, in: text, resolver: resolver) }
     }
 
     @Test func writesThePathWhenAnotherNoteHasTheSameName() throws {
@@ -271,7 +278,7 @@ import Testing
 
         #expect(resolver.resolve(WikiLink(target: "Treino"))?.path == "Arquivo/Treino.md")
         let text = "Treino de hoje"
-        let linked = try #require(try mention(of: ["Treino"], in: text).linking(to: treino, in: text, resolver: resolver))
+        let linked = try mention(of: ["Treino"], in: text).linking(to: treino, in: text, resolver: resolver)
         #expect(linked == "[[Áreas/Saúde/Treino|Treino]] de hoje")
         guard case .wikiLink(let link)? = InlineScanner.matches(in: linked).first?.kind else {
             Issue.record("No link in \(linked)")

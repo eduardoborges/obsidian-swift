@@ -7,13 +7,14 @@ extension VaultModel {
     func link(_ mention: Mention, in source: VaultItem, to note: VaultItem) {
         do {
             let snapshot = try NoteStore.load(source.url)
-            guard let text = mention.linking(to: note, in: snapshot.text, resolver: resolver) else {
-                errorMessage = "“\(source.name)” changed since the mention was found, so the link wasn't added. The list now shows the note as it is."
-                didWriteFile()
-                return
-            }
+            let text = try mention.linking(to: note, in: snapshot.text, resolver: resolver)
             _ = try NoteStore.save(text, to: source.url, replacing: snapshot)
             didWriteFile()
+        } catch LinkingError.textChanged {
+            errorMessage = "“\(source.name)” changed since the mention was found, so the link wasn't added. The list now shows the note as it is."
+            didWriteFile()
+        } catch LinkingError.unlinkableName {
+            errorMessage = "“\(mention.text)” can't become a link to “\(note.name)”, because a wikilink can't hold [, ], |, # or ^."
         } catch NoteStoreError.changedOnDisk {
             errorMessage = "“\(source.name)” changed on disk while saving, so the link wasn't added."
             didWriteFile()
