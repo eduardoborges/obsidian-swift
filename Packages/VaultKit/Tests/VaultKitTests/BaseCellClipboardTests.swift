@@ -220,6 +220,11 @@ import Testing
         ])
     }
 
+    /// A value the app can't write back exactly, like a nested object, pastes as its text, and so does a formula.
+    @Test func copiesOnlyValuesItCanWriteBack() {
+        #expect(table.copying(selection(rows: 2...2, columns: 1...4)).values == [[.null, nil, .null, nil]])
+    }
+
     @Test func readsTextThatIsNotTheLastCopy() {
         let copy = table.copying(selection(rows: 0...0, columns: 3...3))
         #expect(BaseCellClipboard(text: copy.tabSeparated, copy: copy).values != nil)
