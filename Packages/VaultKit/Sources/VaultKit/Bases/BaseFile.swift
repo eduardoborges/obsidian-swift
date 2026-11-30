@@ -1,5 +1,4 @@
 import Foundation
-import Yams
 
 /// A `.base` file: filters that pick notes, formulas that add columns, and views that show them.
 /// Follows the syntax in Obsidian's help (Bases › Bases syntax).
@@ -36,7 +35,7 @@ public struct BaseFile: Equatable, Sendable {
     public static func parse(_ yaml: String) throws(BaseError) -> BaseFile {
         let root: [String: Any]
         do {
-            guard let loaded = try Yams.load(yaml: yaml) else {
+            guard let loaded = try YAMLLoader.load(yaml) else {
                 return BaseFile(filters: nil, formulas: [:], displayNames: [:], summaries: [:], views: [], problems: [])
             }
             guard let dictionary = loaded as? [String: Any] else { throw BaseError.invalidFile("A base file has to be a YAML mapping.") }

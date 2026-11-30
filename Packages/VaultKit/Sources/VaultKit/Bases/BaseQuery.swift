@@ -1,5 +1,4 @@
 import Foundation
-import Yams
 
 /// What a base knows about one file: its properties, tags, links and file info.
 public struct BaseRecord: Sendable {
@@ -26,7 +25,7 @@ public struct BaseRecord: Sendable {
 
         if item.kind == .note, let text = try? NoteStore.load(item.url).text {
             if let frontmatter = Frontmatter.find(in: text),
-               let yaml = try? Yams.load(yaml: String(text[frontmatter.yamlRange])) as? [String: Any] {
+               let yaml = try? YAMLLoader.load(String(text[frontmatter.yamlRange])) as? [String: Any] {
                 properties = yaml.mapValues { BaseValue(yaml: $0) }
                 inexactKeys = Set(yaml.filter { !BaseValue.writesBackExactly($0.value) }.keys)
             }
