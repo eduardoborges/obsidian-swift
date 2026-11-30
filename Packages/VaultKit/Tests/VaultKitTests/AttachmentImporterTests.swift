@@ -62,7 +62,8 @@ import UniformTypeIdentifiers
             .folder("Projetos"),
             .folder("Vault"),
             .outsideFile(sandbox.outside.appending(path: "grafico.PNG")),
-            .unsupported("notas.zip"),
+            // Obsidian imports a file in any format, including ones it can't open.
+            .outsideFile(sandbox.outside.appending(path: "notas.zip")),
             .folder("Fotos"),
         ])
     }

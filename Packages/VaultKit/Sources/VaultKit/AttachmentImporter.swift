@@ -27,12 +27,10 @@ public struct AttachmentImporter: Sendable {
     public enum Item: Equatable, Sendable {
         /// A file in the vault, by its vault path, which is linked where it is.
         case vaultFile(String)
-        /// A file from outside the vault in a format Obsidian accepts, which is copied in.
+        /// A file from outside the vault, which is copied in whatever its format, as Obsidian imports any file.
         case outsideFile(URL)
         /// A folder, by its name. It isn't added, since it could hold any number of files.
         case folder(String)
-        /// A file in a format Obsidian doesn't accept, by its name. It isn't added either.
-        case unsupported(String)
     }
 
     public let root: URL
@@ -58,7 +56,7 @@ public struct AttachmentImporter: Sendable {
             case .vaultFolder(let path):
                 return .folder(path.isEmpty ? root.lastPathComponent : (path as NSString).lastPathComponent)
             case .outsideFile(let url):
-                return FileFormat.isAccepted(url.lastPathComponent) ? .outsideFile(url) : .unsupported(url.lastPathComponent)
+                return .outsideFile(url)
             case .outsideFolder(let url):
                 return .folder(url.lastPathComponent)
             case .webPage:

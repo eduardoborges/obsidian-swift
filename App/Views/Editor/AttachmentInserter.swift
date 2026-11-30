@@ -26,8 +26,6 @@ final class AttachmentInserter {
         var paths: [String] = []
         /// The ones among `paths` that were copied or written into the vault, which are embedded whatever they are.
         var copied: Set<String> = []
-        /// Files in a format Obsidian doesn't accept, by name.
-        var unsupported: [String] = []
         var folders: [String] = []
         /// What went wrong with each file that couldn't be copied or written.
         var failures: [String] = []
@@ -199,8 +197,6 @@ final class AttachmentInserter {
                     }
                 case .folder(let name):
                     outcome.folders.append(name)
-                case .unsupported(let name):
-                    outcome.unsupported.append(name)
                 }
             }
         }
@@ -221,7 +217,7 @@ final class AttachmentInserter {
         let text = AttachmentImporter.markdown(for: found.map(\.file), copied: copied, from: notePath, formatter: formatter)
         let inserted = target.map { insert(text, at: $0, actionName: actionName) } ?? false
         #if DEBUG
-        lastReport = "inserted=\((inserted ? text : "nothing").debugDescription) files=\(outcome.paths) unsupported=\(outcome.unsupported) folders=\(outcome.folders) failures=\(outcome.failures)"
+        lastReport = "inserted=\((inserted ? text : "nothing").debugDescription) files=\(outcome.paths) folders=\(outcome.folders) failures=\(outcome.failures)"
         #endif
         report(outcome, unlinked: inserted ? [] : copied.map { ($0 as NSString).lastPathComponent }.sorted(), vault: vault)
     }
@@ -250,15 +246,11 @@ final class AttachmentInserter {
         return true
     }
 
-    /// An alert for what wasn't added: files Obsidian doesn't take, folders, copies that failed, and files copied in
-    /// whose links couldn't go in the note (`unlinked`), as when it was reloaded from disk in the meantime.
+    /// An alert for what wasn't added: folders, copies that failed, and files copied in whose links couldn't go in
+    /// the note (`unlinked`), as when it was reloaded from disk in the meantime.
     private func report(_ outcome: Outcome, unlinked: [String], vault: VaultModel) {
         let quoted = { (names: [String]) in names.map { "“\($0)”" }.formatted(.list(type: .and)) }
         var reasons: [String] = []
-        if !outcome.unsupported.isEmpty {
-            let verb = outcome.unsupported.count == 1 ? "isn’t" : "aren’t"
-            reasons.append("\(quoted(outcome.unsupported)) \(verb) in a format Obsidian accepts. It accepts notes, bases, canvases, images, audio, video and PDFs.")
-        }
         if !outcome.folders.isEmpty {
             let verb = outcome.folders.count == 1 ? "is a folder" : "are folders"
             reasons.append("\(quoted(outcome.folders)) \(verb). Add the files inside instead.")
@@ -269,7 +261,7 @@ final class AttachmentInserter {
             reasons.append("\(quoted(unlinked)) \(files) couldn’t go in the note, which changed in the meantime.")
         }
         guard !reasons.isEmpty else { return }
-        let count = outcome.unsupported.count + outcome.folders.count + outcome.failures.count + unlinked.count
+        let count = outcome.folders.count + outcome.failures.count + unlinked.count
         let title = count == 1 ? "An item wasn’t added to the note" : "\(count) items weren’t added to the note"
         guard let window = textView?.window else {
             vault.errorMessage = reasons.joined(separator: "\n\n")
