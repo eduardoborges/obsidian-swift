@@ -104,7 +104,7 @@ struct ExplorerOptionsMenuItems: View {
         Button("Collapse All Folders") { vault.collapseAllFolders() }
             .disabled(vault.expandedFolders.isEmpty)
         Divider()
-        Button("Reveal Open File") { vault.revealActiveFile() }
+        Button("Reveal in Sidebar") { vault.revealActiveFile() }
             .disabled(vault.selectedItem == nil)
         Toggle("Auto-Reveal Open File", isOn: $vault.autoRevealsActiveFile)
     }
