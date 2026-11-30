@@ -30,6 +30,10 @@ struct VisualEditor: NSViewRepresentable {
     var selection: NSRange?
     /// Runs once `selection` is handled, so it can be cleared.
     var onSelect: () -> Void = {}
+    /// Take the keyboard, as for a note opened from the quick switcher.
+    var takesFocus = false
+    /// Runs once the editor has the keyboard, so `takesFocus` can be cleared.
+    var onFocus: () -> Void = {}
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -96,6 +100,12 @@ struct VisualEditor: NSViewRepresentable {
                     textView.reveal(selection)
                     onSelect()
                 }
+            }
+        }
+        if takesFocus, let textView = scrollView.documentView as? NSTextView {
+            Task { [onFocus] in
+                textView.takeFocus()
+                onFocus()
             }
         }
     }

@@ -172,7 +172,7 @@ struct QuickOpenPanel: View {
         }
         close()
         switch row {
-        case .file(let file): vault.reveal(file.item)
+        case .file(let file): vault.openFromQuickOpen(file.item)
         case .create(let name): vault.createNote(named: name)
         }
     }

@@ -9,6 +9,12 @@ extension VaultModel {
         return NewNoteLocation(vault: root).folder(currentFile: openFile, in: tree)
     }
 
+    /// Opens a file picked in the quick switcher. A note's editor takes the keyboard, so typing goes on there.
+    func openFromQuickOpen(_ item: VaultItem) {
+        pendingEditorFocus = item.kind == .note && mode == .editing ? item.path : nil
+        reveal(item)
+    }
+
     /// Creates an empty note named `name` in `newNoteFolder`, or in the folders the name gives, and opens it.
     func createNote(named name: NewNoteName) {
         guard let root else { return }
@@ -30,6 +36,7 @@ extension VaultModel {
         let item = tree.item(atPath: path)
             ?? tree.allFiles.first { $0.path.caseInsensitiveCompare(path) == .orderedSame }
         if let item {
+            pendingEditorFocus = item.path
             reveal(item)
         }
     }

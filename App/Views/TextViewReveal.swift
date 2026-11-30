@@ -21,4 +21,17 @@ extension NSTextView {
         scrollRangeToVisible(range)
         showFindIndicator(for: range)
     }
+
+    /// Takes the keyboard, leaving the caret where it is. Like `reveal`, this waits a moment for a window.
+    func takeFocus(attemptsLeft: Int = 10) {
+        guard let window else {
+            guard attemptsLeft > 0 else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                takeFocus(attemptsLeft: attemptsLeft - 1)
+            }
+            return
+        }
+        window.makeFirstResponder(self)
+    }
 }

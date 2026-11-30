@@ -49,6 +49,8 @@ final class VaultModel {
     var pendingAnchor: NoteAnchor?
     /// Cleared once the editor or reading view shows it.
     var pendingSelection: NoteSelection?
+    /// The path of a note whose editor takes the keyboard once it shows, as after the quick switcher opens it.
+    var pendingEditorFocus: String?
 
     @ObservationIgnored private var watcher: VaultWatcher?
     @ObservationIgnored private var indexing: Task<Void, Never>?
