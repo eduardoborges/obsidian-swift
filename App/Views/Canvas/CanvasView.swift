@@ -7,6 +7,7 @@ struct CanvasView: View {
     let item: VaultItem
     let vault: VaultModel
     @State private var viewer: CanvasViewer?
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         Group {
@@ -15,6 +16,7 @@ struct CanvasView: View {
                     ContentUnavailableView("Can't Open This Canvas", systemImage: "rectangle.3.group", description: Text(loadError))
                 } else if let scene = viewer.scene {
                     CanvasBoard(viewer: viewer, scene: scene, vault: vault)
+                        .safeAreaInset(edge: .top, spacing: 0) { banner(viewer) }
                 }
             }
         }
@@ -22,26 +24,60 @@ struct CanvasView: View {
         .background(CanvasMetrics.background)
         .onAppear {
             if viewer == nil {
+                // The window's stack may still hold typing from the note shown before. Its text view is gone, so
+                // undoing that would change nothing on screen.
+                undoManager?.removeAllActions()
                 viewer = CanvasViewer(item: item, vault: vault)
             }
+            viewer?.undoManager = undoManager
             #if DEBUG
             EditorDriver.canvas = viewer
             #endif
+        }
+        .onChange(of: undoManager) { _, undoManager in
+            viewer?.undoManager = undoManager
+        }
+        .onDisappear {
+            guard let viewer, let copy = viewer.close() else { return }
+            vault.reloadTree()
+            vault.errorMessage = "Your changes to “\(item.name)” couldn't be saved to the file, so they were kept in “\(copy.deletingPathExtension().lastPathComponent)”."
         }
         // The index sees the file change on disk, from Obsidian or sync, and when the app comes back to the front.
         .onChange(of: vault.indexGeneration) {
             viewer?.reload()
         }
+        // Edits go to the file before another app can look at it, and before the app quits.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            viewer?.document.saveIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            viewer?.endEditing()
+            viewer?.document.saveIfNeeded()
+        }
         .focusedSceneValue(\.canvasViewer, viewer)
+    }
+
+    @ViewBuilder
+    private func banner(_ viewer: CanvasViewer) -> some View {
+        if viewer.document.hasConflict {
+            CanvasConflictBanner(viewer: viewer)
+        } else if let saveError = viewer.document.saveError {
+            Label("Couldn't save: \(saveError)", systemImage: "exclamationmark.triangle.fill")
+                .padding(12)
+                .glassEffect(in: .rect(cornerRadius: 14))
+                .padding(.horizontal)
+                .padding(.top, 8)
+        }
     }
 }
 
-/// The pannable, zoomable board.
+/// The pannable, zoomable board, and what edits it in place.
 struct CanvasBoard: View {
-    let viewer: CanvasViewer
+    @Bindable var viewer: CanvasViewer
     let scene: CanvasScene
     let vault: VaultModel
     @FocusState private var isFocused: Bool
+    @State private var isDropTargeted = false
 
     nonisolated static let coordinateSpace = "canvas-board"
     /// How far an arrow key moves the board, in points. Shift moves four times as far.
@@ -54,6 +90,8 @@ struct CanvasBoard: View {
         let viewport = viewer.viewport
         let size = viewer.size
 
+        let isEditable = viewer.isEditable
+
         ZStack(alignment: .topLeading) {
             CanvasGrid(viewport: viewport)
                 .contextMenu { boardMenu }
@@ -63,22 +101,27 @@ struct CanvasBoard: View {
             CanvasEdgeLayer(
                 edges: visible.edges,
                 outlines: visible.showsContent ? [] : visible.cards,
-                selection: visible.showsContent ? nil : viewer.selection,
+                selection: visible.showsContent ? [] : viewer.selectedNodes,
+                selectedEdges: viewer.selectedEdges,
                 viewport: viewport
             )
             if visible.showsContent {
                 CanvasNodeLayer(nodes: visible.cards, viewport: viewport, size: size) { card in
+                    let isSelected = viewer.selectedNodes.contains(card.id)
                     CanvasCard(
                         node: card,
-                        isSelected: viewer.selection == card.id,
+                        isSelected: isSelected,
                         isLive: viewer.liveLinks.contains(card.id),
-                        selectionWidth: viewer.selection == card.id ? CanvasMetrics.selectionWidth(zoom: viewport.zoom) : 0,
+                        selectionWidth: isSelected ? CanvasMetrics.selectionWidth(zoom: viewport.zoom) : 0,
+                        isEditable: isEditable,
                         viewer: viewer,
                         vault: vault
                     )
                     .equatable()
                 }
             }
+            CanvasEditingOverlay(viewer: viewer)
+            editor
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
@@ -95,6 +138,29 @@ struct CanvasBoard: View {
                 .padding(16)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.coordinateSpace)) } action: { viewer.controlsFrame = $0 }
         }
+        .overlay(alignment: .bottom) {
+            if viewer.isEditable {
+                CanvasToolbar(viewer: viewer)
+                    .padding(16)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.coordinateSpace)) } action: { viewer.toolbarFrame = $0 }
+                    .onDisappear { viewer.toolbarFrame = .zero }
+            }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                    .padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Files from Finder or the sidebar, and web addresses from a browser, become cards where they land.
+        .dropDestination(for: URL.self) { urls, location in
+            viewer.drop(urls, atViewPoint: location)
+        } isTargeted: { isDropTargeted = $0 && viewer.isEditable }
+        .sheet(item: $viewer.sheet) { sheet in
+            CanvasSheetView(sheet: sheet, viewer: viewer, vault: vault)
+        }
         // Outside the overlays, so the controls' frame is measured in the same space as the board's events.
         .coordinateSpace(.named(Self.coordinateSpace))
         .focusable()
@@ -104,6 +170,9 @@ struct CanvasBoard: View {
         .onCopyCommand(perform: viewer.selectedNode.flatMap(viewer.copiedText).map { text in
             { [NSItemProvider(object: text as NSString)] }
         })
+        // Delete, Backspace and Edit › Delete remove the selection, and Edit › Select All (⌘A) takes every card.
+        .onDeleteCommand(perform: viewer.isEditable && viewer.hasSelection ? { viewer.removeSelection() } : nil)
+        .onCommand(#selector(NSResponder.selectAll(_:))) { viewer.selectAll() }
         .onKeyPress(keys: [.tab, Self.backtab, .escape, .return, .upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
             handle(press) ? .handled : .ignored
         }
@@ -125,38 +194,90 @@ struct CanvasBoard: View {
                 background: background.flatMap(viewer.file(atPath:)),
                 backgroundStyle: style ?? .cover,
                 zoom: zoom,
-                isSelected: viewer.selection == group.id,
+                isSelected: viewer.selectedNodes.contains(group.id),
                 generation: vault.indexGeneration
             )
             .equatable()
-            .contextMenu { CanvasCardMenu(node: group, isLive: false, viewer: viewer) }
+            .contextMenu {
+                CanvasCardMenu(node: group, isLive: false, viewer: viewer)
+                if viewer.selectedNodes.contains(group.id) {
+                    Divider()
+                    CanvasEditMenu(viewer: viewer)
+                }
+            }
         }
     }
 
+    /// For VoiceOver, which opens the menu through the element rather than a click. A click opens the board's
+    /// own context menu, built where it lands (see `CanvasInputView`).
     @ViewBuilder
     private var boardMenu: some View {
-        Button("Zoom to Fit") { viewer.zoomToFit() }
-        Button("Reset Zoom") { viewer.resetZoom() }
+        CanvasBoardMenu(viewer: viewer, point: viewer.viewCenter)
+    }
+
+    /// The edit in place: a text card's editor over the card, or a field for a connection's label or a group's name.
+    @ViewBuilder
+    private var editor: some View {
+        if let editing = viewer.editing, let frame = viewer.editingFrame {
+            switch editing {
+            case .card(let id):
+                let node = scene.node(withID: id)
+                CanvasTextEditor(
+                    text: viewer.textOfCard(id),
+                    zoom: viewer.viewport.zoom,
+                    tint: node?.tint,
+                    onChange: { viewer.updateEditingText($0) },
+                    onEnd: { viewer.endEditing() }
+                )
+                .background((node?.tint?.opacity(0.08) ?? .clear))
+                .background(CanvasMetrics.background)
+                .clipShape(.rect(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom))
+                .overlay(
+                    RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom)
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                )
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
+            case .edgeLabel:
+                CanvasLabelField(viewer: viewer, prompt: "Label")
+                    .frame(width: frame.width)
+                    .offset(x: frame.minX, y: frame.minY)
+            case .groupLabel:
+                CanvasLabelField(viewer: viewer, prompt: "Group name")
+                    .frame(width: frame.width)
+                    .offset(x: frame.minX, y: frame.minY)
+            }
+        }
     }
 
     private func handle(_ press: KeyPress) -> Bool {
         let step = Self.arrowStep * (press.modifiers.contains(.shift) ? 4 : 1)
+        // With cards selected on a canvas that can change, the arrows move them a unit at a time, ten with Shift.
+        let nudge = viewer.isEditable && !viewer.selectedNodes.isEmpty
+        let unit = press.modifiers.contains(.shift) ? 10 : 1
         switch press.key {
         case .tab, Self.backtab:
             // Control-Tab and Option-Tab leave the board, as they leave other views that take Tab.
             guard press.modifiers.isDisjoint(with: [.control, .option]) else { return false }
             return viewer.selectNext(forward: press.key == .tab && !press.modifiers.contains(.shift))
         case .escape:
-            guard viewer.selection != nil else { return false }
+            guard viewer.hasSelection else { return false }
             viewer.selection = nil
         case .return:
+            if let edge = viewer.selectedEdge, viewer.isEditable {
+                viewer.beginEditing(.edgeLabel(edge.id))
+                return true
+            }
             guard let node = viewer.selectedNode else { return false }
-            viewer.activate(node)
-        // The arrows move the view over the board, the way they scroll a page.
-        case .upArrow: viewer.pan(by: CGSize(width: 0, height: step))
-        case .downArrow: viewer.pan(by: CGSize(width: 0, height: -step))
-        case .leftArrow: viewer.pan(by: CGSize(width: step, height: 0))
-        case .rightArrow: viewer.pan(by: CGSize(width: -step, height: 0))
+            switch node.content {
+            case .text where viewer.isEditable: viewer.beginEditing(.card(node.id))
+            case .group where viewer.isEditable: viewer.beginEditing(.groupLabel(node.id))
+            default: viewer.activate(node)
+            }
+        case .upArrow: nudge ? viewer.nudgeSelection(x: 0, y: -unit) : viewer.pan(by: CGSize(width: 0, height: step))
+        case .downArrow: nudge ? viewer.nudgeSelection(x: 0, y: unit) : viewer.pan(by: CGSize(width: 0, height: -step))
+        case .leftArrow: nudge ? viewer.nudgeSelection(x: -unit, y: 0) : viewer.pan(by: CGSize(width: step, height: 0))
+        case .rightArrow: nudge ? viewer.nudgeSelection(x: unit, y: 0) : viewer.pan(by: CGSize(width: -step, height: 0))
         default: return false
         }
         return true
@@ -229,6 +350,15 @@ struct CanvasControls: View {
                 Divider().frame(height: 16)
                 Button("Zoom to Fit", systemImage: "arrow.up.left.and.arrow.down.right") { viewer.zoomToFit() }
                     .help("Zoom to fit (⇧1)")
+                Menu {
+                    CanvasSettingsToggles(viewer: viewer)
+                } label: {
+                    Label("Canvas Settings", systemImage: viewer.isEditable ? "gearshape" : "lock.fill")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(viewer.readOnlyReason ?? "Read-only and snapping (Canvas menu)")
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)

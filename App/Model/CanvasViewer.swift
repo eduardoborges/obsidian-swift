@@ -3,8 +3,8 @@ import Observation
 import SwiftUI
 import VaultKit
 
-/// A canvas on screen: its file, the part of the board that shows, the selected card and the link cards that
-/// show their page. It only reads the file.
+/// A canvas on screen: its file, the part of the board that shows, the selection and the link cards that show
+/// their page. Edits go through `CanvasViewer+Editing`.
 @Observable
 final class CanvasViewer {
     /// What the board draws at the current viewport, with the cards that show their content.
@@ -31,8 +31,10 @@ final class CanvasViewer {
     private(set) var canZoomOut = true
     /// The board's size in points, zero until it's laid out.
     private(set) var size: CGSize = .zero
-    /// The id of the selected card or group. A selected card scrolls, and Zoom to Selection frames it.
-    var selection: String?
+    /// The selected cards and groups. A selected card scrolls, and Zoom to Selection frames the selection.
+    var selectedNodes: Set<String> = []
+    /// The selected connections.
+    var selectedEdges: Set<String> = []
     /// Link cards that show their page instead of its title.
     private(set) var liveLinks: Set<String> = []
     /// Goes up when a click on the board should give it the keyboard.
@@ -46,6 +48,42 @@ final class CanvasViewer {
     @ObservationIgnored var controlsFrame: CGRect = .zero
     /// Cards on screen whose text is taller than the card. Only these keep the scroll for themselves.
     @ObservationIgnored private var overflowingCards: Set<String> = []
+
+    // MARK: Editing state, which `CanvasViewer+Editing` works with
+
+    /// The window's undo manager, handed over by `CanvasView`. Every change to the canvas goes on its stack.
+    @ObservationIgnored weak var undoManager: UndoManager?
+    /// What's being edited in place: a card's text, a connection's label or a group's name.
+    var editing: CanvasEditTarget?
+    /// The text of a label or group name being edited, which only reaches the canvas when the edit ends.
+    var labelDraft = ""
+    /// The canvas as it was when an edit in place began, so the whole edit takes one step to undo.
+    @ObservationIgnored var canvasBeforeEditing: CanvasFile?
+    /// What the drag in progress does.
+    @ObservationIgnored var gesture: CanvasGesture?
+    /// The selection box being dragged, in canvas units.
+    var marquee: CGRect?
+    /// Where a dragged or resized card lines up with others.
+    var guides: [CanvasSnapping.Guide] = []
+    /// A connection being dragged out of a card.
+    var pendingConnection: CanvasPendingConnection?
+    /// The card or group under the pointer, which shows its connection handles.
+    var hovered: String?
+    /// The sheet that adds or picks a file, a page or a name.
+    var sheet: CanvasSheet?
+    /// Where the bar that adds cards sits on the board, so a click there doesn't reach the canvas.
+    @ObservationIgnored var toolbarFrame: CGRect = .zero
+    /// Canvas › Read-Only, kept for each canvas between launches.
+    var isReadOnly = false {
+        didSet { CanvasSettings.setReadOnly(isReadOnly, for: document.item.url) }
+    }
+    /// Canvas › Snap to Grid and Snap to Objects, kept for every canvas between launches.
+    var snapsToGrid = CanvasSettings.snapsToGrid {
+        didSet { CanvasSettings.snapsToGrid = snapsToGrid }
+    }
+    var snapsToObjects = CanvasSettings.snapsToObjects {
+        didSet { CanvasSettings.snapsToObjects = snapsToObjects }
+    }
 
     @ObservationIgnored private var hasPlacedViewport = false
     @ObservationIgnored private var animation: Task<Void, Never>?
@@ -65,10 +103,25 @@ final class CanvasViewer {
 
     var item: VaultItem { document.item }
 
+    /// The one selected card or group, when the selection is just that. Setting it selects only that node.
+    var selection: String? {
+        get { selectedNodes.count == 1 && selectedEdges.isEmpty ? selectedNodes.first : nil }
+        set {
+            selectedNodes = newValue.map { [$0] } ?? []
+            selectedEdges = []
+        }
+    }
+
+    var hasSelection: Bool {
+        !selectedNodes.isEmpty || !selectedEdges.isEmpty
+    }
+
     init(item: VaultItem, vault: VaultModel) {
         document = CanvasDocument(item: item)
         self.vault = vault
         scene = document.canvas.map(CanvasScene.init)
+        isReadOnly = CanvasSettings.isReadOnly(item.url)
+        document.onSave = { [weak vault] in vault?.didWriteFile() }
         if let saved = Self.viewports[item.url] {
             viewport = saved
             hasPlacedViewport = true
@@ -87,16 +140,23 @@ final class CanvasViewer {
     }
 
     /// Reads the file again after a change on disk. The board keeps its place, and a selection or a loaded
-    /// page stays while its card is still there.
+    /// page stays while its card is still there. Undo forgets the steps made before: they'd write the canvas
+    /// as it was here over the change.
     func reload() {
         guard document.load() else { return }
         parsedText = [:]
+        didReplaceCanvas()
+    }
+
+    /// Draws the document's canvas again, after an edit or a load, and lets go of what's no longer in it.
+    func refreshScene() {
         scene = document.canvas.map(CanvasScene.init)
         guard let scene else { return }
-        if let selection, scene.node(withID: selection) == nil {
-            self.selection = nil
-        }
-        liveLinks = liveLinks.filter { scene.node(withID: $0) != nil }
+        let nodeIDs = Set(scene.canvas.nodes.map(\.id))
+        let edgeIDs = Set(scene.canvas.edges.map(\.id))
+        if !selectedNodes.isSubset(of: nodeIDs) { selectedNodes.formIntersection(nodeIDs) }
+        if !selectedEdges.isSubset(of: edgeIDs) { selectedEdges.formIntersection(edgeIDs) }
+        if !liveLinks.isSubset(of: nodeIDs) { liveLinks.formIntersection(nodeIDs) }
     }
 
     func setSize(_ newSize: CGSize) {
@@ -121,8 +181,12 @@ final class CanvasViewer {
             // A loaded page off screen stays loaded, rather than starting over when it scrolls back in.
             visible.cards += liveLinks.compactMap { id in seen.contains(id) ? nil : scene.node(withID: id) }
         }
-        if let selection, let index = visible.cards.firstIndex(where: { $0.id == selection }) {
-            visible.cards.append(visible.cards.remove(at: index))
+        if !selectedNodes.isEmpty {
+            // Stable, so selected cards keep their order among themselves.
+            let (selected, others) = visible.cards.reduce(into: ([CanvasNode](), [CanvasNode]())) { parts, card in
+                if selectedNodes.contains(card.id) { parts.0.append(card) } else { parts.1.append(card) }
+            }
+            visible.cards = others + selected
         }
         return visible
     }
@@ -144,8 +208,15 @@ final class CanvasViewer {
     }
 
     func zoomToSelection() {
-        guard let node = selectedNode else { return }
-        animate(to: .fitting(node.frame, in: size, padding: Self.fitPadding))
+        guard let frame = selectionFrame else { return }
+        animate(to: .fitting(frame, in: size, padding: Self.fitPadding))
+    }
+
+    /// Around the selected nodes, and the nodes at both ends of the selected connections.
+    var selectionFrame: CGRect? {
+        guard let canvas = scene?.canvas else { return nil }
+        let ends = canvas.edges.filter { selectedEdges.contains($0.id) }.flatMap { [$0.from.node, $0.to.node] }
+        return canvas.frame(of: selectedNodes.union(ends))
     }
 
     func zoomToGroup(_ group: CanvasNode) {
@@ -203,7 +274,7 @@ final class CanvasViewer {
 
     /// Moves to `target` over a quarter of a second, or at once with Reduce Motion on. Every layer of the
     /// board follows the same viewport, so edges and cards stay together while it moves.
-    private func animate(to target: CanvasViewport) {
+    func animate(to target: CanvasViewport) {
         animation?.cancel()
         let start = viewport
         guard start != target else { return }
@@ -230,9 +301,11 @@ final class CanvasViewer {
         viewport.canvasPoint(viewPoint, in: size)
     }
 
-    /// The card under a point of the board, groups aside. The selected card is on top.
+    /// The card under a point of the board, groups aside. Selected cards are on top.
     func card(atViewPoint viewPoint: CGPoint) -> CanvasNode? {
-        scene?.card(at: canvasPoint(viewPoint), preferring: selection)
+        let point = canvasPoint(viewPoint)
+        let preferred = selectedNodes.first { scene?.node(withID: $0)?.frame.contains(point) ?? false }
+        return scene?.card(at: point, preferring: preferred)
     }
 
     /// The group or card whose label is under a point of the board. Labels sit above groups, file cards and
