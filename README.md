@@ -13,6 +13,8 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
   - Backspace right after a bullet, checkbox, heading mark or quote mark removes it, so the line turns back into plain text
   - Tab and Shift-Tab nest list items, and a click on a checkbox toggles the task
   - Frontmatter shows as a properties header. Click it to edit the YAML.
+  - Images and other embeds show in place. An embed on a line of its own, like the images under a daily note's list items, is a block at its list item's indent, as wide as the image up to the readable width, or at the size its link gives (`|300`, `|640x480`). In the middle of a line, an image is a thumbnail about three lines tall, and any other file is a chip with its icon and name. On a line of their own, notes, bases and canvases show as a card and PDFs, videos and audio as a chip, until the editor can show them in place. With the caret on a block's line, or inside an embed in a line, the Markdown shows again so you can edit it.
+  - A click selects an embed. Return edits its Markdown, the arrow keys and Esc go back to the text, Delete removes it and a double-click opens the file. Its context menu opens the file in the app or in its default app, shows it in Finder or edits the link, and File › Embedded Files lists the note's embeds in the editor too. An embed of a missing file shows dimmed.
   - Markdown tables inside a note still show as source
   - Typing stays fast in long notes, because a keystroke restyles only the blocks around it
 - View › Show Markdown Source (⇧⌘E) switches to a plain source editor with highlighting
@@ -46,7 +48,7 @@ open ObsidianSwift.xcodeproj
 cd Packages/VaultKit && swift test
 ```
 
-`swift test -c release -Xswiftc -enable-testing --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note, for the whole note and per keystroke, and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault and opens each of its bases, first by reading every file and then through the index. It then finds the backlinks of a hundred of its notes, runs a dozen searches and ranks its files for a few quick switcher queries. The test only reads the vault.
+`swift test -c release -Xswiftc -enable-testing --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note, plain and full of image embeds, for the whole note and per keystroke, and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault and opens each of its bases, first by reading every file and then through the index. It then finds the backlinks of a hundred of its notes, runs a dozen searches and ranks its files for a few quick switcher queries. The test only reads the vault.
 
 ## Screenshots
 
@@ -59,3 +61,5 @@ OS_DRIVE="after=Quick switcher|newline|type=Sync" scripts/snapshot.sh out.png "P
 ```
 
 `Imagens e anexos.md` in the sample vault has one embed of each kind, for checking reading view. There, `OS_DRIVE` takes `embed=NAME`, which clicks an embed, `replace=SOURCE>TARGET`, which copies one vault file over another so you can watch an embedded image reload, and `embeds`, which prints what File › Embedded Files lists.
+
+`Diário/2026-11-30.md` is shaped like a daily note, with images under list items, an icon inside a sentence, a PDF, an embed of a missing file and Markdown images, for checking the editor. There, `OS_DRIVE` takes `widgets`, which prints where each embed's widget sits and whether it shows, `pick=NAME` and `pickopen=NAME`, which click and double-click one, and `key=return`, `key=left`, `key=escape` and `key=delete` for the one selected.
