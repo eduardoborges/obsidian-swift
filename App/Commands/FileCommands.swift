@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// File › New Folder, New Canvas and New Base, then Rename, Move To…, Duplicate, Copy Path, Copy Obsidian URL and
-/// Delete for the item selected in the sidebar. The New commands create the item in the open file's folder, or in
-/// the folder selected in the sidebar. F2 renames, as in Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move
-/// to Trash, only while the file list has the keyboard: the editor and text fields use it to delete to the start
-/// of the line.
+/// File › New Note in Folder, New Folder, New Canvas and New Base, then Rename, Move To…, Duplicate, Search in
+/// Folder, Copy Path, Copy Obsidian URL and Delete for the item selected in the sidebar, so a folder's context menu
+/// has a keyboard path too. The New commands create the item in the open file's folder, or in the folder selected
+/// in the sidebar. F2 renames, as in Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while
+/// the file list has the keyboard: the editor and text fields use it to delete to the start of the line.
 struct FileCommands: Commands {
     let vault: VaultModel
     @FocusedValue(\.fileListHasFocus) private var listHasFocus
@@ -13,6 +13,8 @@ struct FileCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Section {
+                Button("New Note in Folder") { vault.createNote(inFolder: vault.selectedFolder) }
+                    .disabled(vault.root == nil || vault.isShowingQuickOpen)
                 Button("New Folder") { vault.createFolder() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(vault.root == nil || vault.isShowingQuickOpen)
@@ -31,6 +33,10 @@ struct FileCommands: Commands {
                     if let item = vault.selectedItem { vault.duplicate(item) }
                 }
                 .disabled(hasNoSelection)
+                Button("Search in Folder") {
+                    if let item = vault.selectedItem { vault.searchInFolder(item) }
+                }
+                .disabled(hasNoSelection || vault.selectedItem?.kind != .folder)
                 Menu("Copy Path") {
                     Button("From Vault Folder") {
                         if let item = vault.selectedItem { vault.copyPath(of: item, fromSystemRoot: false) }
