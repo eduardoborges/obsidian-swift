@@ -123,6 +123,40 @@ import Testing
         #expect(base.newNote(forView: 1) == BaseNewNote(folder: "🏠 Pessoal/Tarefas", properties: []))
     }
 
+    /// Whether the note New makes for view `index` shows in that view.
+    func newNoteShows(in base: BaseFile, view index: Int = 0) -> Bool {
+        let template = base.newNote(forView: index)
+        let text = template.properties.reduce("") { PropertyWriter.setting($1.key, to: $1.value, in: $0) }
+        let path = (template.folder.map { $0 + "/" } ?? "") + "Untitled.md"
+        let record = BaseRecord(item: VaultItem(url: URL(filePath: "/v/" + path), path: path, kind: .note), text: text, size: 0, created: nil, modified: nil)
+        let query = BaseQuery(base: base, basePath: "T.base", records: [record], resolver: LinkResolver(tree: tree))
+        return query.table(for: base.views[index]).rows.count == 1
+    }
+
+    /// A view that narrows the base's folder to a subfolder gets its note in the subfolder.
+    @Test func takesTheFolderEveryFolderFilterAccepts() throws {
+        let base = try BaseFile.parse("""
+            filters:
+              and:
+                - file.inFolder("Projects")
+                - status == "todo"
+            views:
+              - type: table
+                name: Active
+                filters:
+                  and:
+                    - file.inFolder("Projects/Active")
+                    - prio == 2
+              - type: table
+                name: Exact
+                filters: 'file.folder == "Projects"'
+            """)
+        #expect(base.newNote(forView: 0).folder == "Projects/Active")
+        #expect(newNoteShows(in: base, view: 0))
+        #expect(base.newNote(forView: 1).folder == "Projects")
+        #expect(newNoteShows(in: base, view: 1))
+    }
+
     @Test func takesTheFolderFromAFolderEquality() throws {
         let base = try BaseFile.parse("filters: 'file.folder == \"Leituras\"'\nviews:\n  - type: table\n")
         #expect(base.newNote(forView: 0).folder == "Leituras")

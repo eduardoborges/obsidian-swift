@@ -17,13 +17,15 @@ public struct BaseNewNote: Equatable, Sendable {
 extension BaseFile {
     public func newNote(forView index: Int) -> BaseNewNote {
         var note = BaseNewNote(folder: nil, properties: [])
+        var folders: [FolderRule] = []
         let filters = [self.filters, views.indices.contains(index) ? views[index].filters : nil].compactMap(\.self)
         for expression in filters.flatMap(\.requiredExpressions) {
             guard let condition = BaseFilterCondition.reading(expression), let value = condition.value else { continue }
             switch (condition.op, condition.property) {
             case (.inFolder, _), (.equals, "file.folder"):
-                if note.folder == nil, case .text(let folder) = value {
-                    note.folder = folder.split(separator: "/").joined(separator: "/")
+                if case .text(let folder) = value {
+                    let folder = folder.split(separator: "/").joined(separator: "/")
+                    folders.append(condition.op == .inFolder ? .within(folder) : .exactly(folder))
                 }
             case (.equals, let key) where BaseTable.Column(key: key, title: key).isProperty:
                 guard !note.properties.contains(where: { $0.key == key }) else { continue }
@@ -32,7 +34,35 @@ extension BaseFile {
                 continue
             }
         }
+        note.folder = FolderRule.folder(meeting: folders)
         return note
+    }
+}
+
+/// A folder filter: `file.inFolder(...)`, which takes subfolders too, or `file.folder == ...`, which doesn't.
+private enum FolderRule {
+    case within(String)
+    case exactly(String)
+
+    var folder: String {
+        switch self {
+        case .within(let folder), .exactly(let folder): folder
+        }
+    }
+
+    func accepts(_ folder: String) -> Bool {
+        let folder = LinkResolver.normalized(folder)
+        switch self {
+        case .within(let rule): return folder == LinkResolver.normalized(rule) || folder.hasPrefix(LinkResolver.normalized(rule) + "/")
+        case .exactly(let rule): return folder == LinkResolver.normalized(rule)
+        }
+    }
+
+    /// The deepest folder that every rule accepts, so a view that narrows the base's folder to a subfolder gets
+    /// its note there. When no folder meets every rule, it falls back to the deepest one named.
+    static func folder(meeting rules: [FolderRule]) -> String? {
+        let candidates = rules.map(\.folder).sorted { $0.split(separator: "/").count > $1.split(separator: "/").count }
+        return candidates.first { folder in rules.allSatisfy { $0.accepts(folder) } } ?? candidates.first
     }
 }
 
