@@ -119,10 +119,13 @@ struct FuzzyPattern: Sendable {
 struct FuzzyText: Sendable {
     let characters: [Character]
     let bonuses: [Int]
+    /// How many characters a query can match: all but the spaces, which queries leave out.
+    let matchableCount: Int
 
     init(_ text: String) {
         let original = Array(text)
         characters = original.map(Self.fold)
+        matchableCount = original.count { !$0.isWhitespace }
         var bonuses: [Int] = []
         bonuses.reserveCapacity(original.count)
         var previous = CharacterClass.whitespace

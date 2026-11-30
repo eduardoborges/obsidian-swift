@@ -48,7 +48,7 @@ public enum NewNoteLocation: Equatable, Sendable {
 }
 
 /// A name typed for a new note, such as `Nova ideia`, or `Projetos/Nova ideia` to pick its folder too.
-public struct NewNoteName: Equatable, Sendable {
+public struct NewNoteName: Hashable, Sendable {
     /// The folders from the vault folder, if the name gives any, then the note's name without `.md`.
     public let components: [String]
 

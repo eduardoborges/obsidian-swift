@@ -59,6 +59,14 @@ public actor VaultIndex {
         entries
     }
 
+    /// The aliases of every note that has some, by path.
+    public var aliases: [String: [String]] {
+        entries.compactMapValues { entry in
+            guard let aliases = entry.metadata?.aliases, !aliases.isEmpty else { return nil }
+            return aliases
+        }
+    }
+
     private func refresh(_ files: [VaultItem]) {
         var stale: [(file: VaultItem, stamp: FileStamp)] = []
         for file in files {

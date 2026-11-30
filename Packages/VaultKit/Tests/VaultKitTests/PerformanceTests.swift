@@ -139,3 +139,28 @@ extension PerformanceTests {
         }
     }
 }
+
+extension PerformanceTests {
+    /// Builds the quick switcher's catalog for a copy of a real vault and ranks its files for a few queries,
+    /// as each keystroke in the switcher does. Only reads the vault.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    func quickOpenRealVault() async throws {
+        let files = try VaultScanner.scan(realVault).allFiles
+        let index = VaultIndex()
+        await index.update(files: files)
+        let aliases = await index.aliases
+
+        let clock = ContinuousClock()
+        var catalog = QuickOpenCatalog(files: [])
+        let build = clock.measure { catalog = QuickOpenCatalog(files: files, aliases: aliases) }
+        for query in ["", "a", "di", "reun", "diario 2026", "projetos app swift", "zzzz"] {
+            var rows: [QuickOpenRow] = []
+            let time = clock.measure { rows = catalog.rows(for: query, recent: [], limit: 100) }
+            let top = rows.prefix(3).map { row in
+                if case .file(let file) = row { file.title } else { "create" }
+            }
+            print("perf: quick open \"\(query)\" ranked \(files.count) files in \(time), top \(top)")
+        }
+        print("perf: quick open catalog of \(files.count) files with \(aliases.count) aliased notes built in \(build)")
+    }
+}
