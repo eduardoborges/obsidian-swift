@@ -49,14 +49,27 @@ struct ReadingView: View {
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
         guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return }
         vault.pendingAnchor = nil
-        let found = anchor.subpath
-            .flatMap { AnchorLocator.locate($0, in: note.text) }
-            .flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: note.text) }
+        let located = anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
+        let found = located.flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: note.text) }
         proxy.scrollTo(BlockID(index: found ?? 0), anchor: .top)
+        if let located, found != nil {
+            announce(located)
+        }
         // A heading the locator can't match, but reading view shows with the same text, still counts.
         if found == nil, case .headings(let path)? = anchor.subpath, let heading = path.last {
             proxy.scrollTo(HeadingID(heading), anchor: .top)
         }
+    }
+
+    /// Tells VoiceOver where a link went, since scrolling leaves its cursor on the link. It reads the first line
+    /// of the heading or block, without the heading's `#` marks or a block's `^id`.
+    private func announce(_ anchor: AnchorLocator.Anchor) {
+        let line = note.text[anchor.range].prefix { !$0.isNewline }
+            .replacing(/^\s*#{1,6}\s+/, with: "")
+            .replacing(/\s+\^[A-Za-z0-9-]+\s*$/, with: "")
+            .trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return }
+        AccessibilityNotification.Announcement("Scrolled to \(line)").post()
     }
 
     private func scrollToPendingSelection(with proxy: ScrollViewProxy) {
