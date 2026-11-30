@@ -17,13 +17,9 @@ struct PropertyValue: View {
         case .text(let text):
             LinkTextField(text: text, model: model, key: key, focus: focus) { model.set(key, text: $0, as: .text) }
         case .list(let items):
-            PillList(key: key, items: items, isTags: false, model: model, focus: focus) { items in
-                model.set(key, to: items.isEmpty ? .null : .list(items))
-            }
+            PillList(key: key, items: items, isTags: false, model: model, focus: focus)
         case .tags(let tags):
-            PillList(key: key, items: tags.map(BaseValue.string), isTags: true, model: model, focus: focus) { items in
-                model.set(key, to: items.isEmpty ? .null : .list(items))
-            }
+            PillList(key: key, items: tags.map(BaseValue.string), isTags: true, model: model, focus: focus)
         case .number(let number):
             DraftTextField(
                 text: number.map { BaseValue.number($0).editingText } ?? "", prompt: "Empty", key: key, model: model, focus: focus
@@ -179,15 +175,14 @@ private struct LinkPill: View {
 
 // MARK: - Lists
 
-/// The items as removable pills, then a field that adds one more.
+/// The items as removable pills, then a field that adds one more. Each change writes only the item it adds or
+/// removes, so the others stay as the note writes them.
 private struct PillList: View {
     let key: String
-    /// As the YAML holds them, so the ones not removed write back unchanged.
     let items: [BaseValue]
     let isTags: Bool
     let model: PropertiesPanelModel
     var focus: FocusState<PropertyFocus?>.Binding
-    let save: ([BaseValue]) -> Void
     @State private var draft = ""
 
     var body: some View {
@@ -226,9 +221,7 @@ private struct PillList: View {
                     .lineLimit(1)
             }
             Button {
-                var remaining = items
-                remaining.remove(at: index)
-                save(remaining)
+                model.removeItem(at: index, from: key)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
@@ -248,7 +241,7 @@ private struct PillList: View {
         if isTags, item.hasPrefix("#") { item.removeFirst() }
         draft = ""
         guard !item.isEmpty else { return }
-        save(items + [.string(item)])
+        model.addItem(item, to: key)
     }
 
     private func move(below: Bool) -> KeyPress.Result {

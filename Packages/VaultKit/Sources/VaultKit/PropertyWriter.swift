@@ -10,6 +10,10 @@ public enum PropertyEdit: Equatable, Sendable {
     case remove(String)
     /// Gives the property another name and keeps its value, unless the note has a property by that name already.
     case rename(String, to: String)
+    /// Adds an item at the end of the property's list.
+    case addItem(String, BaseValue)
+    /// Takes out the list item at that index, as the panel counts them: a single value is item 0.
+    case removeItem(String, at: Int)
 }
 
 /// Changes one property in a note's frontmatter. Only that property's lines change, so comments, key order
@@ -75,7 +79,95 @@ public enum PropertyWriter {
             return removing(key, in: text)
         case .rename(let key, let newKey):
             return renaming(key, to: newKey, in: text)
+        case .addItem(let key, let item):
+            return addingItem(item, to: key, in: text)
+        case .removeItem(let key, let index):
+            return removingItem(at: index, from: key, in: text)
         }
+    }
+
+    // MARK: List items
+
+    /// Adds `item` at the end of the property's list. Only the new item's line changes, so the other items keep
+    /// their quotes and comments, and a flow list like `[a, b]` stays one. A single value becomes the first item.
+    public static func addingItem(_ item: BaseValue, to key: String, in text: String) -> String {
+        let text = writingJSONAsYAML(text)
+        let items = Self.items(of: NoteProperties.read(text)[key]?.value ?? .null)
+        let edited = editingYAML(in: text) { lines throws(YAMLLines.Unsupported) in
+            guard let entry = lines.root[key] else { return nil }
+            let column = entry.column + lines.listIndent
+            switch entry.value {
+            case .sequence(let sequence):
+                return [lines.inserting([lines.itemLine(YAMLText.scalar(item), column: sequence.column)], after: sequence.lastLine)]
+            case .inline(let inline) where inline.kind == .flowSequence:
+                return [try lines.appending([YAMLText.flowScalar(item)], toFlowList: inline)]
+            case .inline(let inline) where [.plain, .singleQuoted, .doubleQuoted].contains(inline.kind)
+                && inline.line == entry.line && inline.lastLine == entry.line && !items.isEmpty:
+                // The value moves under the key as written, and a comment after it stays on the key's line.
+                let first = lines.itemLine(String(lines.text[inline.range]), column: column)
+                return [
+                    YAMLLines.Edit(range: entry.colonEnd..<inline.range.upperBound, replacement: ""),
+                    lines.inserting([first, lines.itemLine(YAMLText.scalar(item), column: column)], after: entry.line),
+                ]
+            default:
+                return lines.filling(entry, with: [lines.itemLine(YAMLText.scalar(item), column: column)])
+            }
+        }
+        if let edited, holds(items + [writtenValue(of: item)], key, in: edited) { return edited }
+        return setting(key, to: .list(items + [item]), in: text)
+    }
+
+    /// Takes out the list item at `index`, and only that item's lines.
+    public static func removingItem(at index: Int, from key: String, in text: String) -> String {
+        let text = writingJSONAsYAML(text)
+        guard let value = NoteProperties.read(text)[key]?.value else { return text }
+        var items = Self.items(of: value)
+        guard items.indices.contains(index) else { return text }
+        items.remove(at: index)
+        let edited = editingYAML(in: text) { lines throws(YAMLLines.Unsupported) in
+            switch lines.root[key]?.value {
+            case .sequence(let sequence) where sequence.items.indices.contains(index):
+                [try lines.removing(sequence.items[index])]
+            case .inline(let inline) where inline.kind == .flowSequence:
+                [try lines.removing([index], fromFlowList: inline)]
+            default:
+                nil
+            }
+        }
+        if let edited, holds(items, key, in: edited) { return edited }
+        return setting(key, to: items.isEmpty ? .null : .list(items), in: text)
+    }
+
+    /// A property's items as the panel shows them: a list's, one single value, or none.
+    private static func items(of value: BaseValue) -> [BaseValue] {
+        switch value {
+        case .null: []
+        case .list(let items): items
+        default: [value]
+        }
+    }
+
+    /// Whether the note reads back with exactly `items` in the property. When a line-by-line edit doesn't, the
+    /// whole list is written instead.
+    private static func holds(_ items: [BaseValue], _ key: String, in text: String) -> Bool {
+        NoteProperties.read(text)[key].map { Self.items(of: $0.value) == items } ?? false
+    }
+
+    /// `item` as the note reads it back once written.
+    private static func writtenValue(of item: BaseValue) -> BaseValue {
+        NoteProperties.read(yaml: "v: " + YAMLText.scalar(item))["v"]?.value ?? item
+    }
+
+    /// Edits the frontmatter's YAML line by line and puts it back between the fences. Nil when there is no
+    /// frontmatter, or when `edits` gives nil or can't follow the YAML.
+    private static func editingYAML(
+        in text: String, _ edits: (YAMLLines) throws(YAMLLines.Unsupported) -> [YAMLLines.Edit]?
+    ) -> String? {
+        guard let frontmatter = Frontmatter.find(in: text),
+              let lines = try? YAMLLines(String(text[frontmatter.yamlRange])),
+              let changes = try? edits(lines),
+              let yaml = try? lines.applying(changes) else { return nil }
+        return String(text[..<frontmatter.yamlRange.lowerBound]) + yaml + String(text[frontmatter.yamlRange.upperBound...])
     }
 
     /// The edit as one change to the note's text, for the editor to apply as a single undo step: the frontmatter
@@ -262,6 +354,12 @@ enum YAMLText {
         case .alias:
             "null"
         }
+    }
+
+    /// Like `scalar`, but quoted where a comma or a bracket would end the item inside `[…]`.
+    static func flowScalar(_ value: BaseValue) -> String {
+        let text = scalar(value)
+        return text.first != "\"" && text.contains(where: { ",[]{}".contains($0) }) ? quoted(value.text) : text
     }
 
     static func scalar(_ value: BaseValue) -> String {

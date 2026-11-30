@@ -147,6 +147,39 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         #expect(PropertyWriter.removing("n", in: "---\r\nn: 1\r\nm: 2\r\n---\r\n") == "---\r\nm: 2\r\n---\r\n")
     }
 
+    /// A pill's x and the add field change one item. The others stay as written, with their quotes and comments,
+    /// even ones YAML 1.1 and 1.2 read differently.
+    @Test func removesOneListItemAndLeavesTheOthersAsWritten() {
+        let list = "---\nitems:\n  - yes\n  - on\n  - 10:30\n  - 0755\n  - 1_000\n  - 19.99\n  - ~\n  - drop\nfim: 1\n---\nTexto"
+        #expect(PropertyWriter.applying(.removeItem("items", at: 7), to: list)
+            == "---\nitems:\n  - yes\n  - on\n  - 10:30\n  - 0755\n  - 1_000\n  - 19.99\n  - ~\nfim: 1\n---\nTexto")
+        #expect(PropertyWriter.applying(.removeItem("links", at: 1), to: "---\nlinks:\n  - \"[[A]]\" # first\n  - \"[[B]]\"\n---\n")
+            == "---\nlinks:\n  - \"[[A]]\" # first\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("p", at: 1), to: "---\np: [\"[[A]]\", '[[B]]', yes]\n---\n")
+            == "---\np: [\"[[A]]\", yes]\n---\n")
+        // The last item out leaves the property empty, and a single value counts as one item.
+        #expect(PropertyWriter.applying(.removeItem("tags", at: 0), to: "---\ntags:\n  - a\nb: 1\n---\n") == "---\ntags:\nb: 1\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("tags", at: 0), to: "---\ntags: a # só um\n---\n") == "---\ntags: # só um\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("tags", at: 3), to: "---\ntags: [a]\n---\n") == "---\ntags: [a]\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("x", at: 0), to: "---\ntags: [a]\n---\n") == "---\ntags: [a]\n---\n")
+    }
+
+    @Test func addsOneListItemAndLeavesTheOthersAsWritten() {
+        #expect(PropertyWriter.applying(.addItem("tags", .string("b")), to: "---\ntags:\n  - yes # sim\n  - 0755\nfim: 1\n---\n")
+            == "---\ntags:\n  - yes # sim\n  - 0755\n  - b\nfim: 1\n---\n")
+        #expect(PropertyWriter.applying(.addItem("tags", .string("b")), to: "---\ntags:\n- a\n---\n") == "---\ntags:\n- a\n- b\n---\n")
+        // A flow list stays one, with the new item quoted when a comma or bracket would split it.
+        #expect(PropertyWriter.applying(.addItem("p", .string("[[B]]")), to: "---\np: ['[[A]]']\n---\n") == "---\np: ['[[A]]', \"[[B]]\"]\n---\n")
+        #expect(PropertyWriter.applying(.addItem("p", .string("a, b")), to: "---\np: []\n---\n") == "---\np: [\"a, b\"]\n---\n")
+        // An empty property, a single value, a missing key and a missing block become block lists.
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("Duna")), to: "---\naliases:\nb: 1\n---\n") == "---\naliases:\n  - Duna\nb: 1\n---\n")
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("B")), to: "---\naliases: 'A' # um\n---\n")
+            == "---\naliases: # um\n  - 'A'\n  - B\n---\n")
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("B")), to: "---\nt: 1\n---\nTexto") == "---\nt: 1\naliases:\n  - B\n---\nTexto")
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("B")), to: "Texto") == "---\naliases:\n  - B\n---\nTexto")
+        #expect(PropertyWriter.applying(.addItem("n", .string("x")), to: "---\r\nn:\r\n  - a\r\n---\r\n") == "---\r\nn:\r\n  - a\r\n  - x\r\n---\r\n")
+    }
+
     @Test func renamesOnlyTheKey() {
         #expect(PropertyWriter.renaming("lido", to: "lido em 2026", in: note)
             == "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido em 2026: false # ainda não\n---\n# Duna\n")

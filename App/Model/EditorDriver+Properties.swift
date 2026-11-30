@@ -39,19 +39,12 @@ extension EditorDriver {
         case "prop":
             guard let property = model.properties[key] else { return missing(key) }
             set(property, to: parts.count > 1 ? parts[1] : "", in: model)
-        case "propitem", "propdrop":
-            guard let property = model.properties[key] else { return missing(key) }
-            var items: [BaseValue] = switch model.field(for: property) {
-            case .list(let items): items
-            case .tags(let tags): tags.map(BaseValue.string)
-            default: []
-            }
-            if command == "propitem" {
-                items.append(.string(parts.count > 1 ? parts[1] : ""))
-            } else if let index = Int(parts.count > 1 ? parts[1] : ""), items.indices.contains(index) {
-                items.remove(at: index)
-            }
-            model.set(key, to: items.isEmpty ? .null : .list(items))
+        case "propitem":
+            guard model.properties[key] != nil else { return missing(key) }
+            model.addItem(parts.count > 1 ? parts[1] : "", to: key)
+        case "propdrop":
+            guard model.properties[key] != nil, let index = Int(parts.count > 1 ? parts[1] : "") else { return missing(argument) }
+            model.removeItem(at: index, from: key)
         case "propadd":
             model.addProperty()
             model.newProperty = key

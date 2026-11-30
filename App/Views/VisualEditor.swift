@@ -302,7 +302,7 @@ struct VisualEditor: NSViewRepresentable {
 
         private static func undoName(for edit: PropertyEdit) -> String {
             switch edit {
-            case .set: "Change Property"
+            case .set, .addItem, .removeItem: "Change Property"
             case .add: "Add Property"
             case .remove: "Remove Property"
             case .rename: "Rename Property"

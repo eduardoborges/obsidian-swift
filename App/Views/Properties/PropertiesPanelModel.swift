@@ -85,6 +85,17 @@ final class PropertiesPanelModel {
         write(.remove(key))
     }
 
+    /// Adds an item to a list or tags property. The items already there stay as the note writes them.
+    func addItem(_ text: String, to key: String) {
+        problem = nil
+        write(.addItem(key, .string(text)))
+    }
+
+    func removeItem(at index: Int, from key: String) {
+        problem = nil
+        write(.removeItem(key, at: index))
+    }
+
     func rename(_ key: String, to newKey: String) {
         renaming = nil
         let name = newKey.trimmingCharacters(in: .whitespaces)
