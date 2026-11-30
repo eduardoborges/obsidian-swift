@@ -20,11 +20,12 @@ public struct LinkFormatter: Sendable {
     }
 
     /// A link from the note at `sourcePath` to `file`: `[[Treino#Semana atual|treino]]`, or
-    /// `[treino](Treino.md#Semana%20atual)` with Markdown links.
+    /// `[treino](Treino.md#Semana%20atual)` with Markdown links. A link to a heading or block of the note itself
+    /// leaves the note out, as in `[[#Semana atual]]`.
     /// - Parameters:
     ///   - subpath: What follows `#`, as `WikiLink.heading` holds it: `Plan`, `Plan#Week 1` or `^summary`.
-    ///   - alias: The text the link shows. A Markdown link shows the file's name without one, and a Markdown
-    ///     embed shows nothing.
+    ///   - alias: The text the link shows. A wikilink drops one that only repeats the link in another case. A
+    ///     Markdown link shows the file's name without one, and a Markdown embed shows nothing.
     ///   - isEmbed: Starts the link with `!`.
     ///   - inTable: Escapes the pipes in the link, so a table doesn't split its cell there.
     public func link(
@@ -37,15 +38,20 @@ public struct LinkFormatter: Sendable {
     ) -> String {
         let bang = isEmbed ? "!" : ""
         let subpath = subpath.flatMap { $0.isEmpty ? nil : $0 }
-        let target = target(for: file, from: sourcePath)
+        let isOwnNote = subpath != nil && LinkResolver.normalized(file.path) == LinkResolver.normalized(sourcePath)
+        let target = isOwnNote ? "" : target(for: file, from: sourcePath)
 
         if !usesMarkdownLinks, !target.contains(where: Self.wikilinkReserved.contains) {
-            let heading = subpath.map { "#" + $0 } ?? ""
-            let alias = alias.map { (inTable ? "\\|" : "|") + $0 } ?? ""
-            return bang + "[[" + target + heading + alias + "]]"
+            var text = target + (subpath.map { "#" + $0 } ?? "")
+            var alias = alias
+            if let shown = alias, shown.lowercased() == text.lowercased() {
+                text = shown
+                alias = nil
+            }
+            return bang + "[[" + text + (alias.map { (inTable ? "\\|" : "|") + $0 } ?? "") + "]]"
         }
 
-        let path = file.kind == .note ? target + ".md" : target
+        let path = target.isEmpty || file.kind != .note ? target : target + ".md"
         let fragment = subpath.map { "#" + $0.split(separator: "#", omittingEmptySubsequences: false).map(Self.encoded).joined(separator: "#") } ?? ""
         let text = alias ?? (isEmbed ? "" : file.name)
         return bang + "[" + Self.escapedLinkText(text, inTable: inTable) + "](" + Self.encoded(path) + fragment + ")"
@@ -84,18 +90,28 @@ public struct LinkFormatter: Sendable {
         return (up + target.dropFirst(shared).map(String.init)).joined(separator: "/")
     }
 
-    /// Percent-encodes non-ASCII text and everything a Markdown link destination can't hold as is. help.obsidian.md
-    /// asks for URL-encoded destinations: `Roteiro do app.md` becomes `Roteiro%20do%20app.md`. Folders keep their
-    /// slashes.
+    /// Percent-encodes spaces and the ASCII characters a Markdown link destination can't hold as they are. Like
+    /// Obsidian, it leaves accents and emoji as written: `Saúde/Roteiro do app.md` becomes
+    /// `Saúde/Roteiro%20do%20app.md`. Folders keep their slashes.
     static func encoded(_ path: some StringProtocol) -> String {
-        String(path).addingPercentEncoding(withAllowedCharacters: destinationCharacters) ?? String(path)
+        // `addingPercentEncoding` encodes all non-ASCII text whatever the allowed set says, so it only gets the
+        // characters that need encoding.
+        path.unicodeScalars.map { scalar in
+            keepsAsWritten(scalar) ? String(scalar) : String(scalar).addingPercentEncoding(withAllowedCharacters: []) ?? ""
+        }.joined()
     }
 
     /// Unreserved URL characters and a few safe ones. `:` is left out so a name can't read as a URL scheme,
-    /// and parentheses so an unbalanced one can't end the link.
-    private static let destinationCharacters = CharacterSet(
-        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/!$&'*+,;=@^"
-    )
+    /// and parentheses so an unbalanced one can't end the link. Beyond ASCII, only spaces and control
+    /// characters need encoding.
+    private static func keepsAsWritten(_ scalar: Unicode.Scalar) -> Bool {
+        guard scalar.isASCII else {
+            return !scalar.properties.isWhitespace && scalar.properties.generalCategory != .control
+        }
+        return safeASCII.contains(scalar)
+    }
+
+    private static let safeASCII = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/!$&'*+,;=@^".unicodeScalars)
 
     /// A backslash first, so the ones added for brackets stay single. In a table, a pipe would end the cell.
     private static func escapedLinkText(_ text: String, inTable: Bool) -> String {

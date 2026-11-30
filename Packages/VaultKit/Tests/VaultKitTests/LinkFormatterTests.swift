@@ -74,6 +74,16 @@ import Testing
         #expect(links.link(to: treino, from: "Nota.md", subpath: "") == "[[Treino]]")
     }
 
+    /// Obsidian's own link writer does both.
+    @Test func leavesOutTheNoteForItsOwnHeadingsAndARepeatedAlias() throws {
+        let treino = try file("Áreas/Saúde/Treino.md")
+        #expect(formatter(.shortest).link(to: treino, from: treino.path, subpath: "Plano") == "[[#Plano]]")
+        #expect(formatter(.shortest).link(to: treino, from: treino.path) == "[[Treino]]")
+        #expect(formatter(.shortest, markdown: true).link(to: treino, from: treino.path, subpath: "Semana 1") == "[Treino](#Semana%201)")
+        #expect(formatter(.shortest).link(to: treino, from: "Nota.md", alias: "treino") == "[[treino]]")
+        #expect(formatter(.shortest).link(to: treino, from: "Nota.md", subpath: "Plano", alias: "treino#plano") == "[[treino#plano]]")
+    }
+
     /// `#` would start a heading, `|` an alias, and a bracket would end the link.
     @Test func writesAMarkdownLinkForANameAWikilinkCantHold() throws {
         let links = formatter(.shortest)
@@ -85,17 +95,19 @@ import Testing
     @Test func writesMarkdownLinksPercentEncodedWithTheExtension() throws {
         let links = formatter(.absolute, markdown: true)
         let source = "Nota.md"
+        // Like Obsidian, accents and emoji stay as written.
         #expect(links.link(to: try file("💼 Trabalho/📁 Projetos/Roteiro do app.md"), from: source)
-            == "[Roteiro do app](%F0%9F%92%BC%20Trabalho/%F0%9F%93%81%20Projetos/Roteiro%20do%20app.md)")
+            == "[Roteiro do app](💼%20Trabalho/📁%20Projetos/Roteiro%20do%20app.md)")
         #expect(links.link(to: try file("Áreas/Saúde/Treino.md"), from: source, subpath: "Semana atual#Dia 1")
-            == "[Treino](%C3%81reas/Sa%C3%BAde/Treino.md#Semana%20atual#Dia%201)")
+            == "[Treino](Áreas/Saúde/Treino.md#Semana%20atual#Dia%201)")
         #expect(links.link(to: try file("Áreas/Saúde/Treino.md"), from: source, subpath: "^resumo", alias: "o resumo")
-            == "[o resumo](%C3%81reas/Sa%C3%BAde/Treino.md#^resumo)")
+            == "[o resumo](Áreas/Saúde/Treino.md#^resumo)")
         #expect(links.link(to: try file("Anexos/foto 1.png"), from: source, isEmbed: true) == "![](Anexos/foto%201.png)")
         #expect(links.link(to: try file("C# & F#.md"), from: source) == "[C# & F#](C%23%20&%20F%23.md)")
         #expect(links.link(to: try file("Notas (rascunho)/100% pronto.md"), from: source)
             == "[100% pronto](Notas%20%28rascunho%29/100%25%20pronto.md)")
-        #expect(links.link(to: try file("Re: reunião.md"), from: source) == "[Re: reunião](Re%3A%20reuni%C3%A3o.md)")
+        #expect(links.link(to: try file("Re: reunião.md"), from: source) == "[Re: reunião](Re%3A%20reunião.md)")
+        #expect(LinkFormatter.encoded("a\u{00A0}b\u{85}c") == "a%C2%A0b%C2%85c")
 
         let relative = formatter(.relative, markdown: true)
         #expect(relative.link(to: try file("A/Nota.md"), from: "A/Nova.md") == "[Nota](./Nota.md)")
