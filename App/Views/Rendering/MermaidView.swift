@@ -38,8 +38,9 @@ struct MermaidView: View {
             Label("The diagram has an error", systemImage: "exclamationmark.triangle")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.red)
+            // Monospaced, so the `^` under a parse error points at the right column of the line above it.
             Text(failure.message)
-                .font(.callout)
+                .font(.callout.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
             Text(source)
