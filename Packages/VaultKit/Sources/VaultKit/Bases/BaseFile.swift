@@ -128,6 +128,15 @@ public struct BaseFile: Equatable, Sendable {
         }
     }
 
+    /// The base as Obsidian shows it. One without views, like the empty file Obsidian makes for a new base, shows a
+    /// table named View.
+    public func withDefaultView() -> BaseFile {
+        guard views.isEmpty else { return self }
+        var base = self
+        base.views = [View(type: "table", name: "View", filters: nil, order: [], limit: nil, summaries: [:])]
+        return base
+    }
+
     /// The view `![[Base.base#Name]]` asks for, by its `name`. A name written in another case still finds it, as a
     /// heading link does. `nil` when no view has the name.
     public func viewIndex(named name: String) -> Int? {

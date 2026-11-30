@@ -110,7 +110,7 @@ final class BaseDocument {
         #endif
 
         // Read after the notes, so a change to the base made in the meantime is in it.
-        let base: BaseFile
+        var base: BaseFile
         do {
             switch source {
             case .file: base = try BaseFile.parse(try String(contentsOf: item.url, encoding: .utf8))
@@ -124,6 +124,11 @@ final class BaseDocument {
             return
         }
 
+        // An embed never writes its base, so it can show the table Obsidian shows for a base without views. On its
+        // own, a base needs a view in its file before a summary or a formula has somewhere to go.
+        if isEmbedded {
+            base = base.withDefaultView()
+        }
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
         // The view on screen, by name, so a reload stays on it even when the views move around in the file.
         let shownView = self.base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex].name : nil } ?? viewName

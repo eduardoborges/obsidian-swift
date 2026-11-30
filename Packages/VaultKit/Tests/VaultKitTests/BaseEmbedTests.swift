@@ -112,6 +112,22 @@ import Testing
         #expect(try BaseFile.parse(codeBlock: "formulas:\n\tsep: \"a\tb\"\n").formulas == ["sep": "a\tb"])
     }
 
+    /// Obsidian shows a base without views, like the empty file it makes for a new base or a ```base block with only
+    /// filters, as one table named View.
+    @Test func showsABaseWithoutViewsAsObsidiansDefaultTable() throws {
+        #expect(try BaseFile.parse("").withDefaultView().views.map(\.name) == ["View"])
+        let block = try BaseFile.parse(codeBlock: "filters:\n  and:\n    - file.inFolder(\"Empresa/Guias\")\n").withDefaultView()
+        let view = try #require(block.views.first)
+        #expect(block.views.count == 1)
+        #expect(view.type == "table")
+        let query = BaseQuery(base: block, basePath: "Nota.md", records: vault.records, resolver: vault.resolver)
+        #expect(query.table(for: view).rows.map(\.item.name) == ["DAS outubro", "DAS setembro"])
+
+        // A base with views keeps them.
+        let named = try BaseFile.parse("views:\n  - type: table\n    name: Pagos\n")
+        #expect(named.withDefaultView() == named)
+    }
+
     @Test func findsTheViewAnEmbedNames() throws {
         let base = try BaseFile.parse("""
             views:

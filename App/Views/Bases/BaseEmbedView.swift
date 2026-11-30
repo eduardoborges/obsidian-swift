@@ -120,10 +120,6 @@ struct BaseEmbedView: View {
                 .padding(12)
         } else if let table = document.table {
             BaseTableView(table: table, document: document, vault: vault)
-        } else if document.base?.views.isEmpty == true {
-            Text("This base has no views yet.")
-                .foregroundStyle(.secondary)
-                .padding(12)
         } else {
             ProgressView()
                 .controlSize(.small)
