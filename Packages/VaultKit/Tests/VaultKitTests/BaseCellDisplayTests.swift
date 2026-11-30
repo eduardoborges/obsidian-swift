@@ -1,8 +1,9 @@
+import AppKit
 import Foundation
 import Testing
 @testable import VaultKit
 
-/// How the table draws values.
+/// How the table draws values: dates with their local time, and Lucide icons as SF Symbols.
 @Suite struct BaseCellDisplayTests {
     @Test func showsADatetimeWithItsLocalTime() {
         let locale = Locale(identifier: "en_GB")
@@ -20,5 +21,20 @@ import Testing
             #expect(shown.contains("2 Nov 2026"))
             #expect(shown.hasSuffix(" 0:30"))
         }
+    }
+
+    @Test func mapsLucideNamesToSymbols() {
+        #expect(LucideSymbols.systemName(for: "calendar") == "calendar")
+        #expect(LucideSymbols.systemName(for: "lucide-alert-triangle") == "exclamationmark.triangle")
+        #expect(LucideSymbols.systemName(for: "triangle-alert") == "exclamationmark.triangle")
+        #expect(LucideSymbols.systemName(for: " Check ") == "checkmark")
+        #expect(LucideSymbols.systemName(for: "no-such-icon") == nil)
+    }
+
+    @Test func everyMappedSymbolExists() {
+        let missing = (Array(LucideSymbols.symbols.values) + [LucideSymbols.unknown]).filter {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil
+        }
+        #expect(missing.isEmpty, "Not SF Symbols: \(Set(missing).sorted())")
     }
 }

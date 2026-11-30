@@ -289,7 +289,7 @@ private struct BaseCell: View {
             .buttonStyle(.plain)
             .help("Open \(row.item.name)")
         } else if !document.isEditable(value, column: column, row: row) {
-            BaseValueView(value: value, vault: vault)
+            BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
                 .help(readOnlyHelp)
         } else if document.columnTypes[column.key] == .checkbox {
             let isOn = value == .bool(true)
@@ -314,7 +314,7 @@ private struct BaseCell: View {
                 .padding(.horizontal, 4)
                 .background(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 1.5))
         } else {
-            BaseValueView(value: value, vault: vault)
+            BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
                 .frame(maxWidth: .infinity, minHeight: 16, alignment: alignment)
                 .contentShape(Rectangle())
                 .onTapGesture { document.beginEditing(cell) }
@@ -323,6 +323,10 @@ private struct BaseCell: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Edits \(column.title)")
         }
+    }
+
+    private var isTags: Bool {
+        column.key == "file.tags" || document.columnTypes[column.key] == .tags
     }
 
     private var readOnlyHelp: String {
@@ -341,9 +345,13 @@ private struct BaseCell: View {
     }
 }
 
+/// A value as a cell draws it. `source` is the note the row stands for, which links resolve from, and `isTags`
+/// draws a list's text as tags, for a tags column.
 struct BaseValueView: View {
     let value: BaseValue
     let vault: VaultModel
+    var source: String? = nil
+    var isTags = false
 
     var body: some View {
         switch value {
@@ -358,32 +366,28 @@ struct BaseValueView: View {
                 .monospacedDigit()
         case .date:
             Text(value.shownText())
+                .lineLimit(1)
+        case .string(let text) where isTags && !text.isEmpty:
+            BaseTagPill(tag: text, vault: vault)
         case .list(let items):
-            Text(items.map(\.text).joined(separator: ", "))
-                .lineLimit(1)
+            BaseListValue(items: items, vault: vault, source: source, isTags: isTags)
         case .link(let link):
-            Button(link.label) { vault.follow(link.wikiLink) }
-                .buttonStyle(.link)
-                .help("Open \(link.target)")
-        case .url(let address, _):
-            if let url = URL(string: address) {
-                Link(value.shownText(), destination: url)
-                    .lineLimit(1)
-                    .help(address)
-            } else {
-                Text(address)
-                    .lineLimit(1)
-            }
+            BaseLinkPill(link: link, vault: vault, source: source)
+        case .file(let path):
+            BaseFilePill(path: path, vault: vault)
+        case .url(let address, let display):
+            BaseURLValue(address: address, display: display, vault: vault, source: source)
         case .image(let source):
-            // Shown as its path or address until the table draws images.
-            Label(source, systemImage: "photo")
-                .lineLimit(1)
+            BaseImageValue(source: source, vault: vault)
         case .icon(let name):
-            // A Lucide name; the table doesn't draw these yet.
-            Text(name)
-                .lineLimit(1)
+            BaseIconValue(name: name)
         case .html(let source):
             HTMLLabelView(label: HTMLLabel(source))
+                // Links in the markup open the way a link in a note does, so `obsidian://` stays in the app.
+                .environment(\.openURL, OpenURLAction { url in
+                    vault.openLink(url.absoluteString, from: self.source)
+                    return .handled
+                })
         case .error(let message):
             Label("Error", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
