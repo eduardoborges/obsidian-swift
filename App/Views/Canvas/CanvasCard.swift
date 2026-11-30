@@ -297,10 +297,13 @@ struct CanvasNoteContent: View {
     let vault: VaultModel
     @State private var blocks: [Block]?
     @State private var anchor: CanvasMarkdown.Anchor?
+    /// The subpath `anchor` was worked out for, so narrowing the card to another heading scrolls there.
+    @State private var anchoredSubpath: String??
     @State private var failed = false
 
     private struct Reload: Hashable {
         let path: String
+        let subpath: String?
         let generation: Int
     }
 
@@ -321,7 +324,7 @@ struct CanvasNoteContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: Reload(path: file.path, generation: vault.indexGeneration)) {
+        .task(id: Reload(path: file.path, subpath: subpath, generation: vault.indexGeneration)) {
             guard let text = await viewer.text(of: file) else {
                 failed = true
                 return
@@ -330,8 +333,9 @@ struct CanvasNoteContent: View {
             if parsed != blocks {
                 blocks = parsed
             }
-            if anchor == nil {
+            if anchor == nil || anchoredSubpath != .some(subpath) {
                 anchor = Self.anchor(for: subpath, in: text)
+                anchoredSubpath = .some(subpath)
             }
             failed = false
         }
