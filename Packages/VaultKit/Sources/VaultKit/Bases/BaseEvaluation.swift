@@ -493,11 +493,7 @@ final class RowEvaluation {
         case "date": return .date(BaseDates.calendar.startOfDay(for: date))
         case "time": return .string(BaseDates.format(date, "HH:mm:ss"))
         case "format": return .string(BaseDates.format(date, values.first?.text ?? "YYYY-MM-DD"))
-        case "relative":
-            let formatter = RelativeDateTimeFormatter()
-            formatter.locale = BaseDates.context.locale
-            formatter.calendar = BaseDates.calendar
-            return .string(formatter.localizedString(for: date, relativeTo: BaseDates.now()))
+        case "relative": return .string(MomentDuration.fromNow(date, now: BaseDates.now(), calendar: BaseDates.calendar))
         default: return .error("Unknown method \(name)() on date")
         }
     }

@@ -229,11 +229,9 @@ public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
         return (days * 86_400 + seconds) / unit
     }
 
+    /// As Obsidian prints a duration, with Moment's `humanize()`: "a day", "9 days", "3 years".
     public var description: String {
-        if months != 0 { return "\(months) months" }
-        let days = total(inUnitsOf: 86_400)
-        if days == days.rounded(), abs(days) < 1e15 { return "\(Int(days)) \(abs(days) == 1 ? "day" : "days")" }
-        return "\(BaseValue.plain((total(inUnitsOf: 3_600) * 10).rounded() / 10)) hours"
+        MomentDuration.humanize(months: Double(months), days: Double(days), milliseconds: seconds * 1_000)
     }
 }
 

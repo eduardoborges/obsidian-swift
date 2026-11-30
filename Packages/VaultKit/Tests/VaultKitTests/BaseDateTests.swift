@@ -172,9 +172,17 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
-    @Test func describesDatesRelativeToTheClock() {
-        inZone("America/Sao_Paulo") {
+    /// Moment's `fromNow()`, which Obsidian's `relative()` calls. The clock reads 2026-11-30 23:30.
+    @Test(arguments: testZones) func describesDatesRelativeToTheClock(zone: String) {
+        inZone(zone) {
             #expect(evaluate(#"(now() - "2h").relative()"#) == .string("2 hours ago"))
+            #expect(evaluate(#"(now() + "1h").relative()"#) == .string("in an hour"))
+            #expect(evaluate("now().relative()") == .string("a few seconds ago"))
+            #expect(evaluate("today().relative()") == .string("a day ago"))
+            #expect(evaluate(#"(today() + "25d").relative()"#) == .string("in 24 days"))
+            #expect(evaluate(#"date("2027-03-01").relative()"#) == .string("in 3 months"))
+            #expect(evaluate(#"date("2026-01-15").relative()"#) == .string("a year ago"))
+            #expect(evaluate(#"date("2020-03-01").relative()"#) == .string("7 years ago"))
         }
     }
 }
@@ -204,11 +212,44 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
             #expect(evaluate(#"(duration("1M") * 0.5).days.round(2)"#) == .number(15.22))
             #expect(evaluate(#"(duration("1y") / 24).days.round(2)"#) == .number(15.22))
             #expect(evaluate(#"(duration("3M") / 2).days.round(2)"#) == .number(45.22))
-            #expect(evaluate(#"(duration("1d") * 2 - duration("12h")).toString()"#) == .string("36 hours"))
+            #expect(evaluate(#"(duration("1d") * 2 - duration("12h")).hours"#) == .number(36))
             guard case .error = evaluate(#"duration("1d") / 0"#) else {
                 Issue.record("dividing by 0 should be an error")
                 return
             }
+        }
+    }
+
+    /// Obsidian prints a duration with Moment's `humanize()`, and its thresholds decide the unit. The clock
+    /// reads 2026-11-30 23:30.
+    @Test(arguments: testZones) func describesDurationsInWords(zone: String) {
+        inZone(zone) {
+            let words = [
+                "1s": "a few seconds", "44s": "a few seconds", "45s": "a minute", "89s": "a minute", "90s": "2 minutes",
+                "44m": "44 minutes", "45m": "an hour", "89m": "an hour", "90m": "2 hours", "21h": "21 hours",
+                "22h": "a day", "35h": "a day", "36h": "2 days", "25d": "25 days", "26d": "a month", "45d": "a month",
+                "46d": "2 months", "10M": "10 months", "11M": "a year", "17M": "a year", "18M": "2 years",
+                "2y": "2 years", "-25d": "25 days", "0s": "a few seconds",
+            ]
+            for (text, expected) in words {
+                #expect(evaluate("duration(\"\(text)\").toString()") == .string(expected), "\(text)")
+            }
+            #expect(evaluate(#"(today() - date("2024-02-01")).toString()"#) == .string("3 years"))
+            #expect(evaluate(#"(today() - date("2026-11-29")).toString()"#) == .string("a day"))
+            #expect(evaluate(#"(date("2026-12-26") - today()).toString()"#) == .string("a month"))
+            #expect(evaluate(#"(duration("1M") / 2).toString()"#) == .string("15 days"))
+            #expect(evaluate(#""faltam " + (date("2026-12-05") - today())"#) == .string("faltam 5 days"))
+            let query = BaseQuery(base: try! BaseFile.parse(""), basePath: "", records: [], resolver: LinkResolver(tree: []))
+            let range = query.summary("Range", of: [evaluate(#"date("2026-02-01")"#), evaluate(#"date("2026-11-01")"#)])
+            #expect(range.text == "9 months")
+        }
+    }
+
+    /// New York left daylight saving time on 1 November 2026, so the 9 days after it hold 217 hours.
+    @Test func describesDaysAcrossADaylightSavingChange() {
+        inZone("America/New_York") {
+            #expect(evaluate(#"(date("2026-11-10") - date("2026-11-01")).toString()"#) == .string("9 days"))
+            #expect(evaluate(#"(date("2026-11-10") - date("2026-11-01")).hours"#) == .number(217))
         }
     }
 

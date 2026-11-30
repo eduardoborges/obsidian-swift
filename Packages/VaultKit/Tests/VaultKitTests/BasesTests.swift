@@ -40,11 +40,13 @@ import Testing
         #expect(evaluate("[3, 1, 2].sort().join('-')") == .string("1-2-3"))
     }
 
-    @Test func doesDateMath() {
-        #expect(evaluate(#"(date("2026-11-01") + "1M").format("YYYY-MM-DD")"#) == .string("2026-12-01"))
-        #expect(evaluate(#"(date("2026-11-10") - date("2026-11-01")).toString()"#) == .string("9 days"))
-        #expect(evaluate(#"date("2026-11-01") < date("2026-11-02")"#) == .bool(true))
-        #expect(evaluate(#"date("2026-11-01").month"#) == .number(11))
+    @Test(arguments: testZones) func doesDateMath(zone: String) {
+        inZone(zone) {
+            #expect(evaluate(#"(date("2026-11-01") + "1M").format("YYYY-MM-DD")"#) == .string("2026-12-01"))
+            #expect(evaluate(#"(date("2026-11-10") - date("2026-11-01")).toString()"#) == .string("9 days"))
+            #expect(evaluate(#"date("2026-11-01") < date("2026-11-02")"#) == .bool(true))
+            #expect(evaluate(#"date("2026-11-01").month"#) == .number(11))
+        }
     }
 
     @Test func survivesInfinityAndNaN() {
