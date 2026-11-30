@@ -3,7 +3,7 @@ import Testing
 @testable import VaultKit
 
 /// Prints timings for work that runs on every keystroke or every time a base refreshes. Run in release
-/// for real numbers: `swift test -c release --filter PerformanceTests`.
+/// for real numbers: `swift test -c release -Xswiftc -enable-testing --filter PerformanceTests`.
 @Suite struct PerformanceTests {
     @Test func analyzeLongNote() {
         let block = "## Section\nSome **bold** text with a [[Link]] and #tag.\n- [ ] a task\n- item with `code`\n\n"
