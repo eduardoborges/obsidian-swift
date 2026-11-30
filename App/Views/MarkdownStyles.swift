@@ -13,9 +13,9 @@ enum MarkdownStyles {
 
     static let codeFont = NSFont.monospacedSystemFont(ofSize: Typography.codeSize, weight: .regular)
 
-    /// Restyles the whole note on every edit. Simpler than tracking dirty ranges, and fast enough for notes.
-    static func apply(_ spans: [SyntaxSpan], to storage: NSTextStorage) {
-        storage.setAttributes(baseAttributes, range: NSRange(location: 0, length: storage.length))
+    /// Restyles `range`, the whole note by default, from scratch. The spans have to fall inside it.
+    static func apply(_ spans: [SyntaxSpan], to storage: NSTextStorage, in range: NSRange? = nil) {
+        storage.setAttributes(baseAttributes, range: range ?? NSRange(location: 0, length: storage.length))
 
         for span in spans {
             switch span.role {

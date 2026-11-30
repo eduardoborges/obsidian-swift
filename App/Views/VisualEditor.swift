@@ -87,7 +87,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.text = $text
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
-        coordinator.resolver = resolver
+        coordinator.update(resolver)
         if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
             coordinator.load(text)
         }
@@ -116,27 +116,27 @@ struct VisualEditor: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
         var text: Binding<String>
         var isComposing: Binding<Bool>
         var onFollow: (NoteLink) -> Void
-        var resolver = LinkResolver(tree: [])
+        private(set) var resolver = LinkResolver(tree: [])
         /// The last `selection` handled, so each one is shown once.
         var shownSelection: NSRange?
 
         private weak var textView: LiveTextView?
         private var layout: LiveLayoutManager?
-        private var preview = LivePreview.analyze("")
-        private var previewLength = 0
-        private var appliedHidden: [LivePreview.HiddenSyntax] = []
+        private let tracker = LivePreviewTracker("")
+        /// The edits since the last restyle, which the tracker hasn't seen yet.
+        private var pendingEdit: LivePreviewTracker.Edit?
+        /// The selection the hidden syntax shows for. A restyle rewrites only the blocks around an edit, so
+        /// everywhere else the `.liveHidden` attributes still match this selection, moved along with the edits.
+        private var appliedSelection = NSRange(location: 0, length: 0)
         private var shownProperties: [FrontmatterProperty] = []
-        /// Between a keystroke and the restyle after it, the preview describes the old text.
+        /// Between a keystroke and the restyle after it, the analysis describes the old text.
         private var isEditing = false
-        private var pendingRestyle: Task<Void, Never>?
-
-        /// Each restyle parses and styles the whole note, about 3 µs per character in a debug build.
-        /// Past this length that lags typing, so the restyle waits until typing pauses.
-        private static let deferredRestyleLength = 10_000
+        /// The vault's files changed since the links got their colors.
+        private var linksNeedColor = false
 
         init(text: Binding<String>, isComposing: Binding<Bool>, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
@@ -148,6 +148,8 @@ struct VisualEditor: NSViewRepresentable {
             self.textView = textView
             self.layout = layout
             self.resolver = resolver
+            layout.tracker = tracker
+            textView.textStorage?.delegate = self
             textView.onToggleTask = { [weak self] location in
                 guard let self, let textView = self.textView,
                       let edit = EditingRules.toggleTask(in: textView.string, at: location) else { return }
@@ -162,7 +164,7 @@ struct VisualEditor: NSViewRepresentable {
                 DispatchQueue.main.async {
                     guard let self, let textView = self.textView, !textView.hasMarkedText() else { return }
                     defer { self.isComposing.wrappedValue = false }
-                    guard textView.string != self.text.wrappedValue || self.isEditing else { return }
+                    guard self.isEditing || self.pendingEdit != nil || textView.string != self.text.wrappedValue else { return }
                     self.text.wrappedValue = textView.string
                     self.restyle()
                 }
@@ -179,11 +181,11 @@ struct VisualEditor: NSViewRepresentable {
 
         /// Shows the properties above the text while the YAML is folded away.
         private func updateHeader() {
-            guard let textView else { return }
-            let isFolded = preview.blocks.contains { block in
-                block.kind == .frontmatter && appliedHidden.contains { $0.range == block.range }
+            guard let textView, let storage = textView.textStorage else { return }
+            var properties: [FrontmatterProperty] = []
+            if let frontmatter = tracker.frontmatter, frontmatter.isHidden(for: appliedSelection) {
+                properties = Frontmatter.properties(in: storage.mutableString.substring(with: frontmatter.range))
             }
-            let properties = isFolded ? Frontmatter.properties(in: textView.string) : []
             guard properties != shownProperties else { return }
             shownProperties = properties
 
@@ -203,8 +205,8 @@ struct VisualEditor: NSViewRepresentable {
             // Undo steps from the old text point at ranges that no longer mean anything.
             textView.undoManager?.removeAllActions()
             restyle()
-            let start = Frontmatter.find(in: text).map { NSRange($0.blockRange, in: text).upperBound } ?? 0
-            textView.setSelectedRange(NSRange(location: preview.snappedCaret(start, movingBackward: false), length: 0))
+            let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
+            textView.setSelectedRange(NSRange(location: tracker.snappedCaret(start, movingBackward: false), length: 0))
             updateHiddenSyntax()
         }
 
@@ -226,17 +228,19 @@ struct VisualEditor: NSViewRepresentable {
             guard let textView, !textView.hasMarkedText() else { return }
             text.wrappedValue = textView.string
             isComposing.wrappedValue = false
+            restyle()
+        }
 
-            guard textView.string.utf16.count > Self.deferredRestyleLength else {
-                restyle()
-                return
-            }
-            pendingRestyle?.cancel()
-            pendingRestyle = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled else { return }
-                self?.restyle()
-            }
+        func textStorage(
+            _ textStorage: NSTextStorage,
+            didProcessEditing editedMask: NSTextStorageEditActions,
+            range editedRange: NSRange,
+            changeInLength delta: Int
+        ) {
+            guard editedMask.contains(.editedCharacters) else { return }
+            let edit = LivePreviewTracker.Edit(range: editedRange, changeInLength: delta)
+            pendingEdit = pendingEdit.map { $0.followed(by: edit) } ?? edit
+            appliedSelection = edit.map(appliedSelection)
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -273,10 +277,10 @@ struct VisualEditor: NSViewRepresentable {
         // MARK: Selection
 
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
-            guard new.length == 0, !isEditing, textView.textStorage?.length == previewLength else { return new }
+            guard new.length == 0, !isEditing, pendingEdit == nil else { return new }
             // Only a step left goes back to the line above. Clicks and up or down arrows land on the content.
             let isStepBack = old.length == 0 && new.location == old.location - 1
-            let snapped = preview.snappedCaret(new.location, movingBackward: isStepBack)
+            let snapped = tracker.snappedCaret(new.location, movingBackward: isStepBack)
             return NSRange(location: snapped, length: 0)
         }
 
@@ -307,54 +311,139 @@ struct VisualEditor: NSViewRepresentable {
 
         // MARK: Styling
 
+        /// Catches the analysis up with the edits since the last restyle and restyles only the blocks it
+        /// re-analyzed, so a keystroke in a long note costs about what it costs in a short one.
         private func restyle() {
-            pendingRestyle?.cancel()
-            pendingRestyle = nil
-            guard let textView, let storage = textView.textStorage else { return }
-            preview = LivePreview.analyze(storage.string)
-            previewLength = storage.length
-            layout?.preview = preview
+            isEditing = false
+            guard let textView, let storage = textView.textStorage, let edit = pendingEdit else { return }
+            pendingEdit = nil
+            let range = tracker.update(storage.mutableString, after: edit)
+            let changed = tracker.preview(in: range)
+            let selection = textView.selectedRange()
 
             storage.beginEditing()
-            LiveStyles.apply(preview, resolver: resolver, to: storage)
-            appliedHidden = preview.hiddenSyntax(for: textView.selectedRange())
-            for syntax in appliedHidden {
+            LiveStyles.apply(changed, resolver: resolver, to: storage, in: range)
+            for syntax in changed.hiddenSyntax(for: selection) {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
+            showHiddenSyntax(for: selection, outside: range, in: storage)
             storage.endEditing()
-            isEditing = false
             updateHeader()
+            colorLinks()
+        }
+
+        /// Takes the resolver from a new scan of the vault. A file created, renamed or deleted can change whether a
+        /// link anywhere in the note resolves, and a keystroke restyles only the blocks around it, so every link
+        /// gets its color again here.
+        func update(_ resolver: LinkResolver) {
+            guard !resolver.isSame(as: self.resolver) else { return }
+            self.resolver = resolver
+            linksNeedColor = true
+            colorLinks()
+        }
+
+        /// Colors every link for the current resolver, once the analysis has caught up with the text. It lags
+        /// behind while an accent is being composed.
+        private func colorLinks() {
+            guard linksNeedColor, pendingEdit == nil, let storage = textView?.textStorage else { return }
+            linksNeedColor = false
+            storage.beginEditing()
+            LiveStyles.applyLinks(tracker.preview.links, resolver: resolver, to: storage)
+            storage.endEditing()
         }
 
         /// Reveals the syntax around the caret and hides it again once the caret leaves.
         private func updateHiddenSyntax() {
-            guard !isEditing, let textView, let storage = textView.textStorage, storage.length == previewLength else { return }
-            let wanted = preview.hiddenSyntax(for: textView.selectedRange())
-            guard wanted != appliedHidden else { return }
-
+            guard !isEditing, pendingEdit == nil, let textView, let storage = textView.textStorage else { return }
+            let selection = textView.selectedRange()
+            guard selection != appliedSelection else { return }
             storage.beginEditing()
-            for syntax in appliedHidden where !wanted.contains(syntax) {
-                storage.removeAttribute(.liveHidden, range: syntax.range)
-            }
-            for syntax in wanted {
-                storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
-            }
+            showHiddenSyntax(for: selection, outside: nil, in: storage)
             storage.endEditing()
-            appliedHidden = wanted
             updateHeader()
+        }
+
+        /// Moves the `.liveHidden` attributes from `appliedSelection` to `selection`, outside `restyled`, which
+        /// already has them. Only the syntax in the blocks either selection touches can change.
+        private func showHiddenSyntax(for selection: NSRange, outside restyled: NSRange?, in storage: NSTextStorage) {
+            defer { appliedSelection = selection }
+            let candidates = tracker.preview(touching: [appliedSelection, selection]).hidden.filter { syntax in
+                restyled.map { !NSLocationInRange(syntax.range.location, $0) } ?? true
+            }
+            let changed = candidates
+                .filter { $0.isHidden(for: appliedSelection) != $0.isHidden(for: selection) }
+                .map(\.range)
+            guard !changed.isEmpty else { return }
+
+            for range in changed {
+                storage.removeAttribute(.liveHidden, range: range)
+            }
+            // Hidden syntax can overlap, like a quote's `>` and the fence line it starts, so whatever stays hidden
+            // over the cleared characters goes back on in order and the last one wins, as in a full restyle.
+            for syntax in candidates where syntax.isHidden(for: selection) {
+                for range in changed {
+                    let overlap = NSIntersectionRange(syntax.range, range)
+                    if overlap.length > 0 {
+                        storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: overlap)
+                    }
+                }
+            }
         }
     }
 }
 
+#if DEBUG
+extension VisualEditor.Coordinator {
+    /// Development only: styles a copy of the note from scratch, the way every keystroke used to, and describes the
+    /// first character whose attributes differ from the editor's. Nil when they all match.
+    func styleMismatch() -> String? {
+        guard let textView, let storage = textView.textStorage else { return "no editor" }
+        let copy = NSTextStorage(string: storage.string)
+        let preview = LivePreview.analyze(storage.string)
+        copy.beginEditing()
+        LiveStyles.apply(preview, resolver: resolver, to: copy, in: NSRange(location: 0, length: copy.length))
+        for syntax in preview.hiddenSyntax(for: textView.selectedRange()) {
+            copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
+        }
+        copy.endEditing()
+
+        var location = 0
+        while location < storage.length {
+            var mine = NSRange()
+            var fresh = NSRange()
+            let editor = storage.attributes(at: location, effectiveRange: &mine)
+            let expected = copy.attributes(at: location, effectiveRange: &fresh)
+            guard (editor as NSDictionary).isEqual(to: expected) else {
+                let line = storage.mutableString.substring(with: storage.mutableString.lineRange(for: NSRange(location: location, length: 0)))
+                return "at \(location) in \(line.debugDescription): \(editor) instead of \(expected)"
+            }
+            location = min(NSMaxRange(mine), NSMaxRange(fresh))
+        }
+        return nil
+    }
+}
+#endif
+
 /// Block-level looks on top of `MarkdownStyles`: list indents, done tasks, callout titles, code fonts, links.
+private extension LinkResolver {
+    /// Whether both share the same lookup tables. A new scan of the vault builds new ones, and comparing the
+    /// references stays cheap, which matters because SwiftUI hands the resolver over on every keystroke.
+    func isSame(as other: LinkResolver) -> Bool {
+        withUnsafeBytes(of: self) { mine in
+            withUnsafeBytes(of: other) { theirs in mine.elementsEqual(theirs) }
+        }
+    }
+}
+
 private enum LiveStyles {
     static let listIndent: CGFloat = 26
     static let quoteIndent: CGFloat = 20
     static let calloutIndent: CGFloat = 36
 
-    static func apply(_ preview: LivePreview, resolver: LinkResolver, to storage: NSTextStorage) {
-        MarkdownStyles.apply(preview.styles, to: storage)
-        let text = storage.string as NSString
+    /// Restyles `range`, which has to hold whole blocks: everything in `preview` falls inside it.
+    static func apply(_ preview: LivePreview, resolver: LinkResolver, to storage: NSTextStorage, in range: NSRange) {
+        MarkdownStyles.apply(preview.styles, to: storage, in: range)
+        let text = storage.mutableString
 
         for block in preview.blocks {
             switch block.kind {
@@ -393,7 +482,12 @@ private enum LiveStyles {
             }
         }
 
-        for link in preview.links {
+        applyLinks(preview.links, resolver: resolver, to: storage)
+    }
+
+    /// Links go on last, over the colors of the blocks they sit in.
+    static func applyLinks(_ links: [LivePreview.Link], resolver: LinkResolver, to storage: NSTextStorage) {
+        for link in links {
             let url: URL? = switch link.target {
             case .wiki(let wikiLink): NoteLink.wiki(wikiLink).url
             case .markdown(let destination): NoteLink.url(forMarkdownDestination: destination)
@@ -425,7 +519,7 @@ private enum LiveStyles {
 /// Hides syntax as zero-width glyphs, folds fence and frontmatter lines, and draws what the syntax
 /// stood for: bullets, checkboxes, quote bars, callout and code backgrounds, horizontal rules.
 nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
-    var preview: LivePreview?
+    var tracker: LivePreviewTracker?
 
     override init() {
         super.init()
@@ -448,7 +542,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         forGlyphRange glyphRange: NSRange
     ) -> Int {
         guard let storage = textStorage else { return 0 }
-        let text = storage.string as NSString
+        let text = storage.mutableString
         var newProperties = Array(UnsafeBufferPointer(start: properties, count: glyphRange.length))
         var changed = false
         for index in 0..<glyphRange.length {
@@ -499,7 +593,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         forControlCharacterAt charIndex: Int
     ) -> NSLayoutManager.ControlCharacterAction {
         guard let storage = textStorage, storage.attribute(.liveHidden, at: charIndex, effectiveRange: nil) != nil,
-              !Self.isLineBreak((storage.string as NSString).character(at: charIndex)) else { return action }
+              !Self.isLineBreak(storage.mutableString.character(at: charIndex)) else { return action }
         return .zeroAdvancement
     }
 
@@ -516,9 +610,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
-        guard let preview, let container = textContainers.first else { return }
+        guard let container = textContainers.first else { return }
 
-        for block in preview.blocks {
+        for block in blocks(forGlyphRange: glyphsToShow) {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
             guard NSIntersectionRange(glyphs, glyphsToShow).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
             let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
@@ -544,9 +638,8 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
-        guard let preview else { return }
 
-        for block in preview.blocks {
+        for block in blocks(forGlyphRange: glyphsToShow) {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
             guard NSIntersectionRange(glyphs, glyphsToShow).length > 0 else { continue }
 
@@ -578,6 +671,14 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 break
             }
         }
+    }
+
+    /// The blocks that `glyphs` show part of, so a long note draws as fast as a short one.
+    private func blocks(forGlyphRange glyphs: NSRange) -> [LivePreview.Block] {
+        guard let tracker, let storage = textStorage else { return [] }
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        // Until the restyle after an edit, the analysis can describe a longer text.
+        return tracker.blocks(in: characters).filter { NSMaxRange($0.range) <= storage.length }
     }
 
     /// Where a bullet, checkbox or callout icon goes: a square in the indent, left of the first visible character.
@@ -703,8 +804,11 @@ final class LiveTextView: NSTextView {
         let point = convert(event.locationInWindow, from: nil)
         let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
 
-        if let layout = layoutManager as? LiveLayoutManager, let preview = layout.preview {
-            for block in preview.blocks {
+        if let layout = layoutManager as? LiveLayoutManager, let tracker = layout.tracker, let container = textContainer {
+            // Only the lines around the click can hold the checkbox under it.
+            let band = NSRect(x: 0, y: inContainer.y - 20, width: container.size.width, height: 40)
+            let characters = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), actualGlyphRange: nil)
+            for block in tracker.blocks(in: characters) {
                 guard case .task = block.kind, let rect = layout.markerRect(for: block),
                       rect.insetBy(dx: -4, dy: -4).contains(inContainer) else { continue }
                 onToggleTask?(block.range.location)

@@ -3,7 +3,7 @@ import Markdown
 
 /// What the visual editor hides, styles and draws for a note. The text itself never changes,
 /// so the file on disk stays plain Markdown that Obsidian reads as is.
-public struct LivePreview: Sendable {
+public struct LivePreview: Equatable, Sendable {
     public struct HiddenSyntax: Equatable, Sendable {
         public let range: NSRange
         /// The syntax shows while the caret is inside this range. `nil` keeps it hidden for good,
@@ -20,6 +20,12 @@ public struct LivePreview: Sendable {
             self.revealRange = revealRange
             self.revealsAtStart = revealsAtStart
             self.foldsLines = foldsLines
+        }
+
+        /// False while `selection` is the caret or selection and touches `revealRange`.
+        public func isHidden(for selection: NSRange) -> Bool {
+            guard let revealRange else { return true }
+            return !LivePreview.selection(selection, touches: revealRange, includingStart: revealsAtStart)
         }
     }
 
@@ -64,10 +70,11 @@ public struct LivePreview: Sendable {
 
     public static func analyze(_ text: String) -> LivePreview {
         let note = ParsedNote(text)
+        let inline = InlineScanner.matches(in: text)
         var analyzer = Analyzer(note: note)
-        analyzer.run(note)
+        analyzer.run(note, inline: inline)
         return LivePreview(
-            styles: SyntaxHighlighter.spans(in: note),
+            styles: SyntaxHighlighter.spans(in: note, inline: inline),
             hidden: analyzer.hidden,
             blocks: analyzer.blocks,
             links: analyzer.links
@@ -76,10 +83,7 @@ public struct LivePreview: Sendable {
 
     /// The syntax to hide while `selection` is the caret or selection.
     public func hiddenSyntax(for selection: NSRange) -> [HiddenSyntax] {
-        hidden.filter { syntax in
-            guard let reveal = syntax.revealRange else { return true }
-            return !Self.selection(selection, touches: reveal, includingStart: syntax.revealsAtStart)
-        }
+        hidden.filter { $0.isHidden(for: selection) }
     }
 
     public func hiddenRanges(for selection: NSRange) -> [NSRange] {
@@ -117,7 +121,7 @@ public struct LivePreview: Sendable {
     }
 }
 
-private struct Analyzer {
+struct Analyzer {
     let text: String
     let nsText: NSString
     let map: SourceMap
@@ -133,18 +137,22 @@ private struct Analyzer {
         map = note.map
     }
 
-    mutating func run(_ note: ParsedNote) {
+    mutating func run(_ note: ParsedNote, inline: [InlineMatch]) {
         if let frontmatter = note.frontmatter {
-            let range = NSRange(frontmatter.blockRange, in: text)
-            hidden.append(.init(range: range, revealRange: range, revealsAtStart: true, foldsLines: true))
-            blocks.append(.init(kind: .frontmatter, range: range, markerRange: range, depth: 0))
-            excluded.append(range)
+            addFrontmatter(frontmatter)
         }
         visit(note.document, listDepth: 0, insideQuote: false)
-        addWikiLinks()
+        addWikiLinks(inline)
     }
 
-    private mutating func visit(_ markup: Markup, listDepth: Int, insideQuote: Bool) {
+    mutating func addFrontmatter(_ frontmatter: Frontmatter) {
+        let range = NSRange(frontmatter.blockRange, in: text)
+        hidden.append(.init(range: range, revealRange: range, revealsAtStart: true, foldsLines: true))
+        blocks.append(.init(kind: .frontmatter, range: range, markerRange: range, depth: 0))
+        excluded.append(range)
+    }
+
+    mutating func visit(_ markup: Markup, listDepth: Int, insideQuote: Bool) {
         var childDepth = listDepth
         var childInsideQuote = insideQuote
 
@@ -185,6 +193,7 @@ private struct Analyzer {
             }
         }
 
+        guard markup.childrenHaveSourceRanges else { return }
         for child in markup.children {
             visit(child, listDepth: childDepth, insideQuote: childInsideQuote)
         }
@@ -292,8 +301,9 @@ private struct Analyzer {
         links.append(.init(range: NSRange(location: range.location + 1, length: labelEnd - range.location - 1), target: .markdown(link.destination ?? "")))
     }
 
-    private mutating func addWikiLinks() {
-        for match in InlineScanner.matches(in: text) {
+    /// Wikilinks from `InlineScanner.matches(in: text)`.
+    mutating func addWikiLinks(_ matches: [InlineMatch]) {
+        for match in matches {
             guard case .wikiLink(let link) = match.kind else { continue }
             let range = NSRange(match.range, in: text)
             guard !excluded.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }

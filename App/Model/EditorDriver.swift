@@ -11,8 +11,9 @@ import VaultKit
 /// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
 /// typing (as a click does), `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
-/// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, and `newline`,
-/// `backspace`, `tab`, `backtab`, `undo` do what they say.
+/// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
+/// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
+/// `backtab`, `undo` do what they say.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does,
 /// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
@@ -198,6 +199,9 @@ enum EditorDriver {
                 print("drive=walk text \(textView.string == before ? "unchanged" : "CHANGED"), caret inside a marker \(stuck) times")
             case "dump":
                 dump(around: argument, in: textView)
+            case "restyled":
+                let mismatch = (textView.delegate as? VisualEditor.Coordinator)?.styleMismatch()
+                print("drive=restyled \(mismatch.map { "differs \($0)" } ?? "same")")
             case "newline": textView.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             case "backspace": textView.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
             case "tab": textView.doCommand(by: #selector(NSResponder.insertTab(_:)))

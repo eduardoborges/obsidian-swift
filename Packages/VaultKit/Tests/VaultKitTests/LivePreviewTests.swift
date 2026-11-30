@@ -95,6 +95,13 @@ import Testing
         #expect(folding == ["---\na: 1\n---\n", "```\n", "```\n"])
     }
 
+    @Test func leavesAloneTheLinesATableSplitsFromItsHeader() {
+        // cmark-gfm places the bold on the second line near the top of the note instead.
+        let text = "# Title\n\nIntro **bold**\nsecond **b** [x](y)\n| a | *b* |\n| --- | --- |\n| 1 | **2** |\n"
+        #expect(visible(text, caret: 0) == "Title\n\nIntro **bold**\nsecond **b** [x](y)\n| a | b |\n| --- | --- |\n| 1 | 2 |\n")
+        #expect(LivePreview.analyze(text).styles.filter { $0.role == .strong }.map(\.range) == [(text as NSString).range(of: "**2**")])
+    }
+
     @Test func keepsOrderedNumbersVisible() {
         #expect(visible("1. um\n2. dois", caret: 0) == "1. um\n2. dois")
     }

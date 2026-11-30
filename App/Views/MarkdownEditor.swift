@@ -98,7 +98,9 @@ struct MarkdownEditor: NSViewRepresentable {
         weak var textView: NSTextView?
         /// The last `selection` handled, so each one is shown once.
         var shownSelection: NSRange?
-        private var skippedRestyle = false
+        private let tracker = LivePreviewTracker("")
+        /// Edits not styled yet, because an accent was being composed.
+        private var pendingEdit: LivePreviewTracker.Edit?
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
@@ -111,9 +113,8 @@ struct MarkdownEditor: NSViewRepresentable {
             text.wrappedValue = textView.string
             isComposing.wrappedValue = false
             // Composition just ended: style what was skipped while it was in progress.
-            if skippedRestyle, !textView.hasMarkedText(), let storage = textView.textStorage {
-                skippedRestyle = false
-                MarkdownStyles.apply(SyntaxHighlighter.spans(in: storage.string), to: storage)
+            if let storage = textView.textStorage {
+                restyle(storage)
             }
         }
 
@@ -125,10 +126,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 text.wrappedValue = textView.string
             }
             isComposing.wrappedValue = false
-            if skippedRestyle {
-                skippedRestyle = false
-                MarkdownStyles.apply(SyntaxHighlighter.spans(in: storage.string), to: storage)
-            }
+            restyle(storage)
         }
 
         func textStorage(
@@ -138,12 +136,19 @@ struct MarkdownEditor: NSViewRepresentable {
             changeInLength delta: Int
         ) {
             guard editedMask.contains(.editedCharacters) else { return }
+            let edit = LivePreviewTracker.Edit(range: editedRange, changeInLength: delta)
+            pendingEdit = pendingEdit.map { $0.followed(by: edit) } ?? edit
             // Restyling mid-composition (accents, dead keys, CJK input) would break the marked text.
-            if textView?.hasMarkedText() == true {
-                skippedRestyle = true
-                return
-            }
-            MarkdownStyles.apply(SyntaxHighlighter.spans(in: textStorage.string), to: textStorage)
+            guard textView?.hasMarkedText() != true else { return }
+            restyle(textStorage)
+        }
+
+        /// Restyles only the blocks around the edits since the last restyle.
+        private func restyle(_ storage: NSTextStorage) {
+            guard let edit = pendingEdit else { return }
+            pendingEdit = nil
+            let range = tracker.update(storage.mutableString, after: edit)
+            MarkdownStyles.apply(tracker.preview(in: range).styles, to: storage, in: range)
         }
     }
 }
