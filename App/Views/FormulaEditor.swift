@@ -258,6 +258,11 @@ private struct FormulaPreviewBox: View {
             Text(link.label)
                 .foregroundStyle(.tint)
                 .lineLimit(1)
+        case .url(let address, _)?:
+            // Shown as text too, so a click in the preview doesn't open the browser.
+            Text(address)
+                .foregroundStyle(.tint)
+                .lineLimit(1)
         case let value?:
             BaseValueView(value: value, vault: vault)
         case nil:
