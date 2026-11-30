@@ -203,3 +203,13 @@ public struct BaseFile: Equatable, Sendable {
         "file.tags": "file tags",
     ]
 }
+
+extension BaseFile.View {
+    /// The narrowest Obsidian draws a column, whatever `columnSize` says: its `--bases-table-column-min-width`.
+    public static let minimumColumnWidth = 40
+
+    /// The width the view gives column `key`, as Obsidian draws it, or `nil` for the table's own.
+    public func columnWidth(of key: String) -> Int? {
+        columnSize[key].map { max($0, Self.minimumColumnWidth) }
+    }
+}

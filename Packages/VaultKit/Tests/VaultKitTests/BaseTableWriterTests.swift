@@ -39,6 +39,20 @@ import Yams
         #expect(base.views[0].columnSize == ["file.name": 505, "area": 140])
     }
 
+    @Test func drawsNoColumnNarrowerThanObsidiansMinimum() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: T
+                columnSize:
+                  note.feito: 24
+                  note.area: 60
+            """)
+        #expect(base.views[0].columnWidth(of: "feito") == 40)
+        #expect(base.views[0].columnWidth(of: "area") == 60)
+        #expect(base.views[0].columnWidth(of: "file.name") == nil)
+    }
+
     @Test func writesANewWidthUnderTheViewWithNoteInItsKey() throws {
         let written = try BaseFileWriter.settingColumnWidth(212, forColumn: "valor", inView: 0, of: source)
         #expect(written == source.replacingOccurrences(of: "      valor: Sum\n", with: "      valor: Sum\n    columnSize:\n      note.valor: 212\n"))

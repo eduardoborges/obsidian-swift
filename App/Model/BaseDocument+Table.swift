@@ -73,13 +73,11 @@ extension BaseDocument {
 // MARK: Column widths
 
 extension BaseDocument {
-    /// Obsidian draws no column narrower than this, whatever `columnSize` says.
-    static let minimumColumnWidth = 100
+    static let minimumColumnWidth = BaseFile.View.minimumColumnWidth
 
     /// The width the view gives column `key`, or `nil` for the table's own.
     func columnWidth(of key: String) -> Int? {
-        let width = isEmbedded ? embeddedColumnWidths[viewIndex]?[key] : currentView?.columnSize[key]
-        return width.map { max($0, Self.minimumColumnWidth) }
+        isEmbedded ? embeddedColumnWidths[viewIndex]?[key] : currentView?.columnWidth(of: key)
     }
 
     /// Gives column `key` a width, or its own width back for `nil`. A base on its own keeps it in the view's
