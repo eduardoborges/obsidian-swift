@@ -13,6 +13,7 @@ struct ObsidianSwiftApp: App {
         .defaultSize(width: 1240, height: 800)
         .commands {
             VaultCommands(vault: vault)
+            PaneCommands(vault: vault)
             GoCommands(vault: vault)
             FileCommands(vault: vault)
             ExplorerCommands(vault: vault)
@@ -68,7 +69,7 @@ private struct VaultCommands: Commands {
             )
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled((vault.openNote == nil || vault.mode != .editing) && vault.openBase == nil)
-            Button(vault.isShowingBacklinks ? "Hide Backlinks" : "Show Backlinks") { vault.isShowingBacklinks.toggle() }
+            Button(vault.isShowingBacklinks ? "Hide Inspector" : "Show Inspector") { vault.isShowingBacklinks.toggle() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
                 .disabled(vault.root == nil)
             Divider()

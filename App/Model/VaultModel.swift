@@ -60,9 +60,13 @@ final class VaultModel {
     /// Show the open base's YAML instead of its table. It's kept apart from `showsMarkdownSource`, so a base always
     /// opens as a table, whichever way notes show.
     var showsBaseSource = false
-    /// The backlinks inspector, open or closed as it was at the last launch.
+    /// The inspector, open or closed as it was at the last launch.
     var showsBacklinks = UserDefaults.standard.bool(forKey: "showsBacklinks") {
         didSet { UserDefaults.standard.set(showsBacklinks, forKey: "showsBacklinks") }
+    }
+    /// The pane the inspector shows, as it was at the last launch.
+    var inspectorPane = UserDefaults.standard.string(forKey: "inspectorPane").flatMap(InspectorPane.init(rawValue:)) ?? .backlinks {
+        didSet { UserDefaults.standard.set(inspectorPane.rawValue, forKey: "inspectorPane") }
     }
     var expandedFolders: Set<String> = [] {
         didSet { saveWorkspace() }

@@ -138,7 +138,7 @@ private struct DetailView: View {
     var body: some View {
         content
             .inspector(isPresented: $vault.isShowingBacklinks) {
-                BacklinksInspector(vault: vault)
+                SidePanes(vault: vault)
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 440)
             }
             .navigationTitle(title)
@@ -200,9 +200,9 @@ private struct DetailView: View {
 
                 ToolbarItem(placement: .primaryAction) {
                     Toggle(isOn: $vault.isShowingBacklinks) {
-                        Label("Backlinks", systemImage: "link")
+                        Label("Inspector", systemImage: "sidebar.trailing")
                     }
-                    .help(vault.isShowingBacklinks ? "Hide backlinks (⌥⌘I)" : "Show backlinks (⌥⌘I)")
+                    .help(vault.isShowingBacklinks ? "Hide the inspector (⌥⌘I)" : "Show backlinks, links, the outline, tags and properties (⌥⌘I)")
                     .disabled(vault.root == nil)
                 }
 
