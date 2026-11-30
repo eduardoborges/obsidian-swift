@@ -116,7 +116,7 @@ extension BaseDocument {
     @discardableResult
     func moveColumn(_ key: String, beside target: String, after: Bool) -> Bool {
         guard canReorderColumns, let source = orderIndex(of: key), let targetIndex = orderIndex(of: target) else { return false }
-        // `moveColumn(from:to:)` takes the column out before it puts it back, so a place past it is one less.
+        // `moveColumn(from:to:)` takes the column out before putting it back, so any place after it shifts down by one.
         let insertion = after ? targetIndex + 1 : targetIndex
         let destination = insertion > source ? insertion - 1 : insertion
         guard destination != source else { return false }

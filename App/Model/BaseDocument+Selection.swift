@@ -6,7 +6,7 @@ import VaultKit
 extension BaseDocument {
     typealias Position = BaseCellSelection.Position
 
-    /// What a key does to the table. `BaseTableKeyboard` reads them off the keyboard and the driver by name.
+    /// What a key does to the table. `BaseTableKeyboard` maps key presses to these.
     enum TableKey: Equatable {
         case move(BaseCellSelection.Move, extending: Bool)
         /// Command-A: every cell of the group.

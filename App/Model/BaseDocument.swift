@@ -81,7 +81,7 @@ final class BaseDocument {
     var foldedGroups: Set<String> = [] {
         didSet { selection = selection.flatMap { $0.fitted(to: tableShape) } }
     }
-    /// Goes up each time something asks for the table to take the keyboard, like the driver.
+    /// Goes up each time something, like the driver, asks the table to take the keyboard.
     var tableFocusRequest = 0
     /// The vault's notes and tags for the suggestions of the cell being edited, and the index generation they
     /// were read at. See `BaseDocument+Completion`.
@@ -261,7 +261,7 @@ final class BaseDocument {
         canWrite(row, column) && value.survivesEditing(forKey: column.key)
     }
 
-    /// Whether a paste or a clear can replace the whole value of a cell, which, unlike editing its text, doesn't
+    /// Whether a paste or a clear can replace a cell's whole value. Unlike editing the cell's text, that doesn't
     /// need the value to read back the same.
     func canWrite(_ row: BaseTable.Row, _ column: BaseTable.Column) -> Bool {
         column.isProperty && row.item.kind == .note && !row.readOnlyKeys.contains(column.key)
@@ -350,8 +350,8 @@ final class BaseDocument {
         updateTable()
     }
 
-    /// A note a cell edit wrote: its bytes before, which Undo writes back, and after, which have to be on disk
-    /// for it to.
+    /// A note a cell edit wrote, with its bytes from before the edit, which Undo writes back, and from after it,
+    /// which still have to be on disk for Undo to run.
     private struct CellWriteStep {
         let note: VaultItem
         let before: NoteSnapshot
