@@ -22,6 +22,7 @@ public enum EmbedKind: Hashable, Sendable {
         switch file.kind {
         case .note: self = .note
         case .base: self = .base
+        case .canvas: self = .canvas
         case .folder: self = .other
         case .attachment: self.init(fileExtension: file.url.pathExtension)
         }
