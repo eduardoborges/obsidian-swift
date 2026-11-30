@@ -30,9 +30,11 @@ public struct BaseFile: Equatable, Sendable {
         public var sort: [Order] = []
         /// Splits the rows into one group per value of this property.
         public var groupBy: Order?
-        /// The groups to show, in this order, by their value's text, with `nil` for the files that have no
-        /// value. `nil` shows every group in `groupBy`'s order, and an empty list hides them all.
-        public var groupOrder: [String?]? = nil
+        /// The groups to show, in this order, with `.null` for the files that have no value. `nil` shows every
+        /// group in `groupBy`'s order, and an empty list hides them all. Each item keeps its YAML type, as Obsidian
+        /// reads it, so `"[[Todo]]"` is a link and `1` a number, and a group no file is in yet still knows what to
+        /// write. A group matches its rows by text.
+        public var groupOrder: [BaseValue]? = nil
         /// Column key to the width a table view gives it, in points, from the `columnSize` Obsidian writes when a
         /// column is resized.
         public var columnSize: [String: Int] = [:]
@@ -134,10 +136,10 @@ public struct BaseFile: Equatable, Sendable {
         column.hasPrefix("file.") || column.hasPrefix("formula.") ? column : "note." + column
     }
 
-    /// A `groupOrder` item as the text of the group it names. `null` names the files without a value.
-    private static func groupValue(_ value: Any) -> String? {
+    /// A `groupOrder` item as the value of the group it names. `null` names the files without a value.
+    private static func groupValue(_ value: Any) -> BaseValue {
         let value = BaseValue(yaml: value)
-        return value.isEmpty ? nil : value.text
+        return value.isEmpty ? .null : value
     }
 
     public static func columnKey(_ key: String) -> String {

@@ -38,7 +38,7 @@ import Testing
         let board = try board("groupBy:\n  property: nota\ngroupOrder: [5, null, 7, 3]")
         // A column no card is in yet still shows, and 4 isn't listed, so it's hidden.
         #expect(layout(board) == ["5: Duna", "∅: Clean Code", "7: ", "3: Neuromancer"])
-        #expect(board.columns[2].value == .string("7"))
+        #expect(board.columns[2].value == .number(7))
     }
 
     @Test func keepsItsColumnsWhileSearching() throws {
@@ -75,21 +75,41 @@ import Testing
         #expect(byRating.column(holding: "Leituras/Sapiens.md")?.value == .number(4))
     }
 
-    @Test func writesAColumnsValueAsThePropertysType() {
+    /// A column's value goes into the note as it is, as Obsidian writes it, without being read again as the
+    /// property's type, so a card lands in the column it was dropped on.
+    @Test func writesAColumnsValueAsItIs() {
         #expect(BaseKanban.propertyValue(for: .number(4), type: .number) == .number(4))
-        // A column only `groupOrder` names holds text.
-        #expect(BaseKanban.propertyValue(for: .string("4"), type: .number) == .number(4))
-        #expect(BaseKanban.propertyValue(for: .string("true"), type: .checkbox) == .bool(true))
-        #expect(BaseKanban.propertyValue(for: .string("2026-11-01"), type: .date) == BaseDates.parse("2026-11-01").map(BaseValue.date))
-        #expect(BaseKanban.propertyValue(for: .string("4 stars"), type: .number) == .string("4 stars"))
+        #expect(BaseKanban.propertyValue(for: .string("yes"), type: .checkbox) == .string("yes"))
+        #expect(BaseKanban.propertyValue(for: .string(" todo"), type: .text) == .string(" todo"))
+        #expect(BaseKanban.propertyValue(for: .string("1,5"), type: .number) == .string("1,5"))
         #expect(BaseKanban.propertyValue(for: .string("todo"), type: nil) == .string("todo"))
-        #expect(BaseKanban.propertyValue(for: .string("[[Duna]]"), type: .text) == .link(BaseLink(WikiLink(target: "Duna"))))
-        // A list property gets a list.
-        #expect(BaseKanban.propertyValue(for: .string("ficcao"), type: .tags) == .list([.string("ficcao")]))
+        // A list property gets a list, and only a list property, as in Obsidian.
         #expect(BaseKanban.propertyValue(for: .number(3), type: .list) == .list([.number(3)]))
         #expect(BaseKanban.propertyValue(for: .list([.string("a")]), type: .list) == .list([.string("a")]))
+        #expect(BaseKanban.propertyValue(for: .string("ficcao"), type: .tags) == .string("ficcao"))
         // The column of files without a value takes the property out.
         #expect(BaseKanban.propertyValue(for: .null, type: .number) == nil)
+    }
+
+    /// A column that only `groupOrder` names writes what Obsidian writes for it: a link stays a link, and a number
+    /// or a boolean keeps its type even when no note has the property yet.
+    @Test func writesAnEmptyColumnWithItsYAMLType() throws {
+        let vault = try TemporaryVault([
+            "A.md": "---\nstatus: \"[[Doing]]\"\n---\n",
+            "Doing.md": "", "Todo.md": "",
+        ])
+        let tree = try vault.tree()
+        func write(_ groupBy: String, _ groupOrder: String, column: Int) throws -> String? {
+            let base = try BaseFile.parse("views:\n  - type: kanban\n    groupBy:\n      property: \(groupBy)\n    groupOrder: \(groupOrder)\n")
+            let query = BaseQuery(base: base, basePath: "K.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+            let board = BaseKanban(table: query.table(for: base.views[0]), view: base.views[0])
+            guard let value = BaseKanban.propertyValue(for: board.columns[column].value, type: query.inferredType(of: groupBy)) else { return nil }
+            return PropertyWriter.setting(groupBy, to: value, in: "---\n---\n")
+        }
+        #expect(try write("status", #"["[[Todo]]", "[[Doing]]"]"#, column: 0) == "---\nstatus: \"[[Todo]]\"\n---\n")
+        #expect(try write("prioridade", "[null, 1, 2]", column: 1) == "---\nprioridade: 1\n---\n")
+        #expect(try write("feito", "[true, false]", column: 0) == "---\nfeito: true\n---\n")
+        #expect(try write("feito", "[true, null]", column: 1) == nil)
     }
 
     @Test func movesFilesToTheirColumnsFolder() {

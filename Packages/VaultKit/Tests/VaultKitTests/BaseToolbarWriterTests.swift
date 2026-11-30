@@ -233,8 +233,19 @@ import Yams
             with: "      direction: ASC\n    groupOrder:\n      - 5\n      - 'a: b'\n      - null\n      - true\n    order:",
             in: grouped
         ))
-        #expect(try BaseFile.parse(manual).views[0].groupOrder == ["5", "a: b", nil, "true"])
+        #expect(try BaseFile.parse(manual).views[0].groupOrder == [.number(5), .string("a: b"), .null, .bool(true)])
         #expect(try BaseFileWriter.settingGroupOrder(nil, inView: 0, of: manual) == grouped)
+    }
+
+    /// A link goes in as `[[target]]`, as Obsidian writes it, so it reads back as the same link.
+    @Test func writesALinkGroupAsALink() throws {
+        let grouped = try BaseFileWriter.settingGroupBy("status", inView: 0, of: source)
+        let link = BaseValue.link(BaseLink(target: "Done", display: .text("Pronto")))
+        let manual = try BaseFileWriter.settingGroupOrder([link, .null], inView: 0, of: grouped)
+        #expect(manual.contains("    groupOrder:\n      - '[[Done|Pronto]]'\n      - null\n"))
+        #expect(try BaseFile.parse(manual).views[0].groupOrder == [link, .null])
+        let added = try BaseFileWriter.addingGroup(.link(BaseLink(target: "Todo")), inView: 1, of: source)
+        #expect(added == source + "      - '[[Todo]]'\n")
     }
 
     @Test func showsHidesAndMovesGroups() throws {

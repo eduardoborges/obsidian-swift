@@ -61,7 +61,7 @@ extension EditorDriver {
             default: return unknown(command, argument)
             }
         case "bgroup":
-            let value: String? = rest == "null" ? nil : rest
+            let value: BaseValue = rest == "null" ? .null : .string(rest)
             switch action {
             case "by": document.setGroupBy(parts.count > 1 ? parts[1] : "", ascending: parts.count < 3 || parts[2] != "desc")
             case "none": document.setGroupBy(nil)

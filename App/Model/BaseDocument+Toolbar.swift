@@ -173,17 +173,18 @@ extension BaseDocument {
         }
     }
 
-    /// Shows or hides the group of `value`, by its text as `groupOrder` lists it. `nil` is the group of notes
+    /// Shows or hides the group of `value`, which `groupOrder` matches by text. `.null` is the group of notes
     /// without a value.
-    func setGroup(_ value: String?, shown: Bool) {
+    func setGroup(_ value: BaseValue, shown: Bool) {
         guard let order = currentView?.groupOrder else { return }
         let index = viewIndex
+        let position = order.firstIndex { $0.sameGroup(as: value) }
         if shown {
-            guard !order.contains(value) else { return }
+            guard position == nil else { return }
             changeBase("Show Group", unsaved: "the group order wasn't saved") {
-                try BaseFileWriter.addingGroup(value.map(BaseValue.string) ?? .null, inView: index, of: $0)
+                try BaseFileWriter.addingGroup(value, inView: index, of: $0)
             }
-        } else if let position = order.firstIndex(of: value) {
+        } else if let position {
             changeBase("Hide Group", unsaved: "the group order wasn't saved") {
                 try BaseFileWriter.removingGroup(at: position, inView: index, of: $0)
             }
@@ -200,18 +201,17 @@ extension BaseDocument {
     /// Adds a group no note has yet, so it shows before any does.
     func addGroup(named name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, currentView?.groupOrder?.contains(name) == false else { return }
+        guard !name.isEmpty, currentView?.groupOrder?.contains(where: { $0.sameGroup(as: .string(name)) }) == false else { return }
         let index = viewIndex
         changeBase("Add Group", unsaved: "the group wasn't added") { try BaseFileWriter.addingGroup(.string(name), inView: index, of: $0) }
     }
 
     /// The values of every group, listed ones first, in their order, then the ones `groupOrder` hides. For the
     /// Group popover's list.
-    var groupChoices: [String?] {
-        var values: [String?] = currentView?.groupOrder ?? []
-        for group in allGroups ?? [] {
-            let value: String? = group.value.isEmpty ? nil : group.value.text
-            if !values.contains(value) { values.append(value) }
+    var groupChoices: [BaseValue] {
+        var values = currentView?.groupOrder ?? []
+        for group in allGroups ?? [] where !values.contains(where: { $0.sameGroup(as: group.value) }) {
+            values.append(group.value)
         }
         return values
     }

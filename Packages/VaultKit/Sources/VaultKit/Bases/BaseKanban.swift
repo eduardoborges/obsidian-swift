@@ -81,19 +81,16 @@ public struct BaseKanban: Sendable {
         columns.first { $0.rows.contains { $0.item.path == path } }
     }
 
-    /// What a card dropped in `column` writes to the grouped property, read as the property's `type`, since a column
-    /// that only `groupOrder` names holds its value as text. A list property gets a list, as Obsidian writes it.
-    /// `nil` takes the property out, which is what the column of files without a value means.
+    /// What a card dropped in `column`, or a note made there, writes to the grouped property: the column's value as
+    /// it is, which `groupOrder` keeps typed for a column no card is in yet. A list property gets a list, as
+    /// Obsidian writes it for a property of its list type. `nil` takes the property out, which is what the column of
+    /// files without a value means.
     public static func propertyValue(for column: BaseValue, type: PropertyType?) -> BaseValue? {
         guard !column.isEmpty else { return nil }
-        var value = column
-        if case .string(let text) = column, let type, let typed = try? type.value(from: text) {
-            value = typed
+        if type == .list, !column.isList {
+            return .list([column])
         }
-        if type == .list || type == .tags, !value.isList {
-            value = .list([value])
-        }
-        return value
+        return column
     }
 
     /// The folder a card dropped in `column` moves its file to, by vault path, when the view groups by folder.
