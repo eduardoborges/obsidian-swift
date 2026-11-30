@@ -48,6 +48,7 @@ enum Snapshot {
                     window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: 1240, height: 800)), display: true)
                     try? await Task.sleep(for: .seconds(0.5))
                     if let script = environment["OS_DRIVE"] {
+                        EditorDriver.vault = vault
                         await EditorDriver.run(script)
                         // Autosave waits a second after the last edit.
                         try? await Task.sleep(for: .seconds(1.5))

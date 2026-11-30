@@ -17,6 +17,7 @@ final class VaultModel {
     private(set) var tree: [VaultItem] = []
     private(set) var resolver = LinkResolver(tree: [])
     private(set) var openNote: NoteSession?
+    private(set) var openBase: BaseDocument?
 
     var mode: NoteMode = .editing
     /// Edit the raw Markdown instead of the visual editor.
@@ -162,7 +163,15 @@ final class VaultModel {
 
     private func openSelection() {
         closeOpenNote()
+        // A cell left mid-edit is saved, like a note is when you switch away from it.
+        openBase?.commitEdit()
+        openBase = nil
 
+        if let item = selectedItem, item.kind == .base {
+            openNote = nil
+            openBase = BaseDocument(item: item, vault: self)
+            return
+        }
         guard let item = selectedItem, item.kind == .note else {
             openNote = nil
             return

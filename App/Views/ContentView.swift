@@ -87,8 +87,8 @@ private struct DetailView: View {
             }
         } else if let note = vault.openNote {
             NoteView(note: note, vault: vault)
-        } else if let item = vault.selectedItem, item.kind == .base {
-            BaseView(item: item, vault: vault)
+        } else if let base = vault.openBase {
+            BaseView(document: base, vault: vault)
         } else if let item = vault.selectedItem, item.kind == .attachment {
             AttachmentView(item: item)
         } else {

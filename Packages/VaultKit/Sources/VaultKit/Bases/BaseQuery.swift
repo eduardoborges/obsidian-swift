@@ -12,11 +12,15 @@ public struct BaseRecord: Sendable {
     let size: Int
     let created: Date?
     let modified: Date?
+    /// Properties whose value can't be written back exactly, like a link with an alias, since the value
+    /// keeps only the link's target. The table doesn't let you edit them.
+    var inexactKeys: Set<String> = []
 
     /// Reads the file. Notes get their frontmatter, tags and links; other files only their file info.
     public static func load(_ item: VaultItem) -> BaseRecord {
         let attributes = try? item.url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
         var properties: [String: BaseValue] = [:]
+        var inexactKeys: Set<String> = []
         var tags: [String] = []
         var links: [String] = []
 
@@ -24,6 +28,7 @@ public struct BaseRecord: Sendable {
             if let frontmatter = Frontmatter.find(in: text),
                let yaml = try? Yams.load(yaml: String(text[frontmatter.yamlRange])) as? [String: Any] {
                 properties = yaml.mapValues { BaseValue(yaml: $0) }
+                inexactKeys = Set(yaml.filter { !BaseValue.writesBackExactly($0.value) }.keys)
             }
             switch properties["tags"] {
             case .string(let tag): tags.append(tag)
@@ -48,7 +53,8 @@ public struct BaseRecord: Sendable {
             links: links,
             size: attributes?.fileSize ?? 0,
             created: attributes?.creationDate,
-            modified: attributes?.contentModificationDate
+            modified: attributes?.contentModificationDate,
+            inexactKeys: inexactKeys
         )
     }
 }
@@ -59,11 +65,18 @@ public struct BaseTable: Sendable {
         public let key: String
         public let title: String
         public var id: String { key }
+
+        /// A note property, as opposed to a formula or file info, so its cells can be edited.
+        public var isProperty: Bool {
+            !key.hasPrefix("file.") && !key.hasPrefix("formula.") && !key.hasPrefix("this.")
+        }
     }
 
     public struct Row: Identifiable, Sendable {
         public let item: VaultItem
         public let cells: [BaseValue]
+        /// Property keys whose cells stay read-only, see `BaseRecord.inexactKeys`.
+        public let readOnlyKeys: Set<String>
         public var id: String { item.path }
     }
 
@@ -84,8 +97,8 @@ public struct BaseTable: Sendable {
 public final class BaseQuery {
     let base: BaseFile
     let basePath: String
-    let records: [BaseRecord]
-    let recordsByPath: [String: BaseRecord]
+    private(set) var records: [BaseRecord]
+    private(set) var recordsByPath: [String: BaseRecord]
     let resolver: LinkResolver
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
@@ -113,7 +126,7 @@ public final class BaseQuery {
 
         let rows = matching.map { record in
             let row = RowEvaluation(query: self, record: record)
-            return BaseTable.Row(item: record.item, cells: keys.map { row.column($0) })
+            return BaseTable.Row(item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys)
         }
         let summaries = keys.enumerated().map { index, key in
             view.summaries[key].map { name in
@@ -126,6 +139,17 @@ public final class BaseQuery {
             summaries: summaries,
             problems: filterProblems
         )
+    }
+
+    /// Swaps in a fresh copy of a file the app just changed, so the table updates without reading the
+    /// whole vault again.
+    public func replace(_ record: BaseRecord) {
+        if let index = records.firstIndex(where: { $0.item.path == record.item.path }) {
+            records[index] = record
+        } else {
+            records.append(record)
+        }
+        recordsByPath[record.item.path] = record
     }
 
     func reportFilterProblem(_ problem: String) {

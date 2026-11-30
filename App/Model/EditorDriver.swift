@@ -13,16 +13,30 @@ import VaultKit
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, and `newline`,
 /// `backspace`, `tab`, `backtab`, `undo` do what they say.
+///
+/// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and
+/// `check=NOTE/KEY` clicks a checkbox cell. Both go through `BaseDocument`, the same calls the table makes.
+/// `slowload=SECONDS` starts a reload that waits that long after reading the notes, and `value=NOTE/KEY`
+/// prints what a cell shows.
 enum EditorDriver {
     static weak var textView: LiveTextView?
+    static weak var vault: VaultModel?
 
     static func run(_ script: String) async {
         for step in script.split(separator: "|").map(String.init) {
+            let (command, argument) = split(step)
+            if command == "wait" {
+                try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
+                continue
+            }
+            if ["cell", "check", "slowload", "value"].contains(command) {
+                guard await editBase(command, argument) else { return }
+                continue
+            }
             guard let textView else {
                 print("drive=error no editor")
                 return
             }
-            let (command, argument) = split(step)
             let text = textView.string as NSString
 
             switch command {
@@ -69,8 +83,6 @@ enum EditorDriver {
                 return
             case "bench":
                 await bench(lines: Int(argument) ?? 5000, in: textView)
-            case "wait":
-                try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
             case "walk":
                 let before = textView.string
                 let markers = LivePreview.analyze(before).hidden.filter { $0.revealRange == nil }.map(\.range)
@@ -155,6 +167,58 @@ enum EditorDriver {
             let character = text.substring(with: NSRange(location: index, length: 1)).debugDescription
             print("drive=\(index) \(character) hidden=\(hidden) glyph=\(glyph) property=\(layout.propertyForGlyph(at: glyph).rawValue) x=\(layout.location(forGlyphAt: glyph).x) line=\(fragment.minY)/\(fragment.height) used=\(used.width)x\(used.height) glyphs=\(fragmentGlyphs)")
         }
+    }
+
+    private static func editBase(_ command: String, _ argument: String) async -> Bool {
+        guard let document = vault?.openBase else {
+            print("drive=error no base")
+            return false
+        }
+        // The table loads in the background when the base opens.
+        for _ in 0..<50 where document.table == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        let parts = argument.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        switch command {
+        case "slowload":
+            document.debugLoadDelay = .seconds(Double(argument) ?? 1)
+            Task {
+                await document.load()
+                document.debugLoadDelay = .zero
+            }
+            // Gives the load time to read the notes before the next step edits one.
+            try? await Task.sleep(for: .milliseconds(300))
+            return true
+        case "value":
+            let row = document.table?.rows.first { $0.item.name == parts[0] }
+            let index = document.table?.columns.firstIndex { $0.key == parts.last }
+            print("drive=value \(argument) = \(row.flatMap { row in index.map { row.cells[$0].editingText } } ?? "no cell")")
+            return true
+        default:
+            break
+        }
+        guard parts.count >= 2, let row = document.table?.rows.first(where: { $0.item.name == parts[0] }) else {
+            print("drive=error no row: \(argument)")
+            return false
+        }
+        let cell = BaseDocument.Cell(path: row.item.path, key: parts[1])
+        guard document.isEditable(cell) else {
+            print("drive=error read-only: \(argument)")
+            return false
+        }
+        if command == "check" {
+            document.toggle(cell)
+        } else {
+            document.beginEditing(cell)
+            document.draft = parts.count > 2 ? parts[2] : ""
+            if !document.commitEdit() {
+                print("drive=rejected \(argument): \(document.editError ?? "")")
+            }
+        }
+        if let error = document.editError {
+            print("drive=edit-error \(error)")
+        }
+        return true
     }
 
     private static func split(_ step: String) -> (String, String) {

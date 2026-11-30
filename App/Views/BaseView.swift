@@ -3,24 +3,26 @@ import SwiftUI
 import VaultKit
 
 /// A base as a Notion-style table: one row per note, one column per property or formula, and the
-/// view's summaries in a row under the columns. Read-only for now.
+/// view's summaries in a row under the columns. A click on a property cell edits it in place.
 struct BaseView: View {
-    let item: VaultItem
+    let document: BaseDocument
     let vault: VaultModel
 
-    @State private var base: BaseFile?
-    @State private var query: BaseQuery?
-    @State private var table: BaseTable?
-    @State private var viewIndex = 0
-    @State private var loadError: String?
-
     var body: some View {
+        @Bindable var document = document
         Group {
-            if let loadError {
+            if let loadError = document.loadError {
                 ContentUnavailableView("Can't Open This Base", systemImage: "tablecells.badge.ellipsis", description: Text(loadError))
-            } else if let base, let table {
+            } else if let base = document.base, let table = document.table {
                 VStack(alignment: .leading, spacing: 0) {
-                    BaseHeader(views: base.views.map(\.name), viewIndex: $viewIndex, rowCount: table.rows.count)
+                    BaseHeader(views: base.views.map(\.name), viewIndex: $document.viewIndex, rowCount: table.rows.count)
+                    if let editError = document.editError {
+                        Label(editError, systemImage: "exclamationmark.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 6)
+                    }
                     ForEach(base.problems + table.problems, id: \.self) { problem in
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout)
@@ -29,51 +31,20 @@ struct BaseView: View {
                             .padding(.bottom, 6)
                     }
                     Divider()
-                    BaseTableView(table: table, vault: vault)
+                    BaseTableView(table: table, document: document, vault: vault)
                 }
-            } else if base?.views.isEmpty == true {
+            } else if document.base?.views.isEmpty == true {
                 ContentUnavailableView("No Views", systemImage: "tablecells", description: Text("This base has no views yet."))
             } else {
                 ProgressView()
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .task(id: item.path) { await load() }
+        .task(id: document.item.path) { await document.load() }
         // Notes may have changed in another app, so the table catches up when this one comes back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await load() }
+            Task { await document.load() }
         }
-        .onChange(of: viewIndex) { updateTable() }
-    }
-
-    private func load() async {
-        let base: BaseFile
-        do {
-            base = try BaseFile.parse(try String(contentsOf: item.url, encoding: .utf8))
-        } catch let error as BaseError {
-            loadError = error.message
-            return
-        } catch {
-            loadError = error.localizedDescription
-            return
-        }
-
-        // Reading every file in the vault is slow on a big one, so it happens off the main thread.
-        let files = vault.tree.allFiles
-        let records = await Task.detached { files.map(BaseRecord.load) }.value
-        self.base = base
-        query = BaseQuery(base: base, basePath: item.path, records: records, resolver: vault.resolver)
-        viewIndex = min(viewIndex, max(base.views.count - 1, 0))
-        loadError = nil
-        updateTable()
-    }
-
-    private func updateTable() {
-        guard let base, let query, base.views.indices.contains(viewIndex) else {
-            table = nil
-            return
-        }
-        table = query.table(for: base.views[viewIndex])
     }
 }
 
@@ -108,11 +79,14 @@ private struct BaseHeader: View {
 
 private struct BaseTableView: View {
     let table: BaseTable
+    let document: BaseDocument
     let vault: VaultModel
     private let alignments: [String: Alignment]
+    @FocusState private var focusedCell: BaseDocument.Cell?
 
-    init(table: BaseTable, vault: VaultModel) {
+    init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
+        self.document = document
         self.vault = vault
         // Numbers line up on the right, like in a spreadsheet.
         alignments = Dictionary(uniqueKeysWithValues: table.columns.enumerated().map { index, column in
@@ -139,8 +113,17 @@ private struct BaseTableView: View {
                 ForEach(table.rows) { row in
                     GridRow {
                         ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
-                            BaseCell(value: row.cells[index], row: row, isName: column.key == "file.name", vault: vault)
-                                .cell(width: width(of: column), alignment: alignment(of: column))
+                            BaseCell(
+                                cell: BaseDocument.Cell(path: row.item.path, key: column.key),
+                                value: row.cells[index],
+                                row: row,
+                                column: column,
+                                alignment: alignment(of: column),
+                                document: document,
+                                vault: vault,
+                                focus: $focusedCell
+                            )
+                            .cell(width: width(of: column), alignment: alignment(of: column))
                         }
                     }
                     Divider()
@@ -158,6 +141,16 @@ private struct BaseTableView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 20)
         }
+        // The text field shows up in the same update that starts the edit, so focus moves on the next one.
+        .onChange(of: document.editing) { _, cell in
+            Task { focusedCell = cell }
+        }
+        // Clicking away from a cell saves it, as in Notion.
+        .onChange(of: focusedCell) { previous, current in
+            if let previous, current == nil, document.editing == previous {
+                document.commitEdit()
+            }
+        }
     }
 
     private func width(of column: BaseTable.Column) -> CGFloat {
@@ -170,13 +163,19 @@ private struct BaseTableView: View {
 }
 
 private struct BaseCell: View {
+    let cell: BaseDocument.Cell
     let value: BaseValue
     let row: BaseTable.Row
-    let isName: Bool
+    let column: BaseTable.Column
+    let alignment: Alignment
+    let document: BaseDocument
     let vault: VaultModel
+    var focus: FocusState<BaseDocument.Cell?>.Binding
+
+    @State private var isHovered = false
 
     var body: some View {
-        if isName {
+        if column.key == "file.name" {
             Button {
                 vault.reveal(row.item)
             } label: {
@@ -185,8 +184,51 @@ private struct BaseCell: View {
             }
             .buttonStyle(.plain)
             .help("Open \(row.item.name)")
+        } else if !document.isEditable(value, column: column, row: row) {
+            BaseValueView(value: value, vault: vault)
+                .help(column.isProperty
+                    ? "This value can't be written back exactly from here (a link with an alias, say, or a list item with a comma). Edit it in the note."
+                    : "The base works this out, so it can't be edited here.")
+        } else if document.columnTypes[column.key] == .checkbox {
+            let isOn = value == .bool(true)
+            Button {
+                document.toggle(cell)
+            } label: {
+                Image(systemName: isOn ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(isOn ? Color.accentColor : .secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(column.title)
+            .accessibilityValue(isOn ? "On" : "Off")
+        } else if document.editing == cell {
+            @Bindable var document = document
+            TextField(column.title, text: $document.draft, prompt: Text(prompt))
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
+                .focused(focus, equals: cell)
+                .onSubmit { document.commitEdit() }
+                .onExitCommand { document.cancelEdit() }
+                .padding(.horizontal, 4)
+                .background(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 1.5))
         } else {
             BaseValueView(value: value, vault: vault)
+                .frame(maxWidth: .infinity, minHeight: 16, alignment: alignment)
+                .contentShape(Rectangle())
+                .onTapGesture { document.beginEditing(cell) }
+                .background(RoundedRectangle(cornerRadius: 4).fill(isHovered ? Color.primary.opacity(0.06) : .clear).padding(-4))
+                .onHover { isHovered = $0 }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Edits \(column.title)")
+        }
+    }
+
+    private var prompt: String {
+        switch document.columnTypes[column.key] {
+        case .date: "YYYY-MM-DD"
+        case .dateTime: "YYYY-MM-DD HH:mm"
+        case .list, .tags: "a, b, c"
+        default: ""
         }
     }
 }

@@ -67,7 +67,8 @@ done
 
 screencapture -o -x -l "$window" "$out"
 grep '^drive=' "$log" || true
-if [[ -n "${OS_DRIVE:-}" && -n "$note" ]]; then
-  diff "Fixtures/SampleVault/$note" "$vault/$note" || true
+# Every file the edits touched, since a base edit changes notes other than the one open.
+if [[ -n "${OS_DRIVE:-}" && "$vault" != none ]]; then
+  diff -r -x .DS_Store Fixtures/SampleVault "$vault" || true
 fi
 echo "$out"
