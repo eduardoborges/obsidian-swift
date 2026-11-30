@@ -61,6 +61,9 @@ nonisolated extension LiveLayoutManager {
         glyphPosition: NSPoint,
         characterIndex charIndex: Int
     ) -> NSRect {
+        if let slot = checkboxSlot(at: charIndex) {
+            return slot
+        }
         guard let anchor = widgetAnchor(at: charIndex), anchor.placement == .inline else { return .zero }
         return NSRect(origin: .zero, size: anchor.size)
     }

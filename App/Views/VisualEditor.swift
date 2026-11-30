@@ -13,9 +13,11 @@ nonisolated enum LiveHidden: Int {
     case inline = 1
     /// Whole lines that take no height either: code fences and the frontmatter.
     case folded = 2
+    /// A numbered task's box, whose first character keeps room for the checkbox drawn after the number.
+    case checkbox = 3
 
     init(_ syntax: LivePreview.HiddenSyntax) {
-        self = syntax.foldsLines ? .folded : .inline
+        self = syntax.foldsLines ? .folded : syntax.holdsCheckbox ? .checkbox : .inline
     }
 }
 
@@ -866,9 +868,25 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     ) -> NSLayoutManager.ControlCharacterAction {
         guard let storage = textStorage, storage.attribute(.liveHidden, at: charIndex, effectiveRange: nil) != nil,
               !Self.isLineBreak(storage.mutableString.character(at: charIndex)) else { return action }
-        // An inline widget takes its width at its first character.
+        // An inline widget, and the checkbox after a number, take their width at their first character.
+        if checkboxSlot(at: charIndex) != nil {
+            return .whitespace
+        }
         return widgetAnchor(at: charIndex)?.placement == .inline ? .whitespace : .zeroAdvancement
     }
+
+    /// The room a numbered task's checkbox takes, at the first character of its hidden box.
+    func checkboxSlot(at index: Int) -> NSRect? {
+        guard let storage = textStorage, index < storage.length else { return nil }
+        func isBox(_ index: Int) -> Bool {
+            storage.attribute(.liveHidden, at: index, effectiveRange: nil) as? Int == LiveHidden.checkbox.rawValue
+        }
+        guard isBox(index), index == 0 || !isBox(index - 1) else { return nil }
+        return NSRect(x: 0, y: 0, width: Self.checkboxSlotWidth, height: 1)
+    }
+
+    /// The checkbox's side and the gap after it, as `markerRect` places it before the text.
+    static let checkboxSlotWidth: CGFloat = 24
 
     private func isHiddenGlyph(at glyph: Int) -> Bool {
         guard let storage = textStorage else { return false }
