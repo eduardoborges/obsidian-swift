@@ -124,14 +124,20 @@ import Testing
         #expect(parse("()") == .and([]))
         #expect(parse("a ) b") == .and([word("a"), word("b")]))
         #expect(parse("\"\"") == .and([]))
-        #expect(parse("line:(") == .within(.line, .and([])))
+        #expect(parse("line:(") == .and([]))
+        #expect(parse("meeting -line:") == word("meeting"))
+        #expect(parse("meeting section:(-") == word("meeting"))
+        #expect(parse("tag:#") == .and([]))
+        #expect(parse("meeting -tag:#") == word("meeting"))
     }
 
     @Test func aQueryWithNothingToSearchForIsEmpty() {
-        for text in ["", " ", "tag:", "file:", "\"", "(", "[", "-", "OR", "-tag:"] {
+        for text in ["", " ", "tag:", "tag:#", "tag:(#", "file:", "\"", "(", "[", "-", "OR", "-tag:", "-tag:#",
+                     "line:", "line:(", "line:(-", "-line:", "block:(", "section:", "section:()"] {
             #expect(parse(text).isEmpty, "\(text)")
         }
         #expect(!parse("task-todo:").isEmpty)
+        #expect(!parse("task:(").isEmpty)
         #expect(!parse("a").isEmpty)
     }
 

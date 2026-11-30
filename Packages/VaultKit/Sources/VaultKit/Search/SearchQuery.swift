@@ -215,7 +215,9 @@ private struct SearchParser {
         case .tags:
             switch pattern {
             case .text(let text), .regex(let text):
-                return .tag(text.hasPrefix("#") ? String(text.dropFirst()) : text)
+                let tag = text.hasPrefix("#") ? String(text.dropFirst()) : text
+                // `tag:#` before the tag's name is typed.
+                return tag.isEmpty ? .and([]) : .tag(tag)
             }
         case .propertyValue:
             if isWord, case .text(let word) = pattern {
@@ -251,14 +253,16 @@ private struct SearchParser {
             operandContext.kind = .terms(.nameOrContent)
             unit = searchUnit
         }
-        // `task-todo:` on its own lists every open task, and `file:` alone leaves the search as it was.
         let operand: SearchQuery
         if let next = current, !next.isWhitespace, next != ")" {
             operand = parsePrimary(in: operandContext) ?? .and([])
         } else {
             operand = .and([])
         }
-        return unit.map { .within($0, operand) } ?? operand
+        guard let unit else { return operand }
+        // `task-todo:` on its own lists every open task. `line:(` alone leaves the search as it was, like `file:`.
+        let isTask = unit == .task || unit == .openTask || unit == .doneTask
+        return isTask || operand != .and([]) ? .within(unit, operand) : .and([])
     }
 
     /// From an opening quote to the closing one. `\"` is a quote inside the phrase.
