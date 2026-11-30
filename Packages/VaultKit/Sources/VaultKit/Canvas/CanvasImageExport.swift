@@ -12,7 +12,7 @@ public struct CanvasImageExport: Equatable, Sendable {
 
     /// The scales the export offers, in pixels per point.
     public static let scales: [CGFloat] = [1, 2, 3]
-    /// The longest side a picture gets, the limit most image editors and browsers take.
+    /// The longest side a picture gets.
     public static let maximumPixelSide: CGFloat = 16_384
     /// At most 64 megapixels, which take 256 MB to draw before they're compressed.
     public static let maximumPixelCount: CGFloat = 8_192 * 8_192
@@ -61,8 +61,8 @@ public struct CanvasImageExport: Equatable, Sendable {
         )
     }
 
-    /// Whether `scale` makes a picture of this area within the limits. The export offers only those, and its
-    /// smallest scale, which it reduces when even that is too big.
+    /// Whether `pixelsPerUnit` keeps a picture of `region` within the limits. The export offers only the scales
+    /// that do, plus its smallest scale, which it reduces when even that is too big.
     public static func fits(_ region: CGRect, pixelsPerUnit: CGFloat) -> Bool {
         pixelsPerUnit <= largestPixelsPerUnit(for: region.size)
     }

@@ -3,7 +3,8 @@ import VaultKit
 
 /// A canvas embedded in a note, `![[Plan.canvas]]`: its cards' shapes and colors and its connections, without
 /// their text, as Obsidian shows one. A click opens the canvas. A size in the link (`|400` or `|400x300`) sets
-/// the embed's width and height. In a canvas's file card it fills the card, which names the file already.
+/// the embed's width and height. Obsidian documents sizes for images only, so this is the app's own choice. In a
+/// canvas's file card it fills the card, which names the file already.
 struct CanvasEmbedView: View {
     let request: EmbedRequest
     @Environment(\.embedFillsFrame) private var fillsFrame

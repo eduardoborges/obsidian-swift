@@ -4,9 +4,9 @@ import SwiftUI
 import VaultKit
 
 extension EnvironmentValues {
-    /// Set while views are drawn into a picture, as Canvas › Export as Image draws them. A picture is drawn at once
-    /// and can't show a scroll view's content, AppKit views or what loads after a view appears, so views with any
-    /// of those draw a still form instead.
+    /// Set while views are drawn into a picture, as Export as Image does. The picture is drawn in one pass, so it
+    /// can't show a scroll view's content, AppKit views or anything that loads after a view appears. Views with
+    /// any of those draw a still form instead.
     @Entry var rendersStill = false
 }
 
@@ -101,7 +101,8 @@ struct CanvasStillContent {
         }
     }
 
-    /// The page as large as a card gets, 1 being the first. Past the last page, the last one.
+    /// Page `number` of the PDF as an image 1200 points on its long side, counting from 1. A number past the last
+    /// page gives the last one.
     private static func pdfPage(_ number: Int, of url: URL) -> NSImage? {
         guard let document = PDFDocument(url: url), document.pageCount > 0,
               let page = document.page(at: min(max(number, 1), document.pageCount) - 1) else { return nil }
