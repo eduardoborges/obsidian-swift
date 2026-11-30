@@ -18,6 +18,7 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
   - Formula headers have a function icon. Click one to edit the formula in a popover, or click the + after the last column (or pick Base › New Formula…, ⌥⌘N) to add a formula at the end of the view. Base › Edit Formula lists the view's formulas.
   - The editor suggests properties, formulas (by key or by column name), file fields, functions and methods as you type, says why a formula doesn't parse, and shows what it gives for the first five rows. Return saves and Esc cancels. Clicking outside saves a formula that parses and keeps one that doesn't until you come back to it.
   - A new formula gets a key from its name (`Preço médio` becomes `formula.preco_medio`), and the name is kept as the column's display name. The formula, its name and its column are written into the `.base` file line by line.
+  - Edit › Undo (⌘Z) and Redo (⇧⌘Z) cover every change the app makes to a `.base` file: picking a summary, and adding or editing a formula. Undo writes back the file's earlier bytes exactly, and if the file changed on disk in the meantime it leaves the file alone and says so.
 - Notes save themselves a second after you stop typing. If the file changed on disk in the meantime, the app asks which version to keep instead of overwriting it
 
 ## Build

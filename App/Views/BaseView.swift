@@ -7,6 +7,7 @@ import VaultKit
 struct BaseView: View {
     let document: BaseDocument
     let vault: VaultModel
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         @Bindable var document = document
@@ -46,7 +47,13 @@ struct BaseView: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .task(id: document.item.path) { await document.load() }
+        .task(id: document.item.path) {
+            document.undoManager = undoManager
+            await document.load()
+        }
+        .onChange(of: undoManager) { _, undoManager in
+            document.undoManager = undoManager
+        }
         // Notes may have changed in another app, so the table catches up when this one comes back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await document.load() }

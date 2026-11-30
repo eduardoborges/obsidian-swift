@@ -21,7 +21,7 @@ import VaultKit
 /// prints what a cell shows. `formula=KEY` opens the editor on a formula column (`formula=+` on a new
 /// one), `fname=TEXT` and `fexpr=TEXT` type its name and formula and print the preview, and `fsave`,
 /// `fcancel` and `fclose` press Save, press Cancel and click outside the popover. A formula here can't
-/// hold `|`.
+/// hold `|`. `bundo` and `bredo` run Undo and Redo on the window's stack, where the base's changes go.
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -33,7 +33,7 @@ enum EditorDriver {
                 try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
                 continue
             }
-            if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose"].contains(command) {
+            if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
                 continue
             }
@@ -209,6 +209,17 @@ enum EditorDriver {
             return true
         case "formula", "fname", "fexpr", "fsave", "fcancel", "fclose":
             editFormula(command, argument, in: document)
+            return true
+        case "bundo", "bredo":
+            guard let undoManager = document.undoManager else {
+                print("drive=error no undo manager")
+                return false
+            }
+            if command == "bundo" { undoManager.undo() } else { undoManager.redo() }
+            print("drive=undo next undo=\(undoManager.canUndo ? undoManager.undoActionName : "none") redo=\(undoManager.canRedo ? undoManager.redoActionName : "none")")
+            if let error = document.editError {
+                print("drive=edit-error \(error)")
+            }
             return true
         default:
             break

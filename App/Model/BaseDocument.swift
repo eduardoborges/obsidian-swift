@@ -199,24 +199,8 @@ final class BaseDocument {
     /// Picks the summary under a column, or removes it with `nil`. The choice is saved in the `.base`
     /// file, where Obsidian keeps it too.
     func setSummary(_ name: String?, forColumn key: String) {
-        guard let query else { return }
-        do {
-            let snapshot = try NoteStore.load(item.url)
-            let text = try BaseFileWriter.settingSummary(name, forColumn: key, inView: viewIndex, of: snapshot.text)
-            if text != snapshot.text {
-                _ = try NoteStore.save(text, to: item.url, replacing: snapshot)
-            }
-            let base = try BaseFile.parse(text)
-            self.base = base
-            self.query = query.with(base)
-            editError = nil
-            updateTable()
-        } catch NoteStoreError.changedOnDisk {
-            editError = "The base changed on disk while saving, so the summary wasn't saved."
-        } catch let error as BaseError {
-            editError = error.message
-        } catch {
-            editError = "Couldn't save the base: \(error.localizedDescription)"
+        changeBase("Change Summary", unsaved: "the summary wasn't saved") {
+            try BaseFileWriter.settingSummary(name, forColumn: key, inView: viewIndex, of: $0)
         }
     }
 
@@ -309,28 +293,89 @@ final class BaseDocument {
 
     /// Writes the formula into the `.base` file and shows it, as `setSummary` does with a summary.
     private func writeFormula(_ edit: BaseFormulaEdit) -> Bool {
-        guard let query else { return false }
         if !edit.hasChanges { return true }
+        return changeBase(edit.key == nil ? "Add Formula" : "Edit Formula", unsaved: "the formula wasn't saved") {
+            try BaseFileWriter.saving(edit, inView: viewIndex, of: $0)
+        } != nil
+    }
+
+    // MARK: Changing the base file
+
+    /// The window's undo manager, handed over by `BaseView`. The formula editor can't supply it, since its
+    /// popover is a window with an undo manager of its own.
+    @ObservationIgnored weak var undoManager: UndoManager?
+
+    /// The window moves on to another file. The formula being edited is saved when it can be, and Undo
+    /// forgets this base's changes: it doesn't keep the document alive, and the window no longer shows it.
+    func close() {
+        closeFormulaEditor()
+        undoManager?.removeAllActions(withTarget: self)
+    }
+
+    /// Reads the `.base` file, writes `change` into it and shows the base as written. When the file
+    /// changes, Undo can put it back, under `actionName`. Gives back the new base, or `nil` with
+    /// `editError` saying why; `unsaved` ends the message for a file that changed on disk meanwhile.
+    @discardableResult
+    private func changeBase(_ actionName: String, unsaved: String, _ change: (String) throws -> String) -> BaseFile? {
+        guard query != nil else { return nil }
         do {
             let snapshot = try NoteStore.load(item.url)
-            let text = try BaseFileWriter.saving(edit, inView: viewIndex, of: snapshot.text)
+            let text = try change(snapshot.text)
             if text != snapshot.text {
-                _ = try NoteStore.save(text, to: item.url, replacing: snapshot)
+                let written = try NoteStore.save(text, to: item.url, replacing: snapshot)
+                registerUndo(actionName, restoring: snapshot, over: written)
             }
-            let saved = try BaseFile.parse(text)
-            self.base = saved
-            self.query = query.with(saved)
+            let base = try BaseFile.parse(text)
+            show(base)
             editError = nil
-            updateTable()
-            return true
+            return base
         } catch NoteStoreError.changedOnDisk {
-            editError = "The base changed on disk while saving, so the formula wasn't saved."
+            editError = "The base changed on disk while saving, so \(unsaved)."
         } catch let error as BaseError {
             editError = error.message
         } catch {
             editError = "Couldn't save the base: \(error.localizedDescription)"
         }
-        return false
+        return nil
+    }
+
+    /// Lets Undo write `snapshot` back, as long as the file still holds `written`. Undoing registers the
+    /// way back, which is what Redo runs.
+    private func registerUndo(_ actionName: String, restoring snapshot: NoteSnapshot, over written: NoteSnapshot) {
+        undoManager?.registerUndo(withTarget: self) { document in
+            document.restore(snapshot, over: written, actionName: actionName)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func restore(_ snapshot: NoteSnapshot, over written: NoteSnapshot, actionName: String) {
+        let undone = undoManager?.isRedoing == true ? "redone" : "undone"
+        do {
+            let restored = try NoteStore.save(snapshot, to: item.url, replacing: written)
+            registerUndo(actionName, restoring: written, over: restored)
+            show(try BaseFile.parse(restored.text))
+            editError = nil
+        } catch NoteStoreError.changedOnDisk {
+            editError = "The base changed on disk, so “\(actionName)” wasn't \(undone)."
+        } catch let error as BaseError {
+            editError = error.message
+        } catch {
+            editError = "Couldn't save the base: \(error.localizedDescription)"
+        }
+    }
+
+    /// Shows the base as the app just wrote it. A formula it no longer has loses its draft and its editor,
+    /// so closing the editor later doesn't try to save into a formula that's gone.
+    private func show(_ base: BaseFile) {
+        for target in formulaDrafts.keys where target.key.map({ base.formulas[$0] == nil }) == true {
+            formulaDrafts[target] = nil
+        }
+        if let key = formulaEditor?.key, base.formulas[key] == nil {
+            formulaEditor = nil
+        }
+        self.base = base
+        query = query?.with(base)
+        updateTable()
     }
 
     private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {
