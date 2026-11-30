@@ -5,7 +5,8 @@ import VaultKit
 extension EditorDriver {
     static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep", "outgoing", "outgoinglink", "tags", "tagsearch", "allprops", "allpropsearch", "preview", "previewclose"]
 
-    /// Steps for the inspector's panes. `pane=NAME` opens the inspector on an `InspectorPane` (`outline`, `tags`…).
+    /// Steps for the inspector's panes. `pane=NAME` opens the inspector on an `InspectorPane` (`outline`, `tags`…) and
+    /// prints what VoiceOver reads for each segment of the pane picker.
     /// `outline` prints the open note's headings, indented two spaces a level, with `*` on the one the editor's caret
     /// is under. `outlinego=TEXT` scrolls to the first heading with that text, as picking it does (follow with `top`).
     /// `outlinemove=FROM>TO` drags heading FROM before heading TO, both counted from 0, and `outlinestep=TEXT>up` (or
@@ -30,7 +31,7 @@ extension EditorDriver {
             }
             vault.show(pane)
             try? await Task.sleep(for: .milliseconds(300))
-            print("drive=pane \(vault.inspectorPane.rawValue) shown=\(vault.isShowingBacklinks)")
+            print("drive=pane \(vault.inspectorPane.rawValue) shown=\(vault.isShowingBacklinks) segments=\(paneSegmentNames().joined(separator: ", "))")
             return true
         case "tags":
             let nodes = await vault.index.tagNodes(nested: argument != "flat", order: argument == "name" ? .name : .frequency)
@@ -175,6 +176,18 @@ extension EditorDriver {
             print("drive=preview none")
         }
         return true
+    }
+
+    /// The accessibility description of each segment in the inspector's pane picker.
+    private static func paneSegmentNames() -> [String] {
+        func picker(in view: NSView) -> NSSegmentedControl? {
+            if let control = view as? NSSegmentedControl, control.segmentCount == InspectorPane.allCases.count {
+                return control
+            }
+            return view.subviews.lazy.compactMap(picker(in:)).first
+        }
+        guard let control = NSApp.windows.lazy.compactMap({ $0.contentView.flatMap(picker(in:)) }).first else { return [] }
+        return (0..<control.segmentCount).map { control.image(forSegment: $0)?.accessibilityDescription ?? "none" }
     }
 
     private static func printOutline(of note: NoteSession) {

@@ -27,6 +27,13 @@ enum InspectorPane: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The pane's symbol, named after the pane for VoiceOver. A segment reads out its image's description, which
+    /// for a plain SF Symbol is the symbol's own, like “link”, and a `Label`'s title doesn't reach it.
+    var icon: Image {
+        NSImage(systemSymbolName: systemImage, accessibilityDescription: title).map(Image.init(nsImage:))
+            ?? Image(systemName: systemImage)
+    }
+
     /// With ⌃⌘, in the View menu.
     var shortcut: KeyEquivalent {
         switch self {
@@ -47,8 +54,7 @@ struct SidePanes: View {
         VStack(spacing: 0) {
             Picker("Pane", selection: $vault.inspectorPane) {
                 ForEach(InspectorPane.allCases) { pane in
-                    Label(pane.title, systemImage: pane.systemImage)
-                        .labelStyle(.iconOnly)
+                    pane.icon
                         .help(pane.title)
                         .tag(pane)
                 }
