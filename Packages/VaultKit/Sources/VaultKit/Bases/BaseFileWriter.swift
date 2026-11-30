@@ -83,15 +83,17 @@ public enum BaseFileWriter {
     static func sameMeaning(_ lhs: Node, _ rhs: Node) -> Bool {
         switch (lhs, rhs) {
         case (.scalar(let lhs), .scalar(let rhs)):
-            lhs == rhs
+            return lhs == rhs
         case (.sequence(let lhs), .sequence(let rhs)):
-            lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { sameMeaning($0, $1) }
+            return lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { sameMeaning($0, $1) }
         case (.mapping(let lhs), .mapping(let rhs)):
-            lhs.count == rhs.count && lhs.allSatisfy { pair in
-                rhs.contains { $0.key == pair.key && sameMeaning($0.value, pair.value) }
-            }
+            guard lhs.count == rhs.count else { return false }
+            // Found by key, so a base with hundreds of formulas isn't compared in quadratic time. Yams
+            // refuses duplicate keys, so keeping the first one is only a guard.
+            let values = Dictionary(rhs.map { ($0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
+            return lhs.allSatisfy { pair in values[pair.key].map { sameMeaning($0, pair.value) } ?? false }
         default:
-            false
+            return false
         }
     }
 }
