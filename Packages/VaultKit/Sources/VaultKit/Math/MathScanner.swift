@@ -67,10 +67,9 @@ enum MathScanner {
         let blocks = blockSpans(in: text, from: start, skipping: skipped, document: document, map: map)
         var spans = blocks
         for container in inlineContainers(in: document, map: map) {
-            var excluded = comments.filter { $0.overlaps(container.range) } + container.excluded
-            excluded.sort { $0.lowerBound < $1.lowerBound }
+            let comments = comments.filter { $0.overlaps(container.range) }
             for segment in subtracting(blocks.map(\.range), from: container.range) {
-                spans += inlineSpans(in: text, segment, excluded: excluded)
+                spans += inlineSpans(in: text, segment, comments: comments, constructs: container.constructs)
             }
         }
         // Never two over the same text, which masking relies on.
@@ -261,23 +260,31 @@ enum MathScanner {
 
     // MARK: Inline
 
-    /// Paragraphs, headings and table cells, each with the places inside it where a `$` is text: code, HTML,
-    /// images and links' addresses.
-    private static func inlineContainers(in document: Document, map: SourceMap) -> [(range: Range<String.Index>, excluded: [Range<String.Index>])] {
-        var containers: [(range: Range<String.Index>, excluded: [Range<String.Index>])] = []
+    /// Something in a paragraph, heading or cell that Obsidian reads before a formula that opens inside it, since it
+    /// starts first.
+    private struct Construct {
+        let range: Range<String.Index>
+        /// Where a formula can be inside it: the text of emphasis, a strikethrough, a highlight or a link's label.
+        /// Nil for code, HTML, an image or an autolink, where a `$` is text.
+        let content: Range<String.Index>?
+    }
+
+    /// Paragraphs, headings and table cells, each with the constructs in it by where they start.
+    private static func inlineContainers(in document: Document, map: SourceMap) -> [(range: Range<String.Index>, constructs: [String.Index: Construct])] {
+        var containers: [(range: Range<String.Index>, constructs: [String.Index: Construct])] = []
         func visit(_ markup: Markup) {
             switch markup {
             case is Paragraph, is Heading, is Markdown.Table.Cell:
                 guard markup.childrenHaveSourceRanges else { return }
                 let positions = InlinePositions(of: markup, map: map)
-                // From the first character of its text to the last: cmark ends a setext heading on the line after
-                // its underline, over the next block.
-                let ranges = markup.children.compactMap(positions.range(of:))
-                guard let first = ranges.first, let last = ranges.map(\.upperBound).max() else { return }
-                let range = first.lowerBound..<max(first.lowerBound, last)
-                var excluded: [Range<String.Index>] = []
-                collectInlineExclusions(in: markup, positions: positions, into: &excluded)
-                containers.append((range, excluded))
+                // cmark ends a setext heading on the line after its underline, over the next block, so that one goes
+                // from the first character of its text to the last. A text node can end where it starts, after a
+                // `~~` that closes nothing, so the rest go by their own range.
+                let isSetextHeading = markup is Heading && markup.range.map { $0.lowerBound.line < $0.upperBound.line } ?? false
+                guard let range = isSetextHeading ? positions.extent(of: markup.children) : markup.range.flatMap(map.range(of:)) else { return }
+                var constructs: [String.Index: Construct] = [:]
+                collectConstructs(in: markup, positions: positions, into: &constructs)
+                containers.append((range, constructs))
             case is CodeBlock, is HTMLBlock:
                 return
             case let table as Markdown.Table where !table.headHasSourceRanges:
@@ -291,23 +298,35 @@ enum MathScanner {
         return containers
     }
 
-    private static func collectInlineExclusions(in markup: Markup, positions: InlinePositions, into excluded: inout [Range<String.Index>]) {
+    private static func collectConstructs(in markup: Markup, positions: InlinePositions, into constructs: inout [String.Index: Construct]) {
         for child in markup.children {
             guard let range = positions.range(of: child) else { continue }
+            let construct: Construct
             switch child {
             case is InlineCode, is InlineHTML, is Markdown.Image:
-                excluded.append(range)
-            case let link as Markdown.Link:
-                // An autolink is its address. Otherwise the label can hold a formula, and what comes after it can't.
-                let labelEnd = link.children.compactMap { positions.range(of: $0)?.upperBound }.max()
-                if positions.map.text.unicodeScalars[range.lowerBound] == "<" || labelEnd == nil {
-                    excluded.append(range)
-                } else if let labelEnd, labelEnd < range.upperBound {
-                    excluded.append(labelEnd..<range.upperBound)
-                    collectInlineExclusions(in: link, positions: positions, into: &excluded)
+                construct = Construct(range: range, content: nil)
+            // An autolink is all address.
+            case is Markdown.Link where positions.map.text.unicodeScalars[range.lowerBound] != "[":
+                construct = Construct(range: range, content: nil)
+            case is Markdown.Link, is Strong, is Emphasis, is Strikethrough:
+                // Nothing inside, as in `[](url)`.
+                guard let content = positions.extent(of: child.children) else {
+                    construct = Construct(range: range, content: nil)
+                    break
                 }
+                // cmark-gfm gives `***a***` emphasis and strong with the same range, and the inner one has the text.
+                guard content.lowerBound > range.lowerBound else {
+                    collectConstructs(in: child, positions: positions, into: &constructs)
+                    continue
+                }
+                construct = Construct(range: range, content: content)
             default:
-                collectInlineExclusions(in: child, positions: positions, into: &excluded)
+                collectConstructs(in: child, positions: positions, into: &constructs)
+                continue
+            }
+            constructs[range.lowerBound] = construct
+            if construct.content != nil {
+                collectConstructs(in: child, positions: positions, into: &constructs)
             }
         }
     }
@@ -357,6 +376,13 @@ enum MathScanner {
             return lower..<upper
         }
 
+        /// From where the first of `nodes` starts to where the last one to end does.
+        func extent(of nodes: some Sequence<Markup>) -> Range<String.Index>? {
+            let ranges = nodes.compactMap(range(of:))
+            guard let first = ranges.first, let last = ranges.map(\.upperBound).max() else { return nil }
+            return first.lowerBound..<max(first.lowerBound, last)
+        }
+
         /// Within the line, since an inline node never reaches past the end of one.
         private func index(of location: SourceLocation) -> String.Index? {
             guard location.line >= 1, location.line <= map.lineCount, location.column >= 1 else { return nil }
@@ -367,17 +393,28 @@ enum MathScanner {
         }
     }
 
-    private static func inlineSpans(in text: String, _ bounds: Range<String.Index>, excluded: [Range<String.Index>]) -> [MathSpan] {
+    /// The formulas in `bounds`, read from left to right as Obsidian does: a construct that starts before a `$`
+    /// takes its text first, so `**$5**` is bold and a `$` in a bare URL is part of it.
+    private static func inlineSpans(in text: String, _ bounds: Range<String.Index>, comments: [Range<String.Index>],
+                                    constructs: [String.Index: Construct]) -> [MathSpan] {
         let scalars = text.unicodeScalars
         var spans: [MathSpan] = []
-        var nextExcluded = 0
+        var nextComment = 0
         var index = bounds.lowerBound
         while index < bounds.upperBound {
-            while nextExcluded < excluded.count, excluded[nextExcluded].upperBound <= index {
-                nextExcluded += 1
+            while nextComment < comments.count, comments[nextComment].upperBound <= index {
+                nextComment += 1
             }
-            if nextExcluded < excluded.count, excluded[nextExcluded].lowerBound <= index {
-                index = excluded[nextExcluded].upperBound
+            if nextComment < comments.count, comments[nextComment].lowerBound <= index {
+                index = comments[nextComment].upperBound
+                continue
+            }
+            // One that runs past `bounds` doesn't count, as in a highlight that ends inside it.
+            if let construct = constructs[index], construct.range.upperBound <= bounds.upperBound {
+                if let content = construct.content {
+                    spans += inlineSpans(in: text, content, comments: comments, constructs: constructs)
+                }
+                index = construct.range.upperBound
                 continue
             }
             let scalar = scalars[index]
@@ -386,6 +423,12 @@ enum MathScanner {
                 index = next < bounds.upperBound && asciiPunctuation.contains(scalars[next]) ? scalars.index(after: next) : next
             } else if scalar == "[", next < bounds.upperBound, scalars[next] == "[", let end = wikiLinkEnd(from: index, in: scalars, limit: bounds.upperBound) {
                 index = end
+            } else if "hHfFw".unicodeScalars.contains(scalar),
+                      let end = BareURL.urlEnd(in: scalars, at: index, after: index > scalars.startIndex ? scalars[scalars.index(before: index)] : nil, limit: bounds.upperBound) {
+                index = end
+            } else if scalar == "=", let highlight = highlight(openingAt: index, in: scalars, limit: bounds.upperBound) {
+                spans += inlineSpans(in: text, highlight.content, comments: comments, constructs: constructs)
+                index = highlight.end
             } else if scalar == "$", let span = formula(openingAt: index, before: bounds.upperBound, in: text) {
                 spans.append(span)
                 index = span.range.upperBound
@@ -394,6 +437,30 @@ enum MathScanner {
             }
         }
         return spans
+    }
+
+    /// A `==highlight==`, which cmark doesn't read, found as Obsidian does: `==` with no space after it, up to the
+    /// next `==` with no space before it.
+    private static func highlight(openingAt start: String.Index, in scalars: String.UnicodeScalarView,
+                                  limit: String.Index) -> (content: Range<String.Index>, end: String.Index)? {
+        func isMark(_ index: String.Index) -> Bool {
+            index < limit && scalars[index] == "=" && scalars.index(after: index) < limit && scalars[scalars.index(after: index)] == "="
+        }
+        guard isMark(start) else { return nil }
+        let contentStart = scalars.index(start, offsetBy: 2)
+        guard contentStart < limit, !isMark(contentStart), !isWhitespace(scalars[contentStart]) else { return nil }
+        var index = scalars.index(after: contentStart)
+        while index < limit {
+            if isMark(index), !isWhitespace(scalars[scalars.index(before: index)]) {
+                return (contentStart..<index, scalars.index(index, offsetBy: 2))
+            }
+            index = scalars.index(after: index)
+        }
+        return nil
+    }
+
+    private static func isWhitespace(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.isWhitespace
     }
 
     private static func formula(openingAt open: String.Index, before limit: String.Index, in text: String) -> MathSpan? {

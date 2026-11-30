@@ -64,6 +64,42 @@ import Testing
         #expect(formulas("> a $x +\n> y$ b") == ["x +\ny"])
     }
 
+    /// Obsidian reads what starts first. Bold, italics, a strikethrough, a highlight or a link label that starts
+    /// before a `$` takes its text, and a formula that opens inside one has to close inside it.
+    @Test func whatStartsFirstWins() {
+        #expect(formulas("piso de **$100K** por ano ou R$ 500 mil").isEmpty)
+        #expect(formulas("*preço $100K* ou R$ 50").isEmpty)
+        #expect(formulas("~~a $b~~ c$").isEmpty)
+        #expect(formulas("==a $b== c$").isEmpty)
+        #expect(formulas("x==a $b== c$").isEmpty)
+        #expect(formulas("[a $b](https://x.com) c$").isEmpty)
+        #expect(formulas("**$5** and $6x$") == ["6x"])
+        #expect(formulas("$a **b$ c**") == ["a **b"])
+        #expect(formulas("a $b ~~c$ d~~") == ["b ~~c"])
+        // cmark-gfm ends a text node where it starts after a `~~` that closes nothing.
+        #expect(formulas("a $b c$ d~~") == ["b c"])
+        #expect(formulas("[](https://a.com/$x$) $y$") == ["y"])
+        #expect(formulas("**a $x$ b**") == ["x"])
+        #expect(formulas("==a $x$ b==") == ["x"])
+        #expect(formulas("a ***$x$*** b") == ["x"])
+        #expect(ReadingModel.blocks(for: "piso de **$100K** por ano ou R$ 500 mil") == [.paragraph([
+            InlineRun(text: "piso de "), InlineRun(text: "$100K", style: .bold), InlineRun(text: " por ano ou R$ 500 mil"),
+        ])])
+    }
+
+    /// A bare URL runs to the next space, `$` and all, as OData and Microsoft Graph queries write them.
+    @Test func aDollarInABareURLIsPartOfIt() {
+        let text = "See https://graph.microsoft.com/v1.0/users?$select=id&$top=5 for details"
+        let url = "https://graph.microsoft.com/v1.0/users?$select=id&$top=5"
+        #expect(formulas(text).isEmpty)
+        #expect(ReadingModel.blocks(for: text) == [.paragraph([
+            InlineRun(text: "See "), InlineRun(text: url, kind: .link(destination: url)), InlineRun(text: " for details"),
+        ])])
+        #expect(formulas("https://example.com/a$b$c done").isEmpty)
+        #expect(formulas("www.example.com/$a$b ok").isEmpty)
+        #expect(formulas("$x$ https://a.com/$y$") == ["x"])
+    }
+
     @Test func aBackslashKeepsADollarFromOpeningOrClosing() {
         #expect(formulas("\\$5 and 10$").isEmpty)
         #expect(formulas("$a\\$b$") == ["a\\$b"])
