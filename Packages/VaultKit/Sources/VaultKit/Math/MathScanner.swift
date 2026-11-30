@@ -299,8 +299,23 @@ enum MathScanner {
     }
 
     private static func collectConstructs(in markup: Markup, positions: InlinePositions, into constructs: inout [String.Index: Construct]) {
+        let scalars = positions.map.text.unicodeScalars
         for child in markup.children {
-            guard let range = positions.range(of: child) else { continue }
+            guard var range = positions.range(of: child) else { continue }
+            if child is Strikethrough {
+                // Obsidian strikes through only with `~~`, while cmark-gfm takes a single `~` too.
+                guard scalars[range.lowerBound...].prefix(2).allSatisfy({ $0 == "~" }) else {
+                    collectConstructs(in: child, positions: positions, into: &constructs)
+                    continue
+                }
+                // cmark-gfm ends one that spans lines on its first line, so it ends at its `~~` after the text.
+                if let content = positions.extent(of: child.children),
+                   let end = scalars.index(content.upperBound, offsetBy: 2, limitedBy: scalars.endIndex) {
+                    range = range.lowerBound..<max(range.upperBound, end)
+                }
+            }
+            // An empty range marks nothing, and the scan would stand still on it.
+            guard !range.isEmpty else { continue }
             let construct: Construct
             switch child {
             case is InlineCode, is InlineHTML, is Markdown.Image:

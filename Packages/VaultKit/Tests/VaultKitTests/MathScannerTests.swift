@@ -82,9 +82,25 @@ import Testing
         #expect(formulas("**a $x$ b**") == ["x"])
         #expect(formulas("==a $x$ b==") == ["x"])
         #expect(formulas("a ***$x$*** b") == ["x"])
+        #expect(formulas("a **b $c\nd** e$").isEmpty)
+        #expect(formulas("a [b $c\nd](https://x.com) e$").isEmpty)
         #expect(ReadingModel.blocks(for: "piso de **$100K** por ano ou R$ 500 mil") == [.paragraph([
             InlineRun(text: "piso de "), InlineRun(text: "$100K", style: .bold), InlineRun(text: " por ano ou R$ 500 mil"),
         ])])
+    }
+
+    /// cmark-gfm ends a strikethrough over two lines on the first one, and after a tab gives it an empty range.
+    @Test(.timeLimit(.minutes(1)))
+    func aStrikethroughOverTwoLines() {
+        #expect(formulas("a ~~b $c\n-~~ d$").isEmpty)
+        #expect(formulas("a \t~~b $c\n-~~ d$").isEmpty)
+        #expect(formulas("a \t~~b $c# H $xh$\n-~~ d$") == ["c# H $xh"])
+    }
+
+    /// Obsidian strikes through only with `~~`.
+    @Test func aSingleTildeStrikesNothing() {
+        #expect(formulas("a ~b $c~ d$") == ["c~ d"])
+        #expect(formulas("a ~b $c\nd~ e$") == ["c\nd~ e"])
     }
 
     /// A bare URL runs to the next space, `$` and all, as OData and Microsoft Graph queries write them.
