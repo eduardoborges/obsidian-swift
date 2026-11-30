@@ -190,14 +190,16 @@ import Testing
     }
 
     @Test func tasks() throws {
-        let text = "- [ ] call mom\n- [x] email boss\n* [-] call off\nplain call\n> - [ ] call from a callout\n1. [ ] call back"
-        #expect(try lines("task:call", text) == [0, 2, 4, 5])
-        #expect(try lines("task-todo:call", text) == [0, 4, 5])
+        let text = "- [ ] call mom\n- [x] email boss\n* [-] call off\n\nplain call\n> - [ ] call from a callout\n1. [ ] call back"
+        #expect(try lines("task:call", text) == [0, 2, 5, 6])
+        #expect(try lines("task-todo:call", text) == [0, 5, 6])
         #expect(try lines("task-done:email", text) == [1])
         #expect(try lines("task-done:call", text) == [2])
-        #expect(try lines("task-todo:", text) == [0, 4, 5])
+        #expect(try lines("task-todo:", text) == [0, 5, 6])
         // The box isn't part of the task's text.
         #expect(try lines("task:x", "- [x] done") == [])
+        // A task runs over the lines of its list item, as a block does.
+        #expect(try lines("task:(call mom)", "- [ ] call\n  mom tomorrow\n- [ ] mom") == [0, 1])
     }
 
     @Test func properties() throws {

@@ -392,7 +392,7 @@ struct SearchOutline {
     private(set) var blocks: [Range<String.Index>] = []
     /// From a heading to the next one. The first section holds what comes before the first heading.
     private(set) var sections: [Range<String.Index>] = []
-    /// The text after each task's box.
+    /// From the text after each task's box to the end of its list item, which can run over several lines.
     private(set) var tasks: [(range: Range<String.Index>, isDone: Bool)] = []
 
     init(text: String, map: SourceMap) {
@@ -410,11 +410,18 @@ struct SearchOutline {
         var sectionStart = 0
         var fence: Substring?
         var finishedBlocks: [Range<String.Index>] = []
+        var tasks: [(range: Range<String.Index>, isDone: Bool)] = []
+        // The task whose list item is the block being read.
+        var blockTask: Int?
         func endBlock(before number: Int) {
             if let start = blockStart, start < number {
                 finishedBlocks.append(span(start, number - 1))
+                if let task = blockTask {
+                    tasks[task].range = tasks[task].range.lowerBound..<lines[number - 1].upperBound
+                }
             }
             blockStart = nil
+            blockTask = nil
         }
 
         for number in bodyStart..<lines.count {
@@ -444,6 +451,7 @@ struct SearchOutline {
                 blockStart = number
                 if let task = Self.task(in: item) {
                     tasks.append((task.text.startIndex..<lines[number].upperBound, task.isDone))
+                    blockTask = tasks.count - 1
                 }
             } else if blockStart == nil {
                 blockStart = number
@@ -451,6 +459,7 @@ struct SearchOutline {
         }
         endBlock(before: lines.count)
         blocks += finishedBlocks
+        self.tasks = tasks
         sections.append(span(sectionStart, lines.count - 1))
     }
 
