@@ -1,9 +1,11 @@
+import Accessibility
 import AppKit
 import VaultKit
 
 /// An embedded image in the editor. On a line of its own it's as wide as its size or its file says, up to the
-/// readable width; in the middle of a line it's a thumbnail no taller than about three lines. GIFs play. The image
-/// loads off the main thread through the loader reading view uses, so it decodes once for both.
+/// readable width; in the middle of a line it's a thumbnail no taller than about three lines. GIFs play unless the
+/// Play animated images setting is off. The image loads off the main thread through the loader reading view uses,
+/// so it decodes once for both.
 final class EmbedImageWidget: NSView, EditorWidgetContent {
     private enum Phase {
         case loading
@@ -19,6 +21,7 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
     private let imageView = PassiveImageView()
     private var failure: EmbedChipWidget?
     private var loading: Task<Void, Never>?
+    nonisolated(unsafe) private var settingsObserver: NSObjectProtocol?
 
     init(location: ImageLocation, embed: Embed, placement: LiveWidgetAnchor.Placement) {
         self.location = location
@@ -28,12 +31,24 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
         wantsLayer = true
         layer?.masksToBounds = true
         imageView.imageScaling = .scaleAxesIndependently
-        imageView.animates = true
+        // Reading view follows the same setting through SwiftUI's environment.
+        imageView.animates = AccessibilitySettings.animatedImagesEnabled
         imageView.setAccessibilityElement(false)
         imageView.frame = bounds
         imageView.autoresizingMask = [.width, .height]
         addSubview(imageView)
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: AccessibilitySettings.animatedImagesEnabledDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.imageView.animates = AccessibilitySettings.animatedImagesEnabled
+            }
+        }
         load()
+    }
+
+    deinit {
+        settingsObserver.map(NotificationCenter.default.removeObserver)
     }
 
     @available(*, unavailable)
