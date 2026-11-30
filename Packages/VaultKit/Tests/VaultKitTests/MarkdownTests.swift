@@ -167,6 +167,70 @@ import Testing
         #expect(ReadingModel.blockIndex(containingLine: 6, in: note) == 1)
     }
 
+    @Test func anchorsAParagraphByTheIDThatEndsIt() {
+        #expect(ReadingModel.blocks(for: "Texto final ^resumo") == [.anchored(id: "resumo", block: .paragraph([InlineRun(text: "Texto final")]))])
+        #expect(ReadingModel.blocks(for: "linha um\nlinha dois ^Bloco-2  ") == [.anchored(id: "Bloco-2", block: .paragraph([
+            InlineRun(text: "linha um"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "linha dois"),
+        ]))])
+    }
+
+    @Test(arguments: ["**a** ^x", "[[Nota]] ^x", "`c` ^x", "#tag ^x", "https://x.com ^x", "![[a.png]] ^x"])
+    func takesTheIDOffWhateverTheLineEndsWith(text: String) {
+        guard case .anchored(let id, let block) = ReadingModel.blocks(for: text).first else {
+            Issue.record("expected an anchored block")
+            return
+        }
+        #expect(id == "x")
+        #expect(!"\(block)".contains("^x"))
+    }
+
+    @Test(arguments: ["valor^x", "a ^x b", "a ^x_y", "a ^x.", "**a**^x", "*a ^x*", "`a ^x`", "ver [^1]"])
+    func leavesTextThatIsntABlockIDAlone(text: String) {
+        #expect(!"\(ReadingModel.blocks(for: text))".contains("anchored"))
+    }
+
+    @Test func givesListItemsTheirIDs() throws {
+        guard case .list(let list) = ReadingModel.blocks(for: "- um ^a\n- dois\n  - três ^b").first else {
+            Issue.record("expected a list")
+            return
+        }
+        #expect(list.items.map(\.blockID) == ["a", nil])
+        #expect(list.items[0].blocks == [.paragraph([InlineRun(text: "um")])])
+        guard case .list(let nested) = list.items[1].blocks.last else {
+            Issue.record("expected a nested list")
+            return
+        }
+        #expect(nested.items.map(\.blockID) == ["b"])
+    }
+
+    @Test(arguments: ["- a\n- b", "> citação", "> [!tip] Dica\n> texto", "| a |\n| - |\n| 1 |"])
+    func anchorsTheBlockBeforeALineThatHoldsOnlyAnID(block: String) {
+        let blocks = ReadingModel.blocks(for: block + "\n\n^bloco\n\nDepois")
+        #expect(blocks == [.anchored(id: "bloco", block: ReadingModel.blocks(for: block)[0]), .paragraph([InlineRun(text: "Depois")])])
+    }
+
+    @Test func anIDRightUnderABlockJoinsItsLastLine() throws {
+        #expect(ReadingModel.blocks(for: "> citação\n^c") == [.quote([.anchored(id: "c", block: .paragraph([InlineRun(text: "citação")]))])])
+        guard case .list(let list) = ReadingModel.blocks(for: "- a\n- b\n^l").first else {
+            Issue.record("expected a list")
+            return
+        }
+        #expect(list.items.map(\.blockID) == [nil, "l"])
+        #expect(ReadingModel.blocks(for: "| a |\n| - |\n| 1 |\n^t") == [.anchored(id: "t", block: ReadingModel.blocks(for: "| a |\n| - |\n| 1 |")[0])])
+    }
+
+    @Test func keepsAnIDThatOpensTheNote() {
+        #expect(ReadingModel.blocks(for: "^topo\n\nTexto") == [.anchored(id: "topo", block: .paragraph([])), .paragraph([InlineRun(text: "Texto")])])
+    }
+
+    @Test func countsBlocksTheSameWayWhenScrollingToALine() {
+        let note = "# A\n\nTexto\n\n^id\n\n# B\n\n![[a.png]] ^img"
+        let blocks = ReadingModel.blocks(for: note)
+        #expect(blocks.count == 4)
+        #expect(ReadingModel.blockIndex(containingLine: 6, in: note) == 2)
+        #expect(ReadingModel.embeds(in: blocks).map(\.displayText) == ["a.png"])
+    }
+
     @Test func readsEveryNoteInTheSampleVault() throws {
         for file in try VaultScanner.scan(sampleVault).allFiles where file.kind == .note {
             let text = try NoteStore.load(file.url).text
@@ -218,6 +282,11 @@ import Testing
         #expect(spans(text, .marker) == ["%%", "%%", "%%", "%%"])
         #expect(spans(text, .strong).isEmpty && spans(text, .link).isEmpty && spans(text, .tag).isEmpty)
         #expect(spans(text, .heading(level: 1)).isEmpty)
+    }
+
+    @Test func dimsBlockIDsWhereReadingViewHidesThem() {
+        let text = "Texto ^resumo\n\n- item ^a\n\n| a |\n| - |\n| 1 |\n^tabela\n\n```\ncódigo ^nao\n```\n\n# Título ^nao\n\nvalor^nao"
+        #expect(spans(text, .marker).filter { $0.hasPrefix("^") } == ["^resumo", "^a", "^tabela"])
     }
 
     @Test func skipsObsidianSyntaxInsideCode() {

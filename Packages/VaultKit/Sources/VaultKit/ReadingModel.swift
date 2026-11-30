@@ -52,6 +52,9 @@ public indirect enum Block: Equatable, Sendable {
     case table(TableBlock)
     case rule
     case html(String)
+    /// A block that `[[Note#^id]]` points to: a paragraph whose last line ends in ` ^id`, or the block right
+    /// before a line that holds only `^id`. The id doesn't show.
+    case anchored(id: String, block: Block)
 }
 
 public struct ListBlock: Equatable, Sendable {
@@ -59,6 +62,8 @@ public struct ListBlock: Equatable, Sendable {
         /// `nil` when the item is not a task.
         public let isDone: Bool?
         public let blocks: [Block]
+        /// The `^id` that ends the item's first line, which `[[Note#^id]]` points to. It doesn't show.
+        public var blockID: String? = nil
     }
 
     public let isOrdered: Bool
@@ -119,12 +124,21 @@ public enum ReadingModel {
     }
 
     private static func blocks(from markup: Markup) -> [Block] {
+        // A line that holds only `^id`, after a blank line, names the block before it.
+        if markup.indexInParent > 0, loneBlockID(in: markup) != nil {
+            return []
+        }
+        return anchoringLast(ownBlocks(from: markup), before: nextSibling(of: markup))
+    }
+
+    private static func ownBlocks(from markup: Markup) -> [Block] {
         switch markup {
         case let heading as Heading:
             return [.heading(level: heading.level, runs: runs(in: heading))]
 
         case let paragraph as Paragraph:
-            return paragraphBlocks(runs(in: paragraph))
+            let (runs, id) = paragraphRuns(in: paragraph)
+            return anchoringFirst(paragraphBlocks(runs), to: id)
 
         case let list as UnorderedList:
             return [.list(ListBlock(isOrdered: false, start: 1, items: list.listItems.map(item(from:))))]
@@ -143,7 +157,9 @@ public enum ReadingModel {
             return [.code(language: language, code: code.code.trimmingSuffix(while: \.isNewline))]
 
         case let table as Markdown.Table:
-            return [.table(tableBlock(from: table))]
+            var table = tableBlock(from: table)
+            guard let id = removeBlockIDRow(from: &table) else { return [.table(table)] }
+            return [.anchored(id: id, block: .table(table))]
 
         case is ThematicBreak:
             return [.rule]
@@ -157,10 +173,13 @@ public enum ReadingModel {
     }
 
     private static func item(from item: Markdown.ListItem) -> ListBlock.Item {
-        ListBlock.Item(
-            isDone: item.checkbox.map { $0 == .checked },
-            blocks: item.children.flatMap(blocks(from:))
-        )
+        var blocks = item.children.flatMap(blocks(from:))
+        var blockID: String?
+        if case .anchored(let id, let paragraph) = blocks.first, case .paragraph = paragraph {
+            blockID = id
+            blocks[0] = paragraph
+        }
+        return ListBlock.Item(isDone: item.checkbox.map { $0 == .checked }, blocks: blocks, blockID: blockID)
     }
 
     private static func callout(from quote: BlockQuote) -> Callout? {
@@ -174,7 +193,12 @@ public enum ReadingModel {
         let title = runs[..<lineEnd].filter { !$0.text.isEmpty }
         let firstLines = lineEnd < runs.endIndex ? Array(runs[runs.index(after: lineEnd)...]) : []
 
-        var body: [Block] = firstLines.isEmpty ? [] : paragraphBlocks(firstLines)
+        var body: [Block] = []
+        if !firstLines.isEmpty {
+            var lines = firstLines
+            let id = removeBlockID(from: &lines)
+            body = anchoringLast(anchoringFirst(paragraphBlocks(lines), to: id), before: quote.child(at: 1))
+        }
         body += quote.children.dropFirst().flatMap(blocks(from:))
         return Callout(kind: match.output.kind.lowercased(), title: Array(title), blocks: body)
     }

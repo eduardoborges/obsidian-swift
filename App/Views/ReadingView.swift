@@ -74,6 +74,14 @@ struct HeadingID: Hashable {
     }
 }
 
+/// Matches `[[Note#^id]]` to the block whose id it is, ignoring case like `HeadingID`.
+struct BlockAnchorID: Hashable {
+    let key: String
+    init(_ id: String) {
+        key = id.lowercased()
+    }
+}
+
 /// A top-level block in reading view, by its index in `ReadingModel.blocks(for:)`.
 struct BlockID: Hashable {
     let index: Int
@@ -116,6 +124,10 @@ private struct BlockView: View {
                 .id(HeadingID(runs.plainText))
                 .accessibilityAddTraits(.isHeader)
 
+        case .paragraph(let runs) where runs.isEmpty:
+            // What's left of a line that held only `^id`, kept so the id has a place.
+            Color.clear.frame(height: 0)
+
         case .paragraph(let runs):
             inline(runs)
 
@@ -151,6 +163,11 @@ private struct BlockView: View {
             Text(html)
                 .font(.system(size: Typography.codeSize, design: .monospaced))
                 .foregroundStyle(.secondary)
+
+        case .anchored(let id, let block):
+            // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
+            BlockView(block: block, isFirst: isFirst, context: context)
+                .background { Color.clear.id(BlockAnchorID(id)) }
         }
     }
 
@@ -229,6 +246,11 @@ private struct ListView: View {
                     BlockStack(blocks: item.blocks, context: context, spacing: 6)
                         .strikethrough(item.isDone == true)
                         .foregroundStyle(item.isDone == true ? .secondary : .primary)
+                }
+                .background {
+                    if let id = item.blockID {
+                        Color.clear.id(BlockAnchorID(id))
+                    }
                 }
             }
         }

@@ -407,7 +407,7 @@ enum NoteFuzz {
         "a [[link across\r", "lone CRs]] b\r", "a [[link across a blank CRLF line\r\n\r\n",
         "PR (https://github.com/o/r/pull/1)); e www.x.com.\n", "`https://in.code` and [a](https://x.com/a_(b))\n",
         "%%\n", "%% block opened [[here]]\n", "closed here %% after\n", "a %%inline [[c]] #c%% b\n", "> %% quoted\n",
-        "- %% item comment %%\n", "`%%` in code\n",
+        "- %% item comment %%\n", "`%%` in code\n", "Paragraph with an id ^para-1\n", "^lone-id\n", "- item ^item\n",
     ]
     /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
     static let definitions = [

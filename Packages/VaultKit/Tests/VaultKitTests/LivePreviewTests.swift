@@ -80,6 +80,20 @@ import Testing
         #expect(preview.links.last?.target == .markdown("https://f.com"))
     }
 
+    @Test func dimsBlockIDsAndHidesNothing() {
+        let text = "Texto ^resumo\n\n**a** ^b\n\n> citação\n\n^c"
+        let preview = LivePreview.analyze(text)
+        let markers = preview.styles.filter { $0.role == .marker }.map { (text as NSString).substring(with: $0.range) }
+        #expect(markers.filter { $0.hasPrefix("^") } == ["^resumo", "^b", "^c"])
+        #expect(visible(text, caret: 0).contains("^resumo"))
+    }
+
+    @Test(arguments: ["a ^x_y", "valor^x", "**a**^x", "```\na ^x\n```", "`a ^x`"])
+    func leavesTextThatIsntABlockIDUndimmed(text: String) {
+        let preview = LivePreview.analyze(text)
+        #expect(!preview.styles.contains { $0.role == .marker && (text as NSString).substring(with: $0.range).hasPrefix("^") })
+    }
+
     @Test func showsCommentsWhole() {
         let text = "a %%**b** [[L]] #t https://x.com [c](d)%% e\n\n%%\n# h\n\n- [ ] t\n> q\n%%\nf"
         #expect(visible(text, caret: 0) == text)

@@ -27,6 +27,7 @@ extension ReadingModel {
                 add(callout.title)
                 embeds += Self.embeds(in: callout.blocks)
             case .table(let table): (table.header + table.rows.flatMap { $0 }).forEach(add)
+            case .anchored(_, let block): embeds += Self.embeds(in: [block])
             case .code, .rule, .html: break
             }
         }
@@ -37,7 +38,7 @@ extension ReadingModel {
     /// paragraph split around embeds makes more than one.
     static func blockOffset(ofLine line: Int, in markup: Markup) -> Int {
         guard let paragraph = markup as? Paragraph, let start = paragraph.range?.lowerBound.line else { return 0 }
-        let pieces = paragraphPieces(runs(in: paragraph))
+        let pieces = paragraphPieces(paragraphRuns(in: paragraph).runs)
         return pieces.lastIndex { $0.firstLine <= line - start } ?? 0
     }
 

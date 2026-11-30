@@ -131,9 +131,23 @@ struct SpanCollector {
             add(range, .quote)
         case is ThematicBreak:
             addMarker(range)
+        case is Paragraph:
+            addBlockIDMarker(onLineEndingAt: range.upperBound, alone: false)
+        case is Markdown.Table:
+            addBlockIDMarker(onLineEndingAt: range.upperBound, alone: true)
         default:
             break
         }
+    }
+
+    /// Dims the `^id` that ends a paragraph, which reading view hides. Right under a table, with no blank line
+    /// between them, the line that holds only `^id` is the table's last row.
+    private mutating func addBlockIDMarker(onLineEndingAt end: String.Index, alone: Bool) {
+        let lineStart = map.lineStart(of: end)
+        let line = text[lineStart..<end]
+        guard line.contains("^"), let match = line.firstMatch(of: BodyScan.blockIDPattern),
+              !alone || line[..<match.range.lowerBound].allSatisfy({ $0 == " " || $0 == "\t" }) else { return }
+        addMarker(text.index(before: match.output.id.startIndex)..<match.output.id.endIndex)
     }
 
     mutating func addFrontmatter(_ frontmatter: Frontmatter) {
