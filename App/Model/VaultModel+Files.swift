@@ -60,6 +60,11 @@ extension VaultModel {
         return true
     }
 
+    /// Whether Move To… has a folder to offer for `item`.
+    func canMove(_ item: VaultItem) -> Bool {
+        !destinations(for: item).isEmpty
+    }
+
     /// The folders `item` can move to: every folder but the one it's in, itself and the ones inside it. `""` is
     /// the vault folder.
     func destinations(for item: VaultItem) -> [String] {

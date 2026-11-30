@@ -99,6 +99,7 @@ private struct DetailView: View {
                 if let item = vault.selectedItem {
                     Button("Rename…") { vault.isRenamingTitle = true }
                     Button("Move To…") { vault.movingItem = item }
+                        .disabled(!vault.canMove(item))
                     Divider()
                     Button("Delete", role: .destructive) { vault.requestDelete(item) }
                 }

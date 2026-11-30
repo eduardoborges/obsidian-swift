@@ -34,7 +34,12 @@ struct MoveToSheet: View {
                 moveItem()
             }
             .overlay {
-                if folders.isEmpty {
+                if !vault.canMove(item) {
+                    ContentUnavailableView(
+                        "No Other Folders", systemImage: "folder",
+                        description: Text("Create a folder to move “\(item.name)” into.")
+                    )
+                } else if folders.isEmpty {
                     ContentUnavailableView.search(text: search)
                 }
             }

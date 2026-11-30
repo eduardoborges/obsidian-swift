@@ -18,7 +18,7 @@ struct FileCommands: Commands {
                     .keyboardShortcut(Self.f2, modifiers: [])
                     .disabled(hasNoSelection)
                 Button("Move To…") { vault.movingItem = vault.selectedItem }
-                    .disabled(hasNoSelection)
+                    .disabled(hasNoSelection || vault.selectedItem.map(vault.canMove) == false)
                 Button("Delete") {
                     if let item = vault.selectedItem { vault.requestDelete(item) }
                 }
