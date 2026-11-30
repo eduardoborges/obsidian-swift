@@ -340,14 +340,6 @@ public final class BaseQuery {
         return backlinkMap.sourcesByPath?[path] ?? []
     }
 
-    /// `this`: the file's properties, and the file itself under `file`.
-    var this: BaseValue {
-        var object = recordsByPath[thisPath]?.properties ?? [:]
-        // Set last, so a property named `file` can't hide the file that `this.file` and the link rules read.
-        object["file"] = .file(thisPath)
-        return .object(object)
-    }
-
     func reportFilterProblem(_ problem: String) {
         if !filterProblems.contains(problem) {
             filterProblems.append(problem)
