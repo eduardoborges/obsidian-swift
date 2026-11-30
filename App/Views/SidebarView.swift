@@ -10,8 +10,14 @@ struct SidebarView: View {
         if search.allSatisfy(\.isWhitespace) {
             List(selection: $vault.selection) {
                 if let root = vault.root {
-                    Section(root.lastPathComponent) {
+                    Section {
                         FolderContents(items: vault.tree, vault: vault)
+                    } header: {
+                        // Dropping a row on the vault's name moves it to the vault folder.
+                        Text(root.lastPathComponent)
+                            .dropDestination(for: URL.self) { urls, _ in
+                                vault.moveDropped(urls, toFolder: "")
+                            }
                     }
                 }
             }
@@ -30,10 +36,13 @@ struct SidebarView: View {
     }
 }
 
-/// One level of the file tree. Folders recurse into another `FolderContents`.
+/// One level of the file tree. Folders recurse into another `FolderContents`. Rows drag as their file, and
+/// folders take the rows dropped on them.
 private struct FolderContents: View {
     let items: [VaultItem]
     @Bindable var vault: VaultModel
+    /// The folder a drag hovers over.
+    @State private var dropTarget: String?
 
     var body: some View {
         ForEach(items) { item in
@@ -42,10 +51,22 @@ private struct FolderContents: View {
                     FolderContents(items: children, vault: vault)
                 } label: {
                     ItemRow(item: item, renaming: vault)
+                        .draggable(vault.drag(item))
+                        .dropDestination(for: URL.self) { urls, _ in
+                            vault.moveDropped(urls, toFolder: item.path)
+                        } isTargeted: { isTargeted in
+                            dropTarget = isTargeted ? item.path : (dropTarget == item.path ? nil : dropTarget)
+                        }
+                        .background {
+                            if dropTarget == item.path {
+                                RoundedRectangle(cornerRadius: 5).fill(.tint.opacity(0.25)).padding(-3)
+                            }
+                        }
                 }
                 .tag(item.path)
             } else {
                 ItemRow(item: item, renaming: vault)
+                    .draggable(vault.drag(item))
                     .tag(item.path)
             }
         }
@@ -166,6 +187,7 @@ struct FileItemMenu: View {
 
     var body: some View {
         Button("Rename") { vault.renamingPath = item.path }
+        Button("Move To…") { vault.movingItem = item }
         Divider()
         Button("New Folder") {
             vault.createFolder(in: item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/"))

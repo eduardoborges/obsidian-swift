@@ -2,8 +2,8 @@ import SwiftUI
 import VaultKit
 
 extension View {
-    /// The questions a file operation can ask: whether to delete an item, and whether to update the links a
-    /// rename or move broke.
+    /// The questions a file operation can ask: whether to delete an item, where to move it, and whether to
+    /// update the links a rename or move broke.
     func fileDialogs(_ vault: VaultModel) -> some View {
         modifier(FileDialogs(vault: vault))
     }
@@ -31,6 +31,9 @@ private struct FileDialogs: ViewModifier {
             .dialogSuppressionToggle("Don’t ask again", isSuppressed: $stopsAsking)
             .onChange(of: vault.pendingDeletion == nil) {
                 stopsAsking = false
+            }
+            .sheet(item: $vault.movingItem) { item in
+                MoveToSheet(item: item, vault: vault)
             }
             .alert(
                 linkUpdateTitle,

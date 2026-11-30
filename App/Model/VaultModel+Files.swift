@@ -1,3 +1,4 @@
+import CoreTransferable
 import Foundation
 import VaultKit
 
@@ -33,6 +34,34 @@ extension VaultModel {
     func move(_ item: VaultItem, toFolder folder: String) async {
         guard let root else { return }
         await relocate(item, action: "move") { try FileOperations.move(item, toFolder: folder, inVault: root) }
+    }
+
+    /// What a sidebar row drags: its file, which a folder takes to move it, and a link to it as text, which the
+    /// editor takes. An attachment's link embeds it, as when Obsidian drops a file in a note.
+    func drag(_ item: VaultItem) -> SidebarDrag {
+        guard item.kind != .folder, let root else { return SidebarDrag(url: item.url, text: item.path) }
+        let formatter = LinkFormatter(resolver: resolver, settings: AppSettings(vault: root))
+        return SidebarDrag(url: item.url, text: formatter.link(to: item, from: "", isEmbed: item.kind == .attachment))
+    }
+
+    /// Moves the vault files among `urls` into `folder`, the way a drop on a folder row does. Returns false when
+    /// none can go there, as for files from outside the vault, or a folder dropped into itself.
+    func moveDropped(_ urls: [URL], toFolder folder: String) -> Bool {
+        guard let root else { return false }
+        let rootPath = root.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+        let items = urls.compactMap { url -> VaultItem? in
+            let path = url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+            guard path.hasPrefix(rootPath + "/") else { return nil }
+            return tree.item(atPath: String(path.dropFirst(rootPath.count + 1)))
+        }
+        .filter { destinations(for: $0).contains(folder) }
+        guard !items.isEmpty else { return false }
+        Task {
+            for item in items {
+                await move(item, toFolder: folder)
+            }
+        }
+        return true
     }
 
     /// The folders `item` can move to: every folder but the one it's in, itself and the ones inside it. `""` is
@@ -236,5 +265,16 @@ extension [VaultItem] {
         flatMap { item in
             item.kind == .folder ? [item.path] + (item.children ?? []).folderPaths : []
         }
+    }
+}
+
+/// A sidebar row on the move: its file URL first, for folders and the Finder, then its link as plain text.
+struct SidebarDrag: Transferable {
+    let url: URL
+    let text: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(exporting: \.url)
+        ProxyRepresentation(exporting: \.text)
     }
 }
