@@ -146,4 +146,11 @@ import Testing
         #expect(resolve("./icone.png", "Anexos/Nota.md") == "Anexos/icone.png")
         #expect(resolve("../../Anexos/grafico%2Dcargas.png", "Projetos/Fase 1/Nota.md") == "Anexos/grafico-cargas.png")
     }
+
+    @Test func resolvesWikiEmbedsFromTheNoteThatHoldsThem() {
+        let resolver = LinkResolver(tree: vaultFiles(["Trabalho/Anexos/grafico.png", "Anexos/grafico.png", "Trabalho/Pauta.md"]))
+        let embed = Embed(WikiLink(target: "grafico.png", isEmbed: true))
+        #expect(resolver.resolve(embed, from: "Trabalho/Pauta.md")?.path == "Trabalho/Anexos/grafico.png")
+        #expect(resolver.resolve(embed, from: "Inbox.md")?.path == "Anexos/grafico.png")
+    }
 }

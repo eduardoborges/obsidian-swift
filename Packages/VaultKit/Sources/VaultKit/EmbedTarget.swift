@@ -137,7 +137,7 @@ extension LinkResolver {
     public func resolve(_ embed: Embed, from notePath: String) -> VaultItem? {
         switch embed.source {
         case .wiki(let link):
-            return resolve(link)
+            return resolve(link, from: notePath)
         case .markdown(let destination, _):
             guard embed.remoteURL == nil else { return nil }
             return resolve(markdownPath: destination, from: notePath)
