@@ -111,7 +111,7 @@ extension VaultModel {
                 if let note = openNote, note.item.path == write.path {
                     guard note.text == original else { throw NoteStoreError.changedOnDisk }
                     if let edit = TextEdit.change(from: original, to: write.text) {
-                        note.replace([edit], actionName: "Add from Link")
+                        note.replace([edit], actionName: undoName(for: uri))
                     }
                 } else {
                     let snapshot = try NoteStore.load(url)
@@ -135,6 +135,12 @@ extension VaultModel {
             return nil
         }
         return file
+    }
+
+    /// What Edit › Undo calls a link's change to the open note.
+    private func undoName(for uri: ObsidianURI) -> String {
+        if case .new(let request) = uri.action, request.placement == .overwrite { return "Replace from Link" }
+        return "Add from Link"
     }
 
     /// `hook-get-address`, answered as Obsidian answers it.
