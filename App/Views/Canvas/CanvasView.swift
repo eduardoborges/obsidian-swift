@@ -86,6 +86,14 @@ struct CanvasBoard: View {
     @FocusState private var isFocused: Bool
     @State private var isDropTargeted = false
 
+    /// What the empty board says: how to add the first card, or why it can't be added now.
+    private var emptyCanvasHint: String {
+        if viewer.isEditable {
+            return "Double-click to add a text card, or add one from the bar below."
+        }
+        return viewer.readOnlyReason ?? "This canvas has no cards yet."
+    }
+
     nonisolated static let coordinateSpace = "canvas-board"
     /// How far an arrow key moves the board, in points. Shift moves four times as far.
     private static let arrowStep: CGFloat = 60
@@ -139,7 +147,8 @@ struct CanvasBoard: View {
         .background(CanvasInput(viewer: viewer, vault: vault))
         .overlay {
             if scene.nodes.isEmpty {
-                ContentUnavailableView("Empty Canvas", systemImage: "rectangle.3.group", description: Text("This canvas has no cards yet."))
+                ContentUnavailableView("Empty Canvas", systemImage: "rectangle.3.group", description: Text(emptyCanvasHint))
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottomTrailing) {
