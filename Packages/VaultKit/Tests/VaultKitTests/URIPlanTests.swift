@@ -123,7 +123,7 @@ import Testing
         #expect(prepended == .write(NoteWrite(path: "Diário/2026-11-29.md", original: "ontem\n", text: "primeiro\n\nontem\n"), opens: true))
         let overwritten = try plan("obsidian://new?file=Diário%2F2026-11-29&overwrite=true&content=novo")
         #expect(overwritten == .write(NoteWrite(path: "Diário/2026-11-29.md", original: "ontem\n", text: "novo"), opens: true))
-        // Nothing to add only opens the note.
+        // With no content, the link only opens the note.
         #expect(try plan("obsidian://new?file=Treino&append=true") == .open(path: "Treino.md", subpath: nil))
     }
 

@@ -209,8 +209,8 @@ extension ObsidianURI {
         }
         switch request.placement {
         case .create:
-            // Obsidian's help doesn't say. Taking the next free name, as Obsidian does for a new note whose name
-            // is taken, never changes the note that's there.
+            // Obsidian's help doesn't say what `new` does to a note that exists. Taking the next free name, as
+            // Obsidian does for a new note whose name is taken, never changes the note that's there.
             let free = CoreNotes.freePath(for: path) { context.resolver.file(atPath: $0) != nil }
             return .write(NoteWrite(path: free, original: nil, text: content), opens: !request.isSilent)
         case .append, .prepend, .overwrite:
