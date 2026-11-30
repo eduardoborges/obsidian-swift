@@ -10,8 +10,18 @@ extension EnvironmentValues {
 /// `![[Note]]`, `![[Note#Heading]]` or `![[Note#^id]]`: the part of the note the embed names, as reading view shows
 /// it, in a bordered box under a header that opens the note there. It shows the note as saved and shows it again
 /// when the file changes. Embeds inside it show too, until one would show a note that's already around it or go
-/// deeper than `EmbedChain.maxDepth`, which say so instead.
+/// deeper than `EmbedChain.maxDepth`, and those say so instead.
 struct NoteEmbedView: View {
+    let request: EmbedRequest
+
+    var body: some View {
+        // Another embed in the same place, as after an edit to the note, reads its own note.
+        NoteEmbedContent(request: request)
+            .id([request.file.path, request.subpath ?? ""])
+    }
+}
+
+private struct NoteEmbedContent: View {
     let request: EmbedRequest
     @Environment(\.embedChain) private var chain
     @State private var model = NoteEmbedModel()
@@ -117,7 +127,7 @@ struct NoteEmbedView: View {
     }
 
     /// The blocks of the embedded note, whose links and embeds resolve from it. Its tasks only show, since a click
-    /// would change another note than the one open.
+    /// would change a note other than the open one.
     private var context: BlockContext {
         BlockContext(resolver: request.context.resolver, notePath: request.file.path, vault: vault)
     }
