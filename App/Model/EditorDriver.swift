@@ -390,7 +390,7 @@ enum EditorDriver {
                 return false
             }
             if command == "bundo" { undoManager.undo() } else { undoManager.redo() }
-            print("drive=undo next undo=\(undoManager.canUndo ? undoManager.undoActionName : "none") redo=\(undoManager.canRedo ? undoManager.redoActionName : "none")")
+            print("drive=undo view=\(document.viewIndex) next undo=\(undoManager.canUndo ? undoManager.undoActionName : "none") redo=\(undoManager.canRedo ? undoManager.redoActionName : "none")")
             if let error = document.editError {
                 print("drive=edit-error \(error)")
             }

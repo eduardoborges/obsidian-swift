@@ -525,13 +525,14 @@ final class BaseDocument {
     func changeBase(_ actionName: String, unsaved: String, showing view: Int? = nil, _ change: (String) throws -> String) -> BaseFile? {
         // For a code block, `item` is the note around it, which this must never write.
         guard query != nil, !isEmbedded else { return nil }
+        let shownBefore = viewIndex
         do {
             let snapshot = try NoteStore.load(item.url)
             let text = try change(snapshot.text)
             if text != snapshot.text {
                 let written = try NoteStore.save(text, to: item.url, replacing: snapshot)
                 vault.didWriteFile()
-                registerUndo(actionName, restoring: snapshot, over: written)
+                registerUndo(actionName, restoring: snapshot, over: written, views: view.map { ViewChoice(undo: shownBefore, redo: $0) })
             }
             let base = try BaseFile.parse(text)
             // A formula deleted from the Base menu may show only in another view. Nothing scrolls, since an edit
@@ -549,22 +550,37 @@ final class BaseDocument {
         return nil
     }
 
+    /// For a change that picks the view on screen, like adding, moving or deleting a view: Undo shows the view
+    /// that was on screen before the change, and Redo shows the one the change showed. Comparing the files can't
+    /// tell which view that is, since after a move every index holds another view.
+    private struct ViewChoice {
+        let undo: Int
+        let redo: Int
+
+        var reversed: ViewChoice { ViewChoice(undo: redo, redo: undo) }
+    }
+
     /// Lets Undo write `snapshot` back, as long as the file still holds `written`. Undoing registers the
     /// way back, which is what Redo runs.
-    private func registerUndo(_ actionName: String, restoring snapshot: NoteSnapshot, over written: NoteSnapshot) {
+    private func registerUndo(_ actionName: String, restoring snapshot: NoteSnapshot, over written: NoteSnapshot, views: ViewChoice? = nil) {
         undoManager?.registerUndo(withTarget: self) { document in
-            document.restore(snapshot, over: written, actionName: actionName)
+            document.restore(snapshot, over: written, actionName: actionName, views: views)
         }
         undoManager?.setActionName(actionName)
     }
 
-    private func restore(_ snapshot: NoteSnapshot, over written: NoteSnapshot, actionName: String) {
+    private func restore(_ snapshot: NoteSnapshot, over written: NoteSnapshot, actionName: String, views: ViewChoice?) {
         let undone = undoManager?.isRedoing == true ? "redone" : "undone"
         do {
             let restored = try NoteStore.save(snapshot, to: item.url, replacing: written)
             vault.didWriteFile()
-            registerUndo(actionName, restoring: written, over: restored)
+            registerUndo(actionName, restoring: written, over: restored, views: views?.reversed)
             let base = try BaseFile.parse(restored.text)
+            if let view = views?.undo, base.views.indices.contains(view) {
+                show(base, in: view)
+                editError = nil
+                return
+            }
             // The change may have been made in another view, or out of sight in this one.
             let location = (try? BaseFile.parse(written.text))?.location(ofChangeTo: base, preferring: viewIndex)
             show(base, in: location?.view)
