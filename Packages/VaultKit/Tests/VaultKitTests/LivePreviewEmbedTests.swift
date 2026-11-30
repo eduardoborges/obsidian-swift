@@ -1,0 +1,99 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct LivePreviewEmbedTests {
+    func embeds(_ text: String) -> [LivePreview.EmbedSpan] {
+        LivePreview.analyze(text).embeds
+    }
+
+    func source(_ span: LivePreview.EmbedSpan, in text: String) -> String {
+        (text as NSString).substring(with: span.range)
+    }
+
+    @Test func findsAnEmbedAloneOnItsLine() throws {
+        let text = "Antes\n\n![[paisagem.png|300]]\n\nDepois"
+        let span = try #require(embeds(text).first)
+        #expect(source(span, in: text) == "![[paisagem.png|300]]")
+        #expect(span.embed == Embed(WikiLink(target: "paisagem.png", alias: "300", isEmbed: true)))
+        #expect(span.embed.size == EmbedSize(width: 300))
+        #expect(span.isAlone)
+        #expect(span.lines == (text as NSString).lineRange(for: span.range))
+        #expect(span.listDepth == nil)
+    }
+
+    /// Most embeds in a daily note sit on the line under a list item, indented to its text.
+    @Test func findsAnEmbedOnTheLineUnderAListItem() throws {
+        let text = "- **Resultado** · tela nova\n  ![[tela.png]]\n- Outro\n  - Aninhado\n    ![[detalhe.png]]\n"
+        let spans = embeds(text)
+        #expect(spans.map { source($0, in: text) } == ["![[tela.png]]", "![[detalhe.png]]"])
+        #expect(spans.map(\.isAlone) == [true, true])
+        #expect(spans.map(\.listDepth) == [0, 1])
+    }
+
+    @Test(arguments: [
+        "> ![[icone.png]]\n", "> [!note] Foto\n> ![[icone.png]]\n", "- ![[icone.png]]\n", "- [ ] ![[icone.png]]\n",
+        "1. ![[icone.png]]\n", "  ![[icone.png]]  \n", "- a\n\t![[icone.png]]\n", "texto\n![[icone.png]]", "a\r\n![[icone.png]]\r\nb",
+    ])
+    func countsListAndQuoteMarksAsNothingBeforeAnEmbed(text: String) throws {
+        let span = try #require(embeds(text).first)
+        #expect(span.isAlone)
+    }
+
+    @Test(arguments: [
+        "Ícone ![[icone.png|20]] no meio\n", "Laudo: ![[exame.pdf]]\n", "![[a.png]] ![[b.png]]\n", "-![[icone.png]]\n",
+        "# ![[icone.png]]\n", "| a | ![[icone.png\\|24]] |\n", "![[icone.png]] e texto\n",
+    ])
+    func findsAnEmbedInTheMiddleOfALine(text: String) throws {
+        let spans = embeds(text)
+        #expect(!spans.isEmpty)
+        #expect(spans.allSatisfy { !$0.isAlone })
+    }
+
+    @Test func findsMarkdownImagesWithTheirSize() throws {
+        let text = "Ícone ![Ícone|24](Anexos/icone.png) no meio.\n\n![paisagem|200](paisagem.png)\n\n![sem destino]()\n"
+        let spans = embeds(text)
+        #expect(spans.map { source($0, in: text) } == ["![Ícone|24](Anexos/icone.png)", "![paisagem|200](paisagem.png)"])
+        #expect(spans.map(\.embed) == [
+            Embed(markdownDestination: "Anexos/icone.png", alt: "Ícone|24"),
+            Embed(markdownDestination: "paisagem.png", alt: "paisagem|200"),
+        ])
+        #expect(spans.map(\.embed.size) == [EmbedSize(width: 24), EmbedSize(width: 200)])
+        #expect(spans.map(\.isAlone) == [false, true])
+    }
+
+    @Test func leavesEmbedsInCodeAlone() {
+        let text = "```\n![[icone.png]]\n```\n`![[a.png]]` e ![b](c.png)\n"
+        #expect(embeds(text).map { source($0, in: text) } == ["![b](c.png)"])
+    }
+
+    @Test func placesTheCaretAroundAnEmbed() throws {
+        let text = "- Item\n  ![[tela.png]]\n- Ícone ![[icone.png|20]] no meio\n" as NSString
+        let spans = embeds(text as String)
+        let block = try #require(spans.first)
+        let inline = try #require(spans.last)
+
+        #expect(block.caretBefore(in: text) == text.range(of: "- Item").length)
+        #expect(block.caretAfter == text.range(of: "- Ícone").location)
+        #expect(text.substring(from: block.editingCaret).hasPrefix("]]\n"))
+        #expect(inline.caretBefore(in: text) == inline.range.location)
+        #expect(inline.caretAfter == NSMaxRange(inline.range))
+        #expect(text.substring(from: inline.editingCaret).hasPrefix("]] no meio"))
+
+        let markdown = try #require(embeds("Veja ![alt](a.png) aqui").first)
+        #expect(markdown.editingCaret == NSMaxRange(markdown.range) - 1)
+    }
+
+    @Test func deletesABlockWithItsLine() throws {
+        let text = "- Item\n  ![[tela.png]]\n- ![[outra.png]]\n- Ícone ![[icone.png]] no meio\n" as NSString
+        let spans = embeds(text as String)
+        #expect(spans.map { text.substring(with: $0.deletionRange(in: text)) } == ["  ![[tela.png]]\n", "![[outra.png]]", "![[icone.png]]"])
+    }
+
+    @Test func aBlockOnTheFirstLineHasNoLineAbove() throws {
+        let text = "![[tela.png]]\nDepois" as NSString
+        let span = try #require(embeds(text as String).first)
+        #expect(span.caretBefore(in: text) == 0)
+        #expect(span.caretAfter == text.range(of: "Depois").location)
+    }
+}

@@ -56,12 +56,15 @@ import Testing
         #expect(slice.hidden.allSatisfy { inside($0.range) && ($0.revealRange.map(inside) ?? true) }, Comment(rawValue: context))
         #expect(slice.blocks.allSatisfy { inside($0.range) }, Comment(rawValue: context))
         #expect(slice.links.allSatisfy { inside($0.range) }, Comment(rawValue: context))
+        #expect(slice.embeds.allSatisfy { inside($0.range) && ($0.lines.map(inside) ?? true) }, Comment(rawValue: context))
+        #expect(slice.embeds == full.embeds.filter { inside($0.range) }, Comment(rawValue: context))
         #expect(slice.styles == full.styles.filter { inside($0.range) }, Comment(rawValue: context))
         #expect(slice.hidden == full.hidden.filter { inside($0.range) }, Comment(rawValue: context))
         #expect(full.styles.filter { touches($0.range) }.allSatisfy { inside($0.range) }, Comment(rawValue: context))
         #expect(full.hidden.filter { touches($0.range) }.allSatisfy { inside($0.range) }, Comment(rawValue: context))
         #expect(full.blocks.filter { touches($0.range) }.allSatisfy { inside($0.range) }, Comment(rawValue: context))
         #expect(full.links.filter { touches($0.range) }.allSatisfy { inside($0.range) }, Comment(rawValue: context))
+        #expect(full.embeds.filter { touches($0.range) }.allSatisfy { inside($0.range) }, Comment(rawValue: context))
     }
 
     func expectQueriesMatch(_ tracker: LivePreviewTracker, _ full: LivePreview, length: Int, using random: inout SeededRandom, _ context: String) {
@@ -373,7 +376,8 @@ enum NoteFuzz {
         "```swift\n", "let code = [[no]] // #no\n", "```\n", "~~~\n", "    indented code\n",
         "| a | b |\n", "| --- | --- |\n", "| 1 | [[c\\|d]] |\n",
         "---\n", "***\n", "Setext title\n", "===\n", "<div>\n", "</div>\n", "<!-- comment\n", "-->\n",
-        "![[Embed.png]]\n", "#tag at the start\n", "[[Folder/Note#Heading|shown]] alone\n", "<https://auto.link>\n",
+        "![[Embed.png]]\n", "  ![[Shot.png|300]]\n", "text ![[icon.png|20]] mid\n", "> ![[quoted.png]]\n",
+        "![alt|200](Anexos/x.png)\n", "- ![md](a.png) b\n", "#tag at the start\n", "[[Folder/Note#Heading|shown]] alone\n", "<https://auto.link>\n",
         "Ação e 😀 [[Ünïcode]]\n", "crlf line\r\n", "cr line\r", "[label] and [x][label]\n",
         "- ```\n", "  code in an item\n", "> ```\n", "> quoted code\n", "<script>\n", "</script>\n", "<pre>\n", "</pre>\n",
         "Lazy *start\n", "end* here\n", "`span\n", "end`\n", "-\n", "+ plus\n", "10. ten\n", "# closed #\n", "#\n",

@@ -67,6 +67,7 @@ public struct LivePreview: Equatable, Sendable {
     public let hidden: [HiddenSyntax]
     public let blocks: [Block]
     public let links: [Link]
+    public let embeds: [EmbedSpan]
 
     public static func analyze(_ text: String) -> LivePreview {
         let note = ParsedNote(text)
@@ -77,7 +78,8 @@ public struct LivePreview: Equatable, Sendable {
             styles: SyntaxHighlighter.spans(in: note, inline: inline),
             hidden: analyzer.hidden,
             blocks: analyzer.blocks,
-            links: analyzer.links
+            links: analyzer.links,
+            embeds: analyzer.embeds
         )
     }
 
@@ -128,6 +130,9 @@ struct Analyzer {
     var hidden: [LivePreview.HiddenSyntax] = []
     var blocks: [LivePreview.Block] = []
     var links: [LivePreview.Link] = []
+    var embeds: [LivePreview.EmbedSpan] = []
+    /// The list items visited, which tell how deep a wikilink embed sits in a list.
+    var listItems = ListNesting()
     /// Code and frontmatter, where wikilinks don't apply.
     var excluded: [NSRange] = []
 
@@ -172,6 +177,10 @@ struct Analyzer {
                 hideDelimiters(of: nsRange, length: leadingCount(of: "`", in: nsRange))
             case let link as Markdown.Link:
                 addLink(link, nsRange)
+            case let image as Markdown.Image:
+                if let source = image.source, !source.isEmpty {
+                    addEmbed(Embed(markdownDestination: source, alt: image.plainText), nsRange, listDepth: listDepth > 0 ? listDepth - 1 : nil)
+                }
             case let code as CodeBlock:
                 addCodeBlock(language: code.language, nsRange)
             case is HTMLBlock, is InlineHTML:
@@ -187,6 +196,7 @@ struct Analyzer {
                 childInsideQuote = true
             case let item as Markdown.ListItem:
                 addListItem(item, nsRange, depth: listDepth)
+                listItems.add(nsRange, depth: listDepth)
                 childDepth = listDepth + 1
             default:
                 break
@@ -307,6 +317,9 @@ struct Analyzer {
             guard case .wikiLink(let link) = match.kind else { continue }
             let range = NSRange(match.range, in: text)
             guard !excluded.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }
+            if link.isEmbed {
+                addEmbed(Embed(link), range, listDepth: listItems.depth(at: range.location))
+            }
 
             let opening = link.isEmbed ? 3 : 2
             let inner = NSRange(location: range.location + opening, length: range.length - opening - 2)

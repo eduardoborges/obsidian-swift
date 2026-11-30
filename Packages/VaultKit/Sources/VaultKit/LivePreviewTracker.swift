@@ -155,7 +155,7 @@ public final class LivePreviewTracker {
         guard let index = region(containing: edit.range.location) else { return nil }
         let region = regions[index]
         guard region.blocks.count == 1, case .codeBlock = region.blocks[0].kind, region.links.isEmpty,
-              region.inlineHidden.isEmpty, region.inlineLinks.isEmpty,
+              region.inlineHidden.isEmpty, region.inlineLinks.isEmpty, region.embeds.isEmpty, region.inlineEmbeds.isEmpty,
               let opening = region.hidden.first, opening.foldsLines, region.hidden.count <= 2 else { return nil }
 
         // In the region's own coordinates, before the edit.
@@ -283,6 +283,7 @@ public final class LivePreviewTracker {
         var hidden: [LivePreview.HiddenSyntax] = [], inlineHidden: [LivePreview.HiddenSyntax] = []
         var blocks: [LivePreview.Block] = []
         var links: [LivePreview.Link] = [], inlineLinks: [LivePreview.Link] = []
+        var embeds: [LivePreview.EmbedSpan] = [], inlineEmbeds: [LivePreview.EmbedSpan] = []
         for index in indices {
             let region = regions[index]
             let start = region.start
@@ -295,12 +296,15 @@ public final class LivePreviewTracker {
             blocks += region.blocks.map { $0.offset(by: start) }
             links += region.links.map { $0.offset(by: start) }
             inlineLinks += region.inlineLinks.map { $0.offset(by: start) }
+            embeds += region.embeds.map { $0.mapRanges { $0.offset(by: start) } }
+            inlineEmbeds += region.inlineEmbeds.map { $0.mapRanges { $0.offset(by: start) } }
         }
         return LivePreview(
             styles: styles + inlineStyles + markers + inlineMarkers,
             hidden: hidden + inlineHidden,
             blocks: blocks,
-            links: links + inlineLinks
+            links: links + inlineLinks,
+            embeds: embeds + inlineEmbeds
         )
     }
 
@@ -322,6 +326,9 @@ public final class LivePreviewTracker {
         var inlineMarkers: [SyntaxSpan] = []
         var inlineHidden: [LivePreview.HiddenSyntax] = []
         var inlineLinks: [LivePreview.Link] = []
+        /// Markdown images, then wikilink embeds.
+        var embeds: [LivePreview.EmbedSpan] = []
+        var inlineEmbeds: [LivePreview.EmbedSpan] = []
         /// The labels of what may be link reference definitions, by `labelKey`.
         var definitions: [String] = []
 
@@ -346,6 +353,8 @@ public final class LivePreviewTracker {
             region.blocks = blocks.map { .init(kind: $0.kind, range: transform($0.range), markerRange: transform($0.markerRange), depth: $0.depth) }
             region.links = links(self.links)
             region.inlineLinks = links(inlineLinks)
+            region.embeds = embeds.map { $0.mapRanges(transform) }
+            region.inlineEmbeds = inlineEmbeds.map { $0.mapRanges(transform) }
             return region
         }
     }
@@ -492,7 +501,10 @@ public final class LivePreviewTracker {
                 analyzer.visit(markup, listDepth: 0, insideQuote: false)
                 collector.visit(markup)
             }
-            let parsed = (hidden: analyzer.hidden.count, links: analyzer.links.count, spans: collector.spans.count, markers: collector.markers.count)
+            let parsed = (
+                hidden: analyzer.hidden.count, links: analyzer.links.count, embeds: analyzer.embeds.count,
+                spans: collector.spans.count, markers: collector.markers.count
+            )
             analyzer.addWikiLinks(matches)
             collector.addObsidianSyntax(matches)
 
@@ -507,6 +519,8 @@ public final class LivePreviewTracker {
             region.blocks = analyzer.blocks.map { $0.offset(by: offset) }
             region.links = analyzer.links[..<parsed.links].map { $0.offset(by: offset) }
             region.inlineLinks = analyzer.links[parsed.links...].map { $0.offset(by: offset) }
+            region.embeds = analyzer.embeds[..<parsed.embeds].map { $0.mapRanges { $0.offset(by: offset) } }
+            region.inlineEmbeds = analyzer.embeds[parsed.embeds...].map { $0.mapRanges { $0.offset(by: offset) } }
             // Where nothing defines a link. Only whole blocks: cmark places what's inside a paragraph that opens with
             // a definition as if the definition were still there, so inline code can land on it.
             var excluded: [NSRange] = []
