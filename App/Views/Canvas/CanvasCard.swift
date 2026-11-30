@@ -75,10 +75,11 @@ struct CanvasCard: View, Equatable {
         case .text(let text):
             CanvasMarkdown(
                 blocks: viewer.blocks(forMarkdown: text),
-                context: BlockContext(resolver: vault.resolver, notePath: viewer.item.path, vault: vault)
+                context: BlockContext(resolver: vault.resolver, notePath: viewer.item.path, vault: vault),
+                onOverflowChange: { viewer.setOverflows(node.id, $0) }
             )
         case .file(let path, let subpath):
-            CanvasFileContent(path: path, subpath: subpath, viewer: viewer, vault: vault)
+            CanvasFileContent(id: node.id, path: path, subpath: subpath, viewer: viewer, vault: vault)
         case .link(let address):
             CanvasLinkContent(id: node.id, address: address, isLive: isLive, viewer: viewer)
         case .unknown(let type):
@@ -148,7 +149,8 @@ extension CanvasNode {
 }
 
 /// Markdown in a card, drawn with reading view's blocks and scrolled inside the card. `anchor` scrolls to a
-/// heading or a block when the card appears.
+/// heading or a block when the card appears, and `onOverflowChange` hears whether the text is taller than the
+/// card.
 struct CanvasMarkdown: View {
     enum Anchor: Equatable {
         case heading(String)
@@ -159,6 +161,7 @@ struct CanvasMarkdown: View {
     let blocks: [Block]
     let context: BlockContext
     var anchor: Anchor?
+    var onOverflowChange: (Bool) -> Void = { _ in }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -176,6 +179,13 @@ struct CanvasMarkdown: View {
                 case nil: break
                 }
             }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                    > geometry.containerSize.height + 0.5
+            } action: { _, overflows in
+                onOverflowChange(overflows)
+            }
+            .onDisappear { onOverflowChange(false) }
         }
         .environment(\.openURL, OpenURLAction { url in
             guard let link = NoteLink(url: url) else { return .systemAction }
@@ -208,6 +218,7 @@ struct CanvasMarkdown: View {
 /// A file card: a note's text, an image, the embed view another part of the app registers for the file's
 /// kind, or a chip with the file's name.
 struct CanvasFileContent: View {
+    let id: String
     let path: String
     let subpath: String?
     let viewer: CanvasViewer
@@ -218,7 +229,7 @@ struct CanvasFileContent: View {
             let kind = EmbedKind(file: file)
             switch kind {
             case .note:
-                CanvasNoteContent(file: file, subpath: subpath, viewer: viewer, vault: vault)
+                CanvasNoteContent(id: id, file: file, subpath: subpath, viewer: viewer, vault: vault)
             case .image:
                 CanvasImageContent(file: file, generation: vault.indexGeneration)
             default:
@@ -248,6 +259,7 @@ struct CanvasFileContent: View {
 /// A note in a card, kept current as the note changes. A `#heading` or `#^block` subpath scrolls there: the
 /// whole note shows, since the app can't cut out a section yet.
 struct CanvasNoteContent: View {
+    let id: String
     let file: VaultItem
     let subpath: String?
     let viewer: CanvasViewer
@@ -267,7 +279,8 @@ struct CanvasNoteContent: View {
                 CanvasMarkdown(
                     blocks: blocks,
                     context: BlockContext(resolver: vault.resolver, notePath: file.path, vault: vault),
-                    anchor: anchor
+                    anchor: anchor,
+                    onOverflowChange: { viewer.setOverflows(id, $0) }
                 )
             } else if failed {
                 CanvasFileChip(name: file.url.lastPathComponent, kind: "Can't read this note", symbol: "doc.badge.ellipsis", isMissing: true)

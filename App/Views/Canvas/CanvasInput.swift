@@ -6,9 +6,9 @@ import WebKit
 /// Space-scroll zooms, dragging empty canvas, Space-dragging or a middle-button drag pans, ⇧1 zooms to fit and
 /// ⇧2 to the selection.
 ///
-/// Scrolling over a card pans too, unless the card is selected: then its content scrolls, as in Obsidian. So
-/// the board sees events before the cards do, through a local event monitor, and passes on the ones that
-/// belong to a card.
+/// Scrolling over a card pans too, unless the card is selected and its content is taller than the card: then
+/// the content scrolls, as in Obsidian. So the board sees events before the cards do, through a local event
+/// monitor, and passes on the ones that belong to a card.
 struct CanvasInput: NSViewRepresentable {
     let viewer: CanvasViewer
     let vault: VaultModel

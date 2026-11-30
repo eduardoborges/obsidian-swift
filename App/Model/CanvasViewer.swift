@@ -32,6 +32,8 @@ final class CanvasViewer {
     private(set) var focusRequests = 0
     /// Where the floating controls sit on the board, so a click or scroll there doesn't reach the canvas.
     @ObservationIgnored var controlsFrame: CGRect = .zero
+    /// Cards on screen whose text is taller than the card. Only these keep the scroll for themselves.
+    @ObservationIgnored private var overflowingCards: Set<String> = []
 
     @ObservationIgnored private var hasPlacedViewport = false
     @ObservationIgnored private var animation: Task<Void, Never>?
@@ -298,20 +300,33 @@ final class CanvasViewer {
 
     // MARK: Content
 
-    /// Whether a selected card takes the scroll for its own content: Markdown, a note, a loaded page or a view
-    /// another part of the app registers for the file. An image or a file chip lets the board pan.
+    /// Whether a selected card takes the scroll for its own content: Markdown or a note taller than the card, a
+    /// loaded page or a view another part of the app registers for the file. Anything else lets the board pan,
+    /// as in Obsidian, and so does a card drawn as a plain shape.
     func scrollsContent(_ node: CanvasNode) -> Bool {
+        guard visible.showsContent else { return false }
         switch node.content {
         case .text:
-            return true
+            return overflowingCards.contains(node.id)
         case .link:
             return liveLinks.contains(node.id)
         case .file(let path, _):
             guard let file = file(atPath: path) else { return false }
             let kind = EmbedKind(file: file)
-            return kind == .note || (kind != .image && EmbedViews.registered[kind] != nil)
+            if kind == .note {
+                return overflowingCards.contains(node.id)
+            }
+            return kind != .image && EmbedViews.registered[kind] != nil
         case .group, .unknown:
             return false
+        }
+    }
+
+    func setOverflows(_ id: String, _ overflows: Bool) {
+        if overflows {
+            overflowingCards.insert(id)
+        } else {
+            overflowingCards.remove(id)
         }
     }
 
