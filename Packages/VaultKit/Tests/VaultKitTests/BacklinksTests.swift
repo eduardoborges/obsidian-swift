@@ -314,7 +314,7 @@ import Testing
         #expect(resolver.resolve(WikiLink(target: "Treino"))?.path == "Arquivo/Treino.md")
         let text = "Treino de hoje"
         let linked = try mention(of: ["Treino"], in: text).linking(to: treino, in: text, resolver: resolver)
-        #expect(linked == "[[Áreas/Saúde/Treino|Treino]] de hoje")
+        #expect(linked == "[[Saúde/Treino|Treino]] de hoje")
         guard case .wikiLink(let link)? = InlineScanner.matches(in: linked).first?.kind else {
             Issue.record("No link in \(linked)")
             return

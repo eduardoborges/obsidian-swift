@@ -37,7 +37,7 @@ public struct LinkResolver: Sendable {
     public init(tree: [VaultItem]) {
         let entries = tree.allFiles
             .map { (file: VaultItem) -> Entry in
-                let linkPath = Self.normalized(file.kind == .note ? String(file.path.dropLast(3)) : file.path)
+                let linkPath = Self.normalized(Self.linkPath(of: file))
                 let fullPath = Self.normalized(file.path)
                 return Entry(file: file, linkPath: linkPath, fullPath: fullPath, folders: Self.folders(of: fullPath))
             }
@@ -80,13 +80,23 @@ public struct LinkResolver: Sendable {
         return resolve(target: destination.path, from: notePath, fallingBackToName: true)
     }
 
-    /// What a wikilink to `file` writes: its name, or its path when another file answers to the same name.
+    /// The shortest target that points to `file` from any note: its name when no other file has it, or else
+    /// its name with as many of its folders as it takes to tell it apart, up to its vault path. Notes leave out
+    /// `.md`. Taking only what no other file matches keeps the link right in Obsidian too, whatever its tie-break.
     public func linkTarget(for file: VaultItem) -> String {
-        let name = file.kind == .note ? file.name : file.url.lastPathComponent
-        if matches(for: Self.normalized(name)).count == 1 {
-            return name
+        let components = Self.linkPath(of: file).split(separator: "/")
+        for count in 1..<max(components.count, 1) {
+            let suffix = components.suffix(count).joined(separator: "/")
+            if matches(for: Self.normalized(suffix)).count == 1 {
+                return suffix
+            }
         }
-        return file.kind == .note ? String(file.path.dropLast(3)) : file.path
+        return components.joined(separator: "/")
+    }
+
+    /// The path as a wikilink writes it: notes without `.md`, other files with their extension.
+    static func linkPath(of file: VaultItem) -> String {
+        file.kind == .note ? String(file.path.dropLast(3)) : file.path
     }
 
     /// The file a link from the index points to. `notePath` is the note that holds the link.
