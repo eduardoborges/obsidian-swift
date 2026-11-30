@@ -1,0 +1,104 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct FoldRangesTests {
+    /// Each fold as its header's text and the text it hides.
+    func folds(_ text: String, kinds: FoldRanges.Kinds = .all) -> [String] {
+        let nsText = text as NSString
+        return FoldRanges(text, kinds: kinds).folds.map { fold in
+            let header = nsText.substring(with: fold.header).trimmingCharacters(in: .newlines)
+            return "\(header) → \(nsText.substring(with: fold.body).debugDescription)"
+        }
+    }
+
+    @Test func aHeadingFoldsUpToTheNextOfTheSameOrHigherLevel() {
+        let text = "# Dia\nabertura\n## Manhã\ncafé\n### Treino\ncorrida\n\n## Tarde\nreunião\n# Outro dia\nfim\n"
+        #expect(folds(text) == [
+            #"# Dia → "abertura\n## Manhã\ncafé\n### Treino\ncorrida\n\n## Tarde\nreunião\n""#,
+            #"## Manhã → "café\n### Treino\ncorrida\n""#,
+            #"### Treino → "corrida\n""#,
+            #"## Tarde → "reunião\n""#,
+            #"# Outro dia → "fim\n""#,
+        ])
+    }
+
+    @Test func blankLinesAtTheEndOfASectionStayInSight() {
+        #expect(folds("## A\nx\n\n\n## B\n\n\n") == [#"## A → "x\n""#])
+    }
+
+    @Test func aHeadingWithNothingUnderItDoesNotFold() {
+        #expect(folds("## Vazio\n\n## Cheio\ntexto") == [#"## Cheio → "texto""#])
+        #expect(folds("# Só o título") == [])
+    }
+
+    /// At the end of the note the section runs to the last character, which has no line break after it.
+    @Test func theLastSectionRunsToTheEndOfTheNote() {
+        #expect(folds("intro\n## Fim\nlinha 1\nlinha 2") == [#"## Fim → "linha 1\nlinha 2""#])
+    }
+
+    @Test func aListItemFoldsItsChildren() {
+        let text = "- pai\n\t- filho\n\t\t- neto\n\t- filha\n- tio\n  continua\n- só\n"
+        #expect(folds(text) == [
+            #"- pai → "\t- filho\n\t\t- neto\n\t- filha\n""#,
+            #"\#t- filho → "\t\t- neto\n""#,
+            #"- tio → "  continua\n""#,
+        ])
+    }
+
+    @Test func aListItemKeepsBlankLinesBetweenItsChildren() {
+        let text = "1. um\n\n   - dentro\n\n   mais\n\n2. dois\n"
+        #expect(folds(text) == [#"1. um → "\n   - dentro\n\n   mais\n""#])
+    }
+
+    @Test func tasksFoldTheirSubtasks() {
+        #expect(folds("- [ ] tarefa\n  - [x] parte\nfora") == [#"- [ ] tarefa → "  - [x] parte\n""#])
+    }
+
+    @Test func aHeadingInsideAListItemIsNotASection() {
+        let text = "## Seção\n- item\n  # dentro\n  texto\nfim"
+        #expect(folds(text, kinds: .headings) == [#"## Seção → "- item\n  # dentro\n  texto\nfim""#])
+    }
+
+    @Test func headingsInCodeAndQuotesDoNotFold() {
+        let text = "```\n# não\n```\n> # nem\n> aqui\n- # nem\n  isto\n"
+        #expect(folds(text, kinds: .headings) == [])
+    }
+
+    @Test func aSetextHeadingEndsASectionWithoutFolding() {
+        let text = "## A\num\n\nTítulo\n===\ndois\n"
+        #expect(folds(text) == [#"## A → "um\n""#])
+    }
+
+    @Test func listsInQuotesDoNotFold() {
+        #expect(folds("> - a\n>   - b\n") == [])
+    }
+
+    @Test func calloutsWithASignFoldTheirBody() {
+        let text = "> [!tip]- Dica\n> corpo\n> mais\n\n> [!note] Fixo\n> corpo\n\n> [!info]+\n> aberto\n"
+        #expect(FoldRanges(text).folds.map(\.kind) == [.callout(startsFolded: true), .callout(startsFolded: false)])
+        #expect(folds(text) == [#"> [!tip]- Dica → "> corpo\n> mais\n""#, #"> [!info]+ → "> aberto\n""#])
+        #expect(folds("> [!tip]- Só o título\n") == [])
+    }
+
+    @Test func theSettingsLeaveOutHeadingsOrLists() {
+        let text = "## A\n- a\n  - b\n"
+        #expect(folds(text, kinds: FoldRanges.Kinds(foldHeading: false, foldIndent: true)) == [#"- a → "  - b\n""#])
+        #expect(folds(text, kinds: FoldRanges.Kinds(foldHeading: true, foldIndent: false)) == [#"## A → "- a\n  - b\n""#])
+    }
+
+    @Test func findsTheFoldOnALineAndTheInnermostAroundIt() throws {
+        let text = "# A\n## B\n- x\n  - y\n"
+        let ranges = FoldRanges(text)
+        let nsText = text as NSString
+        #expect(ranges.fold(onLineAt: nsText.range(of: "B").location)?.kind == .heading(level: 2))
+        #expect(ranges.fold(onLineAt: nsText.range(of: "y").location) == nil)
+        let inner = try #require(ranges.innermostFold(containing: nsText.range(of: "y").location))
+        #expect(inner.kind == .listItem)
+        #expect(ranges.innermostFold(containing: 1)?.kind == .heading(level: 1))
+    }
+
+    @Test func worksWithCRLFLineBreaks() {
+        #expect(folds("## A\r\nx\r\n\r\n## B\r\n") == [#"## A → "x\r\n""#])
+    }
+}
