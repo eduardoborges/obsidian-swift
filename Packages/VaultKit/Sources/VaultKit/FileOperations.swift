@@ -323,9 +323,21 @@ public enum FileOperations {
     /// The vault path of the file or folder at `url`, as for a file dropped from the Finder. Nil when it isn't
     /// inside the vault. A folder's URL can end in a slash, as one restored from a bookmark does, so this compares
     /// path components rather than strings.
+    ///
+    /// A file in a linked folder keeps its path through the link, which resolving the links would lose, so the
+    /// path as given is tried first. Resolving still finds a file named through another path to the vault, as
+    /// `/tmp` is for `/private/tmp`.
     public static func vaultPath(of url: URL, inVault root: URL) -> String? {
-        let rootComponents = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        let components = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let url = url.standardizedFileURL
+        let root = root.standardizedFileURL
+        return relativePath(of: url, to: root)
+            ?? relativePath(of: url, to: root.resolvingSymlinksInPath())
+            ?? relativePath(of: url.resolvingSymlinksInPath(), to: root.resolvingSymlinksInPath())
+    }
+
+    private static func relativePath(of url: URL, to root: URL) -> String? {
+        let rootComponents = root.pathComponents
+        let components = url.pathComponents
         guard components.count > rootComponents.count, components.starts(with: rootComponents) else { return nil }
         return components.dropFirst(rootComponents.count).joined(separator: "/")
     }

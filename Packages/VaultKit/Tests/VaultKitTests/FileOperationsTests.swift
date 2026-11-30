@@ -246,8 +246,8 @@ import Testing
     }
 }
 
-/// Duplicate where the original reaches files through symbolic links.
-@Suite struct DuplicateLinkTests {
+/// Duplicate and dropped files where the vault reaches files through symbolic links.
+@Suite struct LinkedFileOperationTests {
     let vault: URL
     let outside: URL
 
@@ -316,5 +316,20 @@ import Testing
         #expect(try FileOperations.duplicate(try item("Atalho.md"), inVault: vault) == "Atalho 1.md")
         #expect(try !isLink("Atalho 1.md"))
         #expect(try String(contentsOf: vault.appending(path: "Atalho 1.md"), encoding: .utf8) == "fora")
+    }
+
+    @Test func findsTheVaultPathOfAFileInALinkedFolder() throws {
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ligada"), withDestinationURL: outside)
+
+        // As a row dragged from the sidebar gives them, through the link.
+        #expect(FileOperations.vaultPath(of: try item("Ligada/Fora.md").url, inVault: vault) == "Ligada/Fora.md")
+        #expect(FileOperations.vaultPath(of: try item("Ligada").url, inVault: vault) == "Ligada")
+        // A file outside the vault is still outside, whichever way it's named.
+        #expect(FileOperations.vaultPath(of: outside.appending(path: "Fora.md"), inVault: vault) == nil)
+        // The vault named through a link, as `/tmp` is for `/private/tmp`.
+        let alias = vault.deletingLastPathComponent().appending(path: "Atalho do cofre")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: vault)
+        #expect(FileOperations.vaultPath(of: alias.appending(path: "Notas/Dia.md"), inVault: vault) == "Notas/Dia.md")
+        #expect(FileOperations.vaultPath(of: vault.appending(path: "Notas/Dia.md"), inVault: alias) == "Notas/Dia.md")
     }
 }
