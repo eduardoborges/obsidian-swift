@@ -252,11 +252,11 @@ struct CanvasBoard: View {
                 .frame(width: frame.width, height: frame.height)
                 .offset(x: frame.minX, y: frame.minY)
             case .edgeLabel:
-                CanvasLabelField(viewer: viewer, prompt: "Label")
+                CanvasLabelField(viewer: viewer, prompt: "Label", keepsOnEscape: true)
                     .frame(width: frame.width)
                     .offset(x: frame.minX, y: frame.minY)
             case .groupLabel:
-                CanvasLabelField(viewer: viewer, prompt: "Group name")
+                CanvasLabelField(viewer: viewer, prompt: "Group name", keepsOnEscape: false)
                     .frame(width: frame.width)
                     .offset(x: frame.minX, y: frame.minY)
             }

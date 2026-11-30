@@ -178,10 +178,12 @@ struct CanvasTextEditor: NSViewRepresentable {
     }
 }
 
-/// A connection's label or a group's name, edited in a field over the board. Return keeps it and Escape drops it.
+/// A connection's label or a group's name, edited in a field over the board. Return keeps it. Escape keeps a
+/// connection's label too, as Obsidian's help says, and drops a group's new name.
 struct CanvasLabelField: View {
     @Bindable var viewer: CanvasViewer
     let prompt: String
+    let keepsOnEscape: Bool
     @FocusState private var hasFocus: Bool
 
     var body: some View {
@@ -189,7 +191,7 @@ struct CanvasLabelField: View {
             .textFieldStyle(.roundedBorder)
             .focused($hasFocus)
             .onSubmit { viewer.endEditing() }
-            .onExitCommand { viewer.endEditing(committing: false) }
+            .onExitCommand { viewer.endEditing(committing: keepsOnEscape) }
             .onAppear { hasFocus = true }
             .onChange(of: hasFocus) { _, focused in
                 // Clicking elsewhere in the window keeps the label, as in Obsidian, and leaves the keyboard there.
