@@ -7,15 +7,15 @@ public struct BaseCellClipboard: Equatable, Sendable {
     public let text: String
 
     /// Text with a tab in it is a table of tab-separated values, as spreadsheets and the table itself copy
-    /// them. Lines pasted on a selection of more than one row go one to a row. Anything else is one value.
+    /// them. Lines pasted on a selection of more than one row go one to a row. Anything else is one value, out
+    /// of the quotes a copy puts around a value with a quote or a line break.
     public init(text: String, onRows rowCount: Int = 1) {
         let text = Self.normalizingLineBreaks(text)
-        self.text = text
-        if text.contains("\t") {
+        if text.contains("\t") || (rowCount > 1 && text.contains("\n")) {
+            self.text = text
             cells = Self.cells(fromTabSeparated: text)
-        } else if rowCount > 1, text.contains("\n") {
-            cells = Self.lines(of: text).map { [$0] }
         } else {
+            self.text = Self.unquoted(text) ?? text
             cells = nil
         }
     }
@@ -71,9 +71,15 @@ public struct BaseCellClipboard: Equatable, Sendable {
         return rows
     }
 
-    private static func lines(of text: String) -> [String] {
-        let lines = text.components(separatedBy: "\n")
-        return lines.last == "" ? Array(lines.dropLast()) : lines
+    /// A whole text in double quotes, the way a copy quotes a field: with its own quotes doubled, and quoted
+    /// only because it holds a quote, a tab or a line break. Quotes around text that didn't need them are the
+    /// text's own, so they stay.
+    private static func unquoted(_ text: String) -> String? {
+        guard text.count >= 2, text.hasPrefix("\""), text.hasSuffix("\"") else { return nil }
+        let inside = String(text.dropFirst().dropLast())
+        guard !inside.replacingOccurrences(of: "\"\"", with: "").contains("\""),
+              inside.contains("\"\"") || inside.contains("\t") || inside.contains("\n") else { return nil }
+        return inside.replacingOccurrences(of: "\"\"", with: "\"")
     }
 
     /// `\r\n` is a single `Character` in Swift, so line breaks become `\n` before the text is split.

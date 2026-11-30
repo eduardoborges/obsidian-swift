@@ -141,10 +141,12 @@ import Testing
         #expect(paste.writes == [BaseCellWrite(path: "Vazio.md", key: "tags", value: .list([.string("1")]))])
     }
 
-    @Test func pastingWhatWasCopiedChangesNothing() {
-        let block = selection(rows: 0...1, columns: 0...4)
+    /// A block, a single column and a single cell, each with a quote that the copy has to quote.
+    @Test(arguments: [(0...1, 0...4), (0...1, 1...1), (1...1, 1...1)])
+    func pastingWhatWasCopiedChangesNothing(rows: ClosedRange<Int>, columns: ClosedRange<Int>) {
+        let block = selection(rows: rows, columns: columns)
         let copied = table.copiedText(block).tabSeparated
-        let paste = table.pasting(BaseCellClipboard(text: copied, onRows: 2), on: block, types: types, canWrite: canWrite)
+        let paste = table.pasting(BaseCellClipboard(text: copied, onRows: rows.count), on: block, types: types, canWrite: canWrite)
         #expect(!paste.writes.isEmpty)
         for write in paste.writes {
             let row = table.rows.first { $0.item.path == write.path }!
@@ -152,6 +154,14 @@ import Testing
             #expect(row.cells[column] == write.value, "\(write.key) of \(write.path)")
         }
         #expect(paste.problems.isEmpty)
+    }
+
+    @Test func unquotesOnlyWhatCopyingQuoted() {
+        #expect(BaseCellClipboard(text: "\"say \"\"hi\"\"\"").text == "say \"hi\"")
+        #expect(BaseCellClipboard(text: "\"two\nlines\"").text == "two\nlines")
+        // Quotes around text that didn't need them are the text's own.
+        #expect(BaseCellClipboard(text: "\"hi\"").text == "\"hi\"")
+        #expect(BaseCellClipboard(text: "\"a\" and \"b\"").text == "\"a\" and \"b\"")
     }
 
     // MARK: Clear
