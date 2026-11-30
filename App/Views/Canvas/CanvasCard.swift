@@ -38,7 +38,7 @@ struct CanvasCard: View, Equatable {
                         .truncationMode(.middle)
                         .frame(width: CGFloat(node.width), height: CanvasMetrics.cardLabelHeight, alignment: .leading)
                         .offset(y: -CanvasMetrics.cardLabelHeight)
-                        .help(node.isLink ? "⌘-click to open in the browser" : "⌘-click to open")
+                        .help(node.isLink ? "Double-click or ⌘-click to open in the browser" : "Double-click or ⌘-click to open")
                 }
             }
             .contextMenu { CanvasCardMenu(node: node, isLive: isLive, viewer: viewer) }

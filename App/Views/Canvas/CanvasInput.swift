@@ -202,7 +202,8 @@ final class CanvasInputView: NSView {
         }
         if let labeled = viewer.label(atViewPoint: point) {
             viewer.selection = labeled.id
-            if event.modifierFlags.contains(.command) {
+            // A link card's label opens its page in the browser, as in Obsidian, rather than loading it in the card.
+            if event.modifierFlags.contains(.command) || (event.clickCount == 2 && labeled.isLink) {
                 viewer.open(labeled)
             } else if event.clickCount == 2 {
                 viewer.activate(labeled)
