@@ -128,7 +128,7 @@ import Testing
         }
     }
 
-    @Test func putsAnIdOnALineOfItsOwnWithBlankLinesAround() {
+    @Test func putsAnIdOnALineOfItsOwnWithBlankLinesAround() throws {
         let text = "> quote\nstill quote\n\nAfter"
         let block = NoteBlocks.blocks(in: text)[0]
         #expect(TextEdit.applying([NoteBlocks.edit(adding: "a1b2c3", to: block, in: text)], to: text)
@@ -141,6 +141,11 @@ import Testing
         let code = "```\nx\n```\nText"
         #expect(TextEdit.applying([NoteBlocks.edit(adding: "000000", to: NoteBlocks.blocks(in: code)[0], in: code)], to: code)
             == "```\nx\n```\n\n^000000\n\nText")
+
+        let indented = "Para\n\n    indented code\n\nNext"
+        #expect(TextEdit.applying([NoteBlocks.edit(adding: "abc123", to: NoteBlocks.blocks(in: indented)[1], in: indented)], to: indented)
+            == "Para\n\n    indented code\n\n^abc123\n\nNext")
+        try expectEachNewIDNamesItsBlock(in: indented)
 
         let last = "> end"
         #expect(TextEdit.applying([NoteBlocks.edit(adding: "abcdef", to: NoteBlocks.blocks(in: last)[0], in: last)], to: last)

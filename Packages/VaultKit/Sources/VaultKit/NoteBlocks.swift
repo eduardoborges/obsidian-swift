@@ -49,7 +49,7 @@ public enum NoteBlocks {
                 }
             case is BlockQuote, is Table, is CodeBlock:
                 guard !inListItem else { continue }
-                blocks.append(ownLineBlock(child, source: note.text[range], range: range, in: note.text))
+                blocks.append(ownLineBlock(child, source: note.text[range], in: note.text))
             default:
                 continue
             }
@@ -74,14 +74,20 @@ public enum NoteBlocks {
 
     /// A quote, callout, table or code block, with the `^id` alone on a line after it. Without a blank line before
     /// it, that line becomes the quote's last line or the table's last row, and the id still counts.
-    private static func ownLineBlock(_ block: Markup, source: Substring, range: Range<String.Index>, in text: String) -> NoteBlock {
+    private static func ownLineBlock(_ block: Markup, source: Substring, in text: String) -> NoteBlock {
+        // An indented code block's range runs on to the start of the next line, where a new id would join the
+        // paragraph below.
+        var source = source
+        while source.last?.isNewline == true {
+            source.removeLast()
+        }
         var shown = source
         var id = idOnItsOwnLine(after: block)
         if id == nil, let last = idOnLastLine(of: block, source: source) {
             id = last.id
             shown = source[..<last.start]
         }
-        return NoteBlock(text: displayText(of: shown, kind: block), id: id, range: NSRange(range, in: text), placement: .ownLine)
+        return NoteBlock(text: displayText(of: shown, kind: block), id: id, range: NSRange(source.startIndex..<source.endIndex, in: text), placement: .ownLine)
     }
 
     private static func idOnItsOwnLine(after block: Markup) -> String? {
