@@ -17,6 +17,8 @@ struct BasePropertiesPanel: View {
                 Section("Shown") {
                     ForEach(Array(shown.enumerated()), id: \.offset) { position, key in
                         PropertyRow(key: key, isShown: true, document: document, canHide: !order.isEmpty)
+                            // The row keeps the name typed, so it has to follow its column when columns move.
+                            .id(key)
                             .contextMenu {
                                 Button("Move Up") { document.moveColumn(from: position, to: position - 1) }
                                     .disabled(position == 0 || order.isEmpty)
