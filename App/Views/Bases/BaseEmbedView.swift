@@ -128,12 +128,9 @@ struct BaseEmbedView: View {
         }
     }
 
-    /// Opens the base on the view the embed shows.
+    /// Opens the base on the view the embed shows, which its menu can change from the one the embed names.
     private func open(_ request: EmbedRequest) {
-        request.open()
-        if let base = vault.openBase, base.item.path == request.file.path {
-            base.viewIndex = document.viewIndex
-        }
+        vault.open(request.file, onView: document.shownViewName ?? request.subpath)
     }
 
     private var problems: [String] {
@@ -147,8 +144,7 @@ struct BaseEmbedView: View {
     }
 
     private var accessibilityTitle: String {
-        let view = document.base.flatMap { $0.views.indices.contains(document.viewIndex) ? $0.views[document.viewIndex].name : nil }
-        return ["Embedded base", request?.file.name, view.map { "view \($0)" }].compactMap(\.self).joined(separator: ", ")
+        ["Embedded base", request?.file.name, document.shownViewName.map { "view \($0)" }].compactMap(\.self).joined(separator: ", ")
     }
 }
 

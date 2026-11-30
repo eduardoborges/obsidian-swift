@@ -26,4 +26,11 @@ extension VaultModel {
         let text = BaseFile.embedInsertion(link, at: editor.selectedRange().location, in: editor.string as NSString)
         NSApp.sendAction(#selector(NSResponder.insertText(_:)), to: nil, from: text)
     }
+
+    /// Opens a base on the view named `view`, as `![[Guias.base#Pagos]]` names it, or on its first view.
+    func open(_ base: VaultItem, onView view: String?) {
+        open(base, at: nil)
+        guard let view, let document = openBase, document.item.path == base.path else { return }
+        document.showView(named: view)
+    }
 }

@@ -33,6 +33,8 @@ final class BaseDocument {
     let viewName: String?
     /// Shown inside a note rather than on its own.
     var isEmbedded: Bool { thisPath != item.path || source != .file }
+    /// A view asked for by name before the base had loaded, to show once it has.
+    private var requestedView: String?
     /// Why the embed shows another view than the one it names.
     private(set) var viewProblem: String?
     private(set) var base: BaseFile? {
@@ -131,7 +133,7 @@ final class BaseDocument {
         }
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
         // The view on screen, so a reload stays on it even when the views move around in the file.
-        let shownView = self.base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex].name : nil }
+        let shownView = shownViewName
         self.base = base
         let query = BaseQuery(
             base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes, thisPath: thisPath
@@ -144,17 +146,37 @@ final class BaseDocument {
             query.replace(BaseRecord.load(write.item))
         }
         self.query = query
-        if let shownView {
+        if let requested = requestedView, let index = base.viewIndex(named: requested) {
+            viewIndex = index
+        } else if let shownView {
             viewIndex = base.viewIndex(following: shownView, at: viewIndex) ?? min(viewIndex, max(base.views.count - 1, 0))
         } else {
             viewIndex = viewName.flatMap(base.viewIndex(named:)) ?? min(viewIndex, max(base.views.count - 1, 0))
         }
+        requestedView = nil
         viewProblem = viewName.flatMap { name in
             guard !base.views.isEmpty, base.viewIndex(named: name) == nil else { return nil }
             return "This base has no view named exactly “\(name)”, so Obsidian shows an error here. This shows “\(base.views[viewIndex].name)” instead."
         }
         loadError = nil
         updateTable()
+    }
+
+    /// Shows the view named `name`, as opening a base from an embed does. Before the base has loaded, it shows once
+    /// it has.
+    func showView(named name: String) {
+        guard let base else {
+            requestedView = name
+            return
+        }
+        if let index = base.viewIndex(named: name) {
+            viewIndex = index
+        }
+    }
+
+    /// The name of the view on screen.
+    var shownViewName: String? {
+        base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex].name : nil }
     }
 
     private func updateTable() {
