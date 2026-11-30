@@ -30,9 +30,9 @@ public struct WikiLink: Equatable, Hashable, Sendable {
         )
     }
 
-    /// What Obsidian shows in reading view: the alias, or `Note > Heading`.
+    /// What Obsidian shows in reading view: the alias, or `Note > Heading`. An image's size isn't an alias.
     public var displayText: String {
-        if let alias, !alias.isEmpty { return alias }
+        if let alias, !alias.isEmpty, size == nil { return alias }
         guard let heading, !heading.isEmpty else { return target }
         return target.isEmpty ? heading : "\(target) > \(heading)"
     }
