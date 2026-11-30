@@ -97,3 +97,39 @@ extension BaseDocument {
         }
     }
 }
+
+// MARK: Column order
+
+extension BaseDocument {
+    /// Where column `key` is in the view's `order`, which is also its place in the table.
+    private func orderIndex(of key: String) -> Int? {
+        currentView?.order.firstIndex { BaseFile.columnKey($0) == BaseFile.columnKey(key) }
+    }
+
+    /// Whether the view lists its columns, so they can move. A view without `order` shows only the name.
+    var canReorderColumns: Bool {
+        canChangeBase && (currentView?.order.count ?? 0) > 1
+    }
+
+    /// Moves column `key` to where column `target` is, as dropping a header on another does.
+    @discardableResult
+    func moveColumn(_ key: String, onto target: String) -> Bool {
+        guard canReorderColumns, let source = orderIndex(of: key), let destination = orderIndex(of: target), source != destination else {
+            return false
+        }
+        moveColumn(from: source, to: destination)
+        return true
+    }
+
+    /// Moves column `key` one place left (`-1`) or right (`1`).
+    func moveColumn(_ key: String, by offset: Int) {
+        guard let source = orderIndex(of: key), let count = currentView?.order.count, (0..<count).contains(source + offset) else { return }
+        moveColumn(from: source, to: source + offset)
+    }
+
+    /// Whether column `key` can move one place that way.
+    func canMoveColumn(_ key: String, by offset: Int) -> Bool {
+        guard canReorderColumns, let source = orderIndex(of: key), let count = currentView?.order.count else { return false }
+        return (0..<count).contains(source + offset)
+    }
+}

@@ -143,6 +143,8 @@ struct BaseTableView: View {
     @State private var contentHeight: CGFloat = 0
     /// The width of a column while its header's edge is being dragged.
     @State private var liveWidths: [String: CGFloat] = [:]
+    /// The header a dragged header is over.
+    @State private var columnDropTarget: String?
 
     init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
@@ -179,6 +181,7 @@ struct BaseTableView: View {
                             .lineLimit(1)
                             .cell(width: width(of: column), alignment: alignment(of: column))
                             .contentShape(Rectangle())
+                            .reorderableColumn(column, document: document, dropTarget: $columnDropTarget)
                             .contextMenu {
                                 // An embed can't change its base.
                                 if !document.isEmbedded {

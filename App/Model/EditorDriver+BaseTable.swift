@@ -9,8 +9,9 @@ import VaultKit
 ///   can hold `/` but not `|`.
 /// - `bwidth=KEY:WIDTH` gives a column a width, as dragging its header's edge does, and `bwidth=KEY:` gives it its own
 ///   width back. It prints the view's widths.
+/// - `bdrop=KEY>TARGET` drops the header of `KEY` on the header of `TARGET`, and prints the columns.
 extension EditorDriver {
-    static let baseTableSteps: Set = ["sumadd", "bwidth"]
+    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop"]
 
     static func driveBaseTable(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -38,6 +39,11 @@ extension EditorDriver {
             document.setColumnWidth(Int(parts[1]), forColumn: parts[0])
             let widths = document.table?.columns.map { "\($0.key)=\(document.columnWidth(of: $0.key).map(String.init) ?? "auto")" } ?? []
             print("drive=bwidth \(widths)")
+        case "bdrop":
+            let keys = argument.split(separator: ">").map(String.init)
+            guard keys.count == 2 else { return unknownTableStep(command, argument) }
+            let moved = document.moveColumn(keys[0], onto: keys[1])
+            print("drive=bdrop moved=\(moved) columns=\(document.table?.columns.map(\.key) ?? [])")
         default:
             return false
         }
