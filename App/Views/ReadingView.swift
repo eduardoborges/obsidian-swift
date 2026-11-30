@@ -37,7 +37,7 @@ struct ReadingView: View {
     }
 
     private var context: BlockContext {
-        BlockContext(resolver: vault.resolver, notePath: note.item.path)
+        BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
     }
 
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
@@ -60,6 +60,8 @@ struct BlockContext {
     let resolver: LinkResolver
     /// The note being read, which Markdown image paths are relative to.
     var notePath = ""
+    /// Opens embedded files, and its index says when one changes on disk.
+    var vault: VaultModel?
 }
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
@@ -360,29 +362,8 @@ private struct TableView: View {
 private struct EmbedView: View {
     let embed: Embed
     let context: BlockContext
-    @State private var image: NSImage?
 
     var body: some View {
-        Group {
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: min(image.size.width, Typography.readableWidth))
-                    .clipShape(.rect(cornerRadius: 8))
-            } else if let file = context.file(for: embed) {
-                Label(file.name, systemImage: "photo.badge.exclamationmark")
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
-                    .help("This file can't be shown as an image.")
-            } else {
-                InlineText(runs: [InlineRun(text: embed.displayText, kind: .embed(embed))], context: context)
-            }
-        }
-        .task(id: embed) {
-            image = context.file(for: embed).flatMap { NSImage(contentsOf: $0.url) }
-        }
+        EmbedRouter(embed: embed, context: context)
     }
 }
