@@ -40,8 +40,10 @@ struct CanvasGrid: View {
 struct CanvasEdgeLayer: View {
     let edges: [CanvasScene.Edge]
     let outlines: [CanvasNode]
-    /// The selected card among `outlines`, which gets the same ring a card with content does.
-    let selection: String?
+    /// The selected cards among `outlines`, which get the same ring a card with content does.
+    let selection: Set<String>
+    /// The selected connections, drawn with a ring of the accent color around their line.
+    var selectedEdges: Set<String> = []
     let viewport: CanvasViewport
 
     private static let edgeWidth: CGFloat = 3
@@ -81,6 +83,17 @@ struct CanvasEdgeLayer: View {
     }
 
     private func drawEdges(in context: inout GraphicsContext, lineWidth: CGFloat) {
+        if !selectedEdges.isEmpty {
+            var selected = Path()
+            for edge in edges where selectedEdges.contains(edge.id) {
+                let curve = edge.curve
+                selected.move(to: curve.fromAnchor)
+                selected.addLine(to: curve.start)
+                selected.addCurve(to: curve.end, control1: curve.control1, control2: curve.control2)
+                selected.addLine(to: curve.toAnchor)
+            }
+            context.stroke(selected, with: .color(.accentColor.opacity(0.5)), style: StrokeStyle(lineWidth: lineWidth + 6 / viewport.zoom, lineCap: .round, lineJoin: .round))
+        }
         var lines: [CanvasColor?: Path] = [:]
         var arrows: [CanvasColor?: Path] = [:]
         for edge in edges {
@@ -131,14 +144,58 @@ struct CanvasEdgeLayer: View {
         // A node of a type the app doesn't know gets a dashed border over the solid one, in the board's color.
         context.stroke(unknown, with: .color(CanvasMetrics.background), style: StrokeStyle(lineWidth: lineWidth, dash: [4 * lineWidth, 3 * lineWidth]))
 
-        if let selection, let node = outlines.first(where: { $0.id == selection }) {
-            let width = CanvasMetrics.selectionWidth(zoom: viewport.zoom)
+        let width = CanvasMetrics.selectionWidth(zoom: viewport.zoom)
+        for node in outlines where selection.contains(node.id) {
             let ring = Path(
                 roundedRect: node.frame.insetBy(dx: -width * 1.5, dy: -width * 1.5),
                 cornerRadius: CanvasMetrics.cornerRadius + width * 1.5
             )
             context.stroke(ring, with: .color(.accentColor), lineWidth: width)
         }
+    }
+}
+
+/// The connections on screen as elements VoiceOver can find and act on, one at the middle of each line. The edge
+/// layer draws every line into one picture, which VoiceOver can't look into. Laid out in canvas units like the
+/// cards, so a pan moves the layer rather than each element.
+struct CanvasEdgeAccessibility: View {
+    let viewer: CanvasViewer
+    let edges: [CanvasScene.Edge]
+    let viewport: CanvasViewport
+    let size: CGSize
+
+    private static let side: CGFloat = 24
+
+    var body: some View {
+        let origin = viewport.viewPoint(.zero, in: size)
+        let isEditable = viewer.isEditable
+        ZStack(alignment: .topLeading) {
+            ForEach(edges) { edge in
+                let middle = edge.curve.midpoint
+                Color.clear
+                    .frame(width: Self.side, height: Self.side)
+                    .contentShape(.rect)
+                    .offset(x: middle.x - Self.side / 2, y: middle.y - Self.side / 2)
+                    .accessibilityElement()
+                    .accessibilityLabel(viewer.accessibilityTitle(of: edge.edge))
+                    .accessibilityAddTraits(viewer.selectedEdges.contains(edge.id) ? .isSelected : [])
+                    .accessibilityActions {
+                        Button("Select") { viewer.selectConnection(edge.id) }
+                        Button("Follow Connection") { viewer.followConnection(edge.edge, near: edge.curve.fromAnchor) }
+                        if isEditable {
+                            Button("Edit Label") { viewer.beginEditing(.edgeLabel(edge.id)) }
+                            Button("Remove") {
+                                viewer.selectConnection(edge.id)
+                                viewer.removeSelection()
+                            }
+                        }
+                    }
+            }
+        }
+        .frame(width: 0, height: 0, alignment: .topLeading)
+        .scaleEffect(viewport.zoom, anchor: .topLeading)
+        .offset(x: origin.x, y: origin.y)
+        .allowsHitTesting(false)
     }
 }
 

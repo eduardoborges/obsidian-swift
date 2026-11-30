@@ -80,6 +80,21 @@ struct JSONObject: Equatable, Sendable {
         }
     }
 
+    /// Adds a key that the object doesn't have right after `anchor`, or last when `anchor` isn't there either.
+    mutating func insert(_ key: String, _ value: OrderedJSON, after anchor: String) {
+        guard index(of: key) == nil else {
+            self[key] = value
+            return
+        }
+        let place = index(of: anchor).map { $0 + 1 } ?? members.count
+        members.insert(Member(key: key, value: value), at: place)
+    }
+
+    /// The one of `keys` the object lists last, or `""` when it has none of them.
+    func lastKey(among keys: [String]) -> String {
+        keys.compactMap { key in index(of: key).map { (key, $0) } }.max { $0.1 < $1.1 }?.0 ?? ""
+    }
+
     /// Compares keys scalar by scalar, as JavaScript does. Swift's `==` would take `é` and `e` with a
     /// combining accent for the same key and drop one of them.
     private func index(of key: String) -> Int? {

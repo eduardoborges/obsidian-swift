@@ -6,8 +6,9 @@ extension FocusedValues {
     @Entry var canvasViewer: CanvasViewer?
 }
 
-/// File › Canvas Card, with the selected card's context menu, and View › Zoom In, Zoom Out, Reset Zoom, Zoom to
-/// Fit, Zoom to Selection and Show Canvas Problems, for the canvas on screen. Zoom In and Zoom Out work on a PDF
+/// File › Canvas Card, with the selected card's context menu, View › Zoom In, Zoom Out, Reset Zoom, Zoom to
+/// Fit, Zoom to Selection and Show Canvas Problems, and the Canvas menu, which adds cards, edits the selection,
+/// jumps to a group and holds Read-Only and snapping, for the canvas on screen. Zoom In and Zoom Out work on a PDF
 /// too, when no canvas shows.
 ///
 /// The shortcuts exist only while a canvas shows, so they never take a key from another view. Zoom to Fit (⇧1)
@@ -46,9 +47,16 @@ struct CanvasCommands: Commands {
                 Button("Zoom to Fit") { viewer?.zoomToFit() }
                     .disabled(viewer == nil)
                 Button("Zoom to Selection") { viewer?.zoomToSelection() }
-                    .disabled(viewer?.selection == nil)
+                    .disabled(!(viewer?.hasSelection ?? false))
                 Button("Show Canvas Problems") { viewer?.showsProblems = true }
                     .disabled(viewer?.scene?.canvas.problems.isEmpty ?? true)
+            }
+        }
+        CommandMenu("Canvas") {
+            if let viewer {
+                CanvasMenuBarItems(viewer: viewer)
+            } else {
+                Text("Open a canvas to edit it")
             }
         }
     }
@@ -56,5 +64,25 @@ struct CanvasCommands: Commands {
     private func pdfCanZoom(in zoomsIn: Bool) -> Bool {
         guard let pdf, pdf.state == .loaded else { return false }
         return zoomsIn ? pdf.canZoomIn : pdf.canZoomOut
+    }
+}
+
+/// The Canvas menu's items for the canvas on screen.
+private struct CanvasMenuBarItems: View {
+    @Bindable var viewer: CanvasViewer
+
+    var body: some View {
+        CanvasAddMenu(viewer: viewer)
+        Divider()
+        CanvasEditMenu(viewer: viewer, inMenuBar: true)
+        Divider()
+        Menu("Jump to Group") {
+            ForEach(viewer.groups) { group in
+                Button(group.labelText.flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled Group") { viewer.zoomToGroup(group) }
+            }
+        }
+        .disabled(viewer.groups.isEmpty)
+        Divider()
+        CanvasSettingsToggles(viewer: viewer)
     }
 }

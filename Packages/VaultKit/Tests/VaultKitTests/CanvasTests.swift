@@ -429,10 +429,20 @@ let everyKindOfNode = tabbed(#"""
         #expect(reread.nodes[1].content == .file("Ideias soltas.md", subpath: nil))
         #expect(reread.nodes[2].content == .link("https://example.com"))
         #expect(reread.nodes[4].content == .text("Era desconhecido"))
-        #expect(canvas.text.contains(#"{"id":"t1","type":"file","x":-360,"y":-240,"width":300,"height":180,"color":"1","file":"Ideias soltas.md"}"#))
-        #expect(canvas.text.contains(#"{"id":"f1","type":"link","x":40,"y":-240,"width":400,"height":300,"url":"https://example.com"}"#))
+        // The new content goes right after `type`, where Obsidian writes it.
+        #expect(canvas.text.contains(#"{"id":"t1","type":"file","file":"Ideias soltas.md","x":-360,"y":-240,"width":300,"height":180,"color":"1"}"#))
+        #expect(canvas.text.contains(#"{"id":"f1","type":"link","url":"https://example.com","x":40,"y":-240,"width":400,"height":300}"#))
         // The unknown type's own settings stay, as keys the app doesn't know.
-        #expect(canvas.text.contains("\"type\":\"text\",\n\t\t\t\"x\":600"))
-        #expect(canvas.text.contains("\t\t\t\t\"tags\":[\"a\",\"b\"]\n\t\t\t},\n\t\t\t\"text\":\"Era desconhecido\""))
+        #expect(canvas.text.contains("\"type\":\"text\",\n\t\t\t\"text\":\"Era desconhecido\",\n\t\t\t\"x\":600"))
+        #expect(canvas.text.contains("\t\t\t\t\"tags\":[\"a\",\"b\"]\n\t\t\t}\n\t\t}"))
+    }
+
+    @Test func writesNewEdgeEndsAndColorsAfterTheSides() throws {
+        var canvas = try CanvasFile(parsing: everyKindOfNode)
+        canvas.edges[2].to.shape = .none
+        canvas.edges[2].color = .preset(.orange)
+        #expect(canvas.text.contains(#"{"id":"e3","fromNode":"l1","toNode":"t1","toEnd":"none","color":"2","weight":3}"#))
+        canvas.edges[0].from.shape = .arrow
+        #expect(canvas.text.contains(#""toSide":"left","fromEnd":"arrow","label":"detalha"}"#))
     }
 }

@@ -11,6 +11,8 @@ struct CanvasCard: View, Equatable {
     let isLive: Bool
     /// The selection ring's width in canvas units, 2 points on screen.
     let selectionWidth: CGFloat
+    /// Passed in rather than read from the viewer, which would redraw every card at each step of a drag.
+    let isEditable: Bool
     let viewer: CanvasViewer
     let vault: VaultModel
 
@@ -41,7 +43,14 @@ struct CanvasCard: View, Equatable {
                         .help(node.isLink ? "Double-click or ⌘-click to open in the browser" : "Double-click or ⌘-click to open")
                 }
             }
-            .contextMenu { CanvasCardMenu(node: node, isLive: isLive, viewer: viewer) }
+            // For VoiceOver. A click opens the menu the board builds where it lands (see `CanvasInputView`).
+            .contextMenu {
+                CanvasCardMenu(node: node, isLive: isLive, viewer: viewer)
+                if isSelected {
+                    Divider()
+                    CanvasEditMenu(viewer: viewer)
+                }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(node.accessibilityTitle)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -50,11 +59,23 @@ struct CanvasCard: View, Equatable {
                 if let actionName {
                     Button(actionName) { viewer.activate(node) }
                 }
+                if case .text = node.content, isEditable {
+                    Button("Edit") { viewer.beginEditing(.card(node.id)) }
+                }
+                if isEditable {
+                    Button("Remove") {
+                        viewer.selection = node.id
+                        viewer.removeSelection()
+                    }
+                }
             }
     }
 
+    /// The layer places the card, so a card that only moved doesn't lay out its content again during a drag.
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.node == rhs.node && lhs.isSelected == rhs.isSelected && lhs.isLive == rhs.isLive
+        var left = lhs.node, right = rhs.node
+        (left.x, left.y, right.x, right.y) = (0, 0, 0, 0)
+        return left == right && lhs.isSelected == rhs.isSelected && lhs.isLive == rhs.isLive && lhs.isEditable == rhs.isEditable
             && lhs.selectionWidth == rhs.selectionWidth && lhs.viewer === rhs.viewer && lhs.vault === rhs.vault
     }
 
@@ -277,10 +298,13 @@ struct CanvasNoteContent: View {
     let vault: VaultModel
     @State private var blocks: [Block]?
     @State private var anchor: CanvasMarkdown.Anchor?
+    /// The subpath `anchor` was worked out for, so narrowing the card to another heading scrolls there.
+    @State private var anchoredSubpath: String??
     @State private var failed = false
 
     private struct Reload: Hashable {
         let path: String
+        let subpath: String?
         let generation: Int
     }
 
@@ -301,7 +325,7 @@ struct CanvasNoteContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: Reload(path: file.path, generation: vault.indexGeneration)) {
+        .task(id: Reload(path: file.path, subpath: subpath, generation: vault.indexGeneration)) {
             guard let text = await viewer.text(of: file) else {
                 failed = true
                 return
@@ -310,8 +334,9 @@ struct CanvasNoteContent: View {
             if parsed != blocks {
                 blocks = parsed
             }
-            if anchor == nil {
+            if anchor == nil || anchoredSubpath != .some(subpath) {
                 anchor = Self.anchor(for: subpath, in: text)
+                anchoredSubpath = .some(subpath)
             }
             failed = false
         }

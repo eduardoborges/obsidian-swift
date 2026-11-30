@@ -89,6 +89,22 @@ import Testing
         #expect(try contents(of: url) == elsewhere)
     }
 
+    @Test func keepsTheAppsVersionOverAChangeMadeElsewhereWhenAsked() throws {
+        let url = try file(specSample)
+        let snapshot = try CanvasStore.load(url)
+        try Data(specSample.replacingOccurrences(of: "JSON Canvas", with: "Renamed in Obsidian").utf8).write(to: url)
+
+        var canvas = snapshot.canvas
+        canvas.nodes[1].x += 10
+        let kept = try CanvasStore.overwrite(canvas, at: url)
+        #expect(kept.canvas == canvas)
+        #expect(try contents(of: url) == canvas.text)
+        // The next save goes over the version just written.
+        canvas.nodes[1].y += 10
+        _ = try CanvasStore.save(canvas, to: url, replacing: kept)
+        #expect(try CanvasStore.load(url).canvas.nodes[1].y == canvas.nodes[1].y)
+    }
+
     @Test func refusesToDropEntriesItCannotRead() throws {
         let text = #"{"nodes":[{"id":"a","type":"text","text":"","x":0,"y":0,"width":1,"height":1},{"type":"text"}]}"#
         let url = try file(text)
