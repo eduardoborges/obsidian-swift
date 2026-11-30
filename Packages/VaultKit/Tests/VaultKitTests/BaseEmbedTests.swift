@@ -1,0 +1,75 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+/// A base embedded in a note, as `![[Guias.base#Pendentes]]` or a ```base block, where `this` is the note.
+@Suite struct BaseEmbedTests {
+    let vault = SyntheticVault([
+        "Guias.base": nil,
+        "Empresa/Pendentes e pagos.md": "---\nstatus: aberto\nano: 2026\nfile: um texto\n---\nVer [[DAS outubro]].",
+        "Empresa/Guias/DAS outubro.md": "---\nstatus: aberto\nempresa: \"[[Pendentes e pagos]]\"\n---\nVolta para [[Pendentes e pagos]].",
+        "Empresa/Guias/DAS setembro.md": "---\nstatus: pago\nempresa: \"[[Outra]]\"\n---\n",
+        "Outra.md": "",
+    ])
+
+    private func evaluate(_ source: String, at path: String?, this: String?) -> BaseValue {
+        let query = BaseQuery(base: try! BaseFile.parse(""), basePath: "Guias.base", records: vault.records, resolver: vault.resolver, thisPath: this)
+        return RowEvaluation(query: query, record: path.map { path in query.records.first { $0.item.path == path }! }).evaluate(source)
+    }
+
+    @Test func readsTheEmbeddingNoteAsThis() {
+        let note = "Empresa/Pendentes e pagos.md"
+        #expect(evaluate("this.file.name", at: nil, this: note) == .string("Pendentes e pagos.md"))
+        #expect(evaluate("this.file.path", at: nil, this: note) == .string(note))
+        #expect(evaluate("this.file.folder", at: nil, this: note) == .string("Empresa"))
+        #expect(evaluate("this.status", at: nil, this: note) == .string("aberto"))
+        #expect(evaluate("this.ano + 1", at: nil, this: note) == .number(2027))
+        #expect(evaluate("this['status']", at: nil, this: note) == .string("aberto"))
+        #expect(evaluate("this.falta", at: nil, this: note) == .null)
+    }
+
+    /// A property named `file` would otherwise hide the file, and `this.file` with it.
+    @Test func keepsTheFileOverAPropertyNamedFile() {
+        #expect(evaluate("this.file.name", at: nil, this: "Empresa/Pendentes e pagos.md") == .string("Pendentes e pagos.md"))
+    }
+
+    /// Opened on its own, a base is `this`, and it has no properties.
+    @Test func readsTheBaseAsThisWhenOpenOnItsOwn() {
+        #expect(evaluate("this.file.name", at: nil, this: nil) == .string("Guias.base"))
+        #expect(evaluate("this.status", at: nil, this: nil) == .null)
+    }
+
+    /// The rows of an embed that keep the notes linked to the note around it.
+    @Test func matchesLinksToTheEmbeddingNote() {
+        let note = "Empresa/Pendentes e pagos.md"
+        #expect(evaluate("file.hasLink(this.file)", at: "Empresa/Guias/DAS outubro.md", this: note) == .bool(true))
+        #expect(evaluate("file.hasLink(this.file)", at: "Empresa/Guias/DAS setembro.md", this: note) == .bool(false))
+        #expect(evaluate("empresa == this", at: "Empresa/Guias/DAS outubro.md", this: note) == .bool(true))
+        #expect(evaluate("empresa == this.file", at: "Empresa/Guias/DAS outubro.md", this: note) == .bool(true))
+        #expect(evaluate("empresa == this", at: "Empresa/Guias/DAS setembro.md", this: note) == .bool(false))
+        #expect(evaluate("list(empresa).contains(this)", at: "Empresa/Guias/DAS outubro.md", this: note) == .bool(true))
+        #expect(evaluate("file.backlinks.contains(this)", at: "Empresa/Guias/DAS outubro.md", this: note) == .bool(true))
+    }
+
+    /// A filter over `this` keeps the rows that match the note's own property.
+    @Test func filtersRowsByTheEmbeddingNotesProperty() throws {
+        let base = try BaseFile.parse("""
+            filters:
+              and:
+                - file.inFolder("Empresa/Guias")
+                - status == this.status
+            views:
+              - type: table
+                name: Iguais
+            """)
+        let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver, thisPath: "Empresa/Pendentes e pagos.md")
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS outubro"])
+        // A change to the base keeps the note as `this`.
+        #expect(query.with(base).table(for: base.views[0]).rows.map(\.item.name) == ["DAS outubro"])
+
+        // The note's property changes, and the rows follow.
+        let note = try #require(query.recordsByPath["Empresa/Pendentes e pagos.md"]).item
+        query.replace(BaseRecord(item: note, text: "---\nstatus: pago\n---\n", size: 0, created: nil, modified: nil))
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS setembro"])
+    }
+}

@@ -121,7 +121,7 @@ final class RowEvaluation {
         switch name {
         case "file": return record.map { .file($0.item.path) } ?? .null
         case "note": return .object(record?.properties ?? [:])
-        case "this": return .object(["file": .file(query.basePath)])
+        case "this": return query.this
         default: return record?.properties[name] ?? .null
         }
     }
