@@ -66,6 +66,8 @@ struct CanvasMove {
     let base: CanvasFile
     /// What Undo goes back to: the canvas before the copies, too.
     let before: CanvasFile
+    /// The selection before the copies took it.
+    let selectionBefore: Set<String>
     /// The cards that move, with what's inside the groups among them.
     let moving: Set<String>
     /// Around what moves, which snaps as one.

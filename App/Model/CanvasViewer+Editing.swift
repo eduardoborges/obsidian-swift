@@ -663,7 +663,14 @@ extension CanvasViewer {
         case .press(let id, _, let wasSelected):
             return .click(node: id, wasSelected: wasSelected)
         case .move(let move):
-            finishDrag(from: move.before, actionName: move.actionName)
+            if move.base != move.before, document.canvas == move.base {
+                // Copies that snapped back to where they started would sit exactly on the originals, out of sight.
+                document.update(move.before, saving: false)
+                refreshScene()
+                selectedNodes = move.selectionBefore
+            } else {
+                finishDrag(from: move.before, actionName: move.actionName)
+            }
         case .resize(_, _, _, _, let base):
             finishDrag(from: base, actionName: "Resize")
         case .marquee:
@@ -716,6 +723,7 @@ extension CanvasViewer {
         guard var canvas = document.canvas else { return }
         let before = canvas
         if !selectedNodes.contains(id) { selection = id }
+        let selectionBefore = selectedNodes
         var moving = canvas.nodesMoving(with: selectedNodes)
         if duplicating {
             let copies = canvas.duplicate(moving)
@@ -726,7 +734,8 @@ extension CanvasViewer {
         let bounds = canvas.frame(of: moving) ?? .zero
         let others = canvas.nodes.filter { !moving.contains($0.id) }.map(\.frame)
         gesture = .move(CanvasMove(
-            start: canvasPoint(start), base: canvas, before: before, moving: moving, bounds: bounds, others: others,
+            start: canvasPoint(start), base: canvas, before: before, selectionBefore: selectionBefore,
+            moving: moving, bounds: bounds, others: others,
             actionName: duplicating ? "Duplicate" : (moving.count == 1 ? "Move Card" : "Move Cards")
         ))
     }
