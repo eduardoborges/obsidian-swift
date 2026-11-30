@@ -67,6 +67,9 @@ private struct OutlineList: View {
                 vault.show(heading, takingFocus: true)
             }
         }
+        .focusedValue(\.openSelectedRow, selected.map { heading in
+            SelectedRowAction(row: heading.id, title: "Go to “\(heading.text)”") { vault.show(heading, takingFocus: true) }
+        })
         .focusedValue(\.moveSectionUp, moveAction(up: true))
         .focusedValue(\.moveSectionDown, moveAction(up: false))
         .task(id: note.text) {
