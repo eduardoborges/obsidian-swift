@@ -54,6 +54,8 @@ final class VaultModel {
         didSet { saveWorkspace() }
     }
     var isChoosingVault = false
+    /// Shows Insert Template's list of templates.
+    var isChoosingTemplate = false
     var isShowingQuickOpen = false
     var errorMessage: String?
     /// Set when following `[[Note#Heading]]`, or a link to the note already open, and cleared once the editor or

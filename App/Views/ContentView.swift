@@ -40,6 +40,9 @@ struct ContentView: View {
             }
         }
         .fileDialogs(vault)
+        .sheet(isPresented: $vault.isChoosingTemplate) {
+            TemplatePicker(vault: vault)
+        }
         .onChange(of: vault.searchRequest) {
             // An `obsidian://search` link fills the sidebar's search field.
             guard let query = vault.searchRequest else { return }
