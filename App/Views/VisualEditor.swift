@@ -87,7 +87,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.text = $text
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
-        coordinator.resolver = resolver
+        coordinator.update(resolver)
         if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
             coordinator.load(text)
         }
@@ -120,7 +120,7 @@ struct VisualEditor: NSViewRepresentable {
         var text: Binding<String>
         var isComposing: Binding<Bool>
         var onFollow: (NoteLink) -> Void
-        var resolver = LinkResolver(tree: [])
+        private(set) var resolver = LinkResolver(tree: [])
         /// The last `selection` handled, so each one is shown once.
         var shownSelection: NSRange?
 
@@ -135,6 +135,8 @@ struct VisualEditor: NSViewRepresentable {
         private var shownProperties: [FrontmatterProperty] = []
         /// Between a keystroke and the restyle after it, the analysis describes the old text.
         private var isEditing = false
+        /// The vault's files changed since the links got their colors.
+        private var linksNeedColor = false
 
         init(text: Binding<String>, isComposing: Binding<Bool>, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
@@ -327,6 +329,27 @@ struct VisualEditor: NSViewRepresentable {
             showHiddenSyntax(for: selection, outside: range, in: storage)
             storage.endEditing()
             updateHeader()
+            colorLinks()
+        }
+
+        /// Takes the resolver from a new scan of the vault. A file created, renamed or deleted can change whether a
+        /// link anywhere in the note resolves, and a keystroke restyles only the blocks around it, so every link
+        /// gets its color again here.
+        func update(_ resolver: LinkResolver) {
+            guard !resolver.isSame(as: self.resolver) else { return }
+            self.resolver = resolver
+            linksNeedColor = true
+            colorLinks()
+        }
+
+        /// Colors every link for the current resolver, once the analysis has caught up with the text. It lags
+        /// behind while an accent is being composed.
+        private func colorLinks() {
+            guard linksNeedColor, pendingEdit == nil, let storage = textView?.textStorage else { return }
+            linksNeedColor = false
+            storage.beginEditing()
+            LiveStyles.applyLinks(tracker.preview.links, resolver: resolver, to: storage)
+            storage.endEditing()
         }
 
         /// Reveals the syntax around the caret and hides it again once the caret leaves.
@@ -402,6 +425,16 @@ extension VisualEditor.Coordinator {
 #endif
 
 /// Block-level looks on top of `MarkdownStyles`: list indents, done tasks, callout titles, code fonts, links.
+private extension LinkResolver {
+    /// Whether both share the same lookup tables. A new scan of the vault builds new ones, and comparing the
+    /// references stays cheap, which matters because SwiftUI hands the resolver over on every keystroke.
+    func isSame(as other: LinkResolver) -> Bool {
+        withUnsafeBytes(of: self) { mine in
+            withUnsafeBytes(of: other) { theirs in mine.elementsEqual(theirs) }
+        }
+    }
+}
+
 private enum LiveStyles {
     static let listIndent: CGFloat = 26
     static let quoteIndent: CGFloat = 20
@@ -449,7 +482,12 @@ private enum LiveStyles {
             }
         }
 
-        for link in preview.links {
+        applyLinks(preview.links, resolver: resolver, to: storage)
+    }
+
+    /// Links go on last, over the colors of the blocks they sit in.
+    static func applyLinks(_ links: [LivePreview.Link], resolver: LinkResolver, to storage: NSTextStorage) {
+        for link in links {
             let url: URL? = switch link.target {
             case .wiki(let wikiLink): NoteLink.wiki(wikiLink).url
             case .markdown(let destination): NoteLink.url(forMarkdownDestination: destination)
