@@ -194,6 +194,12 @@ public final class BaseQuery {
             [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
         }
         matching = sorted(matching, by: view.sort)
+        // Rows of the groups `groupOrder` hides are left out like filtered rows, so they don't count toward the
+        // limit, the result count or the summaries.
+        if let groupBy = view.groupBy, let groupOrder = view.groupOrder {
+            let shown = Set(groupOrder.map { $0 ?? "" })
+            matching = matching.filter { shown.contains(Self.groupKey($0.row.column(groupBy.property))) }
+        }
         if let limit = view.limit {
             matching = Array(matching.prefix(limit))
         }
@@ -203,7 +209,7 @@ public final class BaseQuery {
         }
         var groups: [BaseTable.Group]?
         if let groupBy = view.groupBy {
-            groups = grouped(rows, evaluations: matching.map(\.row), by: groupBy).map { value, rows in
+            groups = grouped(rows, evaluations: matching.map(\.row), by: groupBy, order: view.groupOrder).map { value, rows in
                 BaseTable.Group(value: value, rows: rows, summaries: summaries(of: rows, keys: keys, view: view))
             }
             rows = groups?.flatMap(\.rows) ?? rows
@@ -232,13 +238,17 @@ public final class BaseQuery {
         }.map(\.entry)
     }
 
-    /// Groups keep the order of their rows. Rows whose values read the same share a group.
-    private func grouped(_ rows: [BaseTable.Row], evaluations: [RowEvaluation], by order: BaseFile.View.Order) -> [(BaseValue, [BaseTable.Row])] {
+    /// Groups keep the order of their rows. Rows whose values read the same share a group. With a
+    /// `groupOrder`, the groups go in its order, and a value it lists that no row has still gets a group, so a
+    /// new one shows before it holds anything.
+    private func grouped(
+        _ rows: [BaseTable.Row], evaluations: [RowEvaluation], by order: BaseFile.View.Order, order groupOrder: [String?]?
+    ) -> [(BaseValue, [BaseTable.Row])] {
         var groups: [(value: BaseValue, rows: [BaseTable.Row])] = []
         var indexByText: [String: Int] = [:]
         for (row, evaluation) in zip(rows, evaluations) {
             let value = evaluation.column(order.property)
-            let text = value.isEmpty ? "" : value.text
+            let text = Self.groupKey(value)
             if let index = indexByText[text] {
                 groups[index].rows.append(row)
             } else {
@@ -246,9 +256,23 @@ public final class BaseQuery {
                 groups.append((value.isEmpty ? .null : value, [row]))
             }
         }
-        return groups
-            .sorted { Self.compare($0.value, $1.value, ascending: order.ascending) == .orderedAscending }
-            .map { ($0.value, $0.rows) }
+        guard let groupOrder else {
+            return groups
+                .sorted { Self.compare($0.value, $1.value, ascending: order.ascending) == .orderedAscending }
+                .map { ($0.value, $0.rows) }
+        }
+        var listed: Set<String> = []
+        return groupOrder.compactMap { item in
+            let text = item ?? ""
+            guard listed.insert(text).inserted else { return nil }
+            if let index = indexByText[text] { return (groups[index].value, groups[index].rows) }
+            return (item.map(BaseValue.string) ?? .null, [])
+        }
+    }
+
+    /// The text that names a value's group, as `groupOrder` lists it: empty for no value.
+    static func groupKey(_ value: BaseValue) -> String {
+        value.isEmpty ? "" : value.text
     }
 
     /// Empty values go last in both directions. Values that can't be compared, like a number and a

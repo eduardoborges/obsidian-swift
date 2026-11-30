@@ -69,4 +69,63 @@ import Testing
         #expect(groups.map { $0.rows.map(\.item.name) } == [["Neuromancer", "O Hobbit", "Duna"], ["Clean Code", "Sapiens"]])
         #expect(try self.table("limit: 10").groups == nil)
     }
+
+    @Test func readsGroupOrder() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: kanban
+                groupBy:
+                  property: status
+                  direction: ASC
+                groupOrder:
+                  - Planned
+                  - null
+                  - 3
+              - type: table
+                groupOrder: []
+              - type: table
+            """)
+        #expect(base.views[0].groupOrder == ["Planned", nil, "3"])
+        #expect(base.views[1].groupOrder == [])
+        #expect(base.views[2].groupOrder == nil)
+    }
+
+    /// Only the listed groups show, in the listed order, and `null` stands for the book without a rating.
+    @Test func showsOnlyTheGroupsInGroupOrder() throws {
+        let table = try table("groupBy:\n  property: nota\n  direction: ASC\ngroupOrder:\n  - 5\n  - null\n  - 3")
+        let groups = try #require(table.groups)
+        #expect(groups.map(\.value) == [.number(5), .null, .number(3)])
+        #expect(groups.map { $0.rows.map(\.item.name) } == [["Duna"], ["Clean Code"], ["Neuromancer"]])
+        // The hidden group's rows leave the count and the totals too.
+        #expect(table.rows.map(\.item.name) == ["Duna", "Clean Code", "Neuromancer"])
+        #expect(table.summaries[1]?.value == .number(680 + 431 + 271))
+    }
+
+    @Test func showsAListedGroupWithoutRows() throws {
+        let table = try table("groupBy:\n  property: nota\ngroupOrder:\n  - 4\n  - 1\n  - 4")
+        let groups = try #require(table.groups)
+        // A value listed twice shows once.
+        #expect(groups.map(\.value.text) == ["4", "1"])
+        #expect(groups.map(\.rows.count) == [2, 0])
+        #expect(groups[1].summaries[1]?.value == .number(0))
+    }
+
+    @Test func hidesEveryGroupForAnEmptyGroupOrder() throws {
+        let table = try table("groupBy:\n  property: nota\ngroupOrder: []")
+        #expect(table.groups?.isEmpty == true)
+        #expect(table.rows.isEmpty)
+    }
+
+    /// Without `groupBy`, `groupOrder` has nothing to order.
+    @Test func ignoresGroupOrderWithoutGroupBy() throws {
+        let table = try table("groupOrder: [5]")
+        #expect(table.groups == nil)
+        #expect(table.rows.count == 5)
+    }
+
+    /// Hidden groups don't take the places the limit leaves.
+    @Test func limitsAfterHidingGroups() throws {
+        let table = try table("limit: 1\nsort:\n  - property: paginas\ngroupBy:\n  property: lido\ngroupOrder: [false]")
+        #expect(table.rows.map(\.item.name) == ["Clean Code"])
+    }
 }

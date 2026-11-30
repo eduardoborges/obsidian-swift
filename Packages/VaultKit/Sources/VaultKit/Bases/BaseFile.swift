@@ -30,6 +30,9 @@ public struct BaseFile: Equatable, Sendable {
         public var sort: [Order] = []
         /// Splits the rows into one group per value of this property.
         public var groupBy: Order?
+        /// The groups to show, in this order, by their value's text, with `nil` for the files that have no
+        /// value. `nil` shows every group in `groupBy`'s order, and an empty list hides them all.
+        public var groupOrder: [String?]? = nil
     }
 
     public var filters: Filter?
@@ -77,7 +80,8 @@ public struct BaseFile: Equatable, Sendable {
                     uniquingKeysWith: { first, _ in first }
                 ),
                 sort: (view["sort"] as? [Any] ?? []).compactMap(order),
-                groupBy: view["groupBy"].flatMap(order)
+                groupBy: view["groupBy"].flatMap(order),
+                groupOrder: (view["groupOrder"] as? [Any]).map { $0.map(groupValue) }
             )
         }
 
@@ -105,6 +109,12 @@ public struct BaseFile: Equatable, Sendable {
         guard let dictionary = value as? [String: Any], let property = dictionary["property"] else { return nil }
         let direction = (dictionary["direction"] as? String)?.uppercased()
         return View.Order(property: columnKey(String(describing: property)), ascending: direction != "DESC")
+    }
+
+    /// A `groupOrder` item as the text of the group it names. `null` names the files without a value.
+    private static func groupValue(_ value: Any) -> String? {
+        let value = BaseValue(yaml: value)
+        return value.isEmpty ? nil : value.text
     }
 
     static func columnKey(_ key: String) -> String {
