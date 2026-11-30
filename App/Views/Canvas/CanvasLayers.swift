@@ -40,6 +40,8 @@ struct CanvasGrid: View {
 struct CanvasEdgeLayer: View {
     let edges: [CanvasScene.Edge]
     let outlines: [CanvasNode]
+    /// The selected card among `outlines`, which gets the same ring a card with content does.
+    let selection: String?
     let viewport: CanvasViewport
 
     private static let edgeWidth: CGFloat = 3
@@ -128,6 +130,15 @@ struct CanvasEdgeLayer: View {
         }
         // A node of a type the app doesn't know gets a dashed border over the solid one, in the board's color.
         context.stroke(unknown, with: .color(CanvasMetrics.background), style: StrokeStyle(lineWidth: lineWidth, dash: [4 * lineWidth, 3 * lineWidth]))
+
+        if let selection, let node = outlines.first(where: { $0.id == selection }) {
+            let width = CanvasMetrics.selectionWidth(zoom: viewport.zoom)
+            let ring = Path(
+                roundedRect: node.frame.insetBy(dx: -width * 1.5, dy: -width * 1.5),
+                cornerRadius: CanvasMetrics.cornerRadius + width * 1.5
+            )
+            context.stroke(ring, with: .color(.accentColor), lineWidth: width)
+        }
     }
 }
 

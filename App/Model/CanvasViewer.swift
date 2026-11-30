@@ -228,12 +228,14 @@ final class CanvasViewer {
     }
 
     /// The group or card whose label is under a point of the board. Labels sit above groups, file cards and
-    /// link cards.
+    /// link cards, though cards drawn as plain shapes show none.
     func label(atViewPoint viewPoint: CGPoint) -> CanvasNode? {
         guard let scene else { return nil }
         let point = canvasPoint(viewPoint)
+        let cardsShowLabels = visible.showsContent
         return scene.nodes.last { node in
-            CanvasMetrics.labelFrame(of: node, zoom: viewport.zoom)?.contains(point) ?? false
+            guard node.isGroup || cardsShowLabels else { return false }
+            return CanvasMetrics.labelFrame(of: node, zoom: viewport.zoom)?.contains(point) ?? false
         }
     }
 

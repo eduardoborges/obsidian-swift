@@ -60,7 +60,12 @@ struct CanvasBoard: View {
             CanvasNodeLayer(nodes: visible.groups, viewport: viewport, size: size) { group in
                 groupView(group, zoom: viewport.zoom)
             }
-            CanvasEdgeLayer(edges: visible.edges, outlines: visible.showsContent ? [] : visible.cards, viewport: viewport)
+            CanvasEdgeLayer(
+                edges: visible.edges,
+                outlines: visible.showsContent ? [] : visible.cards,
+                selection: visible.showsContent ? nil : viewer.selection,
+                viewport: viewport
+            )
             if visible.showsContent {
                 CanvasNodeLayer(nodes: visible.cards, viewport: viewport, size: size) { card in
                     CanvasCard(
