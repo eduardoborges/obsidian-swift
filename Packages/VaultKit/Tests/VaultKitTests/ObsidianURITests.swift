@@ -182,6 +182,22 @@ import Testing
         #expect(ObsidianURI.markdownLink(name: "[x]", url: "u") == "[\\[x\\]](u)")
     }
 
+    @Test func answersHookGetAddressAsObsidianDoes() throws {
+        let uri = try ObsidianURI(parsing: "obsidian://hook-get-address?x-error=hook%3A%2F%2Ferror")
+        let file = (name: "Nota", path: "Pasta/Nota.md")
+        // Obsidian answers only when the user allows URI callbacks.
+        #expect(uri.addressReply(vault: "Notas", openFile: file, allowsCallbacks: false) == .nothing)
+        #expect(uri.addressReply(vault: "Notas", openFile: nil, allowsCallbacks: false) == .nothing)
+        #expect(uri.addressReply(vault: "Notas", openFile: file, allowsCallbacks: true)
+            == .copy("[Nota](obsidian://open?vault=Notas&file=Pasta%2FNota)"))
+        let notFound = try #require(URL(string: "hook://error?errorCode=NotFound&errorMessage=No%20file%20is%20open%20at%20the%20moment"))
+        #expect(uri.addressReply(vault: "Notas", openFile: nil, allowsCallbacks: true) == .error(notFound))
+
+        let success = try ObsidianURI(parsing: "obsidian://hook-get-address?x-success=hook%3A%2F%2Fok")
+        #expect(success.addressReply(vault: "Notas", openFile: file, allowsCallbacks: true) == .success)
+        #expect(success.addressReply(vault: "Notas", openFile: nil, allowsCallbacks: true) == .nothing)
+    }
+
     // MARK: Routing
 
     @Test func forwardsObsidianLinksUntilTheUserOptsIn() {

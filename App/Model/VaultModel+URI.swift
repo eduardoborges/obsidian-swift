@@ -137,18 +137,25 @@ extension VaultModel {
         return file
     }
 
-    /// `hook-get-address`: the open file's link goes to `x-success`, or to the clipboard as a Markdown link.
+    /// `hook-get-address`, answered as Obsidian answers it.
     private func copyAddress(for uri: ObsidianURI) {
-        guard let root, let file = selectedItem, file.kind != .folder else {
-            return fail(uri, "No file is open, so there's no address to copy.")
+        guard let root else { return }
+        let file = selectedItem.flatMap { $0.kind == .folder ? nil : $0 }
+        let reply = uri.addressReply(
+            vault: root.lastPathComponent, openFile: file.map { ($0.name, $0.path) },
+            allowsCallbacks: ObsidianLinks.shared.allowsCallbacks
+        )
+        switch reply {
+        case .nothing:
+            break
+        case .success:
+            if let file { succeed(uri, file: file) }
+        case .copy(let link):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link, forType: .string)
+        case .error(let url):
+            NSWorkspace.shared.open(url)
         }
-        if ObsidianLinks.shared.allowsCallbacks, uri.successCallback != nil {
-            succeed(uri, file: file)
-            return
-        }
-        let url = ObsidianURI.openURL(vault: root.lastPathComponent, path: file.path)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(ObsidianURI.markdownLink(name: file.name, url: url), forType: .string)
     }
 
     // MARK: Callbacks

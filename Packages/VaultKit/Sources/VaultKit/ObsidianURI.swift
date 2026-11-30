@@ -243,6 +243,31 @@ extension ObsidianURI {
         return "[\(name)](\(url))"
     }
 
+    public enum AddressReply: Equatable, Sendable {
+        case nothing
+        /// `x-success` gets the open file, as for any link that worked.
+        case success
+        /// The clipboard gets this Markdown link.
+        case copy(String)
+        /// This `x-error` URL opens.
+        case error(URL)
+    }
+
+    /// What `hook-get-address` does, as Obsidian 1.15.1 does it: nothing unless the user allows URI callbacks.
+    /// With a file open, `x-success` gets it, or the clipboard gets a Markdown link to it without one. With none
+    /// open, `x-error` hears `NotFound`.
+    public func addressReply(vault: String, openFile: (name: String, path: String)?, allowsCallbacks: Bool) -> AddressReply {
+        guard allowsCallbacks else { return .nothing }
+        guard let openFile else {
+            let url = errorCallback.flatMap {
+                Self.callbackURL($0, adding: ["errorCode": "NotFound", "errorMessage": "No file is open at the moment"])
+            }
+            return url.map(AddressReply.error) ?? .nothing
+        }
+        if successCallback != nil { return .success }
+        return .copy(Self.markdownLink(name: openFile.name, url: Self.openURL(vault: vault, path: openFile.path)))
+    }
+
     /// `callback` with `parameters` added to its query, encoded like `encodeURIComponent`. Nil when `callback`
     /// isn't a URL with a scheme, or is one a callback mustn't open: a `file:` URL would launch whatever it
     /// points to, and an Obsidian link would come straight back.
