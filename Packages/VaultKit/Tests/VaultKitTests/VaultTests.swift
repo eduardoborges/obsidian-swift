@@ -38,7 +38,7 @@ func copyOfSampleVault() throws -> URL {
 
     @Test func flattensFiles() throws {
         let files = try VaultScanner.scan(sampleVault).allFiles
-        #expect(files.count == 15)
+        #expect(files.count == 16)
         #expect(!files.contains { $0.kind == .folder })
     }
 

@@ -1,0 +1,42 @@
+{
+	"nodes":[
+		{"id":"a1f0c2d4e5b6a7c8","type":"group","x":-460,"y":-300,"width":980,"height":420,"color":"4","label":"Fase 1"},
+		{"id":"b2e1d3c4f5a6b7c8","type":"group","backgroundStyle":"ratio","x":600,"y":-300,"width":500,"height":420,"color":"#8a5cf5","label":"Referências","background":"Anexos/grafico-cargas.png"},
+		{"id":"c3d2e4f5a6b7c8d9","type":"text","text":"# Ideia central\n\nUm cliente **nativo** para [[Bem-vindo|Obsidian]].","x":-420,"y":-240,"width":250,"height":140,"color":"1"},
+		{"id":"d4c3f5a6b7c8d9e0","type":"file","file":"Projetos/Roteiro do app.md","subpath":"#Fase 1","x":-120,"y":-240,"width":300,"height":300},
+		{"id":"e5f4a6b7c8d9e0f1","type":"file","file":"Anexos/grafico-cargas.png","x":220,"y":-240,"width":260,"height":180,"color":"5"},
+		{"id":"f6a5b7c8d9e0f1a2","type":"link","url":"https://obsidian.md","x":640,"y":-240,"width":420,"height":160,"color":"6"},
+		{"id":"a7b6c8d9e0f1a2b3","type":"file","file":"Projetos/Referências.md","x":640,"y":-40,"width":420,"height":120},
+		{"id":"b8c7d9e0f1a2b3c4","type":"text","text":"## Próximos passos\n\n- [ ] Desenhar o canvas\n- [ ] Editar cartões","x":-460,"y":220,"width":400,"height":200,"color":"3"},
+		{"id":"c9d8e0f1a2b3c4d5","type":"file","file":"Áreas/Saúde/Treino.md","subpath":"#Semana atual","x":40,"y":220,"width":400,"height":260,"color":"2"},
+		{
+			"id":"d0e9f1a2b3c4d5e6",
+			"type":"text",
+			"text":"Cartão com o estilo de um plugin",
+			"styleAttributes":{"shape":"pill"},
+			"x":600,
+			"y":220,
+			"width":300,
+			"height":100,
+			"color":"#e0a030"
+		}
+	],
+	"edges":[
+		{"id":"e1a0b2c3d4e5f6a7","fromNode":"c3d2e4f5a6b7c8d9","fromSide":"right","toNode":"d4c3f5a6b7c8d9e0","toSide":"left","label":"detalha"},
+		{"id":"f2b1c3d4e5f6a7b8","fromNode":"d4c3f5a6b7c8d9e0","fromSide":"bottom","toNode":"b8c7d9e0f1a2b3c4","toSide":"top","fromEnd":"arrow","color":"4"},
+		{"id":"a3c2d4e5f6a7b8c9","fromNode":"e5f4a6b7c8d9e0f1","fromSide":"right","toNode":"f6a5b7c8d9e0f1a2","toSide":"left","toEnd":"none","color":"#8a5cf5","label":"fonte"},
+		{"id":"b4d3e5f6a7b8c9d0","fromNode":"c9d8e0f1a2b3c4d5","fromSide":"right","toNode":"d0e9f1a2b3c4d5e6","toSide":"left","color":"5"},
+		{
+			"id":"c5e4f6a7b8c9d0e1",
+			"styleAttributes":{"pathfindingMethod":"square"},
+			"fromNode":"d0e9f1a2b3c4d5e6",
+			"fromSide":"top",
+			"toNode":"a7b6c8d9e0f1a2b3",
+			"toSide":"bottom"
+		}
+	],
+	"metadata":{
+		"version":"1.0-1.0",
+		"frontmatter":{}
+	}
+}

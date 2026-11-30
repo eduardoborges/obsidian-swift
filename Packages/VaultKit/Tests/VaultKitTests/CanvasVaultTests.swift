@@ -21,6 +21,33 @@ import Testing
         #expect(files.map(\.name) == ["Antigo", "Mapa", "Mapa.canvas"])
     }
 
+    @Test func readsTheSampleVaultsCanvas() throws {
+        let tree = try VaultScanner.scan(sampleVault)
+        let item = try #require(tree.item(atPath: "Projetos/Mapa do app.canvas"))
+        #expect(item.kind == .canvas)
+        #expect(item.name == "Mapa do app")
+
+        let snapshot = try CanvasStore.load(item.url)
+        let canvas = snapshot.canvas
+        #expect(canvas.problems.isEmpty)
+        #expect(canvas.text == (try String(contentsOf: item.url, encoding: .utf8)))
+        #expect(canvas.nodes.map(\.type) == ["group", "group", "text", "file", "file", "link", "file", "text", "file", "text"])
+        #expect(Set(canvas.nodes.compactMap(\.color?.preset)) == Set(CanvasColor.Preset.allCases))
+        #expect(canvas.nodes.contains { $0.color?.rgb != nil })
+        #expect(Set(canvas.edges.flatMap { [$0.from.side, $0.to.side] }) == Set(CanvasSide.allCases))
+
+        // Every file card points at a file in the vault.
+        for node in canvas.nodes {
+            if case .file(let path, _) = node.content {
+                #expect(tree.item(atPath: path) != nil, "\(path)")
+            }
+        }
+        let groups = canvas.nodes.map { canvas.group(containing: $0).flatMap { group in
+            if case .group(let label, _, _) = group.content { label } else { nil }
+        } }
+        #expect(groups == [nil, nil, "Fase 1", "Fase 1", "Fase 1", "Referências", "Referências", nil, nil, nil])
+    }
+
     @Test func linksNeedTheCanvasExtension() {
         let canvas = item("Projetos/Mapa.canvas", .canvas)
         let note = item("Mapa.md", .note)
