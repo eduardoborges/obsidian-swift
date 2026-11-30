@@ -8,6 +8,7 @@ struct ReadingView: View {
     let folding: NoteFolding
     @Environment(\.undoManager) private var undoManager
     @State private var propertyWriter: ReadingPropertyWriter?
+    @State private var foldsOnScreen = FoldLinesOnScreen()
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
@@ -83,14 +84,26 @@ struct ReadingView: View {
         let text = note.text
         let foldable = folding.foldableLines(in: text, kinds: vault.foldKinds)
         let folded = folding.foldedLines(in: text, foldable: foldable)
-        return ReadingFolds(foldable: foldable, folded: folded) { [folding] line in
+        return ReadingFolds(foldable: foldable, folded: folded, onScreen: foldsOnScreen) { [folding] line in
             folding.setFoldedLines(folded.symmetricDifference([line]), foldable: foldable, in: text)
         }
     }
 
-    /// View › Fold All Headings and Lists and Unfold All. Reading view has no caret for Toggle Fold to go by.
+    /// View › Toggle Fold, Fold All Headings and Lists and Unfold All. With no caret to go by, Toggle Fold folds or
+    /// unfolds the first line on screen that folds.
     private func takeFoldCommands() {
-        folding.toggleAtCaret = nil
+        #if DEBUG
+        EditorDriver.foldsOnScreen = foldsOnScreen
+        #endif
+        folding.toggleFold = { [folding, note, vault, foldsOnScreen] in
+            let foldable = folding.foldableLines(in: note.text, kinds: vault.foldKinds)
+            guard let line = foldsOnScreen.lines.filter({ foldable[$0] != nil }).min() else {
+                NSSound.beep()
+                return
+            }
+            let folded = folding.foldedLines(in: note.text, foldable: foldable)
+            folding.setFoldedLines(folded.symmetricDifference([line]), foldable: foldable, in: note.text)
+        }
         folding.foldAll = { [folding, note, vault] in
             let foldable = folding.foldableLines(in: note.text, kinds: vault.foldKinds)
             let callouts = folding.foldedLines(in: note.text, foldable: foldable).filter { foldable[$0]?.isCallout == true }
@@ -509,7 +522,7 @@ private struct CalloutView: View {
                         InlineText(runs: callout.title, context: context)
                     }
                     if foldable, let folds, let line = callout.line {
-                        FoldChevron(isFolded: isFolded, title: title) { folds.toggle(line) }
+                        FoldChevron(line: line, isFolded: isFolded, title: title) { folds.toggle(line) }
                     }
                 }
             } icon: {

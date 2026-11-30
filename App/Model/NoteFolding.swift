@@ -33,8 +33,9 @@ final class NoteFolding {
     @ObservationIgnored private var moved: (text: String, lines: [Int], callouts: [Int]?)?
     @ObservationIgnored private var cachedFoldable: (text: String, kinds: FoldRanges.Kinds, lines: [Int: FoldRanges.Fold.Kind])?
 
-    /// Set by the view that shows the note: Toggle Fold, at the caret, and Fold All Headings and Lists and Unfold All.
-    @ObservationIgnored var toggleAtCaret: (() -> Void)?
+    /// Set by the view that shows the note: Toggle Fold, at the caret in the editor and on the first line on screen
+    /// that folds in reading view, and Fold All Headings and Lists and Unfold All.
+    @ObservationIgnored var toggleFold: (() -> Void)?
     @ObservationIgnored var foldAll: (() -> Void)?
     @ObservationIgnored var unfoldAll: (() -> Void)?
 

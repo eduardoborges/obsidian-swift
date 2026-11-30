@@ -6,12 +6,15 @@ extension EditorDriver {
     static let foldingSteps: Set<String> = ["fold", "foldcmd", "folds", "callouttype", "gutter"]
     /// The open note's folds, shared by the editor and reading view.
     static weak var folding: NoteFolding?
+    /// The lines whose chevrons reading view has on screen.
+    static weak var foldsOnScreen: FoldLinesOnScreen?
 
     /// Steps for folding, callouts and the gutter. `fold=TEXT` folds or unfolds the heading, list item or callout on
     /// the line holding `TEXT`, as its chevron does, in the editor or in reading view. `foldcmd=toggle`, `all` and
     /// `unfold` run View › Toggle Fold, Fold All Headings and Lists and Unfold All. Each prints what `folds` does: the
     /// folded lines and callouts the note keeps, and in the editor its folds as `line:kind`, the fold controls that
-    /// show, how many line fragments folded away and the caret. `callouttype=NAME>TEXT` makes the callout on the line
+    /// show, how many line fragments folded away and the caret, or in reading view the lines whose chevrons are on
+    /// screen, the first of which Toggle Fold acts on. `callouttype=NAME>TEXT` makes the callout on the line
     /// holding `TEXT` one of type `NAME`: in the editor through Format › Callout Type with the caret on that line, in
     /// reading view as its context menu does. `gutter=numbers`, `guides`, `both` or `none` turns the editor's line
     /// numbers and indentation guides on or off, without touching the vault's settings, and prints the text's left
@@ -22,7 +25,7 @@ extension EditorDriver {
             guard toggleFold(onLineHolding: argument) else { return false }
         case "foldcmd":
             let action: (() -> Void)?? = switch argument {
-            case "toggle": folding?.toggleAtCaret
+            case "toggle": folding?.toggleFold
             case "all": folding?.foldAll
             case "unfold": folding?.unfoldAll
             default: nil
@@ -130,6 +133,8 @@ extension EditorDriver {
             }
             let shown = folds.gutter.shownButtons.map { $0.accessibilityLabel() ?? "" }
             line += " editor=\(editor) controls=\(shown) hiddenFragments=\(hidden) caret=\(textView.selectedRange().location)"
+        } else if let foldsOnScreen {
+            line += " onScreen=\(foldsOnScreen.lines.sorted())"
         }
         print(line)
     }

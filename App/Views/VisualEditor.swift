@@ -306,7 +306,7 @@ struct VisualEditor: NSViewRepresentable {
         /// Hands the View menu's fold commands to this editor.
         func takeFoldCommands(from folding: NoteFolding?) {
             folds.folding = folding
-            folding?.toggleAtCaret = { [weak self] in self?.folds.toggleAtCaret() }
+            folding?.toggleFold = { [weak self] in self?.folds.toggleAtCaret() }
             folding?.foldAll = { [weak self] in self?.folds.foldAll() }
             folding?.unfoldAll = { [weak self] in self?.folds.unfoldAll() }
         }

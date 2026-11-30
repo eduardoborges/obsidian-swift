@@ -12,6 +12,8 @@ struct ReadingFolds {
     /// The kind of fold that starts on each line that can fold.
     let foldable: [Int: FoldRanges.Fold.Kind]
     let folded: Set<Int>
+    /// Where the chevrons note whether they're on screen.
+    let onScreen: FoldLinesOnScreen
     let toggle: (Int) -> Void
 
     func canFold(_ line: Int?) -> Bool {
@@ -23,9 +25,24 @@ struct ReadingFolds {
     }
 }
 
+/// The lines of reading view whose fold chevrons are on screen, for View › Toggle Fold, which acts on the first of
+/// them in place of a caret. Nothing draws from it, so it isn't observed.
+final class FoldLinesOnScreen {
+    private(set) var lines: Set<Int> = []
+
+    func update(_ line: Int, isOnScreen: Bool) {
+        if isOnScreen {
+            lines.insert(line)
+        } else {
+            lines.remove(line)
+        }
+    }
+}
+
 extension View {
-    /// A heading or list item that folds: a chevron in the margin on its left, shown while the pointer is over it or
-    /// while it's folded, and an ellipsis after it while it's folded. Either one unfolds it.
+    /// A heading or list item that folds: a chevron in the margin on its left, shown while the pointer is over it,
+    /// while it has the keyboard focus or while it's folded, and an ellipsis after it while it's folded. Either one
+    /// unfolds it.
     func foldable(line: Int?, title: String) -> some View {
         modifier(FoldableRow(line: line, title: title))
     }
@@ -36,13 +53,15 @@ private struct FoldableRow: ViewModifier {
     let title: String
     @Environment(\.readingFolds) private var folds
     @State private var isHovering = false
+    @FocusState private var isChevronFocused: Bool
 
     func body(content: Content) -> some View {
         if let folds, folds.canFold(line), let line {
             let isFolded = folds.isFolded(line)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                FoldChevron(isFolded: isFolded, title: title) { folds.toggle(line) }
-                    .opacity(isHovering || isFolded ? 1 : 0)
+                FoldChevron(line: line, isFolded: isFolded, title: title) { folds.toggle(line) }
+                    .focused($isChevronFocused)
+                    .opacity(isHovering || isFolded || isChevronFocused ? 1 : 0)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     content
                     if isFolded {
@@ -63,9 +82,12 @@ private struct FoldableRow: ViewModifier {
 struct FoldChevron: View {
     static let width: CGFloat = 16
 
+    let line: Int
     let isFolded: Bool
     let title: String
     let toggle: () -> Void
+    @Environment(\.readingFolds) private var folds
+    @State private var isOnScreen = false
 
     var body: some View {
         Button(action: toggle) {
@@ -78,6 +100,20 @@ struct FoldChevron: View {
         .buttonStyle(.plain)
         .help(isFolded ? "Unfold" : "Fold")
         .accessibilityLabel(isFolded ? "Unfold \(title)" : "Fold \(title)")
+        .onScrollVisibilityChange(threshold: 0.5) { isOnScreen in
+            self.isOnScreen = isOnScreen
+            folds?.onScreen.update(line, isOnScreen: isOnScreen)
+        }
+        // An edit above the line, like a property added, moves it.
+        .onChange(of: line) { old, new in
+            guard isOnScreen else { return }
+            folds?.onScreen.update(old, isOnScreen: false)
+            folds?.onScreen.update(new, isOnScreen: true)
+        }
+        // As when a fold around it hides it.
+        .onDisappear {
+            folds?.onScreen.update(line, isOnScreen: false)
+        }
     }
 }
 
