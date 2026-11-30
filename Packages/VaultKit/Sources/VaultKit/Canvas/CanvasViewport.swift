@@ -12,8 +12,9 @@ public struct CanvasViewport: Equatable, Sendable {
     public static let zoomLevels: [CGFloat] = [0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4]
     /// Below this zoom a card's text is too small to read, so cards draw as plain shapes.
     public static let contentZoomThreshold: CGFloat = 0.3
-    /// With more cards than this on screen, cards draw as plain shapes too, so a large board stays fast.
-    public static let maximumCardsWithContent = 150
+    /// With more cards than this on screen, cards draw as plain shapes too, so a large board stays fast. Laying
+    /// out a card's content takes about a millisecond, which this many cards turn into a short pause.
+    public static let maximumCardsWithContent = 100
 
     public var center: CGPoint
     public private(set) var zoom: CGFloat

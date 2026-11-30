@@ -1,0 +1,239 @@
+import SwiftUI
+import VaultKit
+
+/// Obsidian's dot grid, which shows the board moving when no card is in sight. Dots that would crowd closer
+/// than 16 points thin out to every second one, then every fourth.
+struct CanvasGrid: View {
+    let viewport: CanvasViewport
+
+    private static let spacing: CGFloat = 20
+    private static let minimumGap: CGFloat = 16
+
+    var body: some View {
+        Canvas { context, size in
+            var spacing = Self.spacing
+            while spacing * viewport.zoom < Self.minimumGap {
+                spacing *= 2
+            }
+            let step = spacing * viewport.zoom
+            let origin = viewport.viewPoint(.zero, in: size)
+            let firstX = origin.x - (origin.x / step).rounded(.down) * step
+            let firstY = origin.y - (origin.y / step).rounded(.down) * step
+            let dot: CGFloat = 1.5
+            var dots = Path()
+            for x in stride(from: firstX, through: size.width, by: step) {
+                for y in stride(from: firstY, through: size.height, by: step) {
+                    dots.addRect(CGRect(x: x - dot / 2, y: y - dot / 2, width: dot, height: dot))
+                }
+            }
+            context.fill(dots, with: .color(.secondary.opacity(0.35)))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The edges, drawn in one pass at screen resolution, so lines stay sharp at any zoom. When the cards are too
+/// small to show their content, they're drawn here too, as shapes in their colors.
+///
+/// Lines and shapes of one color go into one path each, so a board of thousands of cards takes a handful of
+/// draw calls instead of one per card.
+struct CanvasEdgeLayer: View {
+    let edges: [CanvasScene.Edge]
+    let outlines: [CanvasNode]
+    let viewport: CanvasViewport
+
+    private static let edgeWidth: CGFloat = 3
+    private static let labelSize: CGFloat = 14
+
+    var body: some View {
+        Canvas { context, size in
+            let origin = viewport.viewPoint(.zero, in: size)
+            let zoom = viewport.zoom
+            context.translateBy(x: origin.x, y: origin.y)
+            context.scaleBy(x: zoom, y: zoom)
+            // At least a point wide on screen, so edges stay visible when zoomed far out.
+            let lineWidth = max(Self.edgeWidth, 1 / zoom)
+
+            drawEdges(in: &context, lineWidth: lineWidth)
+            drawOutlines(in: &context, lineWidth: lineWidth)
+
+            // Labels go last, over the lines and the shapes. Text under about 5 points can't be read.
+            guard Self.labelSize * zoom >= 5 else { return }
+            for edge in edges {
+                guard let label = edge.edge.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { continue }
+                let text = context.resolve(Text(label).font(.system(size: Self.labelSize)).foregroundStyle(.secondary))
+                let textSize = text.measure(in: CGSize(width: 320, height: 200))
+                let center = edge.curve.midpoint
+                let pill = CGRect(
+                    x: center.x - textSize.width / 2 - 6,
+                    y: center.y - textSize.height / 2 - 3,
+                    width: textSize.width + 12,
+                    height: textSize.height + 6
+                )
+                context.fill(Path(roundedRect: pill, cornerRadius: 6), with: .color(CanvasMetrics.background))
+                context.draw(text, in: pill.insetBy(dx: 6, dy: 3))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func drawEdges(in context: inout GraphicsContext, lineWidth: CGFloat) {
+        var lines: [CanvasColor?: Path] = [:]
+        var arrows: [CanvasColor?: Path] = [:]
+        for edge in edges {
+            let curve = edge.curve
+            let color = edge.edge.color
+            lines[color, default: Path()].move(to: curve.fromAnchor)
+            lines[color, default: Path()].addLine(to: curve.start)
+            lines[color, default: Path()].addCurve(to: curve.end, control1: curve.control1, control2: curve.control2)
+            lines[color, default: Path()].addLine(to: curve.toAnchor)
+            if edge.edge.from.shape == .arrow {
+                arrows[color, default: Path()].addLines(curve.fromArrowhead)
+                arrows[color, default: Path()].closeSubpath()
+            }
+            if edge.edge.to.shape == .arrow {
+                arrows[color, default: Path()].addLines(curve.toArrowhead)
+                arrows[color, default: Path()].closeSubpath()
+            }
+        }
+        let style = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+        for (color, path) in lines {
+            context.stroke(path, with: .color(color?.color ?? CanvasMetrics.defaultColor), style: style)
+        }
+        for (color, path) in arrows {
+            context.fill(path, with: .color(color?.color ?? CanvasMetrics.defaultColor))
+        }
+    }
+
+    private func drawOutlines(in context: inout GraphicsContext, lineWidth: CGFloat) {
+        guard !outlines.isEmpty else { return }
+        var backgrounds = Path()
+        var shapes: [CanvasColor?: Path] = [:]
+        var unknown = Path()
+        for node in outlines {
+            let shape = Path(roundedRect: node.frame, cornerRadius: CanvasMetrics.cornerRadius)
+            backgrounds.addPath(shape)
+            // A color the app can't read draws like no color at all.
+            shapes[node.tint == nil ? nil : node.color, default: Path()].addPath(shape)
+            if case .unknown = node.content {
+                unknown.addPath(shape)
+            }
+        }
+        context.fill(backgrounds, with: .color(CanvasMetrics.background))
+        for (color, path) in shapes {
+            let tint = color?.color ?? CanvasMetrics.defaultColor
+            context.fill(path, with: .color(tint.opacity(color == nil ? 0.12 : 0.3)))
+            context.stroke(path, with: .color(tint), lineWidth: lineWidth)
+        }
+        // A node of a type the app doesn't know gets a dashed border over the solid one, in the board's color.
+        context.stroke(unknown, with: .color(CanvasMetrics.background), style: StrokeStyle(lineWidth: lineWidth, dash: [4 * lineWidth, 3 * lineWidth]))
+    }
+}
+
+/// Puts nodes at their canvas positions, then scales and moves the whole layer to the viewport, so a pan
+/// moves one layer instead of every card.
+struct CanvasNodeLayer<Content: View>: View {
+    let nodes: [CanvasNode]
+    let viewport: CanvasViewport
+    let size: CGSize
+    @ViewBuilder let content: (CanvasNode) -> Content
+
+    var body: some View {
+        let origin = viewport.viewPoint(.zero, in: size)
+        ZStack(alignment: .topLeading) {
+            ForEach(nodes) { node in
+                content(node)
+                    .frame(width: CGFloat(node.width), height: CGFloat(node.height))
+                    .offset(x: CGFloat(node.x), y: CGFloat(node.y))
+            }
+        }
+        .scaleEffect(viewport.zoom, anchor: .topLeading)
+        .offset(x: origin.x, y: origin.y)
+    }
+}
+
+/// A group: a tinted rounded rectangle with its label above and its background image.
+struct CanvasGroupView: View, Equatable {
+    let node: CanvasNode
+    let label: String?
+    let background: VaultItem?
+    let backgroundStyle: CanvasBackgroundStyle
+    let zoom: CGFloat
+    let isSelected: Bool
+    /// Goes up when a file in the vault changes, so an edited background loads again.
+    let generation: Int
+    @State private var image: LoadedImage?
+
+    private struct Reload: Hashable {
+        let url: URL?
+        let generation: Int
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.node == rhs.node && lhs.label == rhs.label && lhs.background == rhs.background
+            && lhs.backgroundStyle == rhs.backgroundStyle && lhs.zoom == rhs.zoom && lhs.isSelected == rhs.isSelected
+            && lhs.generation == rhs.generation
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius)
+        let tint = node.tint ?? CanvasMetrics.defaultColor
+        ZStack {
+            if let image {
+                backgroundImage(image)
+            }
+            shape.fill(tint.opacity(node.tint == nil ? 0.05 : 0.1))
+        }
+        .frame(width: CGFloat(node.width), height: CGFloat(node.height))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(tint.opacity(node.tint == nil ? 0.5 : 1), lineWidth: CanvasMetrics.borderWidth))
+        .overlay {
+            if isSelected {
+                shape.stroke(Color.accentColor, lineWidth: CanvasMetrics.selectionWidth(zoom: zoom))
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let label, !label.isEmpty {
+                let height = CanvasMetrics.groupLabelHeight(zoom: zoom)
+                Text(label)
+                    .font(.system(size: CanvasMetrics.groupLabelSize(zoom: zoom), weight: .semibold))
+                    .foregroundStyle(node.tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: CGFloat(node.width), height: height, alignment: .bottomLeading)
+                    .offset(y: -height)
+            }
+        }
+        .task(id: Reload(url: background?.url, generation: generation)) {
+            guard let url = background?.url else {
+                image = nil
+                return
+            }
+            let loaded = await EmbedImageLoader.shared.image(at: url)
+            guard !Task.isCancelled else { return }
+            image = loaded
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(node.accessibilityTitle)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func backgroundImage(_ image: LoadedImage) -> some View {
+        switch backgroundStyle {
+        case .cover:
+            EmbedPicture(image: image)
+                .aspectRatio(image.naturalSize, contentMode: .fill)
+                .frame(width: CGFloat(node.width), height: CGFloat(node.height))
+        case .ratio:
+            EmbedPicture(image: image)
+                .aspectRatio(image.naturalSize, contentMode: .fit)
+                .frame(width: CGFloat(node.width), height: CGFloat(node.height))
+        case .repeat:
+            Image(nsImage: image.image)
+                .resizable(resizingMode: .tile)
+                .frame(width: CGFloat(node.width), height: CGFloat(node.height))
+        }
+    }
+}
