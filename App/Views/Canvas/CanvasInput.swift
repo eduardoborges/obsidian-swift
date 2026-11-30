@@ -220,17 +220,19 @@ final class CanvasInputView: NSView {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         switch (event.keyCode, flags) {
         case (Self.spaceKey, []):
-            guard let window, isOnBoard(convert(window.mouseLocationOutsideOfEventStream, from: nil)) else { return event }
+            guard viewer.boardHasFocus, let window, isOnBoard(convert(window.mouseLocationOutsideOfEventStream, from: nil)) else {
+                return event
+            }
             if !isSpaceDown {
                 isSpaceDown = true
                 if panAnchor == nil { pushCursor(.openHand) }
             }
             return nil
         // By key position, like Obsidian, so ⇧1 works whatever the layout puts on that key.
-        case (Self.oneKey, [.shift]):
+        case (Self.oneKey, [.shift]) where viewer.boardHasFocus:
             viewer.zoomToFit()
             return nil
-        case (Self.twoKey, [.shift]):
+        case (Self.twoKey, [.shift]) where viewer.boardHasFocus:
             viewer.zoomToSelection()
             return nil
         case (_, [.command]) where event.charactersIgnoringModifiers == "=":

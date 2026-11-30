@@ -36,6 +36,9 @@ final class CanvasViewer {
     private(set) var liveLinks: Set<String> = []
     /// Goes up when a click on the board should give it the keyboard.
     private(set) var focusRequests = 0
+    /// Whether the board itself has the keyboard. Space, ⇧1 and ⇧2 belong to the board only then, so a focused
+    /// button or the sidebar keeps its keys while the pointer rests on the board.
+    @ObservationIgnored var boardHasFocus = false
     /// Whether the list of what the app couldn't read in the file is open.
     var showsProblems = false
     /// Where the floating controls sit on the board, so a click or scroll there doesn't reach the canvas.

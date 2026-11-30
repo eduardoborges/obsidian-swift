@@ -108,6 +108,8 @@ struct CanvasBoard: View {
             handle(press) ? .handled : .ignored
         }
         .onChange(of: viewer.focusRequests) { isFocused = true }
+        .onChange(of: isFocused) { viewer.boardHasFocus = isFocused }
+        .onDisappear { viewer.boardHasFocus = false }
         .onAppear(perform: takePendingFocus)
         .onChange(of: vault.pendingFocus, takePendingFocus)
         .accessibilityElement(children: .contain)
