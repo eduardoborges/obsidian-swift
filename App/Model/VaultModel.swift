@@ -36,6 +36,9 @@ final class VaultModel {
     @ObservationIgnored private var indexing: Task<Void, Never>?
     @ObservationIgnored private var needsIndexing = false
     @ObservationIgnored private var needsRescan = false
+    /// Only a rescan at activation says when it fails. A folder that can't be read would otherwise bring the
+    /// same alert back after every file change.
+    @ObservationIgnored private var reportsScanError = false
     /// Counts tree updates, so a background scan that finishes after a newer one is dropped.
     @ObservationIgnored private var treeSerial = 0
 
@@ -104,6 +107,7 @@ final class VaultModel {
 
     /// Picks up changes made in Obsidian or by iCloud that FSEvents missed. Runs when the app becomes active.
     func refreshFromDisk() {
+        reportsScanError = true
         updateIndex(rescanning: true)
         // The index reports a change only once, and the note may have skipped that reload for edits since undone.
         openNote?.reloadIfUntouched()
@@ -132,7 +136,9 @@ final class VaultModel {
                 needsIndexing = false
                 if needsRescan {
                     needsRescan = false
-                    await rescanTree()
+                    let reportsError = reportsScanError
+                    reportsScanError = false
+                    await rescanTree(reportingError: reportsError)
                 }
                 let changed = await index.update(files: tree.allFiles)
                 guard !changed.isEmpty else { continue }
@@ -145,7 +151,7 @@ final class VaultModel {
         }
     }
 
-    private func rescanTree() async {
+    private func rescanTree(reportingError: Bool) async {
         guard let root else { return }
         let serial = treeSerial
         let scan = await Task.detached { Result { try VaultScanner.scan(root) } }.value
@@ -154,7 +160,9 @@ final class VaultModel {
         do {
             show(try scan.get())
         } catch {
-            errorMessage = "Couldn't read the vault: \(error.localizedDescription)"
+            if reportingError {
+                errorMessage = "Couldn't read the vault: \(error.localizedDescription)"
+            }
         }
         if selection != nil, selectedItem == nil {
             selection = nil
