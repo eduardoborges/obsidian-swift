@@ -166,6 +166,18 @@ import Testing
         #expect(try disk() == session.text)
     }
 
+    @Test func followsItsFileToANewName() throws {
+        let session = try NoteSession(item: item)
+        session.text += "\nAinda não salvo"
+        let path = try FileOperations.rename(item, to: "Plano do app", inVault: vault)
+        session.relocate(to: try #require(try VaultScanner.scan(vault).item(atPath: path)))
+
+        session.saveIfNeeded()
+        #expect(!session.hasConflict)
+        #expect(try String(contentsOf: vault.appending(path: path), encoding: .utf8) == session.text)
+        #expect(!FileManager.default.fileExists(atPath: item.url.path(percentEncoded: false)))
+    }
+
     @Test func numbersConflictedCopies() throws {
         let first = try NoteStore.writeConflictedCopy(of: item.url, text: "a")
         let second = try NoteStore.writeConflictedCopy(of: item.url, text: "b")

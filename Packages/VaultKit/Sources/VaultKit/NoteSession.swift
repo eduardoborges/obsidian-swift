@@ -5,7 +5,8 @@ import Observation
 @MainActor
 @Observable
 public final class NoteSession {
-    public let item: VaultItem
+    /// Changes when the note's file moves, through `relocate(to:)`.
+    public private(set) var item: VaultItem
     public private(set) var snapshot: NoteSnapshot
     /// The file changed on disk while there were unsaved edits here.
     public private(set) var hasConflict = false
@@ -46,6 +47,12 @@ public final class NoteSession {
     }
 
     public var isDirty: Bool { text != snapshot.text }
+
+    /// Follows the note's file to where a rename or move put it. Edits not saved yet stay, and the next save
+    /// writes them there, still checking that the file holds what was loaded.
+    public func relocate(to item: VaultItem) {
+        self.item = item
+    }
 
     public func saveIfNeeded() {
         autosave?.cancel()

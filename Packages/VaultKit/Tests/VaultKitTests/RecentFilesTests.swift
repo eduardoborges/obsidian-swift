@@ -20,4 +20,10 @@ import Testing
         #expect(recent.paths.first == "Novo.md")
         #expect(!recent.paths.contains("10.md"))
     }
+
+    @Test func keepsAMovedFileUnderItsNewPath() {
+        var recent = RecentFiles(paths: ["Áreas/Saúde/Treino.md", "Bem-vindo.md"])
+        recent.follow(FileMove(source: "Áreas/Saúde/Treino.md", destination: "Áreas/Saúde/Força.md"))
+        #expect(recent.paths == ["Áreas/Saúde/Força.md", "Bem-vindo.md"])
+    }
 }
