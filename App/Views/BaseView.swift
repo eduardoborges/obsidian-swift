@@ -188,17 +188,18 @@ struct BaseTableView: View {
                             }
                             .gridCellColumns(table.columns.count)
                         }
+                        // A group's totals sit at its top, as in Obsidian, so they show while it's folded too.
+                        if group.summaries.contains(where: { $0 != nil }) {
+                            GridRow {
+                                ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                                    GroupSummaryCell(summary: group.summaries[index])
+                                        .cell(width: width(of: column), alignment: alignment(of: column))
+                                }
+                            }
+                        }
                         Divider()
                         if !isCollapsed {
                             rows(group.rows)
-                            if group.summaries.contains(where: { $0 != nil }) {
-                                GridRow {
-                                    ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
-                                        GroupSummaryCell(summary: group.summaries[index])
-                                            .cell(width: width(of: column), alignment: alignment(of: column))
-                                    }
-                                }
-                            }
                         }
                     }
                 } else {
@@ -478,7 +479,7 @@ private struct GroupHeader: View {
     }
 }
 
-/// A group's own total for one column, under its last row.
+/// A group's own total for one column, under the group's header.
 private struct GroupSummaryCell: View {
     let summary: BaseTable.Summary?
 
