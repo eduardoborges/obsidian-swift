@@ -207,4 +207,41 @@ import Testing
         #expect(try FileOperations.createFolder(in: "Projetos", inVault: vault) == "Projetos/Untitled")
         #expect(try item("Projetos/Untitled").kind == .folder)
     }
+
+    // MARK: Duplicate and new files
+
+    @Test func duplicatesAFileWithTheNextFreeNumber() throws {
+        let note = try item("Áreas/Saúde/Treino.md")
+        #expect(try FileOperations.duplicate(note, inVault: vault) == "Áreas/Saúde/Treino 1.md")
+        #expect(try FileOperations.duplicate(note, inVault: vault) == "Áreas/Saúde/Treino 2.md")
+        let original = try String(contentsOf: note.url, encoding: .utf8)
+        #expect(try String(contentsOf: vault.appending(path: "Áreas/Saúde/Treino 1.md"), encoding: .utf8) == original)
+        #expect(try FileOperations.duplicate(try item("Anexos/grafico-cargas.png"), inVault: vault) == "Anexos/grafico-cargas 1.png")
+        #expect(try FileOperations.duplicate(try item("Leituras.base"), inVault: vault) == "Leituras 1.base")
+    }
+
+    @Test func duplicatesAFolderWithEverythingInIt() throws {
+        try FileManager.default.createDirectory(at: vault.appending(path: "Versão 1.2"), withIntermediateDirectories: false)
+        try Data("x".utf8).write(to: vault.appending(path: "Versão 1.2/Nota.md"))
+        #expect(try FileOperations.duplicate(try item("Versão 1.2"), inVault: vault) == "Versão 1.2 1")
+        #expect(exists("Versão 1.2 1/Nota.md"))
+        #expect(try FileOperations.duplicate(try item("Leituras"), inVault: vault) == "Leituras 1")
+        #expect(try names(in: "Leituras 1").count == names(in: "Leituras").count)
+    }
+
+    @Test func createsAFileWithTheNextFreeName() throws {
+        let contents = Data("{}".utf8)
+        #expect(try FileOperations.createFile(named: "Untitled.canvas", contents: contents, in: "", inVault: vault) == "Untitled.canvas")
+        #expect(try FileOperations.createFile(named: "Untitled.canvas", contents: contents, in: "", inVault: vault) == "Untitled 1.canvas")
+        #expect(try FileOperations.createFile(named: "Untitled.canvas", contents: contents, in: "Projetos", inVault: vault) == "Projetos/Untitled.canvas")
+        #expect(try Data(contentsOf: vault.appending(path: "Projetos/Untitled.canvas")) == contents)
+        #expect(try item("Untitled 1.canvas").kind == .canvas)
+    }
+
+    @Test func aNewCanvasIsEmptyAndReadsBack() throws {
+        let text = CanvasFile().text
+        #expect(text == "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}")
+        let canvas = try CanvasFile(parsing: text)
+        #expect(canvas.nodes.isEmpty && canvas.edges.isEmpty && canvas.problems.isEmpty)
+    }
 }
