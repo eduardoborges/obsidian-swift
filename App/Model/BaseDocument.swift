@@ -323,8 +323,8 @@ final class BaseDocument {
     /// popover is a window with an undo manager of its own.
     @ObservationIgnored weak var undoManager: UndoManager?
 
-    /// Where the last change to the base shows, for `BaseView` to scroll to. Each one is new, so undoing
-    /// twice in the same place scrolls both times.
+    /// Where the last undo or redo changed the table, for `BaseView` to scroll to. Each one is new, so
+    /// undoing twice in the same place scrolls both times.
     struct Revealed: Equatable {
         let location: BaseFile.ChangeLocation
         let id = UUID()
@@ -357,8 +357,9 @@ final class BaseDocument {
                 registerUndo(actionName, restoring: snapshot, over: written)
             }
             let base = try BaseFile.parse(text)
-            // A formula deleted from the Base menu may show only in another view.
-            show(base, revealing: (try? BaseFile.parse(snapshot.text))?.location(ofChangeTo: base, preferring: viewIndex))
+            // A formula deleted from the Base menu may show only in another view. Nothing scrolls, since an edit
+            // made from the table is already in sight, and scrolling could pull another editor's column away.
+            show(base, in: (try? BaseFile.parse(snapshot.text))?.location(ofChangeTo: base, preferring: viewIndex)?.view)
             editError = nil
             return base
         } catch NoteStoreError.changedOnDisk {
@@ -387,7 +388,9 @@ final class BaseDocument {
             registerUndo(actionName, restoring: written, over: restored)
             let base = try BaseFile.parse(restored.text)
             // The change may have been made in another view, or out of sight in this one.
-            show(base, revealing: (try? BaseFile.parse(written.text))?.location(ofChangeTo: base, preferring: viewIndex))
+            let location = (try? BaseFile.parse(written.text))?.location(ofChangeTo: base, preferring: viewIndex)
+            show(base, in: location?.view)
+            if let location { revealed = Revealed(location: location) }
             editError = nil
         } catch NoteStoreError.changedOnDisk {
             editError = "The base changed on disk, so “\(actionName)” wasn't \(undone). The table now shows the base as it is."
@@ -404,17 +407,16 @@ final class BaseDocument {
         }
     }
 
-    /// Shows the base as the app just wrote it, in the view where `location` is, and has the table scroll
-    /// there. A formula the base no longer has loses its draft and its editor, so closing the editor later
-    /// doesn't try to save into a formula that's gone.
-    private func show(_ base: BaseFile, revealing location: BaseFile.ChangeLocation?) {
+    /// Shows the base as the app just wrote it, in `view` when given. A formula it no longer has loses its
+    /// draft and its editor, so closing the editor later doesn't try to save into a formula that's gone.
+    private func show(_ base: BaseFile, in view: Int?) {
         for target in formulaDrafts.keys where target.key.map({ base.formulas[$0] == nil }) == true {
             formulaDrafts[target] = nil
         }
         if let key = formulaEditor?.key, base.formulas[key] == nil {
             formulaEditor = nil
         }
-        let view = location.flatMap { $0.view != viewIndex ? $0.view : nil }
+        let view = view.flatMap { $0 != viewIndex ? $0 : nil }
         if view != nil {
             // The editor's header may not be in the other view. Its draft waits for the editor to open again.
             formulaEditor = nil
@@ -423,7 +425,6 @@ final class BaseDocument {
         query = query?.with(base)
         // A new view index builds the table at once, so it comes after the base.
         if let view { viewIndex = view } else { updateTable() }
-        if let location { revealed = Revealed(location: location) }
     }
 
     private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {
