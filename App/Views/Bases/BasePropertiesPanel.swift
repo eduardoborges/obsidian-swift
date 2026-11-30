@@ -64,15 +64,16 @@ private struct PropertyRow: View {
     @State private var name = ""
 
     var body: some View {
+        let title = document.base?.title(for: key) ?? key
         HStack(spacing: 8) {
-            Toggle("Show \(key)", isOn: Binding(get: { isShown }, set: { document.setColumn(key, shown: $0) }))
+            Toggle("Show \(title)", isOn: Binding(get: { isShown }, set: { document.setColumn(key, shown: $0) }))
                 .labelsHidden()
                 .disabled(isShown && !canHide)
             TextField(key, text: $name, prompt: Text(key))
                 .textFieldStyle(.plain)
                 .onSubmit { document.renameColumn(key, to: name) }
                 .help("The name the column's header shows. Clear it for the default.")
-                .accessibilityLabel("Name of \(key)")
+                .accessibilityLabel("Name of \(title)")
             Text(key)
                 .font(.caption)
                 .foregroundStyle(.tertiary)

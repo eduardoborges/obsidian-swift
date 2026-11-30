@@ -188,7 +188,8 @@ private struct FilterConditionRow: View {
     @ViewBuilder
     private func fields(_ condition: BaseFilterCondition) -> some View {
         let type = document.propertyType(of: condition.property)
-        Menu(document.base?.title(for: condition.property) ?? condition.property) {
+        let title = document.base?.title(for: condition.property) ?? condition.property
+        Menu(title) {
             ForEach(document.columnChoices, id: \.self) { key in
                 Button(document.base?.title(for: key) ?? key) {
                     var changed = condition
@@ -203,6 +204,7 @@ private struct FilterConditionRow: View {
         .menuStyle(.borderlessButton)
         .frame(maxWidth: 150, alignment: .leading)
         .accessibilityLabel("Property")
+        .accessibilityValue(title)
         Picker("Operator", selection: Binding(
             get: { condition.op },
             set: { op in

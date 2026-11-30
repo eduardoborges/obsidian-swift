@@ -62,18 +62,21 @@ private struct SortRow: View {
 
     var body: some View {
         let labels = SortLabels.labels(for: document.propertyType(of: order.property))
+        let title = document.base?.title(for: order.property) ?? order.property
         HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
-            Menu(document.base?.title(for: order.property) ?? order.property) {
+            Menu(title) {
                 ForEach(document.columnChoices, id: \.self) { key in
                     Button(document.base?.title(for: key) ?? key) { document.setSortProperty(key, at: position) }
                 }
             }
             .menuStyle(.borderlessButton)
             .frame(maxWidth: 150, alignment: .leading)
-            .accessibilityLabel("Sort property")
+            // The label replaces the menu's title, so the property goes in the value for VoiceOver to read.
+            .accessibilityLabel("Sort by")
+            .accessibilityValue(title)
             Picker("Direction", selection: Binding(
                 get: { order.ascending },
                 set: { document.setSortDirection(ascending: $0, at: position) }
