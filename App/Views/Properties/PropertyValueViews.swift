@@ -214,11 +214,13 @@ private struct PillList: View {
 
     private func pill(_ value: BaseValue, at index: Int) -> some View {
         let text = value.editingText
+        // A tag item may be written with its `#`, as in `- "#idea"`, which shows as `#idea` all the same.
+        let title = isTags && !text.hasPrefix("#") ? "#" + text : text
         return HStack(spacing: 3) {
             if !isTags, let link = PropertyField.link(in: text) {
                 LinkPill(link: link, model: model)
             } else {
-                Text(isTags ? "#" + text : text)
+                Text(title)
                     .lineLimit(1)
             }
             Button {
@@ -228,7 +230,7 @@ private struct PillList: View {
                     .font(.system(size: 8, weight: .bold))
             }
             .buttonStyle(.borderless)
-            .help("Remove \(isTags ? "#" + text : text)")
+            .help("Remove \(title)")
             .accessibilityLabel("Remove \(isTags ? "tag " : "")\(text)")
         }
         .foregroundStyle(isTags ? AnyShapeStyle(.purple) : AnyShapeStyle(.primary))
