@@ -64,6 +64,11 @@ import Testing
         #expect(throws: MissingNote.Problem.invalidName(.emptyFolder)) { try path("Rascunhos//Nova") }
     }
 
+    @Test func readsTheNavigationFixturesMissingLinks() throws {
+        #expect(try path("Rascunhos/Nota criada por link", from: "Navegação.md", location: .currentFolder) == "Rascunhos/Nota criada por link.md")
+        #expect(throws: MissingNote.Problem.notANote(extension: "png")) { try path("foto-que-falta.png", from: "Navegação.md") }
+    }
+
     @Test func createsTheNoteAndItsFolders() throws {
         let vault = try copyOfSampleVault()
         defer { try? FileManager.default.removeItem(at: vault) }

@@ -144,6 +144,21 @@ import Testing
         #expect(locate("^sumiu", in: references) == nil)
     }
 
+    /// `Navegação.md` holds the links a visual check follows.
+    @Test func findsTheNavigationFixturesAnchors() throws {
+        let text = try String(contentsOf: sampleVault.appending(path: "Navegação.md"), encoding: .utf8)
+        let lines = text.components(separatedBy: "\n")
+        let first = try #require(locate("Plano#Semana 2", in: text))
+        let second = try #require(locate("Outro plano#Semana 2", in: text))
+        #expect(first.text == "### Semana 2")
+        #expect(second.text == "### Semana 2")
+        #expect(first.line < second.line)
+        #expect(lines[(first.line + 1)...].prefix(4).joined().contains("dez por cento"))
+        #expect(lines[(second.line + 1)...].prefix(4).joined().contains("série de tiros"))
+        #expect(locate("^resumo", in: text)?.text.hasSuffix("^resumo") == true)
+        #expect(locate("Título que não existe", in: text) == nil)
+    }
+
     @Test func findsTheFixtureNotesBlocks() throws {
         let text = try String(contentsOf: sampleVault.appending(path: "Projetos/Referências.md"), encoding: .utf8)
         #expect(locate("^apoio", in: text)?.text.hasPrefix("Material de apoio") == true)
