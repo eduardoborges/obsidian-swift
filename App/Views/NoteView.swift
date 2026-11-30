@@ -8,6 +8,17 @@ struct NoteView: View {
     @State private var editorEmbeds: [Embed] = []
     /// The embed selected in the editor, for Edit › Edit Embed Link.
     @State private var selectedEmbed: SelectedEmbed?
+    @State private var propertySettings: PropertySettings
+    /// The properties panel above the editor's text.
+    @State private var properties: PropertiesPanelModel
+
+    init(note: NoteSession, vault: VaultModel) {
+        _note = Bindable(note)
+        self.vault = vault
+        let settings = PropertySettings(root: vault.root)
+        _propertySettings = State(initialValue: settings)
+        _properties = State(initialValue: PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver))
+    }
 
     var body: some View {
         Group {
@@ -26,7 +37,8 @@ struct NoteView: View {
                     notePath: note.item.path, vault: vault, indexGeneration: vault.indexGeneration,
                     onEmbedsChange: { editorEmbeds = $0 }, onEmbedSelection: { selectedEmbed = $0 },
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
-                    anchor: anchor, onAnchor: clearAnchor
+                    anchor: anchor, onAnchor: clearAnchor, properties: properties,
+                    propertiesDisplay: propertySettings.display
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }
@@ -40,6 +52,13 @@ struct NoteView: View {
             case .reading:
                 ReadingView(note: note, vault: vault)
             }
+        }
+        .onAppear {
+            propertySettings.readFiles()
+        }
+        // A change anywhere in the vault can bring a property name to suggest, or change a property's type.
+        .task(id: vault.indexGeneration) {
+            await propertySettings.reload(from: vault)
         }
         .background(Color(nsColor: .textBackgroundColor))
         .safeAreaInset(edge: .top) {

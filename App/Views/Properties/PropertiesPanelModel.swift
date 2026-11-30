@@ -1,0 +1,169 @@
+import Foundation
+import Observation
+import VaultKit
+
+/// Where the panel puts the keyboard.
+enum PropertyFocus: Hashable {
+    case key(String)
+    case value(String)
+    /// The field that adds an item to a list or tags property.
+    case newItem(String)
+    /// The name of the property being added.
+    case newProperty
+}
+
+/// What one properties panel shows and how its edits reach the note, for the editor's header and for reading
+/// view. The panel only writes a value that changed, so tabbing through the rows leaves the file alone.
+@Observable
+final class PropertiesPanelModel {
+    var properties = NoteProperties()
+    var settings: PropertySettings
+    let notePath: String
+    var resolver: LinkResolver
+    /// The name typed so far for a property being added, or nil when none is. The note gets the property once
+    /// the name is in.
+    var newProperty: String? {
+        didSet {
+            if (oldValue == nil) != (newProperty == nil) { onRowsChange() }
+        }
+    }
+    /// The key being renamed, which shows a field in place of its name.
+    var renaming: String?
+    /// Set to move the keyboard. The panel takes it and clears it.
+    var focusRequest: PropertyFocus?
+    /// Why the last edit didn't go through, like text in a number field.
+    var problem: String?
+
+    /// Applies the edit to the note: one undo step in the editor, or a change to the note's text in reading view.
+    @ObservationIgnored var write: (PropertyEdit) -> Void = { _ in }
+    @ObservationIgnored var follow: (NoteLink) -> Void = { _ in }
+    /// Gives the keyboard back to the note's text, as Obsidian's ⌥↓ does. Nil where there's no text to go to.
+    @ObservationIgnored var leave: (() -> Void)?
+    /// Runs when the row for a new property opens or closes, which can show or hide the editor's header.
+    @ObservationIgnored var onRowsChange: () -> Void = {}
+
+    init(settings: PropertySettings, notePath: String, resolver: LinkResolver) {
+        self.settings = settings
+        self.notePath = notePath
+        self.resolver = resolver
+    }
+
+    /// Whether there is anything to show: properties, an empty frontmatter to add to, a property being added,
+    /// or a frontmatter that can't be read.
+    var isVisible: Bool {
+        settings.display == .visible && (properties.hasFrontmatter || newProperty != nil)
+    }
+
+    func type(of property: FrontmatterProperty) -> PropertyType {
+        settings.type(of: property)
+    }
+
+    func field(for property: FrontmatterProperty) -> PropertyField {
+        PropertyField(property, type: type(of: property))
+    }
+
+    // MARK: Editing
+
+    /// Writes `value` unless the property holds it already. A link counts as the text it's written as.
+    func set(_ key: String, to value: BaseValue) {
+        problem = nil
+        if let current = properties[key]?.value, current == value.asWritten { return }
+        write(.set(key, value))
+    }
+
+    /// Reads `text` as the property's type and writes it, or says why it can't.
+    func set(_ key: String, text: String, as type: PropertyType) {
+        do {
+            set(key, to: try type.value(from: text))
+        } catch {
+            problem = error.message
+        }
+    }
+
+    func remove(_ key: String) {
+        problem = nil
+        write(.remove(key))
+    }
+
+    func rename(_ key: String, to newKey: String) {
+        renaming = nil
+        let name = newKey.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, name != key else { return }
+        guard properties[name] == nil else {
+            problem = "The note already has a property named “\(name)”."
+            return
+        }
+        problem = nil
+        write(.rename(key, to: name))
+        focusRequest = .value(name)
+    }
+
+    func setType(_ type: PropertyType, of key: String) {
+        settings.setType(type, forKey: key)
+        problem = settings.error
+    }
+
+    func follow(_ link: WikiLink) {
+        follow(.wiki(link))
+    }
+
+    // MARK: Adding
+
+    /// Opens an empty row whose name field takes the keyboard, or moves to the one already open.
+    func addProperty() {
+        if newProperty == nil {
+            newProperty = ""
+        }
+        focusRequest = .newProperty
+    }
+
+    /// Adds the property named so far, or drops the row when it has no name. A name the note has already goes
+    /// to that property instead.
+    func commitNewProperty() {
+        guard let draft = newProperty else { return }
+        newProperty = nil
+        let name = draft.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        if properties[name] == nil {
+            problem = nil
+            write(.add(name))
+        }
+        focusRequest = .value(name)
+    }
+
+    /// Esc in the name field: the row goes, and the keyboard goes back to the text.
+    func cancelNewProperty() {
+        newProperty = nil
+        leave?()
+    }
+
+    var nameSuggestions: [String] {
+        settings.suggestedNames(for: newProperty ?? "", excluding: Set(properties.properties.map(\.key)))
+    }
+
+    // MARK: Keyboard
+
+    /// The value of the row above or below `key`, for the up and down arrows.
+    func neighbor(of key: String, below: Bool) -> PropertyFocus? {
+        let keys = properties.properties.filter(\.isEditable).map(\.key)
+        guard let index = keys.firstIndex(of: key) else { return nil }
+        let next = below ? index + 1 : index - 1
+        return keys.indices.contains(next) ? .value(keys[next]) : nil
+    }
+
+    func resolves(_ link: WikiLink) -> Bool {
+        link.target.isEmpty || resolver.resolve(link, from: notePath) != nil
+    }
+}
+
+private extension BaseValue {
+    /// The value as the panel reads it back from the YAML: a link or web address is the text it's written as.
+    var asWritten: BaseValue {
+        switch self {
+        case .link(let link): .string(link.wikiText)
+        case .url(let address, _): .string(address)
+        case .list(let items): .list(items.map(\.asWritten))
+        default: self
+        }
+    }
+}
