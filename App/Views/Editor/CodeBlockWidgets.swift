@@ -36,6 +36,10 @@ enum WidgetSpan: Equatable {
         if case .embed(let span) = self { span.embed } else { nil }
     }
 
+    var isCodeBlock: Bool {
+        if case .codeBlock = self { true } else { false }
+    }
+
     var editingCaret: Int {
         switch self {
         case .embed(let span): span.editingCaret

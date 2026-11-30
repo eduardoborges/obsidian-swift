@@ -408,7 +408,10 @@ final class EditorWidgetHost {
     /// Called by a widget as it gains or loses the keyboard. Waits a turn, as `publishEmbeds` does.
     func selectionDidChange(to id: Int?) {
         let selected = id.map { id in
-            SelectedEmbed(host: ObjectIdentifier(self), widgetID: id) { [weak self] in self?.editSource(of: id) }
+            let isCodeBlock = widgets.first { $0.id == id }?.span.isCodeBlock == true
+            return SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: isCodeBlock ? "Edit Code" : "Edit Embed Link") { [weak self] in
+                self?.editSource(of: id)
+            }
         }
         DispatchQueue.main.async { [weak self] in
             self?.onSelectionChange(selected)
