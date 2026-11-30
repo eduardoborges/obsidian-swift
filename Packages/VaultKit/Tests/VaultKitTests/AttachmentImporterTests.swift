@@ -100,6 +100,13 @@ import UniformTypeIdentifiers
         #expect(sandbox.contents("Projetos/Anexos/laudo.pdf") == "laudo.pdf")
     }
 
+    @Test func writesAFolderPathWithoutDotDot() throws {
+        let sandbox = try Sandbox()
+        let path = try sandbox.importer(attachmentFolder: "./../Anexos").copy(try sandbox.download("foto.png"), forNoteAt: "Projetos/Nota.md")
+        #expect(path == "Anexos/foto.png")
+        #expect(sandbox.contents("Anexos/foto.png") == "foto.png")
+    }
+
     @Test func numbersANameThatsTakenInTheFolder() throws {
         let sandbox = try Sandbox()
         try Data("old".utf8).write(to: sandbox.vault.appending(path: "foto.png"))

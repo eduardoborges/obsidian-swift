@@ -111,12 +111,16 @@ public struct AttachmentImporter: Sendable {
     }
 
     private func add(named name: String, forNoteAt notePath: String, _ make: (URL) throws -> Void) throws -> String {
-        let folder = folder(forNoteAt: notePath)
-        let folderURL = folder.isEmpty ? root : root.appending(path: folder)
+        let setting = folder(forNoteAt: notePath)
+        let rootComponents = root.standardizedFileURL.pathComponents
+        let components = (setting.isEmpty ? root : root.appending(path: setting)).standardizedFileURL.pathComponents
         // Only `..` in the setting can lead out, and the folder may not exist yet, so the paths are compared as written.
-        guard folderURL.standardizedFileURL.pathComponents.starts(with: root.standardizedFileURL.pathComponents) else {
-            throw AttachmentImportError.folderOutsideVault(folder)
+        guard components.starts(with: rootComponents) else {
+            throw AttachmentImportError.folderOutsideVault(setting)
         }
+        // A setting like `./../Anexos` stays in the vault. Its path has no `..` here, as the vault lists it.
+        let folder = components.dropFirst(rootComponents.count).joined(separator: "/")
+        let folderURL = folder.isEmpty ? root : root.appending(path: folder)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         let available = CanvasAttachments.availableName(for: name) { candidate in
             FileManager.default.fileExists(atPath: folderURL.appending(path: candidate).path(percentEncoded: false))

@@ -210,16 +210,19 @@ final class AttachmentInserter {
             vault.reloadTree()
         }
         let found = outcome.paths.compactMap { path in
-            vault.tree.item(atPath: vault.tree.spelledOnDisk(path)).map { (file: $0, isCopy: outcome.copied.contains(path)) }
+            vault.tree.item(atPath: vault.tree.spelledOnDisk(path)).map { (path: path, file: $0) }
         }
+        // The vault leaves out hidden files, such as a copy whose name starts with a period, so they get no link.
+        let unlisted = outcome.paths.filter { path in outcome.copied.contains(path) && !found.contains { $0.path == path } }
         let formatter = LinkFormatter(resolver: vault.resolver, settings: outcome.settings)
-        let copied = Set(found.filter(\.isCopy).map(\.file.path))
+        let copied = Set(found.filter { outcome.copied.contains($0.path) }.map(\.file.path))
         let text = AttachmentImporter.markdown(for: found.map(\.file), copied: copied, from: notePath, formatter: formatter)
         let inserted = target.map { insert(text, at: $0, actionName: actionName) } ?? false
         #if DEBUG
-        lastReport = "inserted=\((inserted ? text : "nothing").debugDescription) files=\(outcome.paths) folders=\(outcome.folders) failures=\(outcome.failures)"
+        lastReport = "inserted=\((inserted ? text : "nothing").debugDescription) files=\(outcome.paths) unlisted=\(unlisted) folders=\(outcome.folders) failures=\(outcome.failures)"
         #endif
-        report(outcome, unlinked: inserted ? [] : copied.map { ($0 as NSString).lastPathComponent }.sorted(), vault: vault)
+        let unlinked = inserted ? [] : copied.map { ($0 as NSString).lastPathComponent }.sorted()
+        report(outcome, unlinked: unlinked, unlisted: unlisted, vault: vault)
     }
 
     /// One `replaceCharacters`, so Undo takes the links out in one step. The caret goes after them unless it moved
@@ -246,9 +249,10 @@ final class AttachmentInserter {
         return true
     }
 
-    /// An alert for what wasn't added: folders, copies that failed, and files copied in whose links couldn't go in
-    /// the note (`unlinked`), as when it was reloaded from disk in the meantime.
-    private func report(_ outcome: Outcome, unlinked: [String], vault: VaultModel) {
+    /// An alert for what wasn't added: folders, copies that failed, files copied in whose links couldn't go in the
+    /// note (`unlinked`), as when it was reloaded from disk in the meantime, and copies the vault doesn't list
+    /// (`unlisted`, by vault path).
+    private func report(_ outcome: Outcome, unlinked: [String], unlisted: [String], vault: VaultModel) {
         let quoted = { (names: [String]) in names.map { "“\($0)”" }.formatted(.list(type: .and)) }
         var reasons: [String] = []
         if !outcome.folders.isEmpty {
@@ -260,8 +264,12 @@ final class AttachmentInserter {
             let files = unlinked.count == 1 ? "is in the vault, but its link" : "are in the vault, but their links"
             reasons.append("\(quoted(unlinked)) \(files) couldn’t go in the note, which changed in the meantime.")
         }
+        if !unlisted.isEmpty {
+            let files = unlisted.count == 1 ? "was copied into the vault, but it’s hidden there, so it" : "were copied into the vault, but they’re hidden there, so they"
+            reasons.append("\(quoted(unlisted)) \(files) got no link. Files and folders whose names start with a period are hidden.")
+        }
         guard !reasons.isEmpty else { return }
-        let count = outcome.folders.count + outcome.failures.count + unlinked.count
+        let count = outcome.folders.count + outcome.failures.count + unlinked.count + unlisted.count
         let title = count == 1 ? "An item wasn’t added to the note" : "\(count) items weren’t added to the note"
         guard let window = textView?.window else {
             vault.errorMessage = reasons.joined(separator: "\n\n")
