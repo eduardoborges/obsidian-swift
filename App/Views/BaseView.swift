@@ -59,6 +59,11 @@ struct BaseView: View {
         .onChange(of: undoManager) { _, undoManager in
             document.undoManager = undoManager
         }
+        // The error line shows up without taking focus, so VoiceOver reads it out. After a delete it's what
+        // says which formulas still use the deleted one, and that Undo brings it back.
+        .onChange(of: document.editError) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
         // Notes may have changed in another app, so the table catches up when this one comes back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await document.load() }
