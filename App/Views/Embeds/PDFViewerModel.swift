@@ -331,10 +331,14 @@ final class PDFViewerModel {
 
     // MARK: Find
 
-    /// Shows the find bar with the caret in its field.
+    /// Shows the find bar with the caret in its field. Done keeps the text but drops the matches, so this
+    /// searches for the text again.
     func showFind() {
         isFinding = true
         findFieldRequests += 1
+        if !findText.isEmpty, matches.isEmpty, !isSearching {
+            find()
+        }
     }
 
     func closeFind() {
