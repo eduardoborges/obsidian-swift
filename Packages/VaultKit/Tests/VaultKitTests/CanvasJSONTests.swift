@@ -23,6 +23,16 @@ import Testing
         #expect(object["a"] == .int(3))
     }
 
+    @Test func keepsKeysThatDifferOnlyInNormalization() throws {
+        let (composed, decomposed) = ("caf\u{E9}", "cafe\u{301}")
+        let text = #"{"\#(composed)":1,"\#(decomposed)":2}"#
+        let object = try #require(try JSONParser.parse(text).object)
+        #expect(object.members.map { Array($0.key.unicodeScalars) } == [Array(composed.unicodeScalars), Array(decomposed.unicodeScalars)])
+        #expect(object[composed] == .int(1))
+        #expect(object[decomposed] == .int(2))
+        #expect(try roundTrip(text) == text)
+    }
+
     @Test func readsEscapes() throws {
         let value = try JSONParser.parse(#""\"\\\/\b\f\n\r\t\u00e9\ud83d\ude00\ud800x""#)
         #expect(value == .string("\"\\/\u{08}\u{0C}\n\r\té😀\u{FFFD}x"))

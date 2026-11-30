@@ -45,16 +45,21 @@ struct JSONObject: Equatable, Sendable {
 
     /// Setting a key that exists keeps its place. A new key goes last, and `nil` removes the key.
     subscript(key: String) -> OrderedJSON? {
-        get { members.first { $0.key == key }?.value }
+        get { index(of: key).map { members[$0].value } }
         set {
-            let index = members.firstIndex { $0.key == key }
-            switch (index, newValue) {
+            switch (index(of: key), newValue) {
             case (let index?, let value?): members[index].value = value
             case (let index?, nil): members.remove(at: index)
             case (nil, let value?): members.append(Member(key: key, value: value))
             case (nil, nil): break
             }
         }
+    }
+
+    /// Compares keys scalar by scalar, as JavaScript does. Swift's `==` would take `é` and `e` with a
+    /// combining accent for the same key and drop one of them.
+    private func index(of key: String) -> Int? {
+        members.firstIndex { $0.key.unicodeScalars.elementsEqual(key.unicodeScalars) }
     }
 }
 
