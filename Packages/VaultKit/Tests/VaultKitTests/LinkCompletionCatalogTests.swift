@@ -94,6 +94,16 @@ import Testing
         #expect(catalog.tags(matching: "pro", limit: 10).first?.highlights == [1, 2, 3])
     }
 
+    @Test func putsTheTagTypedInFullFirst() {
+        let catalog = LinkCompletionCatalog(files: Self.files, metadata: [
+            "Nota.md": NoteMetadata(text: "#dev"),
+            "💼 Trabalho/📁 Projetos/Ata.md": NoteMetadata(text: "#development"),
+            "Áreas/Saúde/Treino.md": NoteMetadata(text: "#development"),
+        ])
+        #expect(catalog.tags(matching: "dev", limit: 10).map(\.title) == ["#dev", "#development"])
+        #expect(catalog.tags(matching: "de", limit: 10).map(\.title) == ["#development", "#dev"])
+    }
+
     @Test func leavesOutTheTagsOfTheNoteBeingEdited() {
         let rows = catalog.tags(matching: "saude", excludingNote: "Áreas/Saúde/Treino.md", limit: 10)
         #expect(rows.isEmpty)

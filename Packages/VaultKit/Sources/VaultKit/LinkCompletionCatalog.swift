@@ -269,14 +269,16 @@ public struct LinkCompletionCatalog: Sendable {
 
     // MARK: Tags
 
-    /// The tags that match `query`, most used first. Tags that start with the query, or have a nested part that
-    /// does, as `ideia/visual` for `vis`, come before tags that only hold its letters in order. The note at
+    /// The tags that match `query`, most used first. The tag typed in full comes first of all, so Return keeps it.
+    /// Then come tags that start with the query, or have a nested part that does, as `ideia/visual` for `vis`, and
+    /// last the tags that only hold its letters in order. The note at
     /// `notePath` doesn't count, so a tag typed halfway there and saved doesn't come back as a suggestion.
     public func tags(matching query: String, excludingNote notePath: String? = nil, limit: Int) -> [LinkSuggestion] {
         let pattern = FuzzyPattern(query)
         guard !pattern.characters.isEmpty else { return [] }
         let own = Set(notePath.flatMap { tagsByNote[$0] } ?? [])
         let folded = String(pattern.characters)
+        var exactMatches: [LinkSuggestion] = []
         var startMatches: [LinkSuggestion] = []
         var otherMatches: [LinkSuggestion] = []
         for tag in tags {
@@ -284,7 +286,9 @@ public struct LinkCompletionCatalog: Sendable {
             guard count > 0, let match = FuzzyMatch(pattern, in: tag.text) else { continue }
             let suggestion = LinkSuggestion(kind: .tag(tag.name, count: count), highlights: match.positions.map { $0 + 1 })
             let parts = String(tag.text.characters).split(separator: "/")
-            if parts.indices.contains(where: { parts[$0...].joined(separator: "/").hasPrefix(folded) }) {
+            if tag.text.characters == pattern.characters {
+                exactMatches.append(suggestion)
+            } else if parts.indices.contains(where: { parts[$0...].joined(separator: "/").hasPrefix(folded) }) {
                 startMatches.append(suggestion)
             } else {
                 otherMatches.append(suggestion)
@@ -295,7 +299,7 @@ public struct LinkCompletionCatalog: Sendable {
             guard case .tag(let leftName, let left) = lhs.kind, case .tag(let rightName, let right) = rhs.kind else { return false }
             return left != right ? left > right : leftName.localizedStandardCompare(rightName) == .orderedAscending
         }
-        return Array((startMatches.sorted(by: byCount) + otherMatches.sorted(by: byCount)).prefix(limit))
+        return Array((exactMatches.sorted(by: byCount) + startMatches.sorted(by: byCount) + otherMatches.sorted(by: byCount)).prefix(limit))
     }
 }
 
