@@ -112,10 +112,18 @@ import Testing
             InlineRun(text: "PR", kind: .link(destination: "https://b.com")),
             InlineRun(text: " "),
             InlineRun(text: "https://c.com", kind: .link(destination: "https://c.com")),
-            InlineRun(text: " "),
-            InlineRun(text: "<a href=\"https://d.com\">"),
+            InlineRun(text: " <a href=\"https://d.com\">"),
         ])])
         #expect(ReadingModel.blocks(for: "```\nhttps://e.com\n```") == [.code(language: nil, code: "https://e.com")])
+    }
+
+    @Test func scansInlineHTMLWithTheTextAroundIt() {
+        #expect(ReadingModel.blocks(for: "[[Nota|<b>x</b>]] depois") == [.paragraph([
+            InlineRun(text: "<b>x</b>", kind: .wikiLink(WikiLink(target: "Nota", alias: "<b>x</b>"))),
+            InlineRun(text: " depois"),
+        ])])
+        // Right after a tag's `>`, as in the editor, neither is at the start of a word.
+        #expect(ReadingModel.blocks(for: "<mark>#tag</mark> x<br>www.x.com") == [.paragraph([InlineRun(text: "<mark>#tag</mark> x<br>www.x.com")])])
     }
 
     @Test func dropsInlineCommentsWithTheLinksInThem() {

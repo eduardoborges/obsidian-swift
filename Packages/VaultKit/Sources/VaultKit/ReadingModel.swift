@@ -236,6 +236,8 @@ private struct InlineBuilder {
     var runs: [InlineRun] = []
     private var pendingText = ""
     private var pendingStyle: InlineStyle = []
+    /// Where inline HTML sits in `pendingText`, by UTF-8 offset.
+    private var pendingHTML: [Range<Int>] = []
 
     mutating func add(_ markup: Markup, style: InlineStyle) {
         switch markup {
@@ -262,8 +264,8 @@ private struct InlineBuilder {
                 appendText(image.plainText, style: style)
             }
         case let html as InlineHTML:
-            // Shown as written, and not scanned: a URL in an attribute isn't a link of its own.
-            append(InlineRun(text: html.rawHTML, style: style))
+            // Shown as written, and scanned with the text around it, so `[[Note|<b>x</b>]]` stays a link.
+            appendText(html.rawHTML, style: style, isHTML: true)
         default:
             addChildren(of: markup, style: style)
         }
@@ -271,7 +273,9 @@ private struct InlineBuilder {
 
     mutating func flush() {
         guard !pendingText.isEmpty else { return }
-        for piece in InlineScanner.pieces(of: pendingText) {
+        let utf8 = pendingText.utf8
+        let html = pendingHTML.map { utf8.index(utf8.startIndex, offsetBy: $0.lowerBound)..<utf8.index(utf8.startIndex, offsetBy: $0.upperBound) }
+        for piece in InlineScanner.pieces(of: pendingText, html: html) {
             switch piece {
             case .text(let text):
                 runs.append(InlineRun(text: text, style: pendingStyle))
@@ -287,6 +291,7 @@ private struct InlineBuilder {
             }
         }
         pendingText = ""
+        pendingHTML = []
     }
 
     private mutating func addChildren(of markup: Markup, style: InlineStyle) {
@@ -295,12 +300,16 @@ private struct InlineBuilder {
         }
     }
 
-    private mutating func appendText(_ text: String, style: InlineStyle) {
+    private mutating func appendText(_ text: String, style: InlineStyle, isHTML: Bool = false) {
         if style != pendingStyle {
             flush()
             pendingStyle = style
         }
+        let start = pendingText.utf8.count
         pendingText += text
+        if isHTML {
+            pendingHTML.append(start..<pendingText.utf8.count)
+        }
     }
 
     private mutating func append(_ run: InlineRun) {

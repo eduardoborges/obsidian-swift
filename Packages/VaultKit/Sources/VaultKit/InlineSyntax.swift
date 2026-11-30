@@ -88,11 +88,12 @@ public enum InlineScanner {
         case match(InlineMatch.Kind)
     }
 
-    /// The text split into plain runs and matches, in order.
-    public static func pieces(of text: String) -> [Piece] {
+    /// The text split into plain runs and matches, in order. A URL inside `html`, as in an attribute, stays text.
+    public static func pieces(of text: String, html: [Range<String.Index>] = []) -> [Piece] {
         var pieces: [Piece] = []
         var cursor = text.startIndex
         for match in matches(in: text) {
+            if case .url = match.kind, html.contains(where: { $0.overlaps(match.range) }) { continue }
             if cursor < match.range.lowerBound {
                 pieces.append(.text(String(text[cursor..<match.range.lowerBound])))
             }
