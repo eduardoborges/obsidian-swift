@@ -6,6 +6,12 @@ public struct TextEdit: Equatable, Sendable {
     public let replacement: String
     /// Where the caret goes afterwards. `nil` leaves the selection alone.
     public let caret: Int?
+
+    public init(range: NSRange, replacement: String, caret: Int? = nil) {
+        self.range = range
+        self.replacement = replacement
+        self.caret = caret
+    }
 }
 
 /// Notion-style editing on top of plain Markdown. Each rule returns the Markdown edit to make,

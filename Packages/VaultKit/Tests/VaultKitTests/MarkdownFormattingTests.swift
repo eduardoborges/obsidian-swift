@@ -1,0 +1,179 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+/// The Format menu's commands. Each case marks the selection with `⟦` and `⟧`, or the caret with `|`, in the text
+/// before and after.
+@Suite struct MarkdownFormattingTests {
+    /// Reads `[selection]` or `|` out of `marked`.
+    static func unmark(_ marked: String) -> (text: String, selection: NSRange) {
+        let ns = marked as NSString
+        let caret = ns.range(of: "|")
+        if caret.location != NSNotFound {
+            return (ns.replacingCharacters(in: caret, with: ""), NSRange(location: caret.location, length: 0))
+        }
+        let open = ns.range(of: "⟦")
+        let close = ns.range(of: "⟧")
+        let text = ns.replacingCharacters(in: close, with: "").replacingOccurrences(of: "⟦", with: "")
+        return (text, NSRange(location: open.location, length: close.location - open.location - 1))
+    }
+
+    static func mark(_ text: String, _ selection: NSRange) -> String {
+        let ns = text as NSString
+        if selection.length == 0 {
+            return ns.replacingCharacters(in: NSRange(location: selection.location, length: 0), with: "|")
+        }
+        return ns.substring(to: selection.location) + "⟦" + ns.substring(with: selection) + "⟧" + ns.substring(from: NSMaxRange(selection))
+    }
+
+    func run(_ marked: String, _ command: (String, NSRange) -> TextChange?) -> String? {
+        let (text, selection) = Self.unmark(marked)
+        guard let change = command(text, selection) else { return nil }
+        return Self.mark(TextEdit.applying(change.edits, to: text), change.selection)
+    }
+
+    func toggle(_ style: MarkdownFormatting.InlineStyle, _ marked: String) -> String? {
+        run(marked) { MarkdownFormatting.toggle(style, in: $0, selection: $1) }
+    }
+
+    func line(_ style: MarkdownFormatting.LineStyle, _ marked: String) -> String? {
+        run(marked) { MarkdownFormatting.toggle(style, in: $0, selection: $1) }
+    }
+
+    // MARK: Inline
+
+    @Test func wrapsTheSelectionAndKeepsItSelected() {
+        #expect(toggle(.bold, "um ⟦dois⟧ três") == "um **⟦dois⟧** três")
+        #expect(toggle(.italic, "um ⟦dois⟧ três") == "um *⟦dois⟧* três")
+        #expect(toggle(.strikethrough, "⟦dois⟧") == "~~⟦dois⟧~~")
+        #expect(toggle(.highlight, "⟦dois⟧") == "==⟦dois⟧==")
+        #expect(toggle(.code, "⟦dois⟧") == "`⟦dois⟧`")
+    }
+
+    @Test func unwrapsWhatIsAlreadyStyled() {
+        #expect(toggle(.bold, "um **⟦dois⟧** três") == "um ⟦dois⟧ três")
+        #expect(toggle(.bold, "um ⟦**dois**⟧ três") == "um ⟦dois⟧ três")
+        #expect(toggle(.italic, "_⟦dois⟧_") == "⟦dois⟧")
+        #expect(toggle(.strikethrough, "~~⟦dois⟧~~") == "⟦dois⟧")
+        #expect(toggle(.code, "`⟦dois⟧`") == "⟦dois⟧")
+    }
+
+    @Test func boldAndItalicShareTheirStars() {
+        #expect(toggle(.italic, "**⟦dois⟧**") == "***⟦dois⟧***")
+        #expect(toggle(.bold, "*⟦dois⟧*") == "***⟦dois⟧***")
+        #expect(toggle(.italic, "***⟦dois⟧***") == "**⟦dois⟧**")
+        #expect(toggle(.bold, "***⟦dois⟧***") == "*⟦dois⟧*")
+        // Italic over a bold selection makes it both.
+        #expect(toggle(.italic, "⟦**dois**⟧") == "*⟦**dois**⟧*")
+    }
+
+    @Test func takesTheWordAtTheCaret() {
+        #expect(toggle(.bold, "um do|is três") == "um **do|is** três")
+        #expect(toggle(.bold, "um |dois três") == "um **|dois** três")
+        #expect(toggle(.bold, "um dois| três") == "um **dois|** três")
+        #expect(toggle(.bold, "um **do|is** três") == "um do|is três")
+        #expect(toggle(.italic, "ação|") == "*ação|*")
+        #expect(toggle(.italic, "_it|alic_") == "it|alic")
+    }
+
+    @Test func anEmptyPairToTypeIntoComesAndGoes() {
+        #expect(toggle(.bold, "um | três") == "um **|** três")
+        #expect(toggle(.bold, "um **|** três") == "um | três")
+        #expect(toggle(.code, "|") == "`|`")
+    }
+
+    @Test func eachLineGetsItsOwnPairPastItsMarker() {
+        #expect(toggle(.bold, "⟦- um\n- dois⟧") == "- **⟦um**\n- **dois⟧**")
+        #expect(toggle(.bold, "- **⟦um**\n- **dois⟧**") == "- ⟦um\n- dois⟧")
+        #expect(toggle(.bold, "⟦## Título ⟧\n") == "## **⟦Título⟧** \n")
+        #expect(toggle(.bold, "⟦um\n\ndois⟧") == "**⟦um**\n\n**dois⟧**")
+        #expect(toggle(.bold, "⟦ ⟧") == nil)
+    }
+
+    // MARK: Links
+
+    @Test func insertsAMarkdownLink() {
+        #expect(run("ver ⟦o site⟧") { MarkdownFormatting.insertLink(in: $0, selection: $1) } == "ver [o site](|)")
+        #expect(run("ver ⟦https://obsidian.md⟧") { MarkdownFormatting.insertLink(in: $0, selection: $1) } == "ver [|](https://obsidian.md)")
+        #expect(run("ver |") { MarkdownFormatting.insertLink(in: $0, selection: $1) } == "ver [|]()")
+    }
+
+    // MARK: Lines
+
+    @Test func setsHeadingsAndBody() {
+        #expect(line(.heading(2), "Tí|tulo") == "## Tí|tulo")
+        #expect(line(.heading(1), "### Tí|tulo") == "# Tí|tulo")
+        #expect(line(.heading(3), "- Tí|tulo") == "### Tí|tulo")
+        #expect(line(.heading(2), "## Tí|tulo") == "## Tí|tulo")
+        #expect(line(.body, "## Tí|tulo") == "Tí|tulo")
+        #expect(line(.body, "\t- [x] Tí|tulo") == "Tí|tulo")
+        #expect(line(.heading(2), "> Tí|tulo") == "> ## Tí|tulo")
+        #expect(line(.heading(1), "|") == "# |")
+    }
+
+    @Test func togglesBulletLists() {
+        #expect(line(.bulletList, "⟦um\n\ndois⟧") == "- ⟦um\n\n- dois⟧")
+        #expect(line(.bulletList, "⟦- um\n- dois⟧") == "⟦um\ndois⟧")
+        #expect(line(.bulletList, "1. u|m") == "- u|m")
+        #expect(line(.bulletList, "* [ ] u|m") == "* u|m")
+        #expect(line(.bulletList, "|") == "- |")
+    }
+
+    @Test func togglesNumberedListsAndCountsOn() {
+        #expect(line(.numberedList, "⟦um\ndois⟧") == "1. ⟦um\n2. dois⟧")
+        #expect(line(.numberedList, "⟦1. um\n2. dois⟧") == "⟦um\ndois⟧")
+        #expect(line(.numberedList, "1. um\ndo|is") == "1. um\n2. do|is")
+        #expect(line(.numberedList, "⟦- um\n\t- dois\n- três⟧") == "1. ⟦um\n\t1. dois\n2. três⟧")
+    }
+
+    @Test func togglesQuotes() {
+        #expect(line(.quote, "⟦um\n\ndois⟧") == "> ⟦um\n>\n> dois⟧")
+        #expect(line(.quote, "⟦> um\n>\n> dois⟧") == "⟦um\n\ndois⟧")
+        #expect(line(.quote, "> > u|m") == "> u|m")
+        #expect(line(.quote, "- u|m") == "> - u|m")
+    }
+
+    @Test func togglesChecklists() {
+        let checklist = { (marked: String) in self.run(marked) { MarkdownFormatting.toggleChecklist(in: $0, selection: $1) } }
+        #expect(checklist("u|m") == "- [ ] u|m")
+        #expect(checklist("- u|m") == "- [ ] u|m")
+        #expect(checklist("1. u|m") == "1. [ ] u|m")
+        #expect(checklist("- [ ] u|m") == "- [x] u|m")
+        #expect(checklist("- [/] u|m") == "- [ ] u|m")
+        #expect(checklist("> u|m") == "> - [ ] u|m")
+        #expect(checklist("|") == "- [ ] |")
+        #expect(checklist("⟦um\n\n- [x] dois⟧") == "- [ ] ⟦um\n\n- [ ] dois⟧")
+    }
+
+    // MARK: Blocks
+
+    @Test func insertsCallouts() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        #expect(callout("|") == "> [!note] |")
+        #expect(callout("⟦um\n\ndois⟧") == "> [!note]\n> ⟦um\n>\n> dois⟧")
+        #expect(callout("u|m") == "> [!note]\n> u|m")
+    }
+
+    @Test func insertsRulesThatDontMakeHeadings() {
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(rule("texto|") == "texto\n\n---\n|")
+        #expect(rule("texto\n|") == "texto\n\n---\n|")
+        #expect(rule("texto\n\n|\nmais") == "texto\n\n---\n|\nmais")
+        #expect(rule("|") == "\n---\n|")
+        #expect(rule("te|xto\nmais") == "texto\n\n---\n|\nmais")
+    }
+
+    @Test func deletesLines() {
+        let delete = { (marked: String) in self.run(marked) { MarkdownFormatting.deleteLines(in: $0, selection: $1) } }
+        #expect(delete("um\ndo|is\ntrês") == "um\n|três")
+        #expect(delete("um\ndois\ntr|ês") == "um\ndois|")
+        #expect(delete("⟦um\ndo⟧is\ntrês") == "|três")
+        #expect(delete("só|") == "|")
+        #expect(delete("|") == nil)
+    }
+
+    @Test func copiesTheCaretsLineWithItsBreak() {
+        #expect(MarkdownFormatting.lineRange(at: 4, in: "um\ndois\ntrês") == NSRange(location: 3, length: 5))
+        #expect(MarkdownFormatting.lineRange(at: 9, in: "um\ndois\ntrês") == NSRange(location: 8, length: 4))
+    }
+}
