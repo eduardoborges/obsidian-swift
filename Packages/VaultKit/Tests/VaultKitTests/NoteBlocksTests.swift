@@ -75,6 +75,41 @@ import Testing
         try expectEachNewIDNamesItsBlock(in: text)
     }
 
+    /// An id a link already reaches is kept, so picking the block again writes no second one.
+    @Test func readsTheIdABlockAlreadyHas() throws {
+        let text = """
+            Para
+
+            ^para
+
+            > The quick gem.
+            > Pen in hand.
+            ^lazy
+
+            > Quoted ^inline
+
+            > [!note] Title
+            > ^callout
+
+            | a | b |
+            |---|---|
+            | 1 | 2 |
+            ^table
+
+            After
+            """
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["Para", "The quick gem. Pen in hand.", "Quoted", "Title", "| a | b | |---|---| | 1 | 2 |", "After"])
+        #expect(blocks.map(\.id) == ["para", "lazy", "inline", "callout", "table", nil])
+        for id in ["para", "lazy", "inline", "callout", "table"] {
+            #expect(AnchorLocator.locate(.block(id), in: text) != nil, "\(id)")
+        }
+        try expectEachNewIDNamesItsBlock(in: text)
+
+        // In code, `^id` is text.
+        #expect(NoteBlocks.blocks(in: "> ```\n> code ^x").first?.id == nil)
+    }
+
     /// Gives each block without an id a new one, then reads the note again: the block has the id and every other
     /// block reads as before, a link to the id lands on the block's first line, and a second pick finds the id.
     private func expectEachNewIDNamesItsBlock(in text: String, sourceLocation: SourceLocation = #_sourceLocation) throws {

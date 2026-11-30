@@ -36,35 +36,28 @@ public enum NoteBlocks {
     /// - Parameter inListItem: Only paragraphs and nested lists count inside a list item. A quote, code block or
     ///   table there belongs to the item, and the `^id` line it would need has to be indented to stay in the list.
     private static func collect(_ children: some Sequence<Markup>, in note: ParsedNote, inListItem: Bool = false, into blocks: inout [NoteBlock]) {
-        let children = Array(children)
-        for (index, child) in children.enumerated() {
+        for child in children {
             guard let range = child.range.flatMap(note.map.range(of:)) else { continue }
             switch child {
             case is Paragraph:
                 // `^id` alone on a line names the block above it.
                 guard ReadingModel.loneBlockID(in: child) == nil else { continue }
-                blocks.append(endOfLineBlock(note.text[range], range: range, in: note.text))
+                blocks.append(endOfLineBlock(child, source: note.text[range], range: range, in: note.text))
             case let list as ListItemContainer:
                 for item in list.listItems {
                     collect(item.children, in: note, inListItem: true, into: &blocks)
                 }
             case is BlockQuote, is Table, is CodeBlock:
                 guard !inListItem else { continue }
-                let next = index + 1 < children.count ? children[index + 1] : nil
-                blocks.append(NoteBlock(
-                    text: displayText(of: note.text[range], kind: child),
-                    id: next.flatMap(ReadingModel.loneBlockID(in:)),
-                    range: NSRange(range, in: note.text),
-                    placement: .ownLine
-                ))
+                blocks.append(ownLineBlock(child, source: note.text[range], range: range, in: note.text))
             default:
                 continue
             }
         }
     }
 
-    /// A paragraph or a list item's text, with the ` ^id` that may end it.
-    private static func endOfLineBlock(_ source: Substring, range: Range<String.Index>, in text: String) -> NoteBlock {
+    /// A paragraph or a list item's text, with the ` ^id` that ends it or the `^id` alone on a line after it.
+    private static func endOfLineBlock(_ paragraph: Markup, source: Substring, range: Range<String.Index>, in text: String) -> NoteBlock {
         let lastLine = source.split(whereSeparator: \.isNewline).last ?? source
         let match = lastLine.firstMatch(of: BodyScan.blockIDPattern)
         var shown = source
@@ -73,10 +66,56 @@ public enum NoteBlocks {
         }
         return NoteBlock(
             text: collapsed(shown),
-            id: match.map { String($0.output.id) },
+            id: match.map { String($0.output.id) } ?? idOnItsOwnLine(after: paragraph),
             range: NSRange(range, in: text),
             placement: .endOfLine
         )
+    }
+
+    /// A quote, callout, table or code block, with the `^id` alone on a line after it. Without a blank line before
+    /// it, that line becomes the quote's last line or the table's last row, and the id still counts.
+    private static func ownLineBlock(_ block: Markup, source: Substring, range: Range<String.Index>, in text: String) -> NoteBlock {
+        var shown = source
+        var id = idOnItsOwnLine(after: block)
+        if id == nil, let last = idOnLastLine(of: block, source: source) {
+            id = last.id
+            shown = source[..<last.start]
+        }
+        return NoteBlock(text: displayText(of: shown, kind: block), id: id, range: NSRange(range, in: text), placement: .ownLine)
+    }
+
+    private static func idOnItsOwnLine(after block: Markup) -> String? {
+        ReadingModel.nextSibling(of: block).flatMap(ReadingModel.loneBlockID(in:))
+    }
+
+    /// The id that ends a quote's last line, as in `> text ^id`, or a table's last row when it holds only `^id`, as
+    /// `ReadingModel` reads them. `start` is where the id starts, so the block's text can leave it out.
+    private static func idOnLastLine(of block: Markup, source: Substring) -> (id: String, start: Substring.Index)? {
+        let lastLineStart = source.lastIndex(where: \.isNewline).map(source.index(after:)) ?? source.startIndex
+        switch block {
+        case is BlockQuote:
+            // In code, `^id` is text.
+            guard lastBlock(in: block) is Paragraph,
+                  let match = source[lastLineStart...].firstMatch(of: BodyScan.blockIDPattern) else { return nil }
+            return (String(match.output.id), match.range.lowerBound)
+        case let table as Table:
+            guard table.body.childCount > 0, let row = table.body.child(at: table.body.childCount - 1) as? Table.Row else { return nil }
+            let cells = Array(row.cells).map { $0.plainText.trimmingCharacters(in: .whitespaces) }
+            guard let first = cells.first, cells.dropFirst().allSatisfy(\.isEmpty),
+                  let match = first.wholeMatch(of: BodyScan.blockIDPattern) else { return nil }
+            return (String(match.output.id), lastLineStart)
+        default:
+            return nil
+        }
+    }
+
+    /// The block that ends `markup`, inside any list or quote that ends it.
+    private static func lastBlock(in markup: Markup) -> Markup {
+        var last = markup
+        while last.childCount > 0, let child = last.child(at: last.childCount - 1), child is BlockMarkup {
+            last = child
+        }
+        return last
     }
 
     private static func displayText(of source: Substring, kind: Markup) -> String {
