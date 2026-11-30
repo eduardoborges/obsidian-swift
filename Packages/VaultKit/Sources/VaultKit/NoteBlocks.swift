@@ -33,7 +33,9 @@ public enum NoteBlocks {
         return blocks
     }
 
-    private static func collect(_ children: some Sequence<Markup>, in note: ParsedNote, into blocks: inout [NoteBlock]) {
+    /// - Parameter inListItem: Only paragraphs and nested lists count inside a list item. A quote, code block or
+    ///   table there belongs to the item, and the `^id` line it would need has to be indented to stay in the list.
+    private static func collect(_ children: some Sequence<Markup>, in note: ParsedNote, inListItem: Bool = false, into blocks: inout [NoteBlock]) {
         let children = Array(children)
         for (index, child) in children.enumerated() {
             guard let range = child.range.flatMap(note.map.range(of:)) else { continue }
@@ -44,13 +46,10 @@ public enum NoteBlocks {
                 blocks.append(endOfLineBlock(note.text[range], range: range, in: note.text))
             case let list as ListItemContainer:
                 for item in list.listItems {
-                    if let paragraph = item.child(at: 0) as? Paragraph,
-                       let itemRange = paragraph.range.flatMap(note.map.range(of:)) {
-                        blocks.append(endOfLineBlock(note.text[itemRange], range: itemRange, in: note.text))
-                    }
-                    collect(item.children.dropFirst(), in: note, into: &blocks)
+                    collect(item.children, in: note, inListItem: true, into: &blocks)
                 }
             case is BlockQuote, is Table, is CodeBlock:
+                guard !inListItem else { continue }
                 let next = index + 1 < children.count ? children[index + 1] : nil
                 blocks.append(NoteBlock(
                     text: displayText(of: note.text[range], kind: child),

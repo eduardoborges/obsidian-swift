@@ -55,15 +55,41 @@ import Testing
 
     /// Each new id, once written, takes a link to the block it was made for.
     @Test func aNewIdNamesItsBlock() throws {
+        try expectEachNewIDNamesItsBlock(in: Self.note)
+    }
+
+    @Test func leavesQuotesCodeAndTablesInAListItemToTheItem() throws {
+        let text = """
+            - item
+
+              > quote inside
+            - next
+
+            1. Run this:
+               ```sh
+               make
+               ```
+            2. Then this
+            """
+        #expect(NoteBlocks.blocks(in: text).map(\.text) == ["item", "next", "Run this:", "Then this"])
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
+    /// Gives each block without an id a new one, then reads the note again: the block has the id and every other
+    /// block reads as before, a link to the id lands on the block's first line, and a second pick finds the id.
+    private func expectEachNewIDNamesItsBlock(in text: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let blocks = NoteBlocks.blocks(in: text)
         var generator = SeededRandom(seed: 7)
-        for (index, block) in NoteBlocks.blocks(in: Self.note).enumerated() where block.id == nil {
-            let id = NoteBlocks.newID(avoiding: NoteBlocks.ids(in: Self.note), using: &generator)
-            let edited = TextEdit.applying([NoteBlocks.edit(adding: id, to: block, in: Self.note)], to: Self.note)
-            let anchor = try #require(AnchorLocator.locate(.block(id), in: edited), "block \(index)")
-            let firstWord = try #require(block.text.split(separator: " ").first)
-            #expect(edited[anchor.range].contains(firstWord), "block \(index): \(edited[anchor.range])")
-            // The rest of the note reads the same.
-            #expect(NoteBlocks.blocks(in: edited).count == NoteBlocks.blocks(in: Self.note).count)
+        for (index, block) in blocks.enumerated() where block.id == nil {
+            let id = NoteBlocks.newID(avoiding: NoteBlocks.ids(in: text), using: &generator)
+            let edited = TextEdit.applying([NoteBlocks.edit(adding: id, to: block, in: text)], to: text)
+            let relisted = NoteBlocks.blocks(in: edited)
+            #expect(relisted.map(\.text) == blocks.map(\.text), "block \(index)", sourceLocation: sourceLocation)
+            #expect(relisted.map(\.id) == blocks.indices.map { $0 == index ? id : blocks[$0].id }, "block \(index)", sourceLocation: sourceLocation)
+            let anchor = try #require(AnchorLocator.locate(.block(id), in: edited), "block \(index)", sourceLocation: sourceLocation)
+            let line = (text as NSString).substring(to: block.range.location).count { $0.isNewline }
+            #expect(anchor.line == line, "block \(index): \(edited[anchor.range])", sourceLocation: sourceLocation)
+            #expect(NoteBlocks.locate(block, in: edited)?.id == id, "block \(index)", sourceLocation: sourceLocation)
         }
     }
 
