@@ -15,6 +15,7 @@ struct ObsidianSwiftApp: App {
             BaseCommands(vault: vault)
             BacklinksCommands()
             SearchCommands()
+            EmbedCommands()
         }
     }
 }

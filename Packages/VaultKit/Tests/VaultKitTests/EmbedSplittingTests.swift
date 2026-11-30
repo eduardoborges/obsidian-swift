@@ -143,6 +143,16 @@ import Testing
         #expect(missing.map(\.linkText) == ["![[faltando.png]]", "![[sumiu.pdf]]"])
     }
 
+    @Test func listsEveryEmbedInReadingOrder() throws {
+        let text = try NoteStore.load(sampleVault.appending(path: "Imagens e anexos.md")).text
+        #expect(ReadingModel.embeds(in: ReadingModel.blocks(for: text)).map(\.displayText) == [
+            "paisagem.png", "paisagem.png", "paisagem.png", "paisagem.png", "icone.png", "exame.pdf", "animacao.gif",
+            "icone.png", "Ícone", "paisagem", "Transparência", "icone.png", "exame.pdf", "Duna", "Duna > Duna",
+            "Leituras.base", "faltando.png", "sumiu.pdf",
+        ])
+        #expect(ReadingModel.embeds(in: ReadingModel.blocks(for: "> [!tip] Veja ![[a.png]]\n> texto\n")).map(\.displayText) == ["a.png"])
+    }
+
     private func collectEmbeds(in blocks: [Block], blocks blockEmbeds: inout [Embed], inline inlineEmbeds: inout [Embed]) {
         func addRuns(_ runs: [InlineRun]) {
             for run in runs {

@@ -8,6 +8,31 @@ extension ReadingModel {
         paragraphPieces(runs).map(\.block)
     }
 
+    /// Every embed in `blocks`, in reading order: on lines of their own, inside lines of text, in table cells,
+    /// and in lists, quotes and callouts.
+    public static func embeds(in blocks: [Block]) -> [Embed] {
+        var embeds: [Embed] = []
+        func add(_ runs: [InlineRun]) {
+            for run in runs {
+                if case .embed(let embed) = run.kind { embeds.append(embed) }
+            }
+        }
+        for block in blocks {
+            switch block {
+            case .embed(let embed): embeds.append(embed)
+            case .heading(_, let runs), .paragraph(let runs): add(runs)
+            case .list(let list): embeds += list.items.flatMap { Self.embeds(in: $0.blocks) }
+            case .quote(let children): embeds += Self.embeds(in: children)
+            case .callout(let callout):
+                add(callout.title)
+                embeds += Self.embeds(in: callout.blocks)
+            case .table(let table): (table.header + table.rows.flatMap { $0 }).forEach(add)
+            case .code, .rule, .html: break
+            }
+        }
+        return embeds
+    }
+
     /// Which of the blocks a top-level `markup` makes holds `line`, counted the way the parser counts. Only a
     /// paragraph split around embeds makes more than one.
     static func blockOffset(ofLine line: Int, in markup: Markup) -> Int {

@@ -171,10 +171,6 @@ struct AnimatedImage: NSViewRepresentable {
     }
 }
 
-private extension URL {
-    var isDataURI: Bool { scheme?.lowercased() == "data" }
-}
-
 /// Leaves clicks to the button around it.
 private final class PassiveImageView: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

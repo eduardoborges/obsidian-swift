@@ -26,6 +26,7 @@ struct ReadingView: View {
                 scrollToPendingSelection(with: proxy)
             }
         }
+        .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
             guard let destination = NoteLink(url: url) else { return .systemAction }
             switch destination {

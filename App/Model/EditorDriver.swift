@@ -24,8 +24,8 @@ import VaultKit
 /// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
 /// window's stack, where the base's changes go.
 ///
-/// In reading view, `embed=NAME` clicks an embed and `replace=SOURCE>TARGET` changes an embedded file (see
-/// `driveEmbeds`).
+/// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
+/// `embeds` prints File › Embedded Files (see `driveEmbeds`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -41,7 +41,7 @@ enum EditorDriver {
                 guard await editBase(command, argument) else { return }
                 continue
             }
-            if ["embed", "replace"].contains(command) {
+            if ["embed", "replace", "embeds"].contains(command) {
                 guard driveEmbeds(command, argument) else { return }
                 continue
             }

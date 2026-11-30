@@ -1,0 +1,78 @@
+import SwiftUI
+import VaultKit
+
+/// The files the note in reading view embeds, one entry per file, for File › Embedded Files. Their context
+/// menus need a home in the menu bar, and this also reaches images inside a line of text, which take no click.
+struct EmbeddedFiles: Equatable {
+    struct Item: Identifiable {
+        enum Target {
+            case file(EmbedRequest)
+            case web(URL)
+        }
+
+        let id: String
+        let title: String
+        let target: Target
+    }
+
+    let items: [Item]
+
+    init(blocks: [Block], context: BlockContext) {
+        var seen: Set<String> = []
+        items = ReadingModel.embeds(in: blocks).compactMap { embed in
+            let item: Item
+            if let url = embed.remoteURL {
+                // A `data:` image is in the note itself, so there's nothing to open.
+                guard !url.isDataURI else { return nil }
+                item = Item(id: url.absoluteString, title: Self.title(for: url), target: .web(url))
+            } else if let file = context.file(for: embed) {
+                let request = EmbedRequest(embed: embed, file: file, context: context)
+                item = Item(id: file.path, title: file.url.lastPathComponent, target: .file(request))
+            } else {
+                return nil
+            }
+            return seen.insert(item.id).inserted ? item : nil
+        }
+    }
+
+    /// `foto.png (example.com)`.
+    private static func title(for url: URL) -> String {
+        guard let host = url.host() else { return url.absoluteString }
+        let name = url.lastPathComponent
+        return name.isEmpty || name == "/" ? host : "\(name) (\(host))"
+    }
+
+    // The menu bar is rebuilt only when the list of files changes.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.items.map(\.id) == rhs.items.map(\.id)
+    }
+}
+
+extension FocusedValues {
+    /// Set while reading view shows a note.
+    @Entry var embeddedFiles: EmbeddedFiles?
+}
+
+/// File › Embedded Files: the actions of each embed's context menu.
+struct EmbedCommands: Commands {
+    @FocusedValue(\.embeddedFiles) private var embeddedFiles
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            let items = embeddedFiles?.items ?? []
+            Menu("Embedded Files") {
+                ForEach(items) { item in
+                    Menu(item.title) {
+                        switch item.target {
+                        case .file(let request):
+                            EmbedFileMenu(request: request)
+                        case .web(let url):
+                            Button("Open in Browser") { NSWorkspace.shared.open(url) }
+                        }
+                    }
+                }
+            }
+            .disabled(items.isEmpty)
+        }
+    }
+}

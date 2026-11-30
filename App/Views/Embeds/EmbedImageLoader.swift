@@ -171,4 +171,5 @@ private extension LoadedImage {
 
 extension URL {
     var isInsecureWebAddress: Bool { scheme?.lowercased() == "http" }
+    var isDataURI: Bool { scheme?.lowercased() == "data" }
 }
