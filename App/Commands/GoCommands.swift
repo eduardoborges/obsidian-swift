@@ -9,10 +9,10 @@ struct GoCommands: Commands {
         CommandMenu("Go") {
             Button("Back") { vault.goBack() }
                 .keyboardShortcut("[")
-                .disabled(!vault.canGoBack)
+                .disabled(!vault.canGoBack || vault.isShowingQuickOpen)
             Button("Forward") { vault.goForward() }
                 .keyboardShortcut("]")
-                .disabled(!vault.canGoForward)
+                .disabled(!vault.canGoForward || vault.isShowingQuickOpen)
         }
     }
 }

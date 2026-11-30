@@ -90,10 +90,10 @@ private struct DetailView: View {
                 ToolbarItemGroup(placement: .navigation) {
                     Button("Back", systemImage: "chevron.backward") { vault.goBack() }
                         .help("Go back (⌘[)")
-                        .disabled(!vault.canGoBack)
+                        .disabled(!vault.canGoBack || vault.isShowingQuickOpen)
                     Button("Forward", systemImage: "chevron.forward") { vault.goForward() }
                         .help("Go forward (⌘])")
-                        .disabled(!vault.canGoForward)
+                        .disabled(!vault.canGoForward || vault.isShowingQuickOpen)
                 }
 
                 ToolbarItem(placement: .primaryAction) {
