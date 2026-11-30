@@ -86,6 +86,8 @@ struct QuickOpenPanel: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         // Clicks between the rows stay in the panel instead of closing it.
         .contentShape(.rect(cornerRadius: 22))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
     }
 
     private var results: some View {

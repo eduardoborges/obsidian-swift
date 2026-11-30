@@ -16,6 +16,8 @@ struct ContentView: View {
         } detail: {
             DetailView(vault: vault)
         }
+        // VoiceOver stays in the quick switcher while it's open.
+        .accessibilityHidden(vault.isShowingQuickOpen)
         .overlay {
             if vault.isShowingQuickOpen {
                 QuickOpenPanel(vault: vault)
