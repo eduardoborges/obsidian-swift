@@ -217,7 +217,7 @@ struct CanvasToolbar: View {
                     .help("Add a card for an image, PDF, audio or video from the vault")
                 Button("Add Web Page", systemImage: "globe") { viewer.sheet = .webPage(at: viewer.viewCenter) }
                     .help("Add a card for a web page")
-                Button("Add Group", systemImage: "rectangle.dashed") {
+                Button(viewer.selectedNodes.isEmpty ? "Add Group" : "Group Selection", systemImage: "rectangle.dashed") {
                     if viewer.selectedNodes.isEmpty { viewer.addGroup() } else { viewer.groupSelection() }
                 }
                 .help(viewer.selectedNodes.isEmpty ? "Add an empty group" : "Group the selected cards (⌃⌘G)")
