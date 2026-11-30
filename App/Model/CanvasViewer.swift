@@ -30,6 +30,8 @@ final class CanvasViewer {
     private(set) var liveLinks: Set<String> = []
     /// Goes up when a click on the board should give it the keyboard.
     private(set) var focusRequests = 0
+    /// Whether the list of what the app couldn't read in the file is open.
+    var showsProblems = false
     /// Where the floating controls sit on the board, so a click or scroll there doesn't reach the canvas.
     @ObservationIgnored var controlsFrame: CGRect = .zero
     /// Cards on screen whose text is taller than the card. Only these keep the scroll for themselves.
@@ -285,6 +287,21 @@ final class CanvasViewer {
         let location = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(line)
             .reduce(0) { $0 + $1.utf16.count + 1 }
         vault.reveal(note, selecting: NSRange(location: location, length: 0), line: line)
+    }
+
+    /// What Edit › Copy puts on the pasteboard for a card: a text card's Markdown or a link card's address.
+    func copiedText(for node: CanvasNode) -> String? {
+        switch node.content {
+        case .text(let text): text
+        case .link(let address): address
+        case .file, .group, .unknown: nil
+        }
+    }
+
+    func copy(_ node: CanvasNode) {
+        guard let text = copiedText(for: node) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// The page a link card can load in place. Only https pages load: App Transport Security blocks plain http

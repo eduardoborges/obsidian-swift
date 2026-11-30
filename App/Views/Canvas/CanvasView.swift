@@ -95,6 +95,10 @@ struct CanvasBoard: View {
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
+        // Edit › Copy (⌘C) copies a text card's Markdown or a link card's address.
+        .onCopyCommand(perform: viewer.selectedNode.flatMap(viewer.copiedText).map { text in
+            { [NSItemProvider(object: text as NSString)] }
+        })
         .onKeyPress(keys: [.tab, Self.backtab, .escape, .return, .upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
             handle(press) ? .handled : .ignored
         }
@@ -118,9 +122,7 @@ struct CanvasBoard: View {
                 generation: vault.indexGeneration
             )
             .equatable()
-            .contextMenu {
-                Button("Zoom to Group") { viewer.zoomToGroup(group) }
-            }
+            .contextMenu { CanvasCardMenu(node: group, isLive: false, viewer: viewer) }
         }
     }
 
@@ -169,9 +171,8 @@ struct CanvasBoard: View {
 
 /// The floating zoom controls, and what the app couldn't read in the file.
 struct CanvasControls: View {
-    let viewer: CanvasViewer
+    @Bindable var viewer: CanvasViewer
     let problems: [CanvasProblem]
-    @State private var showsProblems = false
 
     private static let percentages: [CGFloat] = [0.25, 0.5, 1, 2]
 
@@ -180,14 +181,14 @@ struct CanvasControls: View {
             HStack(spacing: 2) {
                 if !problems.isEmpty {
                     Button {
-                        showsProblems.toggle()
+                        viewer.showsProblems.toggle()
                     } label: {
                         Label("^[\(problems.count) Problem](inflect: true)", systemImage: "exclamationmark.triangle.fill")
                             .labelStyle(.iconOnly)
                             .foregroundStyle(.orange)
                     }
-                    .help("Show what the app couldn't read in this canvas")
-                    .popover(isPresented: $showsProblems, arrowEdge: .top) {
+                    .help("Show what the app couldn't read in this canvas (View › Show Canvas Problems)")
+                    .popover(isPresented: $viewer.showsProblems, arrowEdge: .top) {
                         CanvasProblemList(problems: problems)
                             .padding()
                     }

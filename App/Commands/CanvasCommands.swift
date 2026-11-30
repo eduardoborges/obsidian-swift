@@ -6,7 +6,8 @@ extension FocusedValues {
     @Entry var canvasViewer: CanvasViewer?
 }
 
-/// View › Zoom In, Zoom Out, Reset Zoom, Zoom to Fit and Zoom to Selection, for the canvas on screen.
+/// File › Canvas Card, with the selected card's context menu, and View › Zoom In, Zoom Out, Reset Zoom, Zoom to
+/// Fit, Zoom to Selection and Show Canvas Problems, for the canvas on screen.
 ///
 /// The shortcuts exist only while a canvas shows, so they never take a key from another view. Zoom to Fit (⇧1)
 /// and Zoom to Selection (⇧2) have no menu shortcut: a menu matches Shift and a digit by the character typed,
@@ -16,6 +17,15 @@ struct CanvasCommands: Commands {
     @FocusedValue(\.canvasViewer) private var viewer
 
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            let node = viewer?.selectedNode
+            Menu(node?.isGroup == true ? "Canvas Group" : "Canvas Card") {
+                if let viewer, let node {
+                    CanvasCardMenu(node: node, isLive: viewer.liveLinks.contains(node.id), viewer: viewer)
+                }
+            }
+            .disabled(node == nil)
+        }
         CommandGroup(after: .toolbar) {
             Section {
                 Button("Zoom In") { viewer?.zoomIn() }
@@ -31,6 +41,8 @@ struct CanvasCommands: Commands {
                     .disabled(viewer == nil)
                 Button("Zoom to Selection") { viewer?.zoomToSelection() }
                     .disabled(viewer?.selection == nil)
+                Button("Show Canvas Problems") { viewer?.showsProblems = true }
+                    .disabled(viewer?.scene?.canvas.problems.isEmpty ?? true)
             }
         }
     }

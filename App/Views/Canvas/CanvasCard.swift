@@ -41,7 +41,7 @@ struct CanvasCard: View, Equatable {
                         .help(node.isLink ? "⌘-click to open in the browser" : "⌘-click to open")
                 }
             }
-            .contextMenu { menu }
+            .contextMenu { CanvasCardMenu(node: node, isLive: isLive, viewer: viewer) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(node.accessibilityTitle)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -97,14 +97,18 @@ struct CanvasCard: View, Equatable {
         }
     }
 
-    @ViewBuilder
-    private var menu: some View {
+}
+
+/// What a card or group can do, in its context menu and under File › Canvas Card.
+struct CanvasCardMenu: View {
+    let node: CanvasNode
+    let isLive: Bool
+    let viewer: CanvasViewer
+
+    var body: some View {
         switch node.content {
-        case .text(let text):
-            Button("Copy Text") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            }
+        case .text:
+            Button("Copy Text") { viewer.copy(node) }
         case .file(let path, _):
             if let file = viewer.file(atPath: path) {
                 Button("Open") { viewer.open(node) }
@@ -120,17 +124,18 @@ struct CanvasCard: View, Equatable {
                 Button("Load Page") { viewer.setLive(node.id, true) }
             }
             Button("Open in Browser") { viewer.openInBrowser(address) }
-            Button("Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(address, forType: .string)
-            }
-        case .group, .unknown:
+            Button("Copy Link") { viewer.copy(node) }
+        case .group:
+            Button("Zoom to Group") { viewer.zoomToGroup(node) }
+        case .unknown:
             EmptyView()
         }
-        Divider()
-        Button("Zoom to Card") {
-            viewer.selection = node.id
-            viewer.zoomToSelection()
+        if !node.isGroup {
+            Divider()
+            Button("Zoom to Card") {
+                viewer.selection = node.id
+                viewer.zoomToSelection()
+            }
         }
     }
 }
