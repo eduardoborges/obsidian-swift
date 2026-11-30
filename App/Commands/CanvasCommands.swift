@@ -30,10 +30,10 @@ struct CanvasCommands: Commands {
             Section {
                 Button("Zoom In") { viewer?.zoomIn() }
                     .keyboardShortcut(viewer == nil ? nil : KeyboardShortcut("+"))
-                    .disabled(viewer == nil)
+                    .disabled(!(viewer?.canZoomIn ?? false))
                 Button("Zoom Out") { viewer?.zoomOut() }
                     .keyboardShortcut(viewer == nil ? nil : KeyboardShortcut("-"))
-                    .disabled(viewer == nil)
+                    .disabled(!(viewer?.canZoomOut ?? false))
                 Button("Reset Zoom") { viewer?.resetZoom() }
                     .keyboardShortcut(viewer == nil ? nil : KeyboardShortcut("0"))
                     .disabled(viewer == nil)

@@ -20,8 +20,14 @@ final class CanvasViewer {
     @ObservationIgnored private(set) weak var vault: VaultModel?
     private(set) var scene: CanvasScene?
     var viewport = CanvasViewport() {
-        didSet { Self.viewports[document.item.url] = viewport }
+        didSet {
+            Self.viewports[document.item.url] = viewport
+            updateZoomLimits()
+        }
     }
+    /// Whether Zoom In and Zoom Out have room left.
+    private(set) var canZoomIn = true
+    private(set) var canZoomOut = true
     /// The board's size in points, zero until it's laid out.
     private(set) var size: CGSize = .zero
     /// The id of the selected card or group. A selected card scrolls, and Zoom to Selection frames it.
@@ -59,6 +65,17 @@ final class CanvasViewer {
             viewport = saved
             hasPlacedViewport = true
         }
+        // The initializer's assignment skips `didSet`.
+        updateZoomLimits()
+    }
+
+    /// Sets the limits only when they change, so the menu bar, which reads them, isn't rebuilt at every step of
+    /// a pan.
+    private func updateZoomLimits() {
+        let zoomsIn = viewport.zoom < CanvasViewport.maximumZoom
+        let zoomsOut = viewport.zoom > CanvasViewport.minimumZoom
+        if canZoomIn != zoomsIn { canZoomIn = zoomsIn }
+        if canZoomOut != zoomsOut { canZoomOut = zoomsOut }
     }
 
     /// Reads the file again after a change on disk. The board keeps its place, and a selection or a loaded

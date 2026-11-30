@@ -196,7 +196,7 @@ struct CanvasControls: View {
                 }
                 Button("Zoom Out", systemImage: "minus") { viewer.zoomOut() }
                     .help("Zoom out (⌘-)")
-                    .disabled(viewer.viewport.zoom <= CanvasViewport.minimumZoom)
+                    .disabled(!viewer.canZoomOut)
                 Menu {
                     ForEach(Self.percentages, id: \.self) { zoom in
                         Button("\(Int(zoom * 100))%") { viewer.setZoom(zoom) }
@@ -218,7 +218,7 @@ struct CanvasControls: View {
                 .accessibilityValue(percentage)
                 Button("Zoom In", systemImage: "plus") { viewer.zoomIn() }
                     .help("Zoom in (⌘+)")
-                    .disabled(viewer.viewport.zoom >= CanvasViewport.maximumZoom)
+                    .disabled(!viewer.canZoomIn)
                 Divider().frame(height: 16)
                 Button("Zoom to Fit", systemImage: "arrow.up.left.and.arrow.down.right") { viewer.zoomToFit() }
                     .help("Zoom to fit (⇧1)")
