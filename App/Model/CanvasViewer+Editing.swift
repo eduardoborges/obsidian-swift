@@ -72,10 +72,10 @@ extension CanvasViewer {
         didReplaceCanvas()
     }
 
-    /// The window moves on to another file: edits save now, and Undo forgets this canvas's steps, since the
-    /// window no longer shows it. Returns a conflicted copy's URL when the edits couldn't go into the file.
+    /// The window moves on to another file, or the app quits: edits save now, and Undo forgets this canvas's
+    /// steps, since the window no longer shows it. Says where the edits went when they couldn't go into the file.
     @discardableResult
-    func close() -> URL? {
+    func close() -> CanvasCloseOutcome? {
         endEditing()
         let undoManager = undoManager
         self.undoManager = nil

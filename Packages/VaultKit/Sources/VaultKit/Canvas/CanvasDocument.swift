@@ -1,6 +1,14 @@
 import Foundation
 import Observation
 
+/// What closing a canvas did with edits that couldn't go into its file.
+public enum CanvasCloseOutcome: Equatable, Sendable {
+    /// They went into this conflicted copy next to the canvas.
+    case copied(URL)
+    /// Neither the file nor a copy could take them, for this reason.
+    case lost(String)
+}
+
 /// An open canvas: the file as last read or written, and the canvas as edited here, which saves itself shortly
 /// after the last change. A save never overwrites a canvas that changed on disk: the document says so instead,
 /// and waits for a choice between the two versions.
@@ -21,6 +29,8 @@ public final class CanvasDocument {
     /// canvas is read and parsed again only when its own file changed.
     @ObservationIgnored private var loadedStamp: FileStamp?
     @ObservationIgnored private var autosave: Task<Void, Never>?
+    /// The canvas last kept in a conflicted copy, so closing twice writes one copy.
+    @ObservationIgnored private var copiedCanvas: CanvasFile?
     /// How long after the last change the canvas saves, as a note does.
     @ObservationIgnored private let autosaveDelay: Duration
 
@@ -145,17 +155,21 @@ public final class CanvasDocument {
         }
     }
 
-    /// Call before leaving the canvas. Edits that can't be saved in place, after a conflict or a write error,
-    /// go to a "conflicted copy" next to it, so they're never lost. Returns the copy's URL when it writes one.
+    /// Call before leaving the canvas, and before the app quits. Edits that can't be saved in place, after a
+    /// conflict or a write error, go to a "conflicted copy" next to it. Returns `nil` when nothing was left
+    /// unsaved, and says where the edits went otherwise, or why they couldn't go anywhere.
     @discardableResult
-    public func close() -> URL? {
+    public func close() -> CanvasCloseOutcome? {
         saveIfNeeded()
-        guard isDirty, let canvas, canvas.canBeSaved else { return nil }
-        let copy = try? Self.writeConflictedCopy(of: item.url, text: canvas.text)
-        if copy != nil {
+        guard isDirty, let canvas, canvas.canBeSaved, canvas != copiedCanvas else { return nil }
+        do {
+            let copy = try Self.writeConflictedCopy(of: item.url, text: canvas.text)
+            copiedCanvas = canvas
             onSave?()
+            return .copied(copy)
+        } catch {
+            return .lost(error.localizedDescription)
         }
-        return copy
     }
 
     private func scheduleSave() {

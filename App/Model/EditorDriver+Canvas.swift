@@ -27,7 +27,8 @@ extension EditorDriver {
     /// the menus do, `readonly:on|off` sets Read-Only, `snap:grid|objects|none` sets snapping, and
     /// `label:EDGE,TEXT` gives a connection a label. `nodes` prints every node's id, type and frame, and
     /// every edge's ends, as the canvas holds them now. `conflict` moves the first card and, before the move
-    /// saves, changes the file on disk, so the conflict banner shows.
+    /// saves, changes the file on disk, so the conflict banner shows. `quit` posts the notification the app gets
+    /// as it quits, without quitting, and prints each conflicted copy next to the canvas; run it last.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
     /// in a card, `KeyViewProxy` for the board).
@@ -255,6 +256,13 @@ extension EditorDriver {
             // A line break at the end reads the same but makes other bytes, as an edit elsewhere would.
             guard (try? Data((text + "\n").utf8).write(to: viewer.item.url)) != nil else { return false }
             viewer.reload()
+        case "quit":
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+            let folder = viewer.item.url.deletingLastPathComponent().path(percentEncoded: false)
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+            for name in names.filter({ $0.contains("(conflicted copy") }).sorted() {
+                print("drive=canvas-copy \(name)")
+            }
         case "nodes":
             guard let canvas = viewer.document.canvas else { return false }
             for node in canvas.nodes {

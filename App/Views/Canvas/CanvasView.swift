@@ -38,21 +38,28 @@ struct CanvasView: View {
             viewer?.undoManager = undoManager
         }
         .onDisappear {
-            guard let viewer, let copy = viewer.close() else { return }
-            vault.reloadTree()
-            vault.errorMessage = "Your changes to “\(item.name)” couldn't be saved to the file, so they were kept in “\(copy.deletingPathExtension().lastPathComponent)”."
+            switch viewer?.close() {
+            case .copied(let copy):
+                vault.reloadTree()
+                vault.errorMessage = "Your changes to “\(item.name)” couldn't be saved to the file, so they were kept in “\(copy.deletingPathExtension().lastPathComponent)”."
+            case .lost(let reason):
+                vault.errorMessage = "Your changes to “\(item.name)” couldn't be saved to the file or kept in a copy: \(reason)"
+            case nil:
+                break
+            }
         }
         // The index sees the file change on disk, from Obsidian or sync, and when the app comes back to the front.
         .onChange(of: vault.indexGeneration) {
             viewer?.reload()
         }
-        // Edits go to the file before another app can look at it, and before the app quits.
+        // Edits go to the file before another app can look at it.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
             viewer?.document.saveIfNeeded()
         }
+        // SwiftUI doesn't run `onDisappear` when the app quits, so edits the file can't take, after a conflict,
+        // go to a conflicted copy here.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            viewer?.endEditing()
-            viewer?.document.saveIfNeeded()
+            viewer?.close()
         }
         .focusedSceneValue(\.canvasViewer, viewer)
     }

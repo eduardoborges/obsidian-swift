@@ -58,6 +58,55 @@ import Testing
         #expect(document.isDirty)
     }
 
+    /// A document with an edit, whose file then changes on disk.
+    private func documentInConflict() throws -> (CanvasDocument, edited: CanvasFile, disk: String) {
+        let document = CanvasDocument(item: item)
+        let edited = moved(try #require(document.canvas), by: 20)
+        document.update(edited)
+        let other = try String(contentsOf: item.url, encoding: .utf8) + "\n"
+        try Data(other.utf8).write(to: item.url)
+        document.saveIfNeeded()
+        #expect(document.hasConflict)
+        return (document, edited, other)
+    }
+
+    private func conflictedCopies() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: item.url.deletingLastPathComponent().path(percentEncoded: false))
+            .filter { $0.contains("conflicted copy") }
+    }
+
+    @Test func closingInConflictKeepsTheEditsInACopy() throws {
+        let (document, edited, disk) = try documentInConflict()
+
+        let outcome = document.close()
+        guard case .copied(let copy)? = outcome else {
+            Issue.record("Expected a conflicted copy, got \(String(describing: outcome))")
+            return
+        }
+        #expect(copy.lastPathComponent == "Mapa do app (conflicted copy).canvas")
+        #expect(try CanvasStore.load(copy).canvas.text == edited.text)
+        #expect(try String(contentsOf: item.url, encoding: .utf8) == disk)
+    }
+
+    @Test func closingTwiceWritesOneCopy() throws {
+        let (document, _, _) = try documentInConflict()
+
+        #expect(document.close() != nil)
+        #expect(document.close() == nil)
+        #expect(try conflictedCopies().count == 1)
+    }
+
+    @Test func saysSoWhenTheEditsCanGoNowhere() throws {
+        let (document, _, _) = try documentInConflict()
+        try FileManager.default.removeItem(at: item.url.deletingLastPathComponent())
+
+        guard case .lost(let reason)? = document.close() else {
+            Issue.record("Expected the close to report the lost edits")
+            return
+        }
+        #expect(!reason.isEmpty)
+    }
+
     @Test func flagsAConflictInsteadOfOverwriting() throws {
         let document = CanvasDocument(item: item)
         document.update(moved(try #require(document.canvas), by: 20))
