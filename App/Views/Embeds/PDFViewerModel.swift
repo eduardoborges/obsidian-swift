@@ -135,7 +135,7 @@ final class PDFViewerModel {
     /// One-based, for the page field and links.
     var pageNumber: Int { pageIndex + 1 }
 
-    /// PDFView's margins around each page, which a view not made yet has too.
+    /// PDFView's default margins around each page, for before the view exists.
     private static let pageBreakMargins = NSEdgeInsets(top: 4.75, left: 4, bottom: 4.75, right: 4)
 
     /// The page an embed opens at, as PDFKit fits it to the width, for the embed's height. It's that page and not

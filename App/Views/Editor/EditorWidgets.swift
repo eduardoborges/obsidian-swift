@@ -758,8 +758,9 @@ extension EditorWidgetHost {
         let isBlock: Bool
     }
 
-    /// An embed of a vault file shows the file: a block on a line of its own, a thumbnail or a chip in a line. A web
-    /// image shows the same way, and an embed of a missing file shows its text, dimmed.
+    /// An embed of a vault file shows the file: a block on a line of its own and, in the middle of a line, a view
+    /// under the line's text, a thumbnail or a chip. A web image shows the same way, and an embed of a missing file
+    /// shows its text, dimmed.
     private func plan(for span: LivePreview.EmbedSpan, in storage: NSTextStorage) -> EmbedWidgetPlan {
         let embed = span.embed
         if let url = embed.remoteURL {
