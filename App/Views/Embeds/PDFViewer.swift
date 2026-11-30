@@ -405,9 +405,20 @@ struct PDFPane: View {
             // The index sees the file change on disk. The model reads it again only when its date changed.
             .task(id: vault.indexGeneration) {
                 model.load()
+                takePendingAnchor()
                 takePendingFocus()
             }
+            .onChange(of: vault.pendingAnchor) { takePendingAnchor() }
             .onChange(of: vault.pendingFocus) { takePendingFocus() }
+    }
+
+    /// A link to the PDF names its page, as in `[[Manual.pdf#page=3]]`. A link without one, to the PDF already
+    /// open, goes back to the first page, as one to an open note scrolls it to the top. A `#selection=` from
+    /// Obsidian opens its page only.
+    private func takePendingAnchor() {
+        guard let anchor = vault.pendingAnchor, anchor.path == item.path, model.state != .loading else { return }
+        vault.pendingAnchor = nil
+        model.goToPage(PDFSubpath(anchor.subpath).page ?? 1)
     }
 
     /// The pages take the keyboard after the quick switcher opens the PDF, so the arrow keys scroll them.

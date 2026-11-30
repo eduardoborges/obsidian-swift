@@ -36,6 +36,20 @@ import Testing
         #expect(PDFSubpath(nil) == PDFSubpath())
     }
 
+    @Test func readsThePageOfAWikilinkOrMarkdownLink() throws {
+        let pieces = InlineScanner.pieces(of: "[[manual.pdf#page=2&selection=4,0,4,12|a seleção copiada]]")
+        guard case .match(.wikiLink(let link)) = pieces.first else {
+            Issue.record("expected a link")
+            return
+        }
+        #expect(link.displayText == "a seleção copiada")
+        #expect(PDFSubpath(link.subpath) == PDFSubpath(page: 2))
+
+        let markdown = try #require(MarkdownLinkDestination("Anexos/manual.pdf#page=3"))
+        #expect(markdown.path == "Anexos/manual.pdf")
+        #expect(PDFSubpath(markdown.subpath) == PDFSubpath(page: 3))
+    }
+
     @Test func readsTheSubpathOfAnEmbed() throws {
         let pieces = InlineScanner.pieces(of: "![[Laudo.pdf#page=3&height=400]]")
         guard case .match(.wikiLink(let link)) = pieces.first else {

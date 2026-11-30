@@ -50,11 +50,12 @@ extension VaultModel {
         open(file, at: link.subpath ?? subpath)
     }
 
-    /// Opens `file`, scrolled to `subpath` when it's a note. A note that's already open scrolls there, or to its
-    /// top without a subpath.
+    /// Opens `file`, scrolled to `subpath` when it's a note, or at the page a PDF link names (`#page=3`). A file
+    /// that's already open scrolls there, or to its top without a subpath.
     func open(_ file: VaultItem, at subpath: LinkSubpath?) {
         let isOpen = file.path == selection
-        pendingAnchor = file.kind == .note && (subpath != nil || isOpen) ? NoteAnchor(path: file.path, subpath: subpath) : nil
+        let takesAnchor = file.kind == .note || EmbedKind(file: file) == .pdf
+        pendingAnchor = takesAnchor && (subpath != nil || isOpen) ? NoteAnchor(path: file.path, subpath: subpath) : nil
         if isOpen {
             // The selection stays, so `openSelection` won't record this.
             recordVisit(to: file)

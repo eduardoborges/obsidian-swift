@@ -11,7 +11,8 @@ extension BlockContext {
     /// that only resolved by its file name or through `../` wouldn't resolve again as a plain link.
     func linkURL(for embed: Embed) -> URL? {
         if let file = file(for: embed) {
-            let heading = file.kind == .note ? embed.subpath : nil
+            // A PDF's `#page=` opens it at that page too.
+            let heading = file.kind == .note || EmbedKind(file: file) == .pdf ? embed.subpath : nil
             return NoteLink.wiki(WikiLink(target: file.path, heading: heading)).url
         }
         switch embed.source {
