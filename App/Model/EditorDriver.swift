@@ -71,9 +71,15 @@ import VaultKit
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
+///
+/// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
+/// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command,
+/// `cmdkey=KEYS` presses a ⌘ shortcut and `pasteboard` prints the pasteboard (see `driveFormatting`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
+    /// Reading view's writer, which its checkboxes toggle tasks through.
+    static weak var readingWriter: ReadingPropertyWriter?
 
     static func run(_ script: String) async {
         for step in script.split(separator: "|").map(String.init) {
@@ -217,6 +223,10 @@ enum EditorDriver {
             }
             if explorerSteps.contains(command) {
                 guard await driveExplorer(command, argument) else { return }
+                continue
+            }
+            if formattingSteps.contains(command) {
+                guard await driveFormatting(command, argument) else { return }
                 continue
             }
             if command == "suggest" || command == "suggestpick" {

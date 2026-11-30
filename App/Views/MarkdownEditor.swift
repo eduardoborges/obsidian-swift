@@ -24,6 +24,8 @@ struct MarkdownEditor: NSViewRepresentable {
     var readableLineLength = true
     /// The vault's Spellcheck setting, which `editsYAML` turns off.
     var spellcheck = true
+    /// The vault's Auto pair settings. A base's YAML pairs nothing.
+    var pairing = EditingRules.Pairing.off
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -77,6 +79,7 @@ struct MarkdownEditor: NSViewRepresentable {
         session?.editor = context.coordinator
         guard let textView = scrollView.documentView as? ReadableTextView else { return }
         textView.readableLineLength = readableLineLength
+        textView.pairing = pairing
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
         if spellcheck != context.coordinator.appliedSpellcheck {
             context.coordinator.appliedSpellcheck = spellcheck
@@ -181,7 +184,7 @@ struct MarkdownEditor: NSViewRepresentable {
 }
 
 /// Keeps lines at a readable length by growing the side insets on wide windows.
-private final class ReadableTextView: NSTextView {
+private final class ReadableTextView: MarkdownTextView {
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
     /// Obsidian's Readable line length. Off, the lines fill the window.

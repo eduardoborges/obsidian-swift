@@ -30,7 +30,8 @@ struct NoteView: View {
                     text: $note.text, isComposing: $note.isComposing,
                     selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
                     onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus,
-                    session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck
+                    session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck,
+                    pairing: EditingRules.Pairing(vault.config.app)
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .editing:

@@ -50,14 +50,6 @@ final class LinkSuggester {
         list.onPick = { [weak self] index in self?.pick(index) }
     }
 
-    /// Obsidian's Auto pair brackets setting, which also wraps a selection in the brackets typed over it.
-    var wrapsSelectionInBrackets: Bool {
-        if let source {
-            return source.settings.autoPairBrackets
-        }
-        return vault?.root.map { AppSettings(vault: $0).autoPairBrackets } ?? true
-    }
-
     // MARK: Following the text
 
     /// After an edit: opens, updates or closes the list for what's now before the caret.

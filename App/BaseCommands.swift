@@ -105,7 +105,8 @@ struct BaseCommands: Commands {
                     Button("Select Columns") {}
                     Button("Select Rows") {}
                     Button("Search Rows") {}
-                        .keyboardShortcut("f", modifiers: [.command, .option])
+                        // Edit › Find › Find and Replace takes ⌥⌘F while a note is open.
+                        .keyboardShortcut(vault.openNote == nil ? KeyboardShortcut("f", modifiers: [.command, .option]) : nil)
                     Divider()
                     Button("New Note in View") {}
                         .keyboardShortcut("n", modifiers: [.command, .control])

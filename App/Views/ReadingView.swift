@@ -39,6 +39,7 @@ struct ReadingView: View {
         }
         .onChange(of: note.text, initial: true) {
             properties.properties = NoteProperties.read(note.text)
+            propertyWriter?.noteTextDidChange()
         }
         // The vault's resolver changes with its files, so a link pill dims or lights up as its note goes or comes.
         .onChange(of: vault.tree, initial: true) {
@@ -48,6 +49,9 @@ struct ReadingView: View {
             // Edits here change the note's text, which saves itself like the editor's does.
             let writer = ReadingPropertyWriter(note: note, undoManager: undoManager)
             propertyWriter = writer
+            #if DEBUG
+            EditorDriver.readingWriter = writer
+            #endif
             properties.write = { edit in writer.write(edit) }
             properties.follow = { [vault, note] link in vault.follow(link, from: note.item.path) }
             properties.leave = nil
@@ -71,7 +75,11 @@ struct ReadingView: View {
     }
 
     private var context: BlockContext {
-        BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
+        var context = BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
+        if let propertyWriter {
+            context.toggleTask = { line in propertyWriter.toggleTask(atLine: line) }
+        }
+        return context
     }
 
     /// The panel above the blocks, or the YAML itself when the vault shows properties as source.
@@ -133,6 +141,9 @@ struct BlockContext {
     var notePath = ""
     /// Opens embedded files, and its index says when one changes on disk.
     var vault: VaultModel?
+    /// Checks or unchecks the task on a zero-based line of the note at `notePath`. Set only where the blocks are that
+    /// note's own, so a canvas card or a table cell shows its boxes without toggling them.
+    var toggleTask: ((Int) -> Void)?
 }
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
@@ -336,14 +347,62 @@ private struct ListView: View {
     @ViewBuilder
     private func marker(for item: ListBlock.Item, number: Int) -> some View {
         if let isDone = item.isDone {
-            Image(systemName: isDone ? "checkmark.square.fill" : "square")
-                .foregroundStyle(isDone ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .accessibilityLabel(isDone ? "Done" : "Not done")
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if list.isOrdered {
+                    numberLabel(number)
+                }
+                TaskBoxView(isDone: isDone, label: taskLabel(item), toggle: item.line.flatMap { line in context.toggleTask.map { toggle in { toggle(line) } } })
+            }
         } else if list.isOrdered {
-            Text("\(number).").monospacedDigit().foregroundStyle(.secondary)
+            numberLabel(number)
         } else {
             Text("•").foregroundStyle(.secondary)
         }
+    }
+
+    /// The task's text, which tells VoiceOver which box is which.
+    private func taskLabel(_ item: ListBlock.Item) -> String {
+        let runs: [InlineRun] = switch item.blocks.first {
+        case .paragraph(let runs), .anchored(_, .paragraph(let runs)): runs
+        default: []
+        }
+        let text = runs.plainText.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? "Task" : text
+    }
+
+    private func numberLabel(_ number: Int) -> some View {
+        Text("\(number).").monospacedDigit().foregroundStyle(.secondary)
+    }
+}
+
+/// A task's checkbox in reading view. A click toggles the task in the note, which saves itself as an edit does.
+private struct TaskBoxView: View {
+    let isDone: Bool
+    let label: String
+    /// Nil where the task can't be changed from here.
+    let toggle: (() -> Void)?
+
+    var body: some View {
+        if let toggle {
+            Button(action: toggle) { image }
+                .buttonStyle(.plain)
+                .help(isDone ? "Mark as not done" : "Mark as done")
+                .accessibilityLabel(label)
+                .accessibilityValue(isDone ? "Done" : "Not done")
+                .accessibilityAddTraits(.isToggle)
+        } else {
+            image
+                .accessibilityLabel(label)
+                .accessibilityValue(isDone ? "Done" : "Not done")
+        }
+    }
+
+    /// At least the 20-point square the HIG asks of a control, around a glyph that's smaller.
+    private var image: some View {
+        Image(systemName: isDone ? "checkmark.square.fill" : "square")
+            .foregroundStyle(isDone ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .frame(minWidth: 20, minHeight: 20)
+            .contentShape(.rect)
     }
 }
 

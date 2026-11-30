@@ -13,9 +13,11 @@ nonisolated enum LiveHidden: Int {
     case inline = 1
     /// Whole lines that take no height either: code fences and the frontmatter.
     case folded = 2
+    /// A numbered task's box, whose first character keeps room for the checkbox drawn after the number.
+    case checkbox = 3
 
     init(_ syntax: LivePreview.HiddenSyntax) {
-        self = syntax.foldsLines ? .folded : .inline
+        self = syntax.foldsLines ? .folded : syntax.holdsCheckbox ? .checkbox : .inline
     }
 }
 
@@ -119,6 +121,9 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.onFollow = onFollow
         coordinator.suggester.vault = vault
         coordinator.suggester.notePath = notePath
+        if let textView = scrollView.documentView as? LiveTextView {
+            textView.pairing = vault.map { EditingRules.Pairing($0.config.app) } ?? .off
+        }
         coordinator.update(resolver)
         coordinator.updateDisplay()
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
@@ -229,6 +234,11 @@ struct VisualEditor: NSViewRepresentable {
             suggester.attach(textView)
             textView.onResignFirstResponder = { [weak self] in self?.suggester.close() }
             textView.textStorage?.delegate = self
+            // Text typed under a table moves to its own line first, and pairs from the next keystroke on.
+            textView.allowsPairing = { [weak self, weak textView] typed in
+                guard let self, let textView else { return false }
+                return self.widgets.tableSeparation(typing: typed, at: textView.selectedRange().location, insertsTyped: true) == nil
+            }
             textView.onToggleTask = { [weak self] location in
                 guard let self, let textView = self.textView,
                       let edit = EditingRules.toggleTask(in: textView.string, at: location) else { return }
@@ -394,16 +404,11 @@ struct VisualEditor: NSViewRepresentable {
                 NSSound.beep()
                 return false
             }
-            // Undo and Redo put back a `[` over a range too, and an accent being composed replaces its own text.
-            if range.length > 0, let typed = replacementString, !textView.hasMarkedText(),
-               textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
-               suggester.wrapsSelectionInBrackets,
-               let wrap = LinkCompletion.wrapping(range, in: textView.string, typing: typed) {
-                DispatchQueue.main.async { [weak self] in
-                    self?.apply(wrap.edit)
-                    self?.textView?.setSelectedRange(wrap.selection)
-                }
-                return false
+            // A Format menu command or a paired keystroke makes its own edits, which the rules below would take for
+            // plain typing.
+            if (textView as? MarkdownTextView)?.isPerformingCommand == true {
+                isEditing = true
+                return true
             }
             if range.length == 0, let typed = replacementString, panel.settings.display == .visible,
                let edit = EditingRules.startsProperties(in: textView.string, at: range.location, typing: typed) {
@@ -456,6 +461,10 @@ struct VisualEditor: NSViewRepresentable {
                 return true
             }
             let selection = textView.selectedRange()
+            let isTab = selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:))
+            if isTab, selection.length > 0 {
+                return indentLines(in: selection, outdent: selector == #selector(NSResponder.insertBacktab(_:)))
+            }
             guard selection.length == 0 else { return false }
             let caret = selection.location
             if selector == #selector(NSResponder.moveUp(_:)), moveUpIntoPanel(from: caret) {
@@ -471,10 +480,19 @@ struct VisualEditor: NSViewRepresentable {
             }
             guard let edit else {
                 // A list item that can't nest swallows Tab instead of getting a tab character mid-line.
-                let isTab = selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:))
                 return isTab && EditingRules.isListItem(in: textView.string, at: caret)
             }
             apply(edit)
+            return true
+        }
+
+        /// Tab and Shift-Tab over selected list items move them all as one Undo step. Items that can't move swallow
+        /// the key, which would otherwise replace the selection with a tab.
+        private func indentLines(in selection: NSRange, outdent: Bool) -> Bool {
+            guard let textView, let edits = EditingRules.indentLines(in: textView.string, selection: selection, outdent: outdent) else { return false }
+            if !edits.isEmpty {
+                _ = textView.applyEdits(edits, to: textView.string, actionName: outdent ? "Outdent" : "Indent")
+            }
             return true
         }
 
@@ -879,9 +897,25 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     ) -> NSLayoutManager.ControlCharacterAction {
         guard let storage = textStorage, storage.attribute(.liveHidden, at: charIndex, effectiveRange: nil) != nil,
               !Self.isLineBreak(storage.mutableString.character(at: charIndex)) else { return action }
-        // An inline widget takes its width at its first character.
+        // An inline widget, and the checkbox after a number, take their width at their first character.
+        if checkboxSlot(at: charIndex) != nil {
+            return .whitespace
+        }
         return widgetAnchor(at: charIndex)?.placement == .inline ? .whitespace : .zeroAdvancement
     }
+
+    /// The room a numbered task's checkbox takes, at the first character of its hidden box.
+    func checkboxSlot(at index: Int) -> NSRect? {
+        guard let storage = textStorage, index < storage.length else { return nil }
+        func isBox(_ index: Int) -> Bool {
+            storage.attribute(.liveHidden, at: index, effectiveRange: nil) as? Int == LiveHidden.checkbox.rawValue
+        }
+        guard isBox(index), index == 0 || !isBox(index - 1) else { return nil }
+        return NSRect(x: 0, y: 0, width: Self.checkboxSlotWidth, height: 1)
+    }
+
+    /// The checkbox's side and the gap after it, as `markerRect` places it before the text.
+    static let checkboxSlotWidth: CGFloat = 24
 
     private func isHiddenGlyph(at glyph: Int) -> Bool {
         guard let storage = textStorage else { return false }
@@ -1023,7 +1057,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 }
 
 /// Keeps lines at a readable width and turns clicks on a checkbox into a task toggle.
-final class LiveTextView: NSTextView {
+final class LiveTextView: MarkdownTextView {
     var onToggleTask: ((Int) -> Void)?
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?

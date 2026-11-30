@@ -20,13 +20,14 @@ struct ObsidianSwiftApp: App {
             TemplateCommands(vault: vault)
             BaseCommands(vault: vault)
             BacklinksCommands()
-            SearchCommands()
+            SearchCommands(vault: vault)
             EmbedCommands()
             CanvasCommands()
             PropertyCommands()
             PDFCommands()
             AttachmentCommands(vault: vault)
             URICommands(vault: vault, links: ObsidianLinks.shared)
+            FormatCommands(vault: vault)
             TableCommands(vault: vault)
         }
 
