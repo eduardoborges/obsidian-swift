@@ -106,6 +106,105 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
     }
 }
 
+/// The edits the properties panel makes, one property at a time.
+@Suite struct PropertyPanelWriterTests {
+    let note = "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido: false # ainda não\n---\n# Duna\n"
+
+    @Test func writesEachTypeAsObsidianDoes() throws {
+        let edited = [
+            PropertyWriter.setting("title", to: .string("Duna Messias"), in: note),
+            PropertyWriter.setting("tags", to: .list([.string("ficcao")]), in: note),
+            PropertyWriter.setting("lido", to: .bool(true), in: note),
+            PropertyWriter.setting("paginas", to: try PropertyType.number.value(from: "412"), in: note),
+            PropertyWriter.setting("inicio", to: PropertyType.date.value(for: BaseDates.parse("2026-11-30 15:20")!), in: note),
+            PropertyWriter.setting("hora", to: PropertyType.dateTime.value(for: BaseDates.parse("2026-11-30 14:30")!), in: note),
+            PropertyWriter.setting("meia", to: PropertyType.dateTime.value(for: BaseDates.parse("2026-11-30")!), in: note),
+            PropertyWriter.setting("serie", to: .string("[[Duna]]"), in: note),
+        ]
+        let head = "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido: false # ainda não\n"
+        #expect(edited == [
+            "---\ntitle: Duna Messias\ntags:\n  - ficcao\n  - classico\nlido: false # ainda não\n---\n# Duna\n",
+            "---\ntitle: Duna\ntags:\n  - ficcao\nlido: false # ainda não\n---\n# Duna\n",
+            "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido: true # ainda não\n---\n# Duna\n",
+            head + "paginas: 412\n---\n# Duna\n",
+            head + "inicio: 2026-11-30\n---\n# Duna\n",
+            head + "hora: 2026-11-30T14:30:00\n---\n# Duna\n",
+            head + "meia: 2026-11-30T00:00:00\n---\n# Duna\n",
+            head + "serie: \"[[Duna]]\"\n---\n# Duna\n",
+        ])
+        // A date and time at midnight still reads as one with a time.
+        let midnight = NoteProperties.read(edited[6])["meia"]!
+        #expect(PropertyField(midnight, type: .dateTime) == .dateTime(BaseDates.parse("2026-11-30")!))
+    }
+
+    @Test func removesAPropertyWithItsLines() {
+        #expect(PropertyWriter.removing("tags", in: note) == "---\ntitle: Duna\nlido: false # ainda não\n---\n# Duna\n")
+        #expect(PropertyWriter.removing("lido", in: note) == "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\n---\n# Duna\n")
+        #expect(PropertyWriter.removing("outra", in: note) == note)
+        // The fences stay around nothing, and a comment stays where it was.
+        #expect(PropertyWriter.removing("a", in: "---\na: 1\n---\nTexto") == "---\n---\nTexto")
+        #expect(PropertyWriter.removing("a", in: "---\n# fonte: livro\na: 1\nb: 2\n---\n") == "---\n# fonte: livro\nb: 2\n---\n")
+        #expect(PropertyWriter.removing("n", in: "---\r\nn: 1\r\nm: 2\r\n---\r\n") == "---\r\nm: 2\r\n---\r\n")
+    }
+
+    @Test func renamesOnlyTheKey() {
+        #expect(PropertyWriter.renaming("lido", to: "lido em 2026", in: note)
+            == "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido em 2026: false # ainda não\n---\n# Duna\n")
+        #expect(PropertyWriter.renaming("title", to: "a: b", in: note).hasPrefix("---\n\"a: b\": Duna\n"))
+        // A name another property has, or no name, leaves the note alone.
+        #expect(PropertyWriter.renaming("title", to: "lido", in: note) == note)
+        #expect(PropertyWriter.renaming("title", to: "", in: note) == note)
+    }
+
+    @Test func createsTheBlockForTheFirstProperty() {
+        #expect(PropertyWriter.applying(.add("status"), to: "") == "---\nstatus:\n---\n")
+        #expect(PropertyWriter.applying(.add("status"), to: "# Nota\n") == "---\nstatus:\n---\n# Nota\n")
+        #expect(PropertyWriter.applying(.add("status"), to: "---\n---\n# Nota\n") == "---\nstatus:\n---\n# Nota\n")
+        // Adding a property the note has leaves its value alone.
+        #expect(PropertyWriter.applying(.add("lido"), to: note) == note)
+    }
+
+    @Test func writesJSONFrontmatterAsYAMLOnTheFirstEdit() throws {
+        let json = "---\n{\"titulo\": \"Duna\", \"tags\": [\"a\", \"b\"], \"ano\": 1965, \"meta\": {\"isbn\": \"978\", \"lido\": true}, \"codigo\": \"0561\"}\n---\n# Duna\n"
+        let edited = PropertyWriter.setting("ano", to: .number(1966), in: json)
+        #expect(edited == "---\ntitulo: Duna\ntags:\n  - a\n  - b\nano: 1966\nmeta: {\"isbn\": \"978\", \"lido\": true}\ncodigo: \"0561\"\n---\n# Duna\n")
+        var expected = BaseRecord.properties(in: json).values
+        expected["ano"] = .number(1966)
+        #expect(BaseRecord.properties(in: edited).values == expected)
+        #expect(!NoteProperties.read(edited).isJSON)
+        #expect(PropertyWriter.applying(.add("ano"), to: json) == json)
+        #expect(PropertyWriter.removing("tags", in: json) == "---\ntitulo: Duna\nano: 1965\nmeta: {\"isbn\": \"978\", \"lido\": true}\ncodigo: \"0561\"\n---\n# Duna\n")
+    }
+
+    @Test func makesOneTextEditForTheBlock() {
+        let caret = (note as NSString).length - 2
+        let edit = PropertyWriter.textEdit(for: .set("lido", .bool(true)), in: note, caret: caret)
+        #expect(edit?.range == NSRange(location: 0, length: (note as NSString).range(of: "# Duna").location))
+        // `false` became `true`, one letter shorter.
+        #expect(edit?.caret == caret - 1)
+        #expect(edit.map { (note as NSString).replacingCharacters(in: $0.range, with: $0.replacement) }
+            == PropertyWriter.setting("lido", to: .bool(true), in: note))
+
+        let added = PropertyWriter.textEdit(for: .add("status"), in: "Texto", caret: 5)
+        #expect(added == TextEdit(range: NSRange(location: 0, length: 0), replacement: "---\nstatus:\n---\n", caret: 21))
+        #expect(PropertyWriter.textEdit(for: .set("lido", .bool(false)), in: note) == nil)
+    }
+
+    /// Every property of a note written back as it reads leaves the note unchanged, so a panel that commits a
+    /// field nobody changed can't rewrite the file.
+    @Test func writesBackEveryValueOfTheSampleVaultUnchanged() throws {
+        for item in try VaultScanner.scan(sampleVault).allFiles where item.kind == .note {
+            let text = try String(contentsOf: item.url, encoding: .utf8)
+            let properties = NoteProperties.read(text)
+            guard !properties.isJSON else { continue }
+            for property in properties.properties where property.isEditable {
+                let edited = PropertyWriter.setting(property.key, to: property.value, in: text)
+                #expect(NoteProperties.read(edited).properties == properties.properties, "\(item.path) \(property.key)")
+            }
+        }
+    }
+}
+
 @Suite struct PropertyTypeTests {
     @Test func readsTypedText() throws {
         #expect(try PropertyType.number.value(from: " 4,5 ") == .number(4.5))

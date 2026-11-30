@@ -1,10 +1,24 @@
 import Foundation
+import Yams
 
-/// Sets one property in a note's frontmatter. Only that property's lines change, so comments, key order
-/// and quoting elsewhere stay as they were, and Obsidian reads the rest of the note exactly as before.
+/// A change the properties panel makes to one property.
+public enum PropertyEdit: Equatable, Sendable {
+    /// Sets the value, adding the key last when the note doesn't have it.
+    case set(String, BaseValue)
+    /// Adds the key with no value, unless the note has it already.
+    case add(String)
+    case remove(String)
+    /// Gives the property another name and keeps its value, unless the note has a property by that name already.
+    case rename(String, to: String)
+}
+
+/// Changes one property in a note's frontmatter. Only that property's lines change, so comments, key order
+/// and quoting elsewhere stay as they were, and Obsidian reads the rest of the note exactly as before. A
+/// frontmatter written as JSON is the exception: like Obsidian, the first change writes it as YAML.
 public enum PropertyWriter {
     /// `.null` keeps the key with no value, which is how Obsidian leaves a property you clear.
     public static func setting(_ key: String, to value: BaseValue, in text: String) -> String {
+        let text = writingJSONAsYAML(text)
         let newline = text.contains("\r\n") ? "\r\n" : "\n"
 
         guard let frontmatter = Frontmatter.find(in: text) else {
@@ -12,14 +26,86 @@ public enum PropertyWriter {
             return block.joined(separator: newline) + newline + text
         }
 
-        let lineRanges = lineRanges(in: text, within: frontmatter.yamlRange)
-        guard let index = lineRanges.firstIndex(where: { KeyLine(text[$0])?.key == key }),
-              let keyLine = KeyLine(text[lineRanges[index]]) else {
+        guard let found = locate(key, in: text, frontmatter: frontmatter) else {
             // A new property goes last, right before the closing fence.
             let added = lines(key: YAMLText.string(key), value: value, comment: nil).joined(separator: newline) + newline
             let end = frontmatter.yamlRange.upperBound
             return String(text[..<end]) + added + String(text[end...])
         }
+
+        let replacement = lines(key: found.keyLine.keyText, value: value, comment: found.keyLine.comment).joined(separator: newline)
+        return String(text[..<found.span.lowerBound]) + replacement + String(text[found.span.upperBound...])
+    }
+
+    /// Takes the property out, with its value's lines. The fences stay, even around nothing.
+    public static func removing(_ key: String, in text: String) -> String {
+        let text = writingJSONAsYAML(text)
+        guard let frontmatter = Frontmatter.find(in: text), let found = locate(key, in: text, frontmatter: frontmatter) else {
+            return text
+        }
+        var end = found.span.upperBound
+        if end < frontmatter.yamlRange.upperBound {
+            // The line break after the last line goes too. `\r\n` is one `Character`.
+            end = text.index(after: end)
+        }
+        return String(text[..<found.span.lowerBound]) + String(text[end...])
+    }
+
+    /// Changes only the key on its line, so the value, its comment and the property's place stay.
+    public static func renaming(_ key: String, to newKey: String, in text: String) -> String {
+        let text = writingJSONAsYAML(text)
+        guard newKey != key, !newKey.isEmpty, let frontmatter = Frontmatter.find(in: text),
+              locate(newKey, in: text, frontmatter: frontmatter) == nil,
+              let found = locate(key, in: text, frontmatter: frontmatter) else { return text }
+        let keyEnd = text.index(found.span.lowerBound, offsetBy: found.keyLine.keyText.count)
+        return String(text[..<found.span.lowerBound]) + YAMLText.string(newKey) + String(text[keyEnd...])
+    }
+
+    public static func applying(_ edit: PropertyEdit, to text: String) -> String {
+        switch edit {
+        case .set(let key, let value):
+            return setting(key, to: value, in: text)
+        case .add(let key):
+            let yaml = writingJSONAsYAML(text)
+            if let frontmatter = Frontmatter.find(in: yaml), locate(key, in: yaml, frontmatter: frontmatter) != nil {
+                return text
+            }
+            return setting(key, to: .null, in: text)
+        case .remove(let key):
+            return removing(key, in: text)
+        case .rename(let key, let newKey):
+            return renaming(key, to: newKey, in: text)
+        }
+    }
+
+    /// The edit as one change to the note's text, for the editor to apply as a single undo step: the frontmatter
+    /// block replaced, or a new one put at the start. Nil when the edit changes nothing. `caret` moves with the
+    /// text after the block.
+    public static func textEdit(for edit: PropertyEdit, in text: String, caret: Int? = nil) -> TextEdit? {
+        let edited = applying(edit, to: text)
+        guard edited != text, let newBlock = Frontmatter.find(in: edited)?.blockRange else { return nil }
+        let oldBlock = Frontmatter.find(in: text)?.blockRange ?? text.startIndex..<text.startIndex
+        let oldRange = NSRange(oldBlock, in: text)
+        let replacement = String(edited[newBlock])
+        let delta = (replacement as NSString).length - oldRange.length
+        let movedCaret = caret.map { $0 >= NSMaxRange(oldRange) ? $0 + delta : min($0, NSMaxRange(oldRange) + delta) }
+        guard edited[newBlock.upperBound...] == text[oldBlock.upperBound...] else {
+            // Every edit here leaves the body alone. Should one not, the whole text goes, so nothing is lost.
+            return TextEdit(range: NSRange(location: 0, length: (text as NSString).length), replacement: edited, caret: movedCaret)
+        }
+        return TextEdit(range: oldRange, replacement: replacement, caret: movedCaret)
+    }
+
+    /// The key's line through the last line of its value, without the line break after it.
+    private struct Located {
+        let keyLine: KeyLine
+        let span: Range<String.Index>
+    }
+
+    private static func locate(_ key: String, in text: String, frontmatter: Frontmatter) -> Located? {
+        let lineRanges = lineRanges(in: text, within: frontmatter.yamlRange)
+        guard let index = lineRanges.firstIndex(where: { KeyLine(text[$0])?.key == key }),
+              let keyLine = KeyLine(text[lineRanges[index]]) else { return nil }
 
         // The old value can go on below the key: indented lines (a block list, a multi-line string, a
         // nested map) or `- item` lines at the key's own indent. Blank lines count only between them.
@@ -31,10 +117,23 @@ public enum PropertyWriter {
             guard isIndented || (keyLine.value.isEmpty && isSequenceItem(line)) else { break }
             last = next
         }
+        return Located(keyLine: keyLine, span: lineRanges[index].lowerBound..<lineRanges[last].upperBound)
+    }
 
-        let replacement = lines(key: keyLine.keyText, value: value, comment: keyLine.comment).joined(separator: newline)
-        let span = lineRanges[index].lowerBound..<lineRanges[last].upperBound
-        return String(text[..<span.lowerBound]) + replacement + String(text[span.upperBound...])
+    /// A frontmatter written as one `{…}` map has no key lines to change, so it's written as YAML first, one
+    /// line per property in the same order. A map, or a list that holds one, stays `{…}` on its key's line.
+    static func writingJSONAsYAML(_ text: String) -> String {
+        guard let frontmatter = Frontmatter.find(in: text),
+              text[frontmatter.yamlRange].drop(while: \.isWhitespace).first == "{",
+              let entries = try? YAMLLoader.loadMapping(String(text[frontmatter.yamlRange])) else { return text }
+        let newline = text.contains("\r\n") ? "\r\n" : "\n"
+        let yaml = entries.flatMap { entry in
+            let key = YAMLText.string(entry.key)
+            let value = BaseValue(plainYAML: entry.value)
+            return value.nestsCollections ? ["\(key): \(YAMLText.flow(entry.node))"] : lines(key: key, value: value, comment: nil)
+        }
+        let block = yaml.map { $0 + newline }.joined()
+        return String(text[..<frontmatter.yamlRange.lowerBound]) + block + String(text[frontmatter.yamlRange.upperBound...])
     }
 
     /// The lines Obsidian would write: `key: value`, or a block list with two-space indents.
@@ -150,6 +249,21 @@ private struct KeyLine {
 
 /// How values are written in YAML so that both Obsidian and Yams read them back as the same value.
 enum YAMLText {
+    /// A node on one line, `{…}` and `[…]` style, as Yams read it: text in double quotes, and numbers, booleans,
+    /// dates and nulls as written.
+    static func flow(_ node: Node) -> String {
+        switch node {
+        case .scalar(let scalar):
+            node.tag.rawValue == Tag.Name.str.rawValue ? quoted(scalar.string) : scalar.string
+        case .sequence(let sequence):
+            "[" + sequence.map(flow).joined(separator: ", ") + "]"
+        case .mapping(let mapping):
+            "{" + mapping.map { flow($0.key) + ": " + flow($0.value) }.joined(separator: ", ") + "}"
+        case .alias:
+            "null"
+        }
+    }
+
     static func scalar(_ value: BaseValue) -> String {
         switch value {
         case .null: "null"
