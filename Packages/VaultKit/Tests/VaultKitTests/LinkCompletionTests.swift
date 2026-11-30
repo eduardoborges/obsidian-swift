@@ -236,22 +236,3 @@ private func context(_ text: String) -> LinkCompletionContext? {
     }
 }
 
-@Suite struct LinkCompletionWrappingTests {
-    @Test func wrapsTheSelectionTwiceIntoALink() throws {
-        var text = "Ver Roteiro do app hoje"
-        var selection = NSRange(location: 4, length: 14)
-        for _ in 0..<2 {
-            let wrap = try #require(LinkCompletion.wrapping(selection, in: text, typing: "["))
-            text = TextEdit.applying([wrap.edit], to: text)
-            selection = wrap.selection
-        }
-        #expect(text == "Ver [[Roteiro do app]] hoje")
-        #expect((text as NSString).substring(with: selection) == "Roteiro do app")
-    }
-
-    @Test func leavesOtherTypingAlone() {
-        #expect(LinkCompletion.wrapping(NSRange(location: 0, length: 3), in: "abc", typing: "x") == nil)
-        #expect(LinkCompletion.wrapping(NSRange(location: 1, length: 0), in: "abc", typing: "[") == nil)
-    }
-}
-

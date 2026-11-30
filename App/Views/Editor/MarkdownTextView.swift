@@ -5,8 +5,54 @@ import VaultKit
 /// responder chain, so they reach the editor that has the keyboard. A view inside the editor, like a property's field
 /// or a table cell, passes them up to it, and the editor turns them down since it doesn't have the keyboard itself.
 class MarkdownTextView: NSTextView {
-    /// Set while a command's edits go in, which the editor's typing rules leave alone.
+    /// Set while a command or a paired keystroke makes its edits, which the editor's typing rules leave alone.
     private(set) var isPerformingCommand = false
+    /// The vault's Auto pair settings, for brackets and Markdown symbols typed here.
+    var pairing = EditingRules.Pairing.off
+    /// Asked before a typed character pairs or wraps, so the editor's own rule for that keystroke can go first.
+    var allowsPairing: (String) -> Bool = { _ in true }
+
+    // MARK: Typing
+
+    /// Typing, not a paste or a composed accent, which arrive with marked text or another way.
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        if replacementRange.location == NSNotFound, !hasMarkedText(),
+           let typed = (string as? String) ?? (string as? NSAttributedString)?.string, typed.count == 1,
+           allowsPairing(typed),
+           let change = EditingRules.typing(typed, in: self.string, selection: selectedRange(), pairing: pairing) {
+            applyTyping(change)
+            return
+        }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        let caret = selectedRange()
+        if caret.length == 0, !hasMarkedText(), let change = EditingRules.deletePair(in: string, at: caret.location, pairing: pairing) {
+            applyTyping(change)
+            return
+        }
+        super.deleteBackward(sender)
+    }
+
+    /// Makes a keystroke's edits like typing does, with the caret in place before the editor hears of the change, so
+    /// the link suggestions see `[[` with the caret inside.
+    private func applyTyping(_ change: TextChange) {
+        isPerformingCommand = true
+        defer { isPerformingCommand = false }
+        // The last edit first, so the ranges before it still hold.
+        for (index, edit) in change.edits.enumerated().reversed() {
+            guard shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
+            textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
+            if index == 0 {
+                setSelectedRange(change.selection)
+            }
+            didChangeText()
+        }
+        if change.edits.isEmpty {
+            setSelectedRange(change.selection)
+        }
+    }
 
     // MARK: Inline styles
 

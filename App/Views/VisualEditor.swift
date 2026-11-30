@@ -116,6 +116,9 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.onFollow = onFollow
         coordinator.suggester.vault = vault
         coordinator.suggester.notePath = notePath
+        if let textView = scrollView.documentView as? LiveTextView {
+            textView.pairing = vault.map { EditingRules.Pairing($0.config.app) } ?? .off
+        }
         coordinator.update(resolver)
         coordinator.updateDisplay()
         coordinator.widgets.reload(generation: indexGeneration)
@@ -218,6 +221,11 @@ struct VisualEditor: NSViewRepresentable {
             suggester.attach(textView)
             textView.onResignFirstResponder = { [weak self] in self?.suggester.close() }
             textView.textStorage?.delegate = self
+            // Text typed under a table moves to a line of its own first, and pairs on the next keystroke.
+            textView.allowsPairing = { [weak self, weak textView] typed in
+                guard let self, let textView else { return false }
+                return self.widgets.tableSeparation(typing: typed, at: textView.selectedRange().location, insertsTyped: true) == nil
+            }
             textView.onToggleTask = { [weak self] location in
                 guard let self, let textView = self.textView,
                       let edit = EditingRules.toggleTask(in: textView.string, at: location) else { return }
@@ -383,21 +391,11 @@ struct VisualEditor: NSViewRepresentable {
                 NSSound.beep()
                 return false
             }
-            // A Format menu command makes its own edits, which the typing rules below would take for keystrokes.
+            // A Format menu command or a paired keystroke makes its own edits, which the rules below would take for
+            // plain typing.
             if (textView as? MarkdownTextView)?.isPerformingCommand == true {
                 isEditing = true
                 return true
-            }
-            // Undo and Redo put back a `[` over a range too, and an accent being composed replaces its own text.
-            if range.length > 0, let typed = replacementString, !textView.hasMarkedText(),
-               textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
-               suggester.wrapsSelectionInBrackets,
-               let wrap = LinkCompletion.wrapping(range, in: textView.string, typing: typed) {
-                DispatchQueue.main.async { [weak self] in
-                    self?.apply(wrap.edit)
-                    self?.textView?.setSelectedRange(wrap.selection)
-                }
-                return false
             }
             if range.length == 0, let typed = replacementString, panel.settings.display == .visible,
                let edit = EditingRules.startsProperties(in: textView.string, at: range.location, typing: typed) {

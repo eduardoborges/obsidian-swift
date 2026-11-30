@@ -20,6 +20,8 @@ struct MarkdownEditor: NSViewRepresentable {
     /// The text is a `.base` file's YAML: no spell checking, and Tab types spaces, since YAML doesn't allow tabs
     /// in indentation.
     var editsYAML = false
+    /// The vault's Auto pair settings. A base's YAML pairs nothing.
+    var pairing = EditingRules.Pairing.off
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -71,6 +73,7 @@ struct MarkdownEditor: NSViewRepresentable {
         context.coordinator.tabInsertsSpaces = editsYAML
         session?.editor = context.coordinator
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        (textView as? MarkdownTextView)?.pairing = pairing
         // The binding lags behind while an accent is being composed, so don't push it back mid-composition.
         if textView.string != text, !textView.hasMarkedText() {
             textView.string = text
