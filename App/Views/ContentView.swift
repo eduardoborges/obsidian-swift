@@ -81,7 +81,7 @@ private struct DetailView: View {
                     Toggle(isOn: $vault.isShowingBacklinks) {
                         Label("Backlinks", systemImage: "link")
                     }
-                    .help(vault.isShowingBacklinks ? "Hide backlinks (⌥⌘B)" : "Show backlinks (⌥⌘B)")
+                    .help(vault.isShowingBacklinks ? "Hide backlinks (⌥⌘I)" : "Show backlinks (⌥⌘I)")
                     .disabled(vault.root == nil)
                 }
             }

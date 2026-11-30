@@ -43,7 +43,7 @@ private struct VaultCommands: Commands {
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(vault.openNote == nil || vault.mode != .editing)
             Button(vault.isShowingBacklinks ? "Hide Backlinks" : "Show Backlinks") { vault.isShowingBacklinks.toggle() }
-                .keyboardShortcut("b", modifiers: [.command, .option])
+                .keyboardShortcut("i", modifiers: [.command, .option])
                 .disabled(vault.root == nil)
             Divider()
         }
