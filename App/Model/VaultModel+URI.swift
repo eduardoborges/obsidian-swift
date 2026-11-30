@@ -31,13 +31,24 @@ extension VaultModel {
 
     /// Runs an `obsidian://` or `obsidian-swift://` link in the app, as a click on one in a note does.
     func run(_ link: String) {
-        let uri: ObsidianURI
         do {
-            uri = try ObsidianURI(parsing: link)
+            run(try ObsidianURI(parsing: link))
         } catch {
             errorMessage = "Couldn't open “\(link)”. \(error.localizedDescription)"
-            return
         }
+    }
+
+    /// File › Open Today's Daily Note, which does what `obsidian://daily` does.
+    func openDailyNote() {
+        run(ObsidianURI(action: .daily(ObsidianURI.NoteRequest())))
+    }
+
+    /// File › New Unique Note, which does what `obsidian://unique` does.
+    func createUniqueNote() {
+        run(ObsidianURI(action: .unique(ObsidianURI.NoteRequest())))
+    }
+
+    private func run(_ uri: ObsidianURI) {
         do {
             let plan = try uri.plan(in: uriContext())
             perform(plan, for: uri)
