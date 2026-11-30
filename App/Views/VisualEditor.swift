@@ -63,6 +63,8 @@ struct VisualEditor: NSViewRepresentable {
     var folding: NoteFolding?
     /// What folds, from the vault's Fold heading and Fold indent settings.
     var foldKinds = FoldRanges.Kinds.all
+    /// The vault's Line numbers and Indentation guides settings.
+    var gutter = GutterOptions()
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -112,6 +114,8 @@ struct VisualEditor: NSViewRepresentable {
         context.coordinator.suggester.notePath = notePath
         context.coordinator.folds.update(foldKinds)
         context.coordinator.takeFoldCommands(from: folding)
+        layout.gutter = gutter
+        textView.showsLineNumbers = gutter.showsLineNumbers
         context.coordinator.load(text)
         #if DEBUG
         EditorDriver.textView = textView
@@ -134,6 +138,12 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.updateDisplay()
         coordinator.folds.update(foldKinds)
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
+        if let textView = scrollView.documentView as? LiveTextView, let layout = textView.layoutManager as? LiveLayoutManager,
+           layout.gutter != gutter {
+            layout.gutter = gutter
+            textView.showsLineNumbers = gutter.showsLineNumbers
+            textView.needsDisplay = true
+        }
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
         if spellcheck != coordinator.appliedSpellcheck, let textView = scrollView.documentView as? NSTextView {
             coordinator.appliedSpellcheck = spellcheck
@@ -794,7 +804,7 @@ private extension LinkResolver {
 }
 
 enum LiveStyles {
-    static let listIndent: CGFloat = 26
+    nonisolated static let listIndent: CGFloat = 26
     /// How far left of a quote's or callout's text the lists inside it start, so their bullets line up with it.
     static let listInsetInQuote: CGFloat = 8
 
@@ -899,10 +909,27 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     var tracker: LivePreviewTracker?
     /// Runs when a pass of layout is done, so the editor's widgets can move with their text.
     var onLayout: (@MainActor () -> Void)?
+    /// Line numbers and indentation guides.
+    var gutter = GutterOptions()
+    /// Where each line starts, for the line numbers, until the text changes.
+    var cachedLineStarts: [Int]?
 
     override init() {
         super.init()
         delegate = self
+    }
+
+    override func processEditing(
+        for textStorage: NSTextStorage,
+        edited editMask: NSTextStorageEditActions,
+        range newCharRange: NSRange,
+        changeInLength delta: Int,
+        invalidatedRange invalidatedCharRange: NSRange
+    ) {
+        if editMask.contains(.editedCharacters) {
+            cachedLineStarts = nil
+        }
+        super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta, invalidatedRange: invalidatedCharRange)
     }
 
     required init?(coder: NSCoder) {
@@ -1012,6 +1039,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
         let blocks = blocks(forGlyphRange: glyphsToShow)
         let nesting = BlockNesting(blocks)
+        if gutter.showsIndentGuides {
+            drawIndentGuides(for: blocks, glyphsToShow: glyphsToShow, at: origin)
+        }
         for (index, block) in blocks.enumerated() {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
             guard NSIntersectionRange(glyphs, glyphsToShow).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
@@ -1156,6 +1186,12 @@ final class LiveTextView: MarkdownTextView {
     /// Gets where the pointer is as it moves over the text, or nil once it leaves.
     var onHover: ((NSPoint?) -> Void)?
     private var hoverArea: NSTrackingArea?
+    /// Widens the margin, when the window leaves too little of one, so the line numbers fit in it.
+    var showsLineNumbers = false {
+        didSet {
+            if showsLineNumbers != oldValue { layoutHeader() }
+        }
+    }
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
     var onResignFirstResponder: (() -> Void)?
@@ -1231,7 +1267,7 @@ final class LiveTextView: MarkdownTextView {
     /// The inset is the same at the top and the bottom, so the header's room also shows up as extra space
     /// after the last line. Harmless, and simpler than moving the text container by hand.
     func layoutHeader() {
-        let side = Typography.sideInset(forWidth: bounds.width, readable: readableLineLength)
+        let side = max(Typography.sideInset(forWidth: bounds.width, readable: readableLineLength), showsLineNumbers ? 72 : 0)
         let padding = textContainer?.lineFragmentPadding ?? 0
         var headerHeight: CGFloat = 0
         if let header {
@@ -1246,6 +1282,16 @@ final class LiveTextView: MarkdownTextView {
         if textContainerInset != inset {
             textContainerInset = inset
         }
+    }
+
+    /// The line numbers sit in the margin, outside the text container, where a redraw of just the margin wouldn't
+    /// reach them through the layout manager's own drawing.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let layout = layoutManager as? LiveLayoutManager, layout.gutter.showsLineNumbers, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        let band = NSRect(x: 0, y: dirtyRect.minY - origin.y, width: container.size.width, height: dirtyRect.height)
+        layout.drawLineNumbers(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), at: origin)
     }
 
     override func updateTrackingAreas() {

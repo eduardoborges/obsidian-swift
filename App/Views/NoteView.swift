@@ -45,7 +45,8 @@ struct NoteView: View {
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
                     anchor: anchor, onAnchor: clearAnchor, session: note, properties: properties,
                     propertiesDisplay: propertySettings.display, readableLineLength: vault.config.readableLineLength,
-                    spellcheck: vault.config.spellcheck, folding: folding, foldKinds: vault.foldKinds
+                    spellcheck: vault.config.spellcheck, folding: folding, foldKinds: vault.foldKinds,
+                    gutter: GutterOptions(showsLineNumbers: vault.config.showLineNumber, showsIndentGuides: vault.config.showIndentGuide)
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }
