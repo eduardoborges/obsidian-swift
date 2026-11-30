@@ -321,6 +321,23 @@ struct BaseValueView: View {
             Button(link.label) { vault.follow(link.wikiLink) }
                 .buttonStyle(.link)
                 .help("Open \(link.target)")
+        case .url(let address, let display):
+            if let url = URL(string: address) {
+                Link(Self.text(of: display) ?? address, destination: url)
+                    .lineLimit(1)
+                    .help(address)
+            } else {
+                Text(address)
+                    .lineLimit(1)
+            }
+        case .image(let source):
+            // Shown as its path or address until the table draws images.
+            Label(source, systemImage: "photo")
+                .lineLimit(1)
+        case .icon(let name):
+            // A Lucide name; the table doesn't draw these yet.
+            Text(name)
+                .lineLimit(1)
         case .html(let source):
             HTMLLabelView(label: HTMLLabel(source))
         case .error(let message):
@@ -330,6 +347,14 @@ struct BaseValueView: View {
         default:
             Text(value.text)
                 .lineLimit(1)
+        }
+    }
+
+    private static func text(of display: BaseLink.Display?) -> String? {
+        switch display {
+        case .text(let text): text
+        case .icon(let name): name
+        case nil: nil
         }
     }
 

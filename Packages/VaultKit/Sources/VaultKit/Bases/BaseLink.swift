@@ -6,6 +6,8 @@ public struct BaseLink: Equatable, Sendable {
     /// What the link shows in place of its target.
     public enum Display: Equatable, Sendable {
         case text(String)
+        /// An icon from `icon()`, as in `link("Nova nota", icon("plus"))`.
+        case icon(String)
     }
 
     /// As written, without brackets, heading or alias: `Leituras/Duna`. Empty for a link to a heading in the
@@ -48,7 +50,7 @@ public struct BaseLink: Equatable, Sendable {
         WikiLink(target: target, heading: subpath, alias: displayText)
     }
 
-    /// `[[target#subpath|alias]]`, the way a property writes it.
+    /// `[[target#subpath|alias]]`, the way a property writes it. An icon can't be written, so it's left out.
     public var wikiText: String {
         let subpath = subpath.map { "#" + $0 } ?? ""
         let alias = displayText.map { "|" + $0 } ?? ""
@@ -68,7 +70,7 @@ public struct BaseLink: Equatable, Sendable {
     private var displayText: String? {
         switch display {
         case .text(let text): text
-        case nil: nil
+        case .icon, nil: nil
         }
     }
 }

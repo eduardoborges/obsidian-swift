@@ -51,10 +51,12 @@ public struct FormulaCatalog: Sendable {
             Entry("min(numbers…)", "The smallest of the numbers"),
             Entry("max(numbers…)", "The largest of the numbers"),
             Entry("list(value)", "The value as a list"),
-            Entry("link(path, display)", "A link to the note or file at the path, showing the display text if given"),
+            Entry("link(path, display)", "A link to the note or file at the path, or a URL for a web address, showing the display text or icon if given"),
             Entry("file(path)", "The file a path or link names, from the row's note"),
             Entry("random()", "A random number from 0 up to 1, the same for a note until the view loads again"),
             Entry("html(text)", "Shows the text as HTML"),
+            Entry("image(path)", "An image from a file, a path, a link or a web address"),
+            Entry("icon(name)", "An icon, by its Lucide name, like \"arrow-right\""),
         ],
         members: [
             Entry("isEmpty()", "Whether the value is empty or missing", on: [.any]),

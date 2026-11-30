@@ -13,8 +13,15 @@ public enum BaseValue: Equatable, Sendable {
     case list([BaseValue])
     /// A wikilink, with the heading and display text it was written with.
     case link(BaseLink)
+    /// A web address, from `link("https://obsidian.md")` or a property that holds one. Text methods work on
+    /// it, as on the address.
+    case url(String, display: BaseLink.Display? = nil)
     /// A file in the vault, by path.
     case file(String)
+    /// An image from `image()`: a file's path in the vault, or a web address.
+    case image(String)
+    /// An icon from `icon()`, by its Lucide name: `arrow-right`.
+    case icon(String)
     case object([String: BaseValue])
     /// A regular expression written in a formula, like `/\./g`.
     case regex(pattern: String, flags: String)
@@ -37,6 +44,8 @@ public enum BaseValue: Equatable, Sendable {
             if string.hasPrefix("[["), string.hasSuffix("]]"), let link = InlineScanner.matches(in: string).first,
                link.range == string.startIndex..<string.endIndex, case .wikiLink(let wikiLink) = link.kind {
                 self = .link(BaseLink(wikiLink))
+            } else if Self.isWebAddress(string) {
+                self = .url(string)
             } else {
                 self = .string(string)
             }
@@ -82,13 +91,24 @@ public enum BaseValue: Equatable, Sendable {
         case .duration(let duration): duration.description
         case .list(let list): list.map(\.text).joined(separator: ", ")
         case .link(let link): link.target
+        case .url(let address, _): address
         case .file(let path): (path as NSString).lastPathComponent
+        case .image(let source): source
+        case .icon(let name): name
         case .object(let object): object.keys.sorted().map { "\($0): \(object[$0]!.text)" }.joined(separator: ", ")
         case .regex(let pattern, let flags): "/\(pattern)/\(flags)"
         case .html(let source): HTMLLabel.plainText(source)
         case .error(let message): message
         }
     }
+
+    /// Whether the text is a web address, like `https://obsidian.md`: a scheme, `://`, and no blanks. Obsidian
+    /// reads a property that holds one as a URL.
+    static func isWebAddress(_ text: String) -> Bool {
+        text.contains("://") && text.wholeMatch(of: webAddressPattern) != nil
+    }
+
+    nonisolated(unsafe) private static let webAddressPattern = /[A-Za-z][A-Za-z0-9+.-]*:\/\/\S+/
 
     /// What JavaScript's `Number()` reads in `text`: a decimal number, `0x`, `0o` or `0b` digits, or
     /// `Infinity`, with blanks around it allowed. Blank text is 0. Anything else gives `nil`, where JavaScript
@@ -163,6 +183,9 @@ public enum BaseValue: Equatable, Sendable {
             return path != nil && resolve(link) == path
         case (.file, .object), (.object, .file):
             return filePath != nil && filePath == other.filePath
+        // A URL compares by its address, with text too, whatever it shows.
+        case (.url(let lhs, _), .url(let rhs, _)), (.url(let lhs, _), .string(let rhs)), (.string(let lhs), .url(let rhs, _)):
+            return lhs == rhs
         case (.link(let link), .string(let text)), (.string(let text), .link(let link)):
             return LinkResolver.normalized(link.target) == LinkResolver.normalized(text)
         case (.date(let date), .string(let text)), (.string(let text), .date(let date)):
@@ -177,9 +200,12 @@ public enum BaseValue: Equatable, Sendable {
         }
     }
 
-    /// `<` and friends. Values of different types don't compare, so every comparison is false.
+    /// `<` and friends. Values of different types don't compare, so every comparison is false. A URL compares
+    /// as its address.
     func compare(_ other: BaseValue) -> ComparisonResult? {
         switch (self, other) {
+        case (.url(let address, _), _): BaseValue.string(address).compare(other)
+        case (_, .url(let address, _)): compare(.string(address))
         case (.number(let lhs), .number(let rhs)): lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
         case (.string(let lhs), .string(let rhs)): lhs.localizedStandardCompare(rhs)
         case (.date(let lhs), .date(let rhs)): lhs.compare(rhs)

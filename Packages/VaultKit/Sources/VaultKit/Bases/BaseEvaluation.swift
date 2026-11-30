@@ -121,7 +121,8 @@ final class RowEvaluation {
         case .error: return value
         case .file(let path): return fileField(name, path: path)
         case .object(let object): return object[name] ?? .null
-        case .string(let string) where name == "length": return .number(Double(string.count))
+        case .string(let string) where name == "length", .url(let string, _) where name == "length":
+            return .number(Double(string.count))
         case .list(let list) where name == "length": return .number(Double(list.count))
         case .date(let date):
             guard let milliseconds = MomentFormat.wholeMilliseconds(of: date) else { return .error(BaseDates.outOfRange) }
@@ -214,7 +215,7 @@ final class RowEvaluation {
             guard divisor != 0 else { return .error("Can't divide a duration by 0") }
             return Self.checked(duration.multiplied(by: 1 / divisor))
         case ("+", .list(let lhs), .list(let rhs)): return .list(lhs + rhs)
-        case ("+", .string, _), ("+", _, .string): return .string(left.text + right.text)
+        case ("+", .string, _), ("+", _, .string), ("+", .url, _), ("+", _, .url): return .string(left.text + right.text)
         // As in Obsidian, arithmetic with a missing value gives nothing, so a row without the property shows an
         // empty cell.
         case (_, .null, _), (_, _, .null): return .null
@@ -307,18 +308,39 @@ final class RowEvaluation {
             case .link(var link):
                 link.display = display ?? link.display
                 return .link(link)
-            default: return .link(Self.link(fromText: first.text, display: display))
+            case .url(let address, let shown): return .url(address, display: display ?? shown)
+            default:
+                let text = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if BaseValue.isWebAddress(text) { return .url(text, display: display) }
+                return .link(Self.link(fromText: text, display: display))
             }
         case "file":
             switch first {
             case .file, .null: return first
             case .link(let link): return resolve(link).map { .file($0.path) } ?? .null
+            // A web address isn't a file in the vault.
+            case .url: return .null
             default:
                 if query.recordsByPath[first.text] != nil { return .file(first.text) }
                 return resolve(Self.link(fromText: first.text)).map { .file($0.path) } ?? .null
             }
         case "random": return .number(query.randomNumber(for: record?.item.path))
         case "html": return .html(first.text)
+        case "image":
+            switch first {
+            case .null, .image: return first
+            case .file(let path): return .image(path)
+            case .url(let address, _): return .image(address)
+            case .link(let link): return .image(resolve(link)?.path ?? link.target)
+            default:
+                // A path, a web address, or a link as text, like the `![[capa.png]]` an image property holds.
+                var text = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if BaseValue.isWebAddress(text) || query.recordsByPath[text] != nil { return .image(text) }
+                if text.hasPrefix("!") { text.removeFirst() }
+                let link = Self.link(fromText: text)
+                return .image(resolve(link)?.path ?? link.target)
+            }
+        case "icon": return first == .null ? .null : .icon(first.text)
         default: return .error("Unknown function \(name)()")
         }
     }
@@ -346,7 +368,7 @@ final class RowEvaluation {
         }
 
         switch receiver {
-        case .string(let string): return stringMethod(name, string, values)
+        case .string(let string), .url(let string, _): return stringMethod(name, string, values)
         case .number(let number): return numberMethod(name, number, values)
         case .list(let list): return listMethod(name, list, values)
         case .date(let date): return dateMethod(name, date, values)
@@ -586,7 +608,11 @@ final class RowEvaluation {
 
     /// The text a link shows instead of its target. Without one, as with `null`, it shows its target.
     static func linkDisplay(_ value: BaseValue) -> BaseLink.Display? {
-        value == .null ? nil : .text(value.text)
+        switch value {
+        case .null: nil
+        case .icon(let name): .icon(name)
+        default: .text(value.text)
+        }
     }
 
     // MARK: Helpers
@@ -627,7 +653,10 @@ final class RowEvaluation {
         case .duration: "duration"
         case .list: "list"
         case .link: "link"
+        case .url: "url"
         case .file: "file"
+        case .image: "image"
+        case .icon: "icon"
         case .object: "object"
         case .regex: "regexp"
         case .html: "html"

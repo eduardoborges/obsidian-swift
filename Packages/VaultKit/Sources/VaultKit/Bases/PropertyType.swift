@@ -36,7 +36,7 @@ public enum PropertyType: String, Sendable {
             case .number: .number
             case .date(let date): BaseDates.isMidnight(date) ? .date : .dateTime
             case .list: .list
-            case .link: .text
+            case .link, .url: .text
             case .string(let string): string.isEmpty ? nil : .text
             default: nil
             }
