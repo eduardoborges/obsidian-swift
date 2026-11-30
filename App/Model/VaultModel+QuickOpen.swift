@@ -13,10 +13,12 @@ extension VaultModel {
     func createNote(named name: NewNoteName) {
         guard let root else { return }
         let path = name.path(in: newNoteFolder)
+        let url = root.appending(path: path)
         do {
-            try NoteStore.createNote(at: root.appending(path: path))
-        } catch CocoaError.fileWriteFileExists {
-            // Created elsewhere in the meantime, so it only needs opening.
+            try NoteStore.createNote(at: url)
+        } catch CocoaError.fileWriteFileExists where FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+            // Created elsewhere in the meantime, so it only needs opening. A folder in the name that is really
+            // a file throws the same error, but leaves no note behind.
         } catch {
             errorMessage = "Couldn't create “\(name.name)”: \(error.localizedDescription)"
             return
