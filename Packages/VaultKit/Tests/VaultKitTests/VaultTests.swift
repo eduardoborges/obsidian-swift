@@ -41,6 +41,36 @@ func copyOfSampleVault() throws -> URL {
         #expect(files.count == 15)
         #expect(!files.contains { $0.kind == .folder })
     }
+
+    @Test func skipsAFolderThatMovesDuringTheScan() async throws {
+        let vault = try copyOfSampleVault()
+        // Renames a folder back and forth, as a sync or a git checkout might while the app scans.
+        let renaming = Task.detached {
+            var (from, to) = (vault.appending(path: "Leituras"), vault.appending(path: "Leituras movida"))
+            while !Task.isCancelled {
+                if (try? FileManager.default.moveItem(at: from, to: to)) != nil {
+                    swap(&from, &to)
+                }
+            }
+        }
+        defer { renaming.cancel() }
+
+        var failures = 0
+        for _ in 0..<500 {
+            do {
+                _ = try VaultScanner.scan(vault)
+            } catch {
+                failures += 1
+            }
+        }
+        #expect(failures == 0)
+    }
+
+    @Test func failsWhenTheVaultIsGone() {
+        #expect(throws: (any Error).self) {
+            try VaultScanner.scan(FileManager.default.temporaryDirectory.appending(path: "No vault \(UUID().uuidString)"))
+        }
+    }
 }
 
 @Suite struct NoteStoreTests {
