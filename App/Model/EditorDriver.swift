@@ -78,6 +78,9 @@ import VaultKit
 /// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
 /// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command,
 /// `cmdkey=KEYS` presses a ⌘ shortcut and `pasteboard` prints the pasteboard (see `driveFormatting`).
+///
+/// `renders` waits for formulas and Mermaid diagrams to render and prints them, `diagramlinks` prints the nodes that
+/// link to notes and `diagramfollow=TARGET` opens one (see `driveRendering`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -238,6 +241,10 @@ enum EditorDriver {
             }
             if ["paste", "pasteimage", "dropin"].contains(command) {
                 guard await driveAttachments(command, argument) else { return }
+                continue
+            }
+            if ["renders", "diagramlinks", "diagramfollow"].contains(command) {
+                guard await driveRendering(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

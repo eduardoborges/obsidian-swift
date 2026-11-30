@@ -172,11 +172,12 @@ enum Comments {
 }
 
 extension ParsedNote {
-    /// The note's comments, past its frontmatter.
+    /// The note's comments, past its frontmatter. A `%%` inside a formula is literal, as in code.
     func comments() -> [Range<String.Index>] {
         guard text.contains("%%") else { return [] }
         let start = frontmatter?.blockRange.upperBound ?? text.startIndex
-        return Comments.ranges(in: text, from: start, code: Comments.codeRanges(in: document, map: map))
+        let literal = (Comments.codeRanges(in: document, map: map) + math.map(\.range)).sorted { $0.lowerBound < $1.lowerBound }
+        return Comments.ranges(in: text, from: start, code: literal)
     }
 }
 

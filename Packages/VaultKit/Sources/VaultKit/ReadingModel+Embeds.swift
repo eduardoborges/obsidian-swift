@@ -28,7 +28,7 @@ extension ReadingModel {
                 embeds += Self.embeds(in: callout.blocks)
             case .table(let table): (table.header + table.rows.flatMap { $0 }).forEach(add)
             case .anchored(_, let block): embeds += Self.embeds(in: [block])
-            case .code, .rule, .html: break
+            case .code, .rule, .html, .math: break
             }
         }
         return embeds
@@ -65,6 +65,8 @@ extension ReadingModel {
             appendParagraph(start..<cut)
             if case .embed(let embed) = runs[cut].kind {
                 pieces.append((.embed(embed), lines[cut]))
+            } else if case .math(isDisplay: true) = runs[cut].kind {
+                pieces.append((.math(runs[cut].text), lines[cut]))
             }
             start = cut + 1
         }
@@ -73,6 +75,8 @@ extension ReadingModel {
     }
 
     private static func isBlockEmbed(at index: Int, in runs: [InlineRun]) -> Bool {
+        // `$$…$$` shows displayed, on a line of its own, as in Obsidian.
+        if case .math(isDisplay: true) = runs[index].kind { return true }
         guard case .embed(let embed) = runs[index].kind else { return false }
         guard embed.kind == .image else { return true }
 

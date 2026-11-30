@@ -413,13 +413,16 @@ enum NoteFuzz {
         "%%\n", "%% block opened [[here]]\n", "closed here %% after\n", "a %%inline [[c]] #c%% b\n", "> %% quoted\n",
         "- %% item comment %%\n", "`%%` in code\n", "Paragraph with an id ^para-1\n", "^lone-id\n", "- item ^item\n",
         "|https://x.com/a|b|\n", "_https://u.com_ then https://c.com/a%%c%% and https://k.com`k`\n", "[a %%b%% c](https://l.com)\n",
+        "Inline $x_1 *y*$ and $$z^2$$ here\n", "$$\n", "\\frac{a}{b} = [[no]] #no *no*\n", "Costs $5 and $10 or R$ 3\n",
+        "> $$ quoted\n", "- $a_1$ item and `$code$`\n", "a $x\n", "y$ across\n", "\\$5 $$E = mc^2$$\n", "$$ x $$\n",
+        "piso **$100K** ou R$ 5\n", "https://g.com/u?$select=a&$top=1\n", "==a $b== c$\n", "    $$\n", "- > $$\n", "  > x\n",
     ]
     /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
     static let definitions = [
         "[label]: https://example.com\n", "[^1]: note\n", "[ref]: /url \"title\"\n", "[Label]: <https://example.org>\n",
         "[multi\nline]:\n/m\n",
     ]
-    static let characters = ["x", " ", "\n", "#", "-", ">", "`", "*", "[", "]", "|", "!", "\t", "\r", ":", "~", "=", "<", "é", "😀", "%"]
+    static let characters = ["x", " ", "\n", "#", "-", ">", "`", "*", "[", "]", "|", "!", "\t", "\r", ":", "~", "=", "<", "é", "😀", "%", "$", "\\"]
 
     static func note(lines: Int, using random: inout SeededRandom) -> String {
         // A frontmatter, one that nothing closes yet, or none.

@@ -21,6 +21,8 @@ public struct InlineRun: Equatable, Sendable {
         case lineBreak
         /// An image shown in the line, or another embed where a block can't go, as in a table cell.
         case embed(Embed)
+        /// A formula, whose TeX is the run's text. `isDisplay` for `$$…$$` where a block can't go.
+        case math(isDisplay: Bool)
     }
 
     public var text: String
@@ -52,6 +54,8 @@ public indirect enum Block: Equatable, Sendable {
     case table(TableBlock)
     case rule
     case html(String)
+    /// A displayed formula: a `$$` block, or `$$…$$` in a paragraph. The TeX.
+    case math(String)
     /// A block that `[[Note#^id]]` points to: a paragraph whose last line ends in ` ^id`, or the block right
     /// before a line that holds only `^id`. The id doesn't show.
     case anchored(id: String, block: Block)
@@ -121,14 +125,15 @@ public enum ReadingModel {
         return index > 0 ? index - 1 : nil
     }
 
-    /// The note's body as Markdown, without its `%%comments%%`. Their line breaks stay, so lines keep their
-    /// numbers.
+    /// The note's body as Markdown, without its `%%comments%%`, and with its formulas carried past the parse
+    /// (see `MathMarkup`). Line breaks stay, so lines keep their numbers.
     private static func document(for note: String) -> Document {
         let body = String(Frontmatter.body(of: note))
-        guard body.contains("%%") else { return Document(parsing: body) }
-        let parsed = ParsedNote(body, detectsFrontmatter: false)
+        guard body.contains("%%") || body.contains("$") else { return Document(parsing: body) }
+        let parsed = ParsedNote(body, detectsFrontmatter: false, readsMath: true)
         let comments = parsed.comments()
-        return comments.isEmpty ? parsed.document : Document(parsing: Comments.removing(comments, from: body))
+        guard !comments.isEmpty || !parsed.math.isEmpty else { return parsed.document }
+        return Document(parsing: MathMarkup.readingText(body, math: parsed.math, comments: comments))
     }
 
     private static func blocks(from markup: Markup) -> [Block] {
@@ -161,6 +166,9 @@ public enum ReadingModel {
             return [.quote(quote.children.flatMap(blocks(from:)))]
 
         case let code as CodeBlock:
+            if let source = MathMarkup.blockSource(info: code.language) {
+                return [.math(source)]
+            }
             let language = code.language.flatMap { $0.isEmpty ? nil : $0 }
             return [.code(language: language, code: code.code.trimmingSuffix(while: \.isNewline))]
 
@@ -270,6 +278,11 @@ private struct InlineBuilder {
         case let text as Markdown.Text:
             appendText(text.string, style: style)
         case is SoftBreak, is LineBreak:
+            // A formula over two lines stays one.
+            if MathMarkup.isOpen(pendingText) {
+                appendText(String(MathMarkup.lineBreak), style: pendingStyle)
+                return
+            }
             // Obsidian shows single line breaks by default ("Strict line breaks" is off). A soft break shown as a
             // space keeps its kind, which tells a callout's title from its body.
             let showsSpace = markup is SoftBreak && ReadingModel.softBreaksAreSpaces
@@ -283,7 +296,7 @@ private struct InlineBuilder {
         case is Strikethrough:
             addChildren(of: markup, style: style.union(.strikethrough))
         case let link as Markdown.Link:
-            append(InlineRun(text: link.plainText, kind: .link(destination: link.destination ?? ""), style: style))
+            append(InlineRun(text: MathMarkup.restoringSource(link.plainText), kind: .link(destination: link.destination ?? ""), style: style))
         case let image as Markdown.Image:
             if let source = image.source, !source.isEmpty {
                 let embed = Embed(markdownDestination: source, alt: image.plainText)
@@ -302,8 +315,26 @@ private struct InlineBuilder {
     mutating func flush() {
         guard !pendingText.isEmpty else { return }
         let utf8 = pendingText.utf8
-        let html = pendingHTML.map { utf8.index(utf8.startIndex, offsetBy: $0.lowerBound)..<utf8.index(utf8.startIndex, offsetBy: $0.upperBound) }
-        for piece in InlineScanner.pieces(of: pendingText, html: html) {
+        for part in MathMarkup.parts(of: pendingText) {
+            switch part {
+            case .math(let source, let isDisplay):
+                runs.append(InlineRun(text: source, kind: .math(isDisplay: isDisplay), style: pendingStyle))
+            case .text(let range):
+                // The HTML inside the piece, by its own UTF-8 offsets.
+                let start = utf8.distance(from: utf8.startIndex, to: range.lowerBound)
+                let end = utf8.distance(from: utf8.startIndex, to: range.upperBound)
+                let html = pendingHTML.filter { $0.lowerBound >= start && $0.upperBound <= end }.map { ($0.lowerBound - start)..<($0.upperBound - start) }
+                appendPieces(of: String(pendingText[range]), html: html)
+            }
+        }
+        pendingText = ""
+        pendingHTML = []
+    }
+
+    private mutating func appendPieces(of text: String, html offsets: [Range<Int>]) {
+        let utf8 = text.utf8
+        let html = offsets.map { utf8.index(utf8.startIndex, offsetBy: $0.lowerBound)..<utf8.index(utf8.startIndex, offsetBy: $0.upperBound) }
+        for piece in InlineScanner.pieces(of: text, html: html) {
             switch piece {
             case .text(let text):
                 runs.append(InlineRun(text: text, style: pendingStyle))
@@ -318,8 +349,6 @@ private struct InlineBuilder {
                 runs.append(InlineRun(text: url.text, kind: .link(destination: url.destination), style: pendingStyle))
             }
         }
-        pendingText = ""
-        pendingHTML = []
     }
 
     private mutating func addChildren(of markup: Markup, style: InlineStyle) {

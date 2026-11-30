@@ -19,13 +19,24 @@ extension BlockContext {
     }
 }
 
-/// Text with images in its lines. An image inside `Text` can't be resized, so each one goes in already scaled:
-/// to the size its link asks for, or its own width, no wider than the text's column.
+extension InlineRun {
+    var isMath: Bool {
+        if case .math = kind { true } else { false }
+    }
+}
+
+/// Text with images or formulas in its lines. An image inside `Text` can't be resized, so each one goes in already
+/// scaled: to the size its link asks for, or its own width, no wider than the text's column. A formula goes in at
+/// the size of the text, on its baseline.
 struct InlineImageText: View {
     let runs: [InlineRun]
     let context: BlockContext
     @Environment(\.inlineImageWidthLimit) private var widthLimit
+    @Environment(\.mathFontSize) private var mathFontSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.rendersStill) private var rendersStill
     @State private var images: [ImageLocation: Phase] = [:]
+    @State private var formulas: [WebRenderer.FormulaRequest: WebRenderer.Rendered<WebRenderer.Formula>] = [:]
     @State private var columnWidth: CGFloat?
 
     private enum Phase {
@@ -54,6 +65,24 @@ struct InlineImageText: View {
                     images[location] = image.map(Phase.loaded) ?? .failed
                 }
             }
+            .task(id: formulaRequests) {
+                for request in formulaRequests where formulas[request] == nil {
+                    let result = await WebRenderer.shared.formula(request)
+                    guard !Task.isCancelled else { return }
+                    formulas[request] = result
+                }
+            }
+    }
+
+    private var formulaRequests: [WebRenderer.FormulaRequest] {
+        runs.compactMap { run in
+            guard case .math(let isDisplay) = run.kind else { return nil }
+            return formulaRequest(run.text, display: isDisplay)
+        }
+    }
+
+    private func formulaRequest(_ tex: String, display: Bool) -> WebRenderer.FormulaRequest {
+        WebRenderer.FormulaRequest(tex: tex, display: display, fontSize: mathFontSize, appearance: .init(colorScheme))
     }
 
     private var composed: Text {
@@ -66,6 +95,22 @@ struct InlineImageText: View {
         }
 
         for run in runs {
+            if case .math(let isDisplay) = run.kind {
+                let request = formulaRequest(run.text, display: isDisplay)
+                switch formulas[request] ?? WebRenderer.shared.cachedFormula(request) {
+                case .success(let formula)?:
+                    flushText()
+                    text = Text("\(text)\(Text(Image(nsImage: formula.image)).baselineOffset(-formula.depth))")
+                case .failure?:
+                    flushText()
+                    let source = Text(run.text).font(.system(size: mathFontSize * 0.9, design: .monospaced)).foregroundStyle(.red)
+                    text = Text("\(text)\(source)")
+                case nil:
+                    // A picture can't wait for one, so it shows the TeX.
+                    if rendersStill { pending.append(run) }
+                }
+                continue
+            }
             guard case .embed(let embed) = run.kind, let location = context.imageLocation(for: run) else {
                 pending.append(run)
                 continue

@@ -59,7 +59,7 @@ extension BareURL {
     }
 
     /// Where the URL that starts at `start` ends, before `limit` if there's one, or nil when none starts there.
-    private static func urlEnd(in scalars: String.UnicodeScalarView, at start: String.Index, after previous: Unicode.Scalar?, limit: String.Index? = nil) -> String.Index? {
+    static func urlEnd(in scalars: String.UnicodeScalarView, at start: String.Index, after previous: Unicode.Scalar?, limit: String.Index? = nil) -> String.Index? {
         let limit = limit ?? scalars.endIndex
         let hostStart: String.Index
         if let afterScheme = schemeEnd(in: scalars, at: start) {

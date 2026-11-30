@@ -174,7 +174,7 @@ import Testing
             case .callout(let callout): collectEmbeds(in: callout.blocks, blocks: &blockEmbeds, inline: &inlineEmbeds)
             case .table(let table): (table.header + table.rows.flatMap { $0 }).forEach(addRuns)
             case .anchored(_, let block): collectEmbeds(in: [block], blocks: &blockEmbeds, inline: &inlineEmbeds)
-            case .code, .rule, .html: break
+            case .code, .rule, .html, .math: break
             }
         }
     }

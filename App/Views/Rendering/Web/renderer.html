@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Everything comes from the app bundle: nothing here may reach the network. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:">
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; }
+  #stage { position: absolute; left: 0; top: 0; }
+</style>
+<!-- renderer.js sets MathJax's configuration, so it has to come before MathJax. -->
+<script src="renderer.js"></script>
+<script src="mathjax/tex-mml-svg-mathjax-tex.js"></script>
+<script src="mermaid/mermaid.min.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+</body>
+</html>
