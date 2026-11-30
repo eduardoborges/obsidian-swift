@@ -261,6 +261,8 @@ struct CanvasGroupView: View, Equatable {
     let isSelected: Bool
     /// Goes up when a file in the vault changes, so an edited background loads again.
     let generation: Int
+    /// The background, read ahead for a picture, which is drawn before the image could load.
+    var preloadedImage: LoadedImage?
     @State private var image: LoadedImage?
 
     private struct Reload: Hashable {
@@ -278,7 +280,7 @@ struct CanvasGroupView: View, Equatable {
         let shape = RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius)
         let tint = node.tint ?? CanvasMetrics.defaultColor
         ZStack {
-            if let image {
+            if let image = image ?? preloadedImage {
                 backgroundImage(image)
             }
             shape.fill(tint.opacity(node.tint == nil ? 0.05 : 0.1))
@@ -317,8 +319,14 @@ struct CanvasGroupView: View, Equatable {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    @ViewBuilder
+    /// An exported picture's privacy mode hides text, not pictures.
     private func backgroundImage(_ image: LoadedImage) -> some View {
+        styledBackground(image)
+            .unredacted()
+    }
+
+    @ViewBuilder
+    private func styledBackground(_ image: LoadedImage) -> some View {
         switch backgroundStyle {
         case .cover:
             EmbedPicture(image: image)

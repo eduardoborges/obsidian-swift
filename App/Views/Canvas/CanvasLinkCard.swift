@@ -217,6 +217,11 @@ final class WebPageMetadataLoader {
     /// The title and icon links sit near the top, and some pages run to megabytes.
     nonisolated private static let maximumBytes = 512 * 1024
 
+    /// What an earlier load found, without going to the network.
+    func cachedMetadata(for url: URL) -> WebPageMetadata? {
+        cache[url]
+    }
+
     func metadata(for url: URL) async -> WebPageMetadata {
         if let cached = cache[url] {
             return cached

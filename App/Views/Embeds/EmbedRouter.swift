@@ -43,9 +43,12 @@ enum EmbedViews {
 struct EmbedRouter: View {
     let embed: Embed
     let context: BlockContext
+    @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
-        if let url = embed.remoteURL {
+        if rendersStill {
+            EmbedStillChip(embed: embed)
+        } else if let url = embed.remoteURL {
             EmbedImageView(webImage: url, embed: embed, context: context)
         } else if let file = context.file(for: embed) {
             let request = EmbedRequest(embed: embed, file: file, context: context)

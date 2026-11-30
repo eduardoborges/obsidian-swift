@@ -41,6 +41,9 @@ struct CanvasBoardMenu: View {
         Divider()
         Button("Zoom to Fit") { viewer.zoomToFit() }
         Button("Reset Zoom") { viewer.resetZoom() }
+        Divider()
+        Button("Export as Image…") { viewer.sheet = .exportImage }
+            .disabled(!viewer.canExportImage)
     }
 }
 

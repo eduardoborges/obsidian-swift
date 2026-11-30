@@ -209,6 +209,9 @@ struct CanvasBoard: View {
             Button("Select All") { viewer.selectAll() }
             Button("Zoom to Fit") { viewer.zoomToFit() }
             Button("Reset Zoom") { viewer.resetZoom() }
+            if viewer.canExportImage {
+                Button("Export as Image…") { viewer.sheet = .exportImage }
+            }
         }
     }
 

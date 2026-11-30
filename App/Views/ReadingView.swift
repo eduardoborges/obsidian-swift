@@ -182,6 +182,8 @@ private struct BlockView: View {
     let block: Block
     let isFirst: Bool
     let context: BlockContext
+    /// A code block's view, like a base's table, can't go in a picture, so a still shows the code.
+    @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
         switch block {
@@ -220,7 +222,7 @@ private struct BlockView: View {
             CalloutView(callout: callout, context: context)
 
         case .code(let language, let code):
-            if let view = language.flatMap({ CodeBlockViews.registered[$0] }) {
+            if !rendersStill, let view = language.flatMap({ CodeBlockViews.registered[$0] }) {
                 view(code, context)
             } else {
                 CodeBlockView(language: language, code: code)
@@ -400,13 +402,16 @@ private struct CalloutStyle {
 private struct CodeBlockView: View {
     let language: String?
     let code: String
+    @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
-        ScrollView(.horizontal) {
-            Text(code)
-                .font(.system(size: Typography.codeSize, design: .monospaced))
-                .lineSpacing(3)
-                .padding(14)
+        Group {
+            // A picture can't draw what's in a scroll view.
+            if rendersStill {
+                codeText
+            } else {
+                ScrollView(.horizontal) { codeText }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
@@ -418,6 +423,13 @@ private struct CodeBlockView: View {
                     .padding(8)
             }
         }
+    }
+
+    private var codeText: some View {
+        Text(code)
+            .font(.system(size: Typography.codeSize, design: .monospaced))
+            .lineSpacing(3)
+            .padding(14)
     }
 }
 
