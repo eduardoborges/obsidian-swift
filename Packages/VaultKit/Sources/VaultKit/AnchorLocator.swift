@@ -101,7 +101,7 @@ public enum AnchorLocator {
     }
 
     /// The text of a heading's source: `Plan` for `## Plan ##`, and the first line of a setext heading.
-    private static func writtenText(of source: Substring) -> String {
+    static func writtenText(of source: Substring) -> String {
         String(source.prefix { !$0.isLineBreak })
             .replacing(/^\s*#{1,6}(\s+|$)/, with: "")
             .replacing(/(\s+#+)?\s*$/, with: "")

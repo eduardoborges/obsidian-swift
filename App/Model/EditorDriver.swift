@@ -60,6 +60,9 @@ import VaultKit
 /// `uri=LINK`, `incoming=LINK` and `route=LINK` run `obsidian://` links, and `daily` and `unique` make today's daily
 /// note and a unique note (see `driveURI`). `templates`, `template=NAME`, `insertdate` and `inserttime` work the
 /// Templates plugin's commands at the caret (see `driveTemplates`).
+///
+/// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
+/// `driveSuggestions`). `key=tab` sends Tab too.
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -95,6 +98,7 @@ enum EditorDriver {
                     "left": (123, String(UnicodeScalar(NSLeftArrowFunctionKey)!)),
                     "escape": (53, "\u{1b}"),
                     "delete": (51, "\u{7f}"),
+                    "tab": (48, "\t"),
                 ]
                 guard let key = keys[argument], let window = NSApp.windows.first(where: \.isVisible) else {
                     print("drive=error no key: \(argument)")
@@ -197,6 +201,10 @@ enum EditorDriver {
             }
             if ["uri", "incoming", "route", "daily", "unique"].contains(command) {
                 guard await driveURI(command, argument) else { return }
+                continue
+            }
+            if command == "suggest" || command == "suggestpick" {
+                guard await driveSuggestions(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {
