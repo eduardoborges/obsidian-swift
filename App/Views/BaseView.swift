@@ -147,7 +147,8 @@ struct BaseTableView: View {
     }
 
     private var scrollingGrid: some View {
-        ScrollView([.horizontal, .vertical]) {
+        // An embed whose rows all fit scrolls only sideways, so the note around it keeps the vertical scrolling.
+        ScrollView(document.isEmbedded && contentHeight <= Self.embedMaxHeight ? .horizontal : [.horizontal, .vertical]) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(table.columns) { column in

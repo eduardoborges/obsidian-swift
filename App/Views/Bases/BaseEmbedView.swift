@@ -43,6 +43,8 @@ struct BaseEmbedView: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Reading view makes its text selectable, which would take the clicks that edit a cell.
+        .textSelection(.disabled)
         .clipShape(.rect(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
         .accessibilityElement(children: .contain)
