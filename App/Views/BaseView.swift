@@ -38,6 +38,11 @@ struct BaseView: View {
                             .onChange(of: document.formulaEditor) { _, target in
                                 if let target { proxy.scrollTo(target.anchor) }
                             }
+                            // Undo and Redo can change a column out of sight. The table gets the column in
+                            // this update, so the scroll waits for the next one.
+                            .onChange(of: document.revealed) { _, revealed in
+                                if let anchor = revealed?.location.anchor { Task { proxy.scrollTo(anchor) } }
+                            }
                     }
                 }
             } else if document.base?.views.isEmpty == true {
@@ -157,6 +162,7 @@ private struct BaseTableView: View {
                     ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
                         SummaryCell(summary: table.summaries[index], column: column, document: document)
                             .cell(width: width(of: column), alignment: alignment(of: column))
+                            .id(SummaryCell.anchor(for: column.key))
                     }
                 }
             }
@@ -462,6 +468,20 @@ private struct SummaryCell: View {
         case .date(let date): date.formatted(BaseValueView.dateStyle)
         default: value.text
         }
+    }
+
+    static func anchor(for key: String) -> String {
+        "summary:" + key
+    }
+}
+
+extension BaseFile.ChangeLocation {
+    /// The id to scroll to: the column's summary, or its header for a formula. Other headers have no id.
+    var anchor: String? {
+        guard let column else { return nil }
+        if isSummary { return SummaryCell.anchor(for: column) }
+        guard column.hasPrefix("formula.") else { return nil }
+        return BaseDocument.FormulaTarget.formula(String(column.dropFirst("formula.".count))).anchor
     }
 }
 

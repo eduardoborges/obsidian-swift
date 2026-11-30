@@ -322,6 +322,15 @@ final class BaseDocument {
     /// popover is a window with an undo manager of its own.
     @ObservationIgnored weak var undoManager: UndoManager?
 
+    /// Where the last undo or redo changed the table, for `BaseView` to scroll to. Each one is new, so
+    /// undoing twice in the same place scrolls both times.
+    struct Revealed: Equatable {
+        let location: BaseFile.ChangeLocation
+        let id = UUID()
+    }
+
+    private(set) var revealed: Revealed?
+
     /// The window moves on to another file. The formula being edited is saved when it can be, and Undo
     /// forgets this base's changes: it doesn't keep the document alive, and the window no longer shows it.
     func close() {
@@ -370,7 +379,11 @@ final class BaseDocument {
         do {
             let restored = try NoteStore.save(snapshot, to: item.url, replacing: written)
             registerUndo(actionName, restoring: written, over: restored)
-            show(try BaseFile.parse(restored.text))
+            let base = try BaseFile.parse(restored.text)
+            // The change may have been made in another view, or out of sight in this one.
+            let location = (try? BaseFile.parse(written.text))?.location(ofChangeTo: base, preferring: viewIndex)
+            show(base, in: location?.view)
+            if let location { revealed = Revealed(location: location) }
             editError = nil
         } catch NoteStoreError.changedOnDisk {
             editError = "The base changed on disk, so “\(actionName)” wasn't \(undone)."
@@ -381,18 +394,24 @@ final class BaseDocument {
         }
     }
 
-    /// Shows the base as the app just wrote it. A formula it no longer has loses its draft and its editor,
-    /// so closing the editor later doesn't try to save into a formula that's gone.
-    private func show(_ base: BaseFile) {
+    /// Shows the base as the app just wrote it, in `view` when given. A formula it no longer has loses its
+    /// draft and its editor, so closing the editor later doesn't try to save into a formula that's gone.
+    private func show(_ base: BaseFile, in view: Int? = nil) {
         for target in formulaDrafts.keys where target.key.map({ base.formulas[$0] == nil }) == true {
             formulaDrafts[target] = nil
         }
         if let key = formulaEditor?.key, base.formulas[key] == nil {
             formulaEditor = nil
         }
+        let view = view.flatMap { $0 != viewIndex ? $0 : nil }
+        if view != nil {
+            // The editor's header may not be in the other view. Its draft waits for the editor to open again.
+            formulaEditor = nil
+        }
         self.base = base
         query = query?.with(base)
-        updateTable()
+        // A new view index builds the table at once, so it comes after the base.
+        if let view { viewIndex = view } else { updateTable() }
     }
 
     private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {
