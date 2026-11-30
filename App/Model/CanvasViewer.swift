@@ -1,0 +1,433 @@
+import AppKit
+import Observation
+import SwiftUI
+import VaultKit
+
+/// A canvas on screen: its file, the part of the board that shows, the selected card and the link cards that
+/// show their page. It only reads the file.
+@Observable
+final class CanvasViewer {
+    /// What the board draws at the current viewport, with the cards that show their content.
+    struct Visible {
+        var groups: [CanvasNode] = []
+        /// Bottom first, with the selected card last so it's drawn on top, as Obsidian does.
+        var cards: [CanvasNode] = []
+        var edges: [CanvasScene.Edge] = []
+        /// `false` draws the cards as plain shapes, when they're too small to read or too many to lay out.
+        var showsContent = true
+    }
+
+    let document: CanvasDocument
+    @ObservationIgnored private(set) weak var vault: VaultModel?
+    private(set) var scene: CanvasScene?
+    var viewport = CanvasViewport() {
+        didSet {
+            Self.viewports[document.item.url] = viewport
+            updateZoomLimits()
+        }
+    }
+    /// Whether Zoom In and Zoom Out have room left.
+    private(set) var canZoomIn = true
+    private(set) var canZoomOut = true
+    /// The board's size in points, zero until it's laid out.
+    private(set) var size: CGSize = .zero
+    /// The id of the selected card or group. A selected card scrolls, and Zoom to Selection frames it.
+    var selection: String?
+    /// Link cards that show their page instead of its title.
+    private(set) var liveLinks: Set<String> = []
+    /// Goes up when a click on the board should give it the keyboard.
+    private(set) var focusRequests = 0
+    /// Whether the board itself has the keyboard. Space, ⇧1 and ⇧2 belong to the board only then, so a focused
+    /// button or the sidebar keeps its keys while the pointer rests on the board.
+    @ObservationIgnored var boardHasFocus = false
+    /// Whether the list of what the app couldn't read in the file is open.
+    var showsProblems = false
+    /// Where the floating controls sit on the board, so a click or scroll there doesn't reach the canvas.
+    @ObservationIgnored var controlsFrame: CGRect = .zero
+    /// Cards on screen whose text is taller than the card. Only these keep the scroll for themselves.
+    @ObservationIgnored private var overflowingCards: Set<String> = []
+
+    @ObservationIgnored private var hasPlacedViewport = false
+    @ObservationIgnored private var animation: Task<Void, Never>?
+    /// Text cards' Markdown already parsed, by its text, so a card that scrolls back into view doesn't parse it
+    /// again. The file sets these texts, so they last until it reloads.
+    @ObservationIgnored private var parsedText: [String: [Block]] = [:]
+    /// Each note card's latest text and its blocks, by the note's path. A note that changes while the canvas is
+    /// open replaces its entry rather than adding one per version.
+    @ObservationIgnored private var parsedNotes: [String: (text: String, blocks: [Block])] = [:]
+    /// Where each canvas was last left in this session, so switching away and back keeps the place.
+    private static var viewports: [URL: CanvasViewport] = [:]
+
+    /// Room around the cards for Zoom to Fit and Zoom to Selection.
+    static let fitPadding: CGFloat = 48
+    /// Cards this far off screen, in points, are laid out already, so they don't pop in during a pan.
+    private static let cullingMargin: CGFloat = 160
+
+    var item: VaultItem { document.item }
+
+    init(item: VaultItem, vault: VaultModel) {
+        document = CanvasDocument(item: item)
+        self.vault = vault
+        scene = document.canvas.map(CanvasScene.init)
+        if let saved = Self.viewports[item.url] {
+            viewport = saved
+            hasPlacedViewport = true
+        }
+        // The initializer's assignment skips `didSet`.
+        updateZoomLimits()
+    }
+
+    /// Sets the limits only when they change, so the menu bar, which reads them, isn't rebuilt at every step of
+    /// a pan.
+    private func updateZoomLimits() {
+        let zoomsIn = viewport.zoom < CanvasViewport.maximumZoom
+        let zoomsOut = viewport.zoom > CanvasViewport.minimumZoom
+        if canZoomIn != zoomsIn { canZoomIn = zoomsIn }
+        if canZoomOut != zoomsOut { canZoomOut = zoomsOut }
+    }
+
+    /// Reads the file again after a change on disk. The board keeps its place, and a selection or a loaded
+    /// page stays while its card is still there.
+    func reload() {
+        guard document.load() else { return }
+        parsedText = [:]
+        scene = document.canvas.map(CanvasScene.init)
+        guard let scene else { return }
+        if let selection, scene.node(withID: selection) == nil {
+            self.selection = nil
+        }
+        liveLinks = liveLinks.filter { scene.node(withID: $0) != nil }
+    }
+
+    func setSize(_ newSize: CGSize) {
+        guard newSize != size else { return }
+        size = newSize
+        // A canvas opens fitted to its cards, as in Obsidian.
+        if !hasPlacedViewport, newSize.width > 0, newSize.height > 0 {
+            hasPlacedViewport = true
+            viewport = fitViewport ?? CanvasViewport()
+        }
+    }
+
+    var visible: Visible {
+        guard let scene, size.width > 0, size.height > 0 else { return Visible() }
+        let rect = viewport.visibleRect(in: size, margin: Self.cullingMargin)
+        // A node whose id another one took first isn't drawn twice: views need unique ids.
+        var seen: Set<String> = []
+        let nodes = scene.nodes(in: rect).filter { seen.insert($0.id).inserted }
+        var visible = Visible(groups: nodes.filter(\.isGroup), cards: nodes.filter { !$0.isGroup }, edges: scene.edges(in: rect))
+        visible.showsContent = viewport.showsCardContent(visibleCards: visible.cards.count)
+        if visible.showsContent {
+            // A loaded page off screen stays loaded, rather than starting over when it scrolls back in.
+            visible.cards += liveLinks.compactMap { id in seen.contains(id) ? nil : scene.node(withID: id) }
+        }
+        if let selection, let index = visible.cards.firstIndex(where: { $0.id == selection }) {
+            visible.cards.append(visible.cards.remove(at: index))
+        }
+        return visible
+    }
+
+    var selectedNode: CanvasNode? {
+        selection.flatMap { scene?.node(withID: $0) }
+    }
+
+    // MARK: Zoom
+
+    var fitViewport: CanvasViewport? {
+        scene?.nodeBounds.map { CanvasViewport.fitting($0, in: size, padding: Self.fitPadding) }
+    }
+
+    func zoomToFit() {
+        if let fitViewport {
+            animate(to: fitViewport)
+        }
+    }
+
+    func zoomToSelection() {
+        guard let node = selectedNode else { return }
+        animate(to: .fitting(node.frame, in: size, padding: Self.fitPadding))
+    }
+
+    func zoomToGroup(_ group: CanvasNode) {
+        selection = group.id
+        animate(to: .fitting(group.frame, in: size, padding: Self.fitPadding))
+    }
+
+    func zoomIn() {
+        animate(to: zoomedAroundCenter(viewport.zoomLevelAbove))
+    }
+
+    func zoomOut() {
+        animate(to: zoomedAroundCenter(viewport.zoomLevelBelow))
+    }
+
+    /// Back to 100%, around the middle of the view.
+    func resetZoom() {
+        animate(to: zoomedAroundCenter(1))
+    }
+
+    func setZoom(_ zoom: CGFloat) {
+        animate(to: zoomedAroundCenter(zoom))
+    }
+
+    /// A pinch or ⌘-scroll: zooms right away around the point under the pointer.
+    func zoom(by factor: CGFloat, at viewPoint: CGPoint) {
+        animation?.cancel()
+        viewport.zoom(by: factor, keeping: viewPoint, in: size)
+    }
+
+    /// A two-finger double tap: frames the card under the pointer, or the whole canvas when zoomed in already.
+    func smartZoom(at viewPoint: CGPoint) {
+        if let card = card(atViewPoint: viewPoint), viewport.zoom < 0.99 {
+            selection = card.id
+            animate(to: .fitting(card.frame, in: size, padding: Self.fitPadding))
+        } else if viewport.zoom < 0.99 {
+            var target = viewport
+            target.zoom(to: 1, keeping: viewPoint, in: size)
+            animate(to: target)
+        } else {
+            zoomToFit()
+        }
+    }
+
+    func pan(by translation: CGSize) {
+        animation?.cancel()
+        viewport.pan(by: translation)
+    }
+
+    private func zoomedAroundCenter(_ zoom: CGFloat) -> CanvasViewport {
+        var target = viewport
+        target.zoom(to: zoom, keeping: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
+        return target
+    }
+
+    /// Moves to `target` over a quarter of a second, or at once with Reduce Motion on. Every layer of the
+    /// board follows the same viewport, so edges and cards stay together while it moves.
+    private func animate(to target: CanvasViewport) {
+        animation?.cancel()
+        let start = viewport
+        guard start != target else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            viewport = target
+            return
+        }
+        animation = Task { [weak self] in
+            let duration = Duration.milliseconds(250)
+            let begin = ContinuousClock.now
+            while !Task.isCancelled {
+                let progress = min((ContinuousClock.now - begin) / duration, 1)
+                let eased = 1 - pow(1 - progress, 3)
+                self?.viewport = start.interpolated(to: target, progress: eased)
+                if progress >= 1 { break }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
+
+    // MARK: Hit testing
+
+    func canvasPoint(_ viewPoint: CGPoint) -> CGPoint {
+        viewport.canvasPoint(viewPoint, in: size)
+    }
+
+    /// The card under a point of the board, groups aside. The selected card is on top.
+    func card(atViewPoint viewPoint: CGPoint) -> CanvasNode? {
+        scene?.card(at: canvasPoint(viewPoint), preferring: selection)
+    }
+
+    /// The group or card whose label is under a point of the board. Labels sit above groups, file cards and
+    /// link cards, though cards drawn as plain shapes show none.
+    func label(atViewPoint viewPoint: CGPoint) -> CanvasNode? {
+        guard let scene else { return nil }
+        let point = canvasPoint(viewPoint)
+        let cardsShowLabels = visible.showsContent
+        return scene.nodes.last { node in
+            guard node.isGroup || cardsShowLabels else { return false }
+            return CanvasMetrics.labelFrame(of: node, zoom: viewport.zoom)?.contains(point) ?? false
+        }
+    }
+
+    // MARK: Selection
+
+    /// Tab and Shift-Tab: the next card, top to bottom and left to right, moved into view. `false` for a canvas
+    /// without cards, so Tab can move the keyboard on instead.
+    @discardableResult
+    func selectNext(forward: Bool) -> Bool {
+        guard let cards = scene?.cardsInReadingOrder, !cards.isEmpty else { return false }
+        let index = selection.flatMap { id in cards.firstIndex { $0.id == id } }
+        let next = index.map { (forward ? $0 + 1 : $0 - 1 + cards.count) % cards.count } ?? (forward ? 0 : cards.count - 1)
+        selection = cards[next].id
+        animate(to: viewport.revealing(cards[next].frame, in: size, padding: Self.fitPadding))
+        // The VoiceOver cursor stays where it was, so the new card is read out instead.
+        AccessibilityNotification.Announcement(cards[next].accessibilityTitle).post()
+        return true
+    }
+
+    func requestFocus() {
+        focusRequests += 1
+    }
+
+    // MARK: Actions
+
+    /// Return or a double-click: opens a file card's file, and loads a link card's page in the card or, when it
+    /// can't load there, in the browser.
+    func activate(_ node: CanvasNode) {
+        switch node.content {
+        case .file: open(node)
+        case .link(let address):
+            if Self.loadableURL(address) != nil {
+                setLive(node.id, true)
+            } else {
+                openInBrowser(address)
+            }
+        case .group: zoomToGroup(node)
+        case .text, .unknown: break
+        }
+    }
+
+    /// Opens a file card's file in the app, at its heading or block, or a link card's page in the browser.
+    func open(_ node: CanvasNode) {
+        switch node.content {
+        case .file(let path, let subpath):
+            guard let vault, let file = vault.tree.item(atPath: path) else {
+                NSSound.beep()
+                return
+            }
+            if file.kind == .note, case .block(let id)? = subpath.flatMap({ LinkSubpath(Self.withoutHash($0)) }) {
+                Task { await openNote(file, atBlock: id) }
+            } else {
+                vault.openEmbedded(file, subpath: subpath.map(Self.withoutHash))
+            }
+        case .link(let address):
+            openInBrowser(address)
+        case .text, .group, .unknown:
+            break
+        }
+    }
+
+    /// Opens a note with the caret at the start of the block's last line, which reading view scrolls to as well.
+    /// A block the note no longer has opens the note at the top.
+    private func openNote(_ note: VaultItem, atBlock id: String) async {
+        guard let vault else { return }
+        guard let text = await text(of: note), let line = ReadingModel.line(ofBlockID: id, in: text) else {
+            vault.reveal(note)
+            return
+        }
+        let location = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(line)
+            .reduce(0) { $0 + $1.utf16.count + 1 }
+        vault.reveal(note, selecting: NSRange(location: location, length: 0), line: line)
+    }
+
+    /// What Edit › Copy puts on the pasteboard for a card: a text card's Markdown or a link card's address.
+    func copiedText(for node: CanvasNode) -> String? {
+        switch node.content {
+        case .text(let text): text
+        case .link(let address): address
+        case .file, .group, .unknown: nil
+        }
+    }
+
+    func copy(_ node: CanvasNode) {
+        guard let text = copiedText(for: node) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// The page a link card can load in place. Only https pages load: App Transport Security blocks plain http
+    /// in the app, so those, like `mailto:` and other addresses, open in their own app.
+    static func loadableURL(_ address: String) -> URL? {
+        guard let url = URL(string: address), url.scheme?.lowercased() == "https" else { return nil }
+        return url
+    }
+
+    func openInBrowser(_ address: String) {
+        guard let url = URL(string: address), url.scheme != nil else {
+            NSSound.beep()
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Whether a link card shows its loaded page now, rather than its title or a plain shape.
+    func showsPage(_ node: CanvasNode) -> Bool {
+        liveLinks.contains(node.id) && visible.showsContent
+    }
+
+    func setLive(_ id: String, _ isLive: Bool) {
+        if isLive {
+            liveLinks.insert(id)
+            selection = id
+        } else {
+            liveLinks.remove(id)
+        }
+    }
+
+    // MARK: Content
+
+    /// Whether a selected card takes the scroll for its own content: Markdown or a note taller than the card, a
+    /// loaded page or a view another part of the app registers for the file. Anything else lets the board pan,
+    /// as in Obsidian, and so does a card drawn as a plain shape.
+    func scrollsContent(_ node: CanvasNode) -> Bool {
+        guard visible.showsContent else { return false }
+        switch node.content {
+        case .text:
+            return overflowingCards.contains(node.id)
+        case .link:
+            return liveLinks.contains(node.id)
+        case .file(let path, _):
+            guard let file = file(atPath: path) else { return false }
+            let kind = EmbedKind(file: file)
+            if kind == .note {
+                return overflowingCards.contains(node.id)
+            }
+            return kind != .image && EmbedViews.registered[kind] != nil
+        case .group, .unknown:
+            return false
+        }
+    }
+
+    func setOverflows(_ id: String, _ overflows: Bool) {
+        if overflows {
+            overflowingCards.insert(id)
+        } else {
+            overflowingCards.remove(id)
+        }
+    }
+
+    /// The file a file card shows, when it's in the vault.
+    func file(atPath path: String) -> VaultItem? {
+        vault?.tree.item(atPath: path)
+    }
+
+    func blocks(ofNote path: String, text: String) -> [Block] {
+        if let parsed = parsedNotes[path], parsed.text == text {
+            return parsed.blocks
+        }
+        let blocks = ReadingModel.blocks(for: text)
+        parsedNotes[path] = (text, blocks)
+        return blocks
+    }
+
+    func blocks(forMarkdown text: String) -> [Block] {
+        if let blocks = parsedText[text] {
+            return blocks
+        }
+        let blocks = ReadingModel.blocks(for: text)
+        parsedText[text] = blocks
+        return blocks
+    }
+
+    /// A note's text from the index, which keeps it current, or from disk before the index has it.
+    func text(of note: VaultItem) async -> String? {
+        if let entry = await vault?.index.entry(atPath: note.path), entry.metadata != nil {
+            return entry.text
+        }
+        let url = note.url
+        return await Task.detached { try? NoteStore.load(url).text }.value
+    }
+
+    /// `#Heading` as the file writes a subpath, without its `#`.
+    static func withoutHash(_ subpath: String) -> String {
+        subpath.hasPrefix("#") ? String(subpath.dropFirst()) : subpath
+    }
+}

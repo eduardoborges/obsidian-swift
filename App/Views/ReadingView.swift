@@ -111,7 +111,7 @@ struct BlockID: Hashable {
     let index: Int
 }
 
-private struct BlockStack: View {
+struct BlockStack: View {
     let blocks: [Block]
     let context: BlockContext
     var spacing: CGFloat = 14

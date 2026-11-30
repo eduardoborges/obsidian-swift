@@ -17,6 +17,7 @@ struct ObsidianSwiftApp: App {
             BacklinksCommands()
             SearchCommands()
             EmbedCommands()
+            CanvasCommands()
         }
     }
 }

@@ -42,6 +42,8 @@ import VaultKit
 ///
 /// In the editor, `widgets` prints where each embed's widget is and whether it shows, and `pick=NAME` and
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
+///
+/// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -149,6 +151,10 @@ enum EditorDriver {
             }
             if ["follow", "followlink", "back", "forward", "top"].contains(command) {
                 guard await driveNavigation(command, argument) else { return }
+                continue
+            }
+            if command == "canvas" {
+                guard await driveCanvas(argument) else { return }
                 continue
             }
             if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {
