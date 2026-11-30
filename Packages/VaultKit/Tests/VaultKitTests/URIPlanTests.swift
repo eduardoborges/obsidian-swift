@@ -118,6 +118,20 @@ import Testing
         ), opens: true))
     }
 
+    @Test func findsTheNoteToChangeAsALinkWould() throws {
+        let original = notes["Projetos/Roteiro.md"]!
+        let appended = URIPlan.write(NoteWrite(path: "Projetos/Roteiro.md", original: original, text: original + "\nx\n"), opens: true)
+        #expect(try plan("obsidian://new?name=Roteiro&append=true&content=x") == appended)
+        #expect(try plan("obsidian://new?file=Roteiro&append&content=x") == appended)
+        #expect(try plan("obsidian://new?file=projetos%2Froteiro.md&overwrite=true&content=y")
+            == .write(NoteWrite(path: "Projetos/Roteiro.md", original: original, text: "y"), opens: true))
+        // A folder that doesn't hold the note makes a new one there, rather than changing the note elsewhere.
+        #expect(try plan("obsidian://new?file=Inbox%2FRoteiro&append&content=x")
+            == .write(NoteWrite(path: "Inbox/Roteiro.md", original: nil, text: "x"), opens: true))
+        // Without append, prepend or overwrite, the link always makes a note.
+        #expect(try plan("obsidian://new?name=Roteiro&content=x") == .write(NoteWrite(path: "Roteiro.md", original: nil, text: "x"), opens: true))
+    }
+
     @Test func prependsAndOverwrites() throws {
         let prepended = try plan("obsidian://new?file=Diário%2F2026-11-29&prepend&content=primeiro")
         #expect(prepended == .write(NoteWrite(path: "Diário/2026-11-29.md", original: "ontem\n", text: "primeiro\n\nontem\n"), opens: true))

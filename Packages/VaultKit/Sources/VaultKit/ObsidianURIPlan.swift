@@ -201,20 +201,30 @@ extension ObsidianURI {
         }
         let content = content(of: request, in: context)
 
-        guard let existing = context.resolver.file(atPath: path) else {
-            let text = request.heading == nil ? content : NoteInsertion.inserting(
-                content, into: "", at: .end, heading: request.heading, spacing: request.spacing
-            )
-            return .write(NoteWrite(path: path, original: nil, text: text), opens: !request.isSilent)
-        }
-        switch request.placement {
-        case .create:
-            // Obsidian's help doesn't say what `new` does to a note that exists. Taking the next free name, as
-            // Obsidian does for a new note whose name is taken, never changes the note that's there.
-            let free = CoreNotes.freePath(for: path) { context.resolver.file(atPath: $0) != nil }
-            return .write(NoteWrite(path: free, original: nil, text: content), opens: !request.isSilent)
-        case .append, .prepend, .overwrite:
+        if request.placement != .create, let existing = try existingNote(request.target, in: context) {
             return try change(existing, with: content, request, in: context)
+        }
+        // Like Obsidian, a name that's taken gets the next free one, so the note that's there never changes.
+        let free = CoreNotes.freePath(for: path) { context.resolver.file(atPath: $0) != nil }
+        let text = request.heading == nil ? content : NoteInsertion.inserting(
+            content, into: "", at: .end, heading: request.heading, spacing: request.spacing
+        )
+        return .write(NoteWrite(path: free, original: nil, text: text), opens: !request.isSilent)
+    }
+
+    /// The note a link that changes one names, found as Obsidian 1.15.1 finds it: `name` and `file` as a link
+    /// would, so `name=Inbox` finds `Inbox.md` in any folder, then `file` as a vault path in any case.
+    private func existingNote(_ target: NoteTarget, in context: URIContext) throws(URIProblem) -> VaultItem? {
+        switch target {
+        case .untitled:
+            return nil
+        case .name(let name):
+            return context.resolver.resolve(WikiLink(target: name))
+        case .file(let file):
+            return context.resolver.resolve(WikiLink(target: file)) ?? context.resolver.file(atPath: file)
+        case .path(let absolutePath):
+            let path = try vaultPath(of: absolutePath, in: context)
+            return context.resolver.file(atPath: path) ?? context.resolver.file(atPath: path + ".md")
         }
     }
 
