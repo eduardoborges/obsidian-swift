@@ -78,10 +78,11 @@ final class EditorWidgetView: NSView {
     }
 
     /// Clicks on the content go to the widget, unless the content handles them or they land on a control in it. A
-    /// right-click always gets the widget's menu, which a card's own menu would hide.
+    /// right-click gets the widget's menu, which a card's own menu would hide, except in text being typed, as in a
+    /// table's cell, which keeps its own menu with Cut, Copy and Paste.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        if Self.isContextClick(NSApp.currentEvent) { return self }
+        if Self.isContextClick(NSApp.currentEvent) { return hit is NSText ? hit : self }
         if content.handlesClicks || hit is NSControl { return hit }
         return self
     }
