@@ -29,7 +29,8 @@ public enum BaseValue: Equatable, Sendable {
         case nil, is NSNull: self = .null
         case let bool as Bool: self = .bool(bool)
         case let int as Int: self = .number(Double(int))
-        case let double as Double: self = .number(double)
+        // YAML's `.nan`. A cell would print it as "NaN".
+        case let double as Double: self = double.isNaN ? .error("Not a number") : .number(double)
         case let date as Date: self = .date(date)
         case let string as String:
             if string.hasPrefix("[["), string.hasSuffix("]]"), let link = InlineScanner.matches(in: string).first,
@@ -65,6 +66,10 @@ public enum BaseValue: Equatable, Sendable {
         }
     }
 
+    var isError: Bool {
+        if case .error = self { true } else { false }
+    }
+
     /// How `toString()` and `+` print a value, the way JavaScript would.
     public var text: String {
         switch self {
@@ -82,6 +87,31 @@ public enum BaseValue: Equatable, Sendable {
         case .html(let source): HTMLLabel.plainText(source)
         case .error(let message): message
         }
+    }
+
+    /// What JavaScript's `Number()` reads in `text`: a decimal number, `0x`, `0o` or `0b` digits, or
+    /// `Infinity`, with blanks around it allowed. Blank text is 0. Anything else gives `nil`, where JavaScript
+    /// gives NaN.
+    static func javaScriptNumber(_ text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed {
+        case "": return 0
+        case "Infinity", "+Infinity": return .infinity
+        case "-Infinity": return -.infinity
+        default: break
+        }
+        for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] where trimmed.lowercased().hasPrefix(prefix) {
+            return UInt64(trimmed.dropFirst(2), radix: radix).map { Double($0) }
+        }
+        // Swift's own reader also takes `nan`, `inf` and hexadecimal fractions, which JavaScript doesn't.
+        guard trimmed.allSatisfy({ "0123456789+-.eE".contains($0) }) else { return nil }
+        return Double(trimmed)
+    }
+
+    /// An error in place of NaN, which a cell would print as "NaN". JavaScript gives NaN for `0 / 0`.
+    func replacingNaN(with message: @autoclosure () -> String) -> BaseValue {
+        if case .number(let number) = self, number.isNaN { return .error(message()) }
+        return self
     }
 
     static func plain(_ number: Double) -> String {

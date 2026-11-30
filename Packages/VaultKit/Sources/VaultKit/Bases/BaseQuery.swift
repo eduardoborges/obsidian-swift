@@ -226,7 +226,7 @@ public final class BaseQuery {
     private func summaries(of rows: [BaseTable.Row], keys: [String], view: BaseFile.View) -> [BaseTable.Summary?] {
         keys.enumerated().map { index, key in
             view.summaries[key].map { name in
-                BaseTable.Summary(name: name, value: summary(name, of: rows.map { $0.cells[index] }))
+                BaseTable.Summary(name: name, value: summary(name, of: rows.map { $0.cells[index] }).replacingNaN(with: "\(name) isn't a number"))
             }
         }
     }

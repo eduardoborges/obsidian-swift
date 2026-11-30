@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct BaseNumberTests {
+    @Test func readsNumbersLikeJavaScript() {
+        let numbers: [(String, Double)] = [
+            ("", 0), ("   ", 0), ("\n", 0), ("3.4", 3.4), (" 12 ", 12), ("-5", -5), ("+.5", 0.5), ("1e3", 1_000),
+            ("0x1F", 31), ("0b101", 5), ("Infinity", .infinity),
+        ]
+        for (text, number) in numbers {
+            #expect(evaluate("number(\"\(text)\")") == .number(number), "\(text)")
+        }
+        for text in ["abc", "1,5", "12px", "nan", "NaN", "inf", "0x1p3", "-0x10", "1.2.3", "."] {
+            #expect(evaluate("number(\"\(text)\")") == .error("\"\(text)\" isn't a number"), "\(text)")
+        }
+        #expect(evaluate("number(true)") == .number(1))
+        #expect(evaluate("number(missing)") == .number(0))
+        #expect(evaluate(#"number(duration("1d"))"#) == .number(86_400_000))
+        #expect(evaluate(#"number(duration("1M"))"#) == .number(2_592_000_000))
+        #expect(evaluate("number([1])") == .error("A list isn't a number"))
+        inZone("UTC") {
+            #expect(evaluate(#"number(date("1970-01-02"))"#) == .number(86_400_000))
+        }
+    }
+
+    @Test func turnsNaNIntoAnError() {
+        #expect(evaluate("0 / 0") == .error("Can't use / on 0 and 0"))
+        #expect(evaluate("missing / missing") == .error("Can't use / on an empty value and an empty value"))
+        #expect(evaluate("(0 / 0).toFixed(2)") == .error("Can't use / on 0 and 0"))
+        #expect(evaluate("5 % 0") == .error("Can't use % on 5 and 0"))
+        #expect(evaluate("[1 / 0, -1 / 0].sum()") == .error("The sum isn't a number"))
+        #expect(evaluate("(1 / 0).toFixed(2)") == .string("Infinity"))
+        #expect(BaseValue(yaml: Double.nan) == .error("Not a number"))
+        // A value `map` can't read makes the whole list fail, rather than vanish from a total.
+        #expect(evaluate(#"["1", "x", "3"].map(number(value)).sum()"#) == .error(#""x" isn't a number"#))
+        #expect(evaluate(#"["1", "x"].filter(number(value) > 0)"#) == .error(#""x" isn't a number"#))
+    }
+
+    /// Modeled on a real vault's bases: formulas print amounts as Brazilian reais, and a custom summary reads
+    /// that text back as numbers to total it. A bill that isn't paid yet shows '' in the Paid column.
+    static let reais = #"""
+    summaries:
+      Σ: if((values.map(number(value.replace("R$ ", "").replace(/\./g, "").replace(",", "."))).sum()) < 0, "-", "") + "R$ " + (values.map(number(value.replace("R$ ", "").replace(/\./g, "").replace(",", "."))).sum()).abs().floor().toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + (values.map(number(value.replace("R$ ", "").replace(/\./g, "").replace(",", "."))).sum()).abs().toFixed(2).slice(-2)
+    formulas:
+      amount: if(amount < 0, "-", "") + "R$ " + amount.abs().floor().toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + amount.abs().toFixed(2).slice(-2)
+      paid: if(paid, "R$ " + paid.abs().floor().toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + paid.abs().toFixed(2).slice(-2), "")
+    views:
+      - type: table
+        name: Bills
+        order:
+          - file.name
+          - formula.amount
+          - formula.paid
+        summaries:
+          formula.amount: Σ
+          formula.paid: Σ
+    """#
+
+    @Test func totalsAmountsWrittenAsText() throws {
+        let base = try BaseFile.parse(Self.reais)
+        let records = [
+            note("amount: 1500\npaid: 1500", name: "Rent"),
+            note("amount: 234.56", name: "Power"),
+            note("amount: 1234.5\npaid: 1300", name: "Groceries"),
+            note("amount: -10.5", name: "Refund"),
+        ]
+        let table = BaseQuery(base: base, basePath: "Bills.base", records: records, resolver: LinkResolver(tree: [])).table(for: base.views[0])
+        #expect(table.rows.map { $0.cells[1] } == [.string("R$ 1.234,50"), .string("R$ 234,56"), .string("-R$ 10,50"), .string("R$ 1.500,00")])
+        #expect(table.rows.map { $0.cells[2] } == [.string("R$ 1.300,00"), .string(""), .string(""), .string("R$ 1.500,00")])
+        #expect(table.summaries[1]?.value == .string("R$ 2.958,56"))
+        #expect(table.summaries[2]?.value == .string("R$ 2.800,00"))
+        let texts = table.rows.flatMap(\.cells).map(\.text) + table.summaries.compactMap { $0?.value.text }
+        #expect(!texts.contains { $0.localizedCaseInsensitiveContains("nan") })
+    }
+
+    @Test func totalsANegativeBalance() throws {
+        let base = try BaseFile.parse(Self.reais)
+        let records = [note("amount: 100", name: "Bill"), note("amount: -1250.75", name: "Payment")]
+        let table = BaseQuery(base: base, basePath: "Bills.base", records: records, resolver: LinkResolver(tree: [])).table(for: base.views[0])
+        #expect(table.summaries[1]?.value == .string("-R$ 1.150,75"))
+        #expect(table.summaries[2]?.value == .string("R$ 0,00"))
+    }
+}

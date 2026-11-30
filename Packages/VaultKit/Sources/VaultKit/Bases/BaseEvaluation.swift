@@ -210,18 +210,19 @@ final class RowEvaluation {
         default: break
         }
 
+        let problem = "Can't use \(operation) on \(left.text.isEmpty ? "an empty value" : left.text) and \(right.text.isEmpty ? "an empty value" : right.text)"
         // As in JavaScript, a missing value counts as 0 in arithmetic.
-        guard let lhs = Self.number(left), let rhs = Self.number(right) else {
-            return .error("Can't use \(operation) on \(left.text.isEmpty ? "an empty value" : left.text) and \(right.text.isEmpty ? "an empty value" : right.text)")
-        }
+        guard let lhs = Self.number(left), let rhs = Self.number(right) else { return .error(problem) }
+        let result: BaseValue
         switch operation {
-        case "+": return .number(lhs + rhs)
-        case "-": return .number(lhs - rhs)
-        case "*": return .number(lhs * rhs)
-        case "/": return .number(lhs / rhs)
-        case "%": return .number(lhs.truncatingRemainder(dividingBy: rhs))
+        case "+": result = .number(lhs + rhs)
+        case "-": result = .number(lhs - rhs)
+        case "*": result = .number(lhs * rhs)
+        case "/": result = .number(lhs / rhs)
+        case "%": result = .number(lhs.truncatingRemainder(dividingBy: rhs))
         default: return .error("Unknown operator \(operation)")
         }
+        return result.replacingNaN(with: problem)
     }
 
     private static func number(_ value: BaseValue) -> Double? {
@@ -261,8 +262,10 @@ final class RowEvaluation {
         case "number":
             switch first {
             case .date(let date): return .number(date.timeIntervalSince1970 * 1000)
-            case .string(let string): return .number(Double(string.trimmingCharacters(in: .whitespaces)) ?? .nan)
-            default: return Self.number(first).map(BaseValue.number) ?? .number(.nan)
+            case .duration(let duration): return .number(duration.milliseconds)
+            // Empty text is 0, as in JavaScript, so a formula that gives "" adds nothing to a total.
+            case .string(let string): return BaseValue.javaScriptNumber(string).map(BaseValue.number) ?? .error("\"\(string)\" isn't a number")
+            default: return Self.number(first).map(BaseValue.number) ?? .error("A \(Self.typeName(first)) isn't a number")
             }
         case "min", "max":
             let numbers = values.compactMap(Self.number)
@@ -413,7 +416,7 @@ final class RowEvaluation {
         case "round":
             let scale = pow(10, Double(digits))
             return .number((number * scale).rounded() / scale)
-        case "toFixed": return .string(String(format: "%.\(digits)f", number))
+        case "toFixed": return .string(number.isFinite ? String(format: "%.\(digits)f", number) : BaseValue.plain(number))
         default: return .error("Unknown method \(name)() on number")
         }
     }
@@ -434,11 +437,13 @@ final class RowEvaluation {
             return .list(seen)
         case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
         case "sum":
-            return .number(list.compactMap { if case .number(let number) = $0 { number } else { nil } }.reduce(0, +))
+            return BaseValue.number(list.compactMap { if case .number(let number) = $0 { number } else { nil } }.reduce(0, +))
+                .replacingNaN(with: "The sum isn't a number")
         case "mean":
             // Not in the function list, but the docs' own custom summary example uses it.
             let numbers = list.compactMap { if case .number(let number) = $0 { number } else { nil } }
-            return numbers.isEmpty ? .null : .number(numbers.reduce(0, +) / Double(numbers.count))
+            return numbers.isEmpty ? .null : BaseValue.number(numbers.reduce(0, +) / Double(numbers.count))
+                .replacingNaN(with: "The mean isn't a number")
         default: return .error("Unknown method \(name)() on list")
         }
     }
@@ -448,11 +453,19 @@ final class RowEvaluation {
         func scope(_ value: BaseValue, _ index: Int) -> [String: BaseValue] {
             locals.merging(["value": value, "index": .number(Double(index))]) { _, new in new }
         }
+        // An item that fails fails the whole call, so a total over `map` can't skip a value it couldn't read.
         switch name {
         case "map":
-            return .list(list.enumerated().map { evaluate(body, locals: scope($1, $0)) })
+            let mapped = list.enumerated().map { evaluate(body, locals: scope($1, $0)) }
+            return mapped.first(where: \.isError) ?? .list(mapped)
         case "filter":
-            return .list(list.enumerated().filter { evaluate(body, locals: scope($1, $0)).isTruthy }.map(\.element))
+            var kept: [BaseValue] = []
+            for (index, value) in list.enumerated() {
+                let keep = evaluate(body, locals: scope(value, index))
+                if keep.isError { return keep }
+                if keep.isTruthy { kept.append(value) }
+            }
+            return .list(kept)
         default:
             var accumulator = arguments.count > 1 ? evaluate(arguments[1], locals: locals) : .null
             for (index, value) in list.enumerated() {

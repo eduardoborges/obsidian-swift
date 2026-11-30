@@ -51,7 +51,8 @@ import Testing
         // A missing value counts as 0, so this divides by zero.
         #expect(evaluate(#""█".repeat(1 / missing)"#) == .error("repeat() needs a count from 0 to 10000"))
         #expect(evaluate("[1, 2][1 / missing]") == .null)
-        #expect(evaluate("[1, 2, 3].slice(0 / missing)") == .list([.number(1), .number(2), .number(3)]))
+        // JavaScript gives NaN for 0 / 0, which a cell would print as "NaN".
+        #expect(evaluate("[1, 2, 3].slice(0 / missing)") == .error("Can't use / on 0 and an empty value"))
         #expect(evaluate("(1 / missing).toString()") == .string("Infinity"))
         #expect(evaluate("1.5.toFixed(1 / missing)") == .string("2"))
     }
