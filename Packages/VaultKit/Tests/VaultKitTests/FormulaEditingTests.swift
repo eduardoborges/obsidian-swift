@@ -65,6 +65,36 @@ import Testing
     }
 }
 
+/// After a formula is deleted, the formulas that read it show an error, and the table says which.
+@Suite struct FormulaUsersTests {
+    let base = try! BaseFile.parse("""
+        formulas:
+          preco: valor * 2
+          total: formula.preco * quantidade
+          media: '[formula.preco, 1].mean()'
+          rotulo: 'if(formula.preco > 10, "caro", "barato")'
+          arredondado: formula.preco.round(2)
+          negativo: '-formula.preco'
+          texto: '"formula.preco"'
+          pago: formula.preco_pago + 1
+          outro: formula.precos.round()
+          quebrada: 'formula.preco +'
+        properties:
+          formula.total:
+            displayName: Ágio
+        """)
+
+    @Test func findsTheFormulasThatReadIt() {
+        #expect(base.formulas(using: "preco") == ["total", "arredondado", "media", "negativo", "rotulo"])
+    }
+
+    @Test func ignoresTextAndLongerNames() {
+        #expect(base.formulas(using: "precos") == ["outro"])
+        #expect(base.formulas(using: "texto").isEmpty)
+        #expect(base.formulas(using: "total").isEmpty)
+    }
+}
+
 @Suite struct FormulaPreviewTests {
     let tree = try! VaultScanner.scan(sampleVault)
 

@@ -28,6 +28,31 @@ extension BaseFile {
         }
         return candidate
     }
+
+    /// The formulas whose expressions read `formula.<key>`, by key, in the order of their column titles.
+    /// One that doesn't parse is left out, since its column shows an error anyway.
+    public func formulas(using key: String) -> [String] {
+        formulas.compactMap { name, source in
+            (try? BaseExpression.parse(source))?.uses(formula: key) == true ? name : nil
+        }
+        .sorted { title(for: "formula." + $0).localizedStandardCompare(title(for: "formula." + $1)) == .orderedAscending }
+    }
+}
+
+extension BaseExpression {
+    /// Whether it reads `formula.<key>`, which is how `RowEvaluation` looks up another formula.
+    func uses(formula key: String) -> Bool {
+        switch self {
+        case .member(.identifier("formula"), let name): name == key
+        case .literal, .identifier: false
+        case .list(let items): items.contains { $0.uses(formula: key) }
+        case .member(let base, _): base.uses(formula: key)
+        case .index(let base, let index): base.uses(formula: key) || index.uses(formula: key)
+        case .call(let function, let arguments): function.uses(formula: key) || arguments.contains { $0.uses(formula: key) }
+        case .unary(_, let operand): operand.uses(formula: key)
+        case .binary(_, let left, let right): left.uses(formula: key) || right.uses(formula: key)
+        }
+    }
 }
 
 /// What a formula being typed gives, before it's saved.
