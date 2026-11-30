@@ -8,8 +8,13 @@ import VaultKit
 ///   other values it shows and its cover (`file:PATH`, `web:URL`, `color:#HEX` or `none`), or each list line with its
 ///   marker and values.
 /// - `bopen=PATH` opens a card's note, as a click on the card does, and prints the note that opened.
+/// - `bcard=PATH>ID` drops the card of the file at `PATH` on the kanban column whose id is `ID` (its value's text, or
+///   nothing for None), as a drag does, then prints the board once the change has loaded.
+/// - `bfocus=PATH` gives that card the keyboard and prints the columns Base › Move Card to Column offers for it.
+/// - `bcolumn=move:FROM>TO`, `hide:INDEX` and `new:INDEX` run a column's menu items, and `drop:ID>TARGET` drops the
+///   header of column `ID` on the left half of column `TARGET` (`>>` for the right half), as a drag does.
 extension EditorDriver {
-    static let baseLayoutSteps: Set = ["blayout", "bopen"]
+    static let baseLayoutSteps: Set = ["blayout", "bopen", "bcard", "bfocus", "bcolumn"]
 
     static func driveBaseLayouts(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -34,6 +39,44 @@ extension EditorDriver {
             vault?.reveal(row.item)
             try? await Task.sleep(for: .milliseconds(300))
             print("drive=bopen \(vault?.openNote?.item.path ?? "none")")
+        case "bcard":
+            let parts = argument.split(separator: ">", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2 else { return unknownLayoutStep(command, argument) }
+            let moved = document.moveCard(parts[0], toColumn: parts[1])
+            print("drive=bcard moved=\(moved) error=\(document.editError ?? "none")")
+            // A folder move and the reload after a write both finish in the background.
+            try? await Task.sleep(for: .milliseconds(800))
+            await document.load()
+            if let table = document.table { printLayout(of: document, table: table) }
+        case "bfocus":
+            document.focusedCard = argument
+            print("drive=bfocus \(document.destinations(forCard: argument).map(BaseDocument.columnName))")
+        case "bcolumn":
+            let parts = argument.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let rest = parts.count > 1 ? parts[1] : ""
+            switch parts[0] {
+            case "move":
+                let ends = rest.split(separator: ">").compactMap { Int($0) }
+                guard ends.count == 2 else { return unknownLayoutStep(command, argument) }
+                document.moveBoardColumn(from: ends[0], to: ends[1])
+            case "hide":
+                document.hideBoardColumn(at: Int(rest) ?? -1)
+            case "new":
+                guard let columns = document.kanban?.columns, let index = Int(rest), columns.indices.contains(index) else { return unknownLayoutStep(command, argument) }
+                document.createNote(inColumn: columns[index].id)
+                try? await Task.sleep(for: .milliseconds(300))
+                let note = vault?.openNote
+                print("drive=bcolumn new=\(note?.item.path ?? "none") text=\(note.map { String(reflecting: $0.text) } ?? "")")
+                return true
+            case "drop":
+                let ids = rest.components(separatedBy: ">").filter { !$0.isEmpty }
+                guard ids.count == 2 else { return unknownLayoutStep(command, argument) }
+                print("drive=bcolumn dropped=\(document.moveBoardColumn(ids[0], beside: ids[1], after: rest.contains(">>")))")
+            default:
+                return unknownLayoutStep(command, argument)
+            }
+            print("drive=bcolumn error=\(document.editError ?? "none") groupOrder=\(document.currentView?.groupOrder.map { $0.map(\.text) } ?? [])")
+            if let table = document.table { printLayout(of: document, table: table) }
         default:
             return false
         }
@@ -43,6 +86,13 @@ extension EditorDriver {
     private static func printLayout(of document: BaseDocument, table: BaseTable) {
         let layout = document.currentView?.layout ?? .init()
         print("drive=blayout type=\(document.layoutKind.rawValue) note=\(document.viewTypeNote ?? "none")")
+        if let board = document.kanban {
+            print("drive=bboard grouping=\(board.grouping) canEdit=\(board.canEdit)")
+            for column in board.columns {
+                print("drive=bcolumn \(BaseDocument.columnName(column)) id=\(column.id) cards=\(column.rows.map { cardText($0, table: table, document: document) })")
+            }
+            return
+        }
         let groups = table.filledGroups.map { $0.map { ($0.value.isEmpty ? "None" : $0.value.text, $0.rows) } } ?? [(nil, table.rows)]
         for (name, rows) in groups {
             if let name { print("drive=bgroup \(name) \(rows.count)") }
@@ -66,6 +116,11 @@ extension EditorDriver {
                 print("drive=btable rows=\(rows.count)")
             }
         }
+    }
+
+    private static func unknownLayoutStep(_ command: String, _ argument: String) -> Bool {
+        print("drive=error unknown step: \(command)=\(argument)")
+        return false
     }
 
     /// A card as it shows: its title, its other values that aren't empty, and its cover.

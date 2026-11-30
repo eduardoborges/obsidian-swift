@@ -12,7 +12,11 @@ struct BaseLayoutContent: View {
         switch document.layoutKind {
         case .cards: BaseCardsView(table: table, document: document, vault: vault)
         case .list: BaseListView(table: table, document: document, vault: vault)
-        case .table, .kanban: BaseTableView(table: table, document: document, vault: vault)
+        case .kanban:
+            if let board = document.kanban {
+                BaseKanbanView(board: board, table: table, document: document, vault: vault)
+            }
+        case .table: BaseTableView(table: table, document: document, vault: vault)
         }
     }
 }

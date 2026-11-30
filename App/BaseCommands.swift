@@ -50,6 +50,8 @@ struct BaseCommands: Commands {
                         }
                     }
                 }
+                // Only a table shows summaries.
+                .disabled(document.layoutKind != .table)
                 // What a header's context menu does, for any column, from the keyboard.
                 Menu("Columns") {
                     ForEach(document.table?.columns ?? []) { column in
@@ -59,13 +61,31 @@ struct BaseCommands: Commands {
                     }
                 }
                 Button("Edit Cell") { document.perform(.activate) }
-                    .disabled(!document.canActivateActiveCell)
+                    .disabled(!document.canActivateActiveCell || document.layoutKind != .table)
                 // Control-Space and Shift-Space do these in the table. Input sources can take Control-Space, so the
                 // menu items carry no shortcut.
                 Button("Select Columns") { document.perform(.selectColumns) }
-                    .disabled(!document.hasSelection)
+                    .disabled(!document.hasSelection || document.layoutKind != .table)
                 Button("Select Rows") { document.perform(.selectRows) }
-                    .disabled(!document.hasSelection)
+                    .disabled(!document.hasSelection || document.layoutKind != .table)
+                // What dragging does on a kanban board, from the keyboard.
+                Menu("Kanban Columns") {
+                    let columns = document.kanban?.columns ?? []
+                    ForEach(Array(columns.enumerated()), id: \.element.id) { index, column in
+                        Menu(BaseDocument.columnName(column)) {
+                            KanbanColumnActions(column: column, index: index, count: columns.count, document: document)
+                        }
+                    }
+                }
+                .disabled(document.kanban?.canEdit != true)
+                Menu("Move Card to Column") {
+                    ForEach(cardDestinations(in: document)) { column in
+                        Button(BaseDocument.columnName(column)) {
+                            if let card = document.focusedCard { document.moveCard(card, toColumn: column.id) }
+                        }
+                    }
+                }
+                .disabled(cardDestinations(in: document).isEmpty)
                 Button("Search Rows") { document.searchFocusRequest += 1 }
                     .keyboardShortcut("f", modifiers: [.command, .option])
                 Divider()
@@ -104,6 +124,8 @@ struct BaseCommands: Commands {
                     Button("Edit Cell") {}
                     Button("Select Columns") {}
                     Button("Select Rows") {}
+                    Menu("Kanban Columns") {}
+                    Menu("Move Card to Column") {}
                     Button("Search Rows") {}
                         // Edit › Find › Find and Replace takes ⌥⌘F while a note is open.
                         .keyboardShortcut(vault.openNote == nil ? KeyboardShortcut("f", modifiers: [.command, .option]) : nil)
@@ -125,6 +147,11 @@ struct BaseCommands: Commands {
     private var toolbarDocument: BaseDocument? {
         guard let document = vault.openBase, document.canChangeBase, document.table != nil, !vault.showsBaseSource else { return nil }
         return document
+    }
+
+    /// The columns the kanban card with the keyboard can move to.
+    private func cardDestinations(in document: BaseDocument) -> [BaseKanban.Column] {
+        document.focusedCard.map(document.destinations(forCard:)) ?? []
     }
 
     /// The base open on its own when it has no views yet, so the only thing to do with it is add one.

@@ -40,9 +40,8 @@ extension BaseDocument {
 
     /// Why the view on screen shows as a table, for a type this app doesn't draw.
     var viewTypeNote: String? {
-        guard let type = currentView?.type, BaseViewKind(rawValue: type) == nil || type == "kanban" else { return nil }
+        guard let type = currentView?.type, BaseViewKind(rawValue: type) == nil else { return nil }
         switch type {
-        case "kanban": return "This app doesn't draw kanban views yet, so this one shows as a table."
         case "map": return "Map views need Obsidian's Maps plugin, so this one shows as a table."
         default: return "“\(type)” isn't a view type this app knows, so this view shows as a table."
         }

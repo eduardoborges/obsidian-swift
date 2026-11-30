@@ -3,8 +3,8 @@ import SwiftUI
 import VaultKit
 
 /// A base as a Notion-style table: one row per note, one column per property or formula, and the
-/// view's summaries in a row under the columns. A click on a property cell edits it in place. A cards or list
-/// view draws in its own layout under the same toolbar.
+/// view's summaries in a row under the columns. A click on a property cell edits it in place. A cards, list or
+/// kanban view draws in its own layout under the same toolbar.
 struct BaseView: View {
     let document: BaseDocument
     let vault: VaultModel
@@ -58,7 +58,9 @@ struct BaseView: View {
                             } actions: {
                                 Button("Choose Groups…") { document.openPanel = .group }
                             }
-                        } else if table.rows.isEmpty, document.layoutKind != .table {
+                        } else if table.rows.isEmpty, document.layoutKind != .table,
+                                  // A board keeps its columns, which take drops and new notes, even with no cards.
+                                  document.kanban.map({ $0.grouping != .none && $0.columns.isEmpty }) ?? true {
                             ContentUnavailableView {
                                 Label("No Notes", systemImage: document.layoutKind.symbol)
                             } description: {
