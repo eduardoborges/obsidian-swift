@@ -16,9 +16,8 @@ public struct OutlineHeading: Equatable, Sendable, Identifiable {
     public let line: Int
     /// The heading's lines, both of them for a setext heading, without the last line break, in UTF-16 units.
     public let range: NSRange
-    /// The heading with everything under it, up to the next heading at its level or above, in UTF-16 units. Nil for
-    /// a heading inside a quote, callout or list, whose section can't move on its own.
-    public let section: NSRange?
+    /// The heading with everything under it, up to the next heading at its level or above, in UTF-16 units.
+    public let section: NSRange
 
     public var id: Int { range.location }
 
@@ -28,26 +27,22 @@ public struct OutlineHeading: Equatable, Sendable, Identifiable {
 /// A note's headings, for the Outline pane: what it lists, which one the caret is under, and how dragging one
 /// moves its section.
 public enum NoteOutline {
+    /// The headings at the top level of the note. Like Obsidian's Outline, it leaves out the ones inside quotes,
+    /// callouts and lists, which belong to the section they sit in.
     public static func headings(in text: String) -> [OutlineHeading] {
         let note = ParsedNote(text)
         let found = parsedHeadings(in: note)
-        // Only headings at the top of the note start and end sections. One in a callout belongs to the callout.
-        let sectionStarts = found.filter(\.isTopLevel)
 
         var outline: [OutlineHeading] = []
         var enclosing: [(level: Int, written: String)] = []
-        for heading in found {
+        for (index, heading) in found.enumerated() {
             while let last = enclosing.last, last.level >= heading.level {
                 enclosing.removeLast()
             }
             let depth = enclosing.count
             enclosing.append((heading.level, heading.written))
 
-            var section: NSRange?
-            if heading.isTopLevel {
-                let next = sectionStarts.first { $0.lineStart > heading.lineStart && $0.level <= heading.level }
-                section = NSRange(heading.lineStart..<(next?.lineStart ?? text.endIndex), in: text)
-            }
+            let next = found[(index + 1)...].first { $0.level <= heading.level }
             outline.append(OutlineHeading(
                 level: heading.level,
                 text: heading.text,
@@ -55,7 +50,7 @@ public enum NoteOutline {
                 path: enclosing.map(\.written),
                 line: note.map.line(of: heading.lineStart),
                 range: NSRange(heading.lines, in: text),
-                section: section
+                section: NSRange(heading.lineStart..<(next?.lineStart ?? text.endIndex), in: text)
             ))
         }
         return outline
@@ -70,19 +65,12 @@ public enum NoteOutline {
     /// of the note when `destination` is `headings.count`, as dragging a heading in the outline does. The edits are
     /// in order and don't overlap, so an editor makes them as one undo step.
     ///
-    /// Nil when nothing would move: the destination is inside the section or right at either end of it, or one of
-    /// the two headings sits in a quote, callout or list.
+    /// Nil when nothing would move: the destination is inside the section or right at either end of it.
     public static func moveSection(_ index: Int, before destination: Int, in headings: [OutlineHeading], text: String) -> [TextEdit]? {
-        guard headings.indices.contains(index), (0...headings.count).contains(destination),
-              let section = headings[index].section else { return nil }
+        guard headings.indices.contains(index), (0...headings.count).contains(destination) else { return nil }
+        let section = headings[index].section
         let nsText = text as NSString
-        let target: Int
-        if destination < headings.count {
-            guard let other = headings[destination].section else { return nil }
-            target = other.location
-        } else {
-            target = nsText.length
-        }
+        let target = destination < headings.count ? headings[destination].section.location : nsText.length
         guard target < section.location || target > NSMaxRange(section) else { return nil }
 
         let lineBreak = text.contains("\r\n") ? "\r\n" : "\n"
@@ -106,12 +94,12 @@ public enum NoteOutline {
 
     /// Where Move Section Up or Down sends the section of `headings[index]`, as a destination for `moveSection`:
     /// before the section of the heading above it at its level, or after the one below it. Nil when no heading at
-    /// its level sits there inside the same parent, or when its section can't move.
+    /// its level sits there inside the same parent.
     public static func destination(movingSectionOf index: Int, up: Bool, in headings: [OutlineHeading]) -> Int? {
-        guard headings.indices.contains(index), headings[index].section != nil else { return nil }
+        guard headings.indices.contains(index) else { return nil }
         let level = headings[index].level
-        // The headings that start a section at this level or above. A higher one is the parent's end or start.
-        let bounds = headings.indices.filter { headings[$0].section != nil && headings[$0].level <= level }
+        // The headings at this level or above. A higher one is the parent's end or start.
+        let bounds = headings.indices.filter { headings[$0].level <= level }
         if up {
             guard let previous = bounds.last(where: { $0 < index }), headings[previous].level == level else { return nil }
             return previous
@@ -136,34 +124,22 @@ public enum NoteOutline {
         let written: String
         let lineStart: String.Index
         let lines: Range<String.Index>
-        let isTopLevel: Bool
     }
 
     private static func parsedHeadings(in note: ParsedNote) -> [ParsedHeading] {
-        var headings: [ParsedHeading] = []
-        func visit(_ markup: Markup, isTopLevel: Bool) {
-            if let heading = markup as? Markdown.Heading {
-                guard let range = heading.range.flatMap(note.map.range(of:)) else { return }
-                let first = note.map.line(of: range.lowerBound)
-                let last = AnchorLocator.lastLine(ofHeadingOn: first, in: note.map)
-                let lineStart = note.map.contentRange(ofLine: first).lowerBound
-                headings.append(ParsedHeading(
-                    level: heading.level,
-                    text: heading.plainText.trimmingCharacters(in: .whitespaces),
-                    written: AnchorLocator.writtenText(of: note.text[range]).trimmingCharacters(in: .whitespaces),
-                    lineStart: lineStart,
-                    lines: lineStart..<note.map.contentRange(ofLine: last).upperBound,
-                    isTopLevel: isTopLevel
-                ))
-                return
-            }
-            for child in markup.children where child is BlockMarkup {
-                visit(child, isTopLevel: false)
-            }
+        note.document.children.compactMap { child -> ParsedHeading? in
+            guard let heading = child as? Markdown.Heading,
+                  let range = heading.range.flatMap(note.map.range(of:)) else { return nil }
+            let first = note.map.line(of: range.lowerBound)
+            let last = AnchorLocator.lastLine(ofHeadingOn: first, in: note.map)
+            let lineStart = note.map.contentRange(ofLine: first).lowerBound
+            return ParsedHeading(
+                level: heading.level,
+                text: heading.plainText.trimmingCharacters(in: .whitespaces),
+                written: AnchorLocator.writtenText(of: note.text[range]).trimmingCharacters(in: .whitespaces),
+                lineStart: lineStart,
+                lines: lineStart..<note.map.contentRange(ofLine: last).upperBound
+            )
         }
-        for child in note.document.children {
-            visit(child, isTopLevel: true)
-        }
-        return headings
     }
 }

@@ -182,7 +182,7 @@ extension EditorDriver {
         let caret = textView.flatMap { $0.window == nil ? nil : $0.selectedRange().location }
         let current = caret.flatMap { NoteOutline.headingIndex(at: $0, in: headings) }
         let lines = headings.enumerated().map { index, heading in
-            (index == current ? "*" : "") + String(repeating: "  ", count: heading.depth) + heading.text + (heading.section == nil ? " (fixed)" : "")
+            (index == current ? "*" : "") + String(repeating: "  ", count: heading.depth) + heading.text
         }
         print("drive=outline \(lines.joined(separator: " | "))")
     }

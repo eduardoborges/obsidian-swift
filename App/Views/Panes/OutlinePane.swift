@@ -33,7 +33,6 @@ private struct OutlineList: View {
             ForEach(Array(headings.enumerated()), id: \.element.id) { index, heading in
                 OutlineRow(heading: heading, isCurrent: index == current)
                     .tag(heading.id)
-                    .moveDisabled(heading.section == nil)
             }
             .onMove { source, destination in
                 guard let outline, let index = source.first else { return }
@@ -146,7 +145,7 @@ private struct OutlineRow: View {
                 .lineLimit(2)
         }
         .padding(.leading, CGFloat(heading.depth) * 14)
-        .help(heading.section == nil ? "Go to “\(title)”" : "Go to “\(title)”. Drag to move its section.")
+        .help("Go to “\(title)”. Drag to move its section.")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(isCurrent ? "Heading level \(heading.level), current section" : "Heading level \(heading.level)")

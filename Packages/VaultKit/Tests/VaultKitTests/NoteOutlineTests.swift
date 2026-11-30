@@ -32,24 +32,27 @@ import Testing
         #expect((text as NSString).substring(with: headings[2].range) == "## Plan")
     }
 
-    @Test func leavesOutHeadingsInCodeAndKeepsOnesInQuotes() throws {
-        let text = "# A\n```\n# not a heading\n```\n> ## Quoted\n# B\n"
+    @Test func leavesOutHeadingsInCodeQuotesCalloutsAndLists() {
+        let text = "# A\n```\n# not a heading\n```\n> ## Quoted\n> [!note]\n> # In a callout\n- # In a list\n# B\n"
         let headings = NoteOutline.headings(in: text)
-        #expect(headings.map(\.text) == ["A", "Quoted", "B"])
-        #expect(headings.map(\.depth) == [0, 1, 0])
-        // A heading in a quote has no section of its own and doesn't end the one it sits in.
-        #expect(headings[1].section == nil)
-        let section = try #require(headings[0].section)
-        #expect((text as NSString).substring(with: section) == "# A\n```\n# not a heading\n```\n> ## Quoted\n")
+        #expect(headings.map(\.text) == ["A", "B"])
+        // A heading in a quote belongs to the section it sits in.
+        #expect((text as NSString).substring(with: headings[0].section) == "# A\n```\n# not a heading\n```\n> ## Quoted\n> [!note]\n> # In a callout\n- # In a list\n")
     }
 
-    @Test func takesBothLinesOfASetextHeading() throws {
+    @Test func keepsTheHeadingsAfterACalloutHeadingUnderTheirOwnParent() {
+        let headings = NoteOutline.headings(in: "# A\n> [!note]\n> # Q\n## B\n### C\n")
+        #expect(headings.map(\.text) == ["A", "B", "C"])
+        #expect(headings.map(\.depth) == [0, 1, 2])
+        #expect(headings.map(\.path) == [["A"], ["A", "B"], ["A", "B", "C"]])
+    }
+
+    @Test func takesBothLinesOfASetextHeading() {
         let text = "Title\n=====\nText.\n## Sub\n"
         let headings = NoteOutline.headings(in: text)
         #expect(headings.map(\.text) == ["Title", "Sub"])
         #expect((text as NSString).substring(with: headings[0].range) == "Title\n=====")
-        let section = try #require(headings[0].section)
-        #expect(section.location == 0 && NSMaxRange(section) == (text as NSString).length)
+        #expect(headings[0].section == NSRange(location: 0, length: (text as NSString).length))
     }
 
     @Test func findsTheHeadingTheCaretIsUnder() {
@@ -104,11 +107,9 @@ import Testing
         #expect(move(2, before: 3, in: text) == nil)
     }
 
-    @Test func refusesHeadingsInQuotes() {
+    @Test func movesAQuotedHeadingWithItsSection() {
         let text = "# A\n> ## Q\n# B\n"
-        #expect(move(1, before: 0, in: text) == nil)
-        #expect(move(2, before: 1, in: text) == nil)
-        #expect(move(2, before: 0, in: text) == "# B\n# A\n> ## Q\n")
+        #expect(move(1, before: 0, in: text) == "# B\n# A\n> ## Q\n")
     }
 
     @Test func makesEditsInOrderThatDontOverlap() throws {
