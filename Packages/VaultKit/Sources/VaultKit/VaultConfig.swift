@@ -78,9 +78,8 @@ public struct VaultConfig: Equatable, Sendable {
 /// The settings Obsidian keeps in `.obsidian/app.json`, under Editor and Files and links.
 ///
 /// Obsidian writes a key there only once it differs from the default, so most vaults hold few of them. The
-/// key names and defaults come from obsidian-typings, a third-party description of Obsidian's internals.
-/// help.obsidian.md describes each setting but states only some defaults. Those are marked "Help:" below, and
-/// the others are unconfirmed.
+/// key names and defaults are the ones Obsidian 1.15 ships with, which it falls back to for a missing key.
+/// "Help:" marks the defaults that help.obsidian.md states too.
 public struct AppSettings: Equatable, Sendable {
     public enum NewFileLocation: String, CaseIterable, Sendable {
         /// The vault folder.
@@ -127,15 +126,15 @@ public struct AppSettings: Equatable, Sendable {
     public var newFileLocation = NewFileLocation.root
     /// The folder for new notes when `newFileLocation` is `folder`, as written in the setting. Empty or `/` is the
     /// vault folder. `newNoteLocation` reads both settings.
-    public var newFileFolderPath = ""
+    public var newFileFolderPath = "/"
     /// Where new attachments go. Help: the vault folder (`/`) by default. `./` is the open note's folder, and
     /// `./name` a folder inside it.
     public var attachmentFolderPath = "/"
     public var newLinkFormat = LinkFormat.shortest
     /// Help: off by default, so new links are wikilinks.
     public var useMarkdownLinks = false
-    /// Nil when `app.json` doesn't say. The third-party source says off by default, while help.obsidian.md
-    /// suggests on, so a rename should ask before rewriting links when this is nil.
+    /// Nil when `app.json` doesn't say, which Obsidian reads as false. Only true updates links after a rename
+    /// without asking. False and nil both mean ask first, and Obsidian's Always update button writes true.
     public var alwaysUpdateLinks: Bool?
     /// Help: the system trash by default.
     public var trashOption = TrashOption.system
@@ -151,7 +150,7 @@ public struct AppSettings: Equatable, Sendable {
     public var readableLineLength = true
     /// Help: off by default, so a single line break shows as one in reading view.
     public var strictLineBreaks = false
-    public var spellcheck = false
+    public var spellcheck = true
     public var autoPairBrackets = true
     public var autoPairMarkdown = true
     public var showLineNumber = false

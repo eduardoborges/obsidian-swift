@@ -43,6 +43,26 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(!config.corePlugins.isEnabled(CorePlugins.uniqueNotes))
     }
 
+    /// The values Obsidian 1.15 falls back to for a key `app.json` doesn't have.
+    @Test func defaultsEveryAppSettingLikeObsidian() {
+        let obsidian: [String: JSONValue] = [
+            "newFileLocation": .string("root"), "newFileFolderPath": .string("/"), "attachmentFolderPath": .string("/"),
+            "newLinkFormat": .string("shortest"), "useMarkdownLinks": .bool(false), "trashOption": .string("system"),
+            "promptDelete": .bool(true), "showUnsupportedFiles": .bool(false), "userIgnoreFilters": .strings([]),
+            "readableLineLength": .bool(true), "strictLineBreaks": .bool(false), "spellcheck": .bool(true),
+            "autoPairBrackets": .bool(true), "autoPairMarkdown": .bool(true), "showLineNumber": .bool(false),
+            "showIndentGuide": .bool(true), "foldHeading": .bool(true), "foldIndent": .bool(true),
+            "propertiesInDocument": .string("visible"), "defaultViewMode": .string("source"), "livePreview": .bool(true),
+            "uriCallbacks": .bool(false),
+        ]
+        let defaults = AppSettings()
+        for field in AppSettings.fields where field.key != "alwaysUpdateLinks" {
+            #expect(field.value(defaults) == obsidian[field.key], "\(field.key)")
+        }
+        // Obsidian's default is false, which asks before updating links, like nil does here.
+        #expect(defaults.alwaysUpdateLinks == nil)
+    }
+
     @Test func readsEveryAppSetting() throws {
         let vault = try vaultWithSettings(["app.json": """
             {

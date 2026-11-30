@@ -29,7 +29,7 @@ import Testing
     }
 
     @Test func addsAKeyAfterTheLastOneAndKeepsTheRest() throws {
-        #expect(try updating(obsidianFile) { $0.spellcheck = true } == """
+        #expect(try updating(obsidianFile) { $0.showLineNumber = true } == """
             {
               "alwaysUpdateLinks": true,
               "newFileLocation": "root",
@@ -38,7 +38,7 @@ import Testing
                 "margin": "0"
               },
               "vimMode": false,
-              "spellcheck": true
+              "showLineNumber": true
             }
             """)
     }
@@ -53,14 +53,20 @@ import Testing
         #expect(try updating(file) { $0.newFileLocation = .root } == file)
         #expect(try updating(file) { $0.useMarkdownLinks = true } == #"{"newFileLocation":"root",  "useMarkdownLinks" : true}"#)
         // A one-line object gets the new key on the same line, with the first key's colon.
-        #expect(try updating(file) { $0.spellcheck = true } == #"{"newFileLocation":"root",  "useMarkdownLinks" : false, "spellcheck":true}"#)
+        #expect(try updating(file) { $0.showLineNumber = true } == #"{"newFileLocation":"root",  "useMarkdownLinks" : false, "showLineNumber":true}"#)
     }
 
     @Test func fillsAnEmptyObjectTheWayObsidianWould() throws {
         // The vault this app was built for has `{}` in its app.json.
-        #expect(try updating("{}") { $0.spellcheck = true } == "{\n  \"spellcheck\": true\n}")
+        #expect(try updating("{}") { $0.showLineNumber = true } == "{\n  \"showLineNumber\": true\n}")
         #expect(try updating(nil) { $0.trashOption = .local } == "{\n  \"trashOption\": \"local\"\n}")
         #expect(try updating(nil) { _ in } == nil)
+    }
+
+    /// Obsidian checks spelling unless `app.json` turns it off, so turning it off has to write the key.
+    @Test func writesASettingTurnedAwayFromObsidiansDefault() throws {
+        #expect(try updating("{}") { $0.spellcheck = false } == "{\n  \"spellcheck\": false\n}")
+        #expect(try updating("{}") { $0.spellcheck = true } == "{}")
     }
 
     @Test func writesListsIndentedLikeJSONStringify() throws {
@@ -102,7 +108,7 @@ import Testing
 
     @Test func keepsTheFilesLineEndings() throws {
         let crlf = "{\r\n  \"vimMode\": false\r\n}\r\n"
-        #expect(try updating(crlf) { $0.spellcheck = true } == "{\r\n  \"vimMode\": false,\r\n  \"spellcheck\": true\r\n}\r\n")
+        #expect(try updating(crlf) { $0.showLineNumber = true } == "{\r\n  \"vimMode\": false,\r\n  \"showLineNumber\": true\r\n}\r\n")
         let tabs = "{\n\t\"vimMode\": false\n}\n"
         #expect(try updating(tabs) { $0.userIgnoreFilters = ["a"] } == "{\n\t\"vimMode\": false,\n\t\"userIgnoreFilters\": [\n\t\t\"a\"\n\t]\n}\n")
     }
