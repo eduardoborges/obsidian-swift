@@ -97,6 +97,8 @@ struct VisualEditor: NSViewRepresentable {
         context.coordinator.widgets.onEmbedsChange = onEmbedsChange
         context.coordinator.widgets.onSelectionChange = onEmbedSelection
         context.coordinator.attach(textView, layout: layout, resolver: resolver)
+        context.coordinator.suggester.vault = vault
+        context.coordinator.suggester.notePath = notePath
         context.coordinator.load(text)
         #if DEBUG
         EditorDriver.textView = textView
@@ -110,6 +112,8 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.text = $text
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
+        coordinator.suggester.vault = vault
+        coordinator.suggester.notePath = notePath
         coordinator.update(resolver)
         coordinator.updateDisplay()
         coordinator.widgets.reload(generation: indexGeneration)
@@ -149,6 +153,7 @@ struct VisualEditor: NSViewRepresentable {
     /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         coordinator.isComposing.wrappedValue = false
+        coordinator.suggester.close()
     }
 
     @MainActor
@@ -186,6 +191,8 @@ struct VisualEditor: NSViewRepresentable {
         private var linksNeedColor = false
         /// Images and other embeds, drawn over the text they stand for.
         let widgets = EditorWidgetHost()
+        /// Suggests links after `[[` and tags after `#`.
+        let suggester = LinkSuggester()
 
         init(text: Binding<String>, isComposing: Binding<Bool>, panel: PropertiesPanelModel, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
@@ -206,6 +213,8 @@ struct VisualEditor: NSViewRepresentable {
             layout.tracker = tracker
             widgets.attach(textView, layout: layout)
             widgets.pendingEdit = { [weak self] in self?.pendingEdit }
+            suggester.attach(textView)
+            textView.onResignFirstResponder = { [weak self] in self?.suggester.close() }
             textView.textStorage?.delegate = self
             textView.onToggleTask = { [weak self] location in
                 guard let self, let textView = self.textView,
@@ -224,6 +233,7 @@ struct VisualEditor: NSViewRepresentable {
                     guard self.isEditing || self.pendingEdit != nil || textView.string != self.text.wrappedValue else { return }
                     self.text.wrappedValue = textView.string
                     self.restyle()
+                    self.suggester.textDidChange(isInCode: self.tracker.isInsideCode)
                 }
             }
         }
@@ -344,6 +354,7 @@ struct VisualEditor: NSViewRepresentable {
         /// Shows `text` with the caret on the first line of content, past the frontmatter and any heading mark.
         func load(_ text: String) {
             guard let textView else { return }
+            suggester.close()
             textView.string = text
             // Undo steps from the old text point at ranges that no longer mean anything.
             textView.undoManager?.removeAllActions()
@@ -388,6 +399,7 @@ struct VisualEditor: NSViewRepresentable {
             text.wrappedValue = textView.string
             isComposing.wrappedValue = false
             restyle()
+            suggester.textDidChange(isInCode: tracker.isInsideCode)
         }
 
         func textStorage(
@@ -403,6 +415,9 @@ struct VisualEditor: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if suggester.handle(selector) {
+                return true
+            }
             let selection = textView.selectedRange()
             guard selection.length == 0 else { return false }
             let caret = selection.location
@@ -467,6 +482,9 @@ struct VisualEditor: NSViewRepresentable {
 
         func textViewDidChangeSelection(_ notification: Notification) {
             updateHiddenSyntax()
+            if !isEditing, pendingEdit == nil {
+                suggester.selectionDidChange(isInCode: tracker.isInsideCode)
+            }
         }
 
         func textView(
@@ -953,6 +971,15 @@ final class LiveTextView: NSTextView {
     var onToggleTask: ((Int) -> Void)?
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
+    var onResignFirstResponder: (() -> Void)?
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onResignFirstResponder?()
+        }
+        return resigned
+    }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)

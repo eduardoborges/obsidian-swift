@@ -55,6 +55,9 @@ import VaultKit
 ///
 /// With a PDF, video or audio file on screen, alone or embedded, `pdf=ACTION` and `media=ACTION` work its
 /// toolbar or player and print its state (see `driveMedia`).
+///
+/// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
+/// `driveSuggestions`). `key=tab` sends Tab too.
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -90,6 +93,7 @@ enum EditorDriver {
                     "left": (123, String(UnicodeScalar(NSLeftArrowFunctionKey)!)),
                     "escape": (53, "\u{1b}"),
                     "delete": (51, "\u{7f}"),
+                    "tab": (48, "\t"),
                 ]
                 guard let key = keys[argument], let window = NSApp.windows.first(where: \.isVisible) else {
                     print("drive=error no key: \(argument)")
@@ -180,6 +184,10 @@ enum EditorDriver {
             }
             if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop"].contains(command) {
                 guard await driveFiles(command, argument) else { return }
+                continue
+            }
+            if command == "suggest" || command == "suggestpick" {
+                guard await driveSuggestions(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {
