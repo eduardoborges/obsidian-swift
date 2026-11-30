@@ -46,7 +46,7 @@ private struct SourceEditor: View {
     var body: some View {
         MarkdownEditor(
             text: $session.text, isComposing: $session.isComposing, takesFocus: takesFocus, onFocus: { takesFocus = false },
-            session: session
+            session: session, editsYAML: true
         )
             .safeAreaInset(edge: .top) {
                 if let saveError = session.saveError {
@@ -67,5 +67,24 @@ private struct SourceEditor: View {
                     .padding(.horizontal)
                 }
             }
+            // The source saves as you type, so the table would show this problem once the source closes.
+            .safeAreaInset(edge: .bottom) {
+                if let problem = Self.problem(in: session.text) {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .padding(12)
+                        .glassEffect(in: .rect(cornerRadius: 14))
+                        .padding([.horizontal, .bottom])
+                }
+            }
+    }
+
+    private static func problem(in yaml: String) -> String? {
+        do {
+            _ = try BaseFile.parse(yaml)
+            return nil
+        } catch {
+            return error.message
+        }
     }
 }

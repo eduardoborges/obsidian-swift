@@ -12,7 +12,14 @@ struct BaseView: View {
     var body: some View {
         Group {
             if let loadError = document.loadError {
-                ContentUnavailableView("Can't Open This Base", systemImage: "tablecells.badge.ellipsis", description: Text(loadError))
+                ContentUnavailableView {
+                    Label("Can't Open This Base", systemImage: "tablecells.badge.ellipsis")
+                } description: {
+                    Text(loadError)
+                } actions: {
+                    Button("Show Source") { vault.showsBaseSource = true }
+                        .help("Edit the base's YAML (⇧⌘E)")
+                }
             } else if let base = document.base, let table = document.table {
                 VStack(alignment: .leading, spacing: 0) {
                     BaseToolbar(document: document, vault: vault)
