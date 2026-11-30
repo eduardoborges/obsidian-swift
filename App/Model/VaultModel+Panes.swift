@@ -19,6 +19,10 @@ extension VaultModel {
     func show(_ heading: OutlineHeading, takingFocus: Bool) {
         guard let note = openNote else { return }
         pendingAnchor = NoteAnchor(path: note.item.path, subpath: heading.subpath, line: heading.line, takesFocus: takingFocus)
+        // The editor takes the keyboard with the anchor. Reading view takes it as it does after the quick switcher.
+        if takingFocus, mode == .reading {
+            pendingFocus = note.item.path
+        }
     }
 
     /// Moves the section of `outline.headings[index]` before the heading at `destination`, or to the end of the note,
