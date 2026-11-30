@@ -25,6 +25,8 @@ public struct QuickOpenFile: Hashable, Sendable {
     public let alias: String?
     /// The characters of `title` that matched the query, as offsets in `Character`s.
     public let highlights: [Int]
+    /// The file is in Obsidian's Excluded files, so it comes after the others and shows dimmed.
+    public var isExcluded = false
 
     /// The alias the query matched, or else the file's name.
     public var title: String { alias ?? item.name }
@@ -42,6 +44,7 @@ public struct QuickOpenCatalog: Sendable {
         /// A base's or canvas's name and path with its extension, for a query that types its file name.
         let withExtension: (name: FuzzyText, path: FuzzyText)?
         let aliases: [(text: String, fuzzy: FuzzyText)]
+        let isExcluded: Bool
     }
 
     /// How a file matched. When two files score the same, a name match comes before an alias match, and
@@ -65,8 +68,9 @@ public struct QuickOpenCatalog: Sendable {
     /// Every file's name, path and aliases, folded as links compare them, to tell when a name is taken.
     private let takenNames: Set<String>
 
-    /// `aliases` are the notes' aliases, by path. Folders are left out, as Obsidian's quick switcher does.
-    public init(files: [VaultItem], aliases: [String: [String]] = [:]) {
+    /// `aliases` are the notes' aliases, by path. Folders are left out, as Obsidian's quick switcher does. Files
+    /// in `excluded` come after the rest, as Obsidian makes them less noticeable.
+    public init(files: [VaultItem], aliases: [String: [String]] = [:], excluded: ExcludedFiles = ExcludedFiles([])) {
         var entries: [Entry] = []
         var takenNames: Set<String> = []
         for item in files where item.kind != .folder {
@@ -81,7 +85,8 @@ public struct QuickOpenCatalog: Sendable {
                 nameOffset: path.count - item.name.count,
                 withExtension: item.kind == .base || item.kind == .canvas
                     ? (FuzzyText(item.url.lastPathComponent), FuzzyText(item.path)) : nil,
-                aliases: aliases.map { ($0, FuzzyText($0)) }
+                aliases: aliases.map { ($0, FuzzyText($0)) },
+                isExcluded: excluded.contains(item.path)
             ))
             takenNames.formUnion(([item.name, path, item.path] + aliases).map(LinkResolver.normalized))
         }
@@ -94,7 +99,8 @@ public struct QuickOpenCatalog: Sendable {
     /// as its name, path or an alias, a last row offers to create a note with it.
     ///
     /// `recent` holds paths of files opened lately, newest first. An empty query lists those first and
-    /// then every other file by name. Otherwise a recent file wins over another that matches as well.
+    /// then every other file by name, with excluded files after all of them. Otherwise a recent file wins over
+    /// another that matches as well.
     public func rows(for query: String, recent: [String], limit: Int) -> [QuickOpenRow] {
         let recency = Dictionary(recent.enumerated().map { ($1, $0) }) { first, _ in first }
         // `Treino.md` finds `Treino`, since the names leave `.md` out.
@@ -104,9 +110,9 @@ public struct QuickOpenCatalog: Sendable {
         guard !pattern.characters.isEmpty else {
             let recentEntries = entries.filter { recency[$0.item.path] != nil }
                 .sorted { recency[$0.item.path]! < recency[$1.item.path]! }
-            let otherEntries = entries.lazy.filter { recency[$0.item.path] == nil }
-            return (recentEntries + otherEntries).prefix(limit).map { entry in
-                .file(QuickOpenFile(item: entry.item, alias: nil, highlights: []))
+            let listed = recentEntries + entries.filter { recency[$0.item.path] == nil }
+            return (listed.filter { !$0.isExcluded } + listed.filter(\.isExcluded)).prefix(limit).map { entry in
+                .file(QuickOpenFile(item: entry.item, alias: nil, highlights: [], isExcluded: entry.isExcluded))
             }
         }
 
@@ -151,7 +157,7 @@ public struct QuickOpenCatalog: Sendable {
         let offset = best.field == .path ? entry.nameOffset : 0
         let highlights = best.match.positions.map { $0 - offset }.filter { (0..<title.count).contains($0) }
         return Candidate(
-            file: QuickOpenFile(item: entry.item, alias: best.alias, highlights: highlights),
+            file: QuickOpenFile(item: entry.item, alias: best.alias, highlights: highlights, isExcluded: entry.isExcluded),
             score: best.match.score,
             isExact: best.isExact,
             field: best.field,
@@ -160,9 +166,10 @@ public struct QuickOpenCatalog: Sendable {
         )
     }
 
-    /// The query typed in full first, then the best score. Among equal scores, a match in the name, then a
-    /// file opened lately, then the shorter name, then the path.
+    /// Excluded files last. Then the query typed in full first, then the best score. Among equal scores, a match
+    /// in the name, then a file opened lately, then the shorter name, then the path.
     private static func ranksHigher(_ lhs: Candidate, _ rhs: Candidate) -> Bool {
+        if lhs.file.isExcluded != rhs.file.isExcluded { return rhs.file.isExcluded }
         if lhs.isExact != rhs.isExact { return lhs.isExact }
         if lhs.score != rhs.score { return lhs.score > rhs.score }
         if lhs.field != rhs.field { return lhs.field < rhs.field }

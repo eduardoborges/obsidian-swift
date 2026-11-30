@@ -35,14 +35,15 @@ struct QuickOpenPanel: View {
         }
         .onAppear {
             newNoteFolder = vault.newNoteFolder
-            catalog = QuickOpenCatalog(files: vault.tree.allFiles)
+            catalog = QuickOpenCatalog(files: vault.tree.allFiles, excluded: vault.config.excludedFiles)
             updateRows(keepingSelection: false)
         }
         // Runs again when files change. Aliases come from the index, which may still be reading notes.
         .task(id: vault.indexGeneration) {
             let files = vault.tree.allFiles
             let aliases = await vault.index.aliases
-            let updated = await Task.detached { QuickOpenCatalog(files: files, aliases: aliases) }.value
+            let excluded = vault.config.excludedFiles
+            let updated = await Task.detached { QuickOpenCatalog(files: files, aliases: aliases, excluded: excluded) }.value
             guard !Task.isCancelled else { return }
             catalog = updated
             updateRows(keepingSelection: true)
@@ -247,6 +248,8 @@ private struct QuickOpenRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .lineLimit(1)
+                    // Excluded files are less noticeable, as in Obsidian.
+                    .foregroundStyle(isExcluded && !isSelected ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -263,6 +266,10 @@ private struct QuickOpenRowView: View {
             in: .rect(cornerRadius: QuickOpenPanel.rowCornerRadius)
         )
         .contentShape(.rect)
+    }
+
+    private var isExcluded: Bool {
+        if case .file(let file) = row { file.isExcluded } else { false }
     }
 
     private var symbol: String {
