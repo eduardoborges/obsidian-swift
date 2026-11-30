@@ -3,6 +3,7 @@ import Foundation
 /// `[[target#heading|alias]]`, or `![[target]]` when embedded.
 public struct WikiLink: Equatable, Hashable, Sendable {
     public let target: String
+    /// Everything after the first `#`, as written: `Plan#Week 1` or `^summary`. `subpath` reads it.
     public let heading: String?
     public let alias: String?
     public let isEmbed: Bool
@@ -30,11 +31,11 @@ public struct WikiLink: Equatable, Hashable, Sendable {
         )
     }
 
-    /// What Obsidian shows in reading view: the alias, or `Note > Heading`.
+    /// What reading view shows: the alias, or the target and its subpath, as in `Note › Plan › Week 1`.
     public var displayText: String {
         if let alias, !alias.isEmpty { return alias }
-        guard let heading, !heading.isEmpty else { return target }
-        return target.isEmpty ? heading : "\(target) > \(heading)"
+        guard let subpath else { return target }
+        return target.isEmpty ? subpath.displayText : "\(target) › \(subpath.displayText)"
     }
 }
 

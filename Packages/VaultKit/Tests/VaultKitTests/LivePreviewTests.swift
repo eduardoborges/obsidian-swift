@@ -36,6 +36,14 @@ import Testing
         #expect(preview.links.map { nsText.substring(with: $0.range) } == ["treino", "Ideias"])
     }
 
+    @Test func showsTheAliasAfterAnEscapedPipe() {
+        let text = "| Nota | Link |\n| --- | --- |\n| a | [[Saúde/Treino\\|treino]] |\n"
+        let preview = LivePreview.analyze(text)
+        let nsText = text as NSString
+        #expect(preview.links.map { nsText.substring(with: $0.range) } == ["treino"])
+        #expect(preview.links.first?.target == .wiki(WikiLink(target: "Saúde/Treino", alias: "treino")))
+    }
+
     @Test func hidesMarkdownLinkTargets() {
         let text = "[Projetos](Projetos/Roteiro%20do%20app.md) fim"
         #expect(visible(text, caret: 0) == "Projetos fim")
