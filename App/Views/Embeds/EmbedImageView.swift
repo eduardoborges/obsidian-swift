@@ -83,7 +83,13 @@ struct EmbedImageView: View {
                 .help("Open \(url.host() ?? "the image") in the browser")
                 .contextMenu { Button("Open in Browser") { openURL(url) } }
         case (.failed, .file(let request)):
-            EmbedFileChip(request: request, systemImage: "photo.badge.exclamationmark", help: "This image can't be shown. Click to open the file.")
+            // The app's own viewer would fail on the same bytes.
+            EmbedFileChip(
+                request: request,
+                systemImage: "photo.badge.exclamationmark",
+                help: "This image can't be shown here. Click to open it in its default app.",
+                action: request.openInDefaultApp
+            )
         case (.failed, .web(let url, _, _)) where url.isDataURI:
             Label("This image can't be shown", systemImage: "photo.badge.exclamationmark")
                 .foregroundStyle(.secondary)

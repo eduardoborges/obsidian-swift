@@ -6,10 +6,12 @@ struct EmbedFileChip: View {
     let request: EmbedRequest
     var systemImage: String?
     var help: String?
+    /// What a click does, when it isn't opening the file in the app.
+    var action: (() -> Void)?
 
     var body: some View {
         let name = request.file.url.lastPathComponent
-        Button(action: request.open) {
+        Button(action: action ?? request.open) {
             Label {
                 Text(name)
                     .lineLimit(1)
@@ -78,12 +80,8 @@ struct EmbedFileMenu: View {
 
     var body: some View {
         Button("Open", action: request.open)
-        Button("Open in Default App") {
-            NSWorkspace.shared.open(request.file.url)
-        }
-        Button("Show in Finder") {
-            NSWorkspace.shared.activateFileViewerSelecting([request.file.url])
-        }
+        Button("Open in Default App", action: request.openInDefaultApp)
+        Button("Show in Finder", action: request.showInFinder)
     }
 }
 

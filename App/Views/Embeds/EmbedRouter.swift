@@ -15,6 +15,14 @@ struct EmbedRequest {
     func open() {
         context.vault?.openEmbedded(file, subpath: subpath)
     }
+
+    func openInDefaultApp() {
+        NSWorkspace.shared.open(file.url)
+    }
+
+    func showInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+    }
 }
 
 /// The view each kind of file embeds as. A package that renders a kind adds its line here, as in
