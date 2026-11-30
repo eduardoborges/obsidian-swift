@@ -20,6 +20,16 @@ import Testing
         #expect(indent(text, "b\n\t\t- c\n    - d\n- e", outdent: true) == "- a\n- b\n\t- c\n- d\n- e")
     }
 
+    @Test func unnestingSpacedItemsKeepsTheirNesting() {
+        #expect(indent("- a\n  - b\n    - c", "b\n    - c", outdent: true) == "- a\n- b\n  - c")
+    }
+
+    @Test func skipsListLinesInCode() {
+        let text = "- a\n- b\n```\n- code\n```\n- c"
+        #expect(indent(text, "b\n```\n- code\n```\n- c") == "- a\n\t- b\n```\n- code\n```\n\t- c")
+        #expect(indent("- a\n\t- b\n```\n\t- code\n```", "b\n```\n\t- code", outdent: true) == "- a\n- b\n```\n\t- code\n```")
+    }
+
     @Test func movesNothingWhenTheFirstItemHasNothingToNestUnder() {
         #expect(indent("- a\n- b", "a\n- b") == "- a\n- b")
         #expect(indent("Texto\n- a\n- b", "a\n- b") == "Texto\n- a\n- b")

@@ -122,27 +122,35 @@ public enum EditingRules {
     /// Tab and Shift-Tab over a selection nest or unnest every list item on the selected lines by one level, as one
     /// change. The items keep their nesting under each other, so only the first one needs an item above it to nest
     /// under, as `indent(in:at:outdent:)` asks of a single item. A line the selection only reaches the start of
-    /// stays. Nil when no selected line is a list item, and no edits when the items can't move.
+    /// stays, and so do lines in code. Nil when no selected line is a list item, and no edits when the items can't
+    /// move.
     public static func indentLines(in text: String, selection: NSRange, outdent: Bool) -> [TextEdit]? {
         let nsText = text as NSString
         var lines: [(range: NSRange, prefix: LinePrefix)] = []
         var location = selection.location
+        var code = CodeLines(text: nsText, from: contentRange(ofLineAt: location, in: nsText).location)
         repeat {
             let line = contentRange(ofLineAt: location, in: nsText)
-            if let prefix = LinePrefix(nsText.substring(with: line)), prefix.list != nil {
+            let content = nsText.substring(with: line)
+            if !code.contains(line.location), let prefix = LinePrefix(content), prefix.list != nil {
                 lines.append((line, prefix))
             }
+            code.pass(content)
             let next = NSMaxRange(nsText.lineRange(for: NSRange(location: line.location, length: 0)))
             guard next > line.location else { break }
             location = next
         } while location < NSMaxRange(selection)
 
-        guard let first = lines.first, !isInsideFencedCode(nsText, at: first.range.location) else { return nil }
+        guard let first = lines.first else { return nil }
         if outdent {
+            // Every item moves by as much as the shallowest one, so a 2-space list keeps its levels.
+            let shallowest = lines.map(\.prefix).filter { $0.indentWidth > 0 }.min { $0.indentWidth < $1.indentWidth }
+            let step = shallowest.map { $0.indentation.hasPrefix("\t") ? 4 : min($0.indentWidth, 4) } ?? 0
             return lines.compactMap { line in
-                let indentation = line.prefix.indentation as NSString
-                guard indentation.length > 0 else { return nil }
-                let removed = indentation.hasPrefix("\t") ? 1 : min(indentation.length, 4)
+                let indentation = line.prefix.indentation
+                guard !indentation.isEmpty else { return nil }
+                let removed = indentation.hasPrefix("\t") ? 1 : min(indentation.prefix { $0 == " " }.count, step)
+                guard removed > 0 else { return nil }
                 return TextEdit(range: NSRange(location: line.range.location + (line.prefix.quote as NSString).length, length: removed), replacement: "", caret: nil)
             }
         }
@@ -221,13 +229,36 @@ public enum EditingRules {
     /// Counts the code fences above `lineStart`, which is much cheaper than parsing the note on every Enter.
     /// Text inside the frontmatter counts as code too.
     static func isInsideFencedCode(_ text: NSString, at lineStart: Int) -> Bool {
-        if let frontmatter = Frontmatter.find(in: text as String),
-           lineStart < NSRange(frontmatter.blockRange, in: text as String).upperBound {
-            return true
+        CodeLines(text: text, from: lineStart).contains(lineStart)
+    }
+
+    /// Which lines are code, from the frontmatter and the code fences, read one line after another from a start
+    /// line on.
+    struct CodeLines {
+        private let frontmatterEnd: Int
+        private var openFence: String?
+
+        /// Reads the fences above `lineStart`.
+        init(text: NSString, from lineStart: Int) {
+            frontmatterEnd = Frontmatter.find(in: text as String).map { NSRange($0.blockRange, in: text as String).upperBound } ?? 0
+            var openFence: String?
+            text.enumerateSubstrings(in: NSRange(location: 0, length: lineStart), options: [.byLines]) { line, _, _, _ in
+                Self.pass(line ?? "", openFence: &openFence)
+            }
+            self.openFence = openFence
         }
-        var openFence: String?
-        text.enumerateSubstrings(in: NSRange(location: 0, length: lineStart), options: [.byLines]) { line, _, _, _ in
-            let trimmed = (line ?? "").trimmingCharacters(in: .whitespaces)
+
+        /// Whether the line that starts at `lineStart`, the next one to pass, is code.
+        func contains(_ lineStart: Int) -> Bool {
+            lineStart < frontmatterEnd || openFence != nil
+        }
+
+        mutating func pass(_ line: String) {
+            Self.pass(line, openFence: &openFence)
+        }
+
+        private static func pass(_ line: String, openFence: inout String?) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
             for fence in ["```", "~~~"] where trimmed.hasPrefix(fence) {
                 if openFence == nil {
                     openFence = fence
@@ -236,7 +267,6 @@ public enum EditingRules {
                 }
             }
         }
-        return openFence != nil
     }
 
     /// The line that holds `location`, without its line break.
