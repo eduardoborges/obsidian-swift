@@ -12,8 +12,8 @@ private let realVault: URL? = {
     return FileManager.default.fileExists(atPath: copy.path) ? copy : nil
 }()
 
-/// Runs every kind of change over every real base, in memory, and checks that only the lines the change
-/// needs moved and that the base reads back with only that setting different.
+/// Runs every kind of change over every real base, in memory, and checks that each change touches only
+/// the lines it needs and that the base reads back with only that setting different.
 @Suite struct BaseFileDryRunTests {
     @Test(.enabled(if: realVault != nil, "Needs a copy of a real vault"))
     func changesOnlyTheLinesEachChangeNeeds() throws {
@@ -133,8 +133,8 @@ private struct DryRun {
         }
     }
 
-    /// Writes the change in memory and checks how many lines went and came, that each of them is one the
-    /// change could touch, and that the base reads back as `update` says.
+    /// Writes the change in memory and checks how many lines it removed and added, that each of them is one
+    /// the change could touch, and that the base reads back as `update` says.
     private mutating func check<Change: BaseChange>(
         _ what: String, removed: Int? = nil, inserted: Int? = nil,
         removing isExpectedRemoval: (Substring) -> Bool = { _ in true },
