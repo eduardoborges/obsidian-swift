@@ -19,9 +19,18 @@ import Testing
         #expect(PDFSubpath("selection=4,0,4,12") == PDFSubpath())
     }
 
-    @Test(arguments: ["", "page", "page=", "page=0", "page=-2", "page=abc", "page=2.5", "height=0", "height=400px", "Intro", "^bloco"])
+    @Test(arguments: ["", "page", "page=", "page=0", "page=-2", "page=abc", "page=x2", "height=0", "height=page", "height=auto",
+                      "page=99999999999999999999", "Intro", "^bloco"])
     func skipsWhatIsNotAPositiveNumber(_ text: String) {
         #expect(PDFSubpath(text) == PDFSubpath())
+    }
+
+    /// Obsidian reads both with `parseInt`, which stops at the first character that isn't a digit.
+    @Test func readsTheNumberAValueStartsWith() {
+        #expect(PDFSubpath("height=400px") == PDFSubpath(height: 400))
+        #expect(PDFSubpath("page=2.5") == PDFSubpath(page: 2))
+        #expect(PDFSubpath("page=+3&height=250.9") == PDFSubpath(page: 3, height: 250))
+        #expect(PDFSubpath("page=4abc") == PDFSubpath(page: 4))
     }
 
     @Test func keepsTheFirstOfARepeatedKey() {

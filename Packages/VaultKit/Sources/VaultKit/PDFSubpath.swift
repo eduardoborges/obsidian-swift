@@ -14,19 +14,28 @@ public struct PDFSubpath: Hashable, Sendable {
         self.height = height
     }
 
-    /// Reads `page=3&height=400`, with or without its `#`. A part it doesn't know, or a number that isn't a
-    /// positive whole number, is skipped, so `page=3&selection=4,0,4,12` still opens page 3. When a key repeats,
-    /// the first one counts.
+    /// Reads `page=3&height=400`, with or without its `#`. A part it doesn't know, or a value that doesn't start
+    /// with a positive whole number, is skipped, so `page=3&selection=4,0,4,12` still opens page 3. When a key
+    /// repeats, the first one counts.
     public init(_ text: some StringProtocol) {
         for part in String(text).split(whereSeparator: { $0 == "&" || $0 == "#" }) {
             let (key, value) = part.splitOnce("=")
-            guard let value, let number = Int(value.trimmingCharacters(in: .whitespaces)), number > 0 else { continue }
+            guard let value, let number = Self.leadingNumber(of: value), number > 0 else { continue }
             switch key.trimmingCharacters(in: .whitespaces).lowercased() {
             case "page" where page == nil: page = number
             case "height" where height == nil: height = number
             default: break
             }
         }
+    }
+
+    /// The whole number a value starts with, read the way Obsidian's `parseInt` reads it: `400px` is 400 and
+    /// `2.5` is 2.
+    private static func leadingNumber(of value: Substring) -> Int? {
+        let value = value.drop(while: \.isWhitespace)
+        let sign = value.first == "-" || value.first == "+" ? value.prefix(1) : ""
+        let digits = value.dropFirst(sign.count).prefix { $0.isASCII && $0.isNumber }
+        return Int(sign + digits)
     }
 
     /// A link's subpath as navigation carries it. `page=3&height=400` has no `#` in it, so it reads as one heading.
