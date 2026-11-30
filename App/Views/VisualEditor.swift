@@ -469,6 +469,13 @@ struct VisualEditor: NSViewRepresentable {
             updateHiddenSyntax()
         }
 
+        /// Insert Table, as in Obsidian's editor menu.
+        func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
+            menu.addItem(.separator())
+            menu.addItem(NSMenuItem(title: "Insert Table", action: #selector(LiveTextView.insertTable(_:)), keyEquivalent: ""))
+            return menu
+        }
+
         func textView(
             _ textView: NSTextView,
             shouldChangeTypingAttributes oldTypingAttributes: [String: Any],

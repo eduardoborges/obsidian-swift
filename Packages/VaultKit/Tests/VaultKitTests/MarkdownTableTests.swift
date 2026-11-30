@@ -362,13 +362,14 @@ import Testing
         ("Texto\n‸", "Texto\n\n|     |     |\n| --- | --- |\n|     |     |\n"),
         ("Antes\n\n‸\n\nDepois", "Antes\n\n|     |     |\n| --- | --- |\n|     |     |\n\nDepois"),
         ("Antes\n‸\nDepois", "Antes\n\n|     |     |\n| --- | --- |\n|     |     |\n\nDepois"),
-        ("Um ‸dois", "Um \n\n|     |     |\n| --- | --- |\n|     |     |\n\ndois"),
+        ("Um ‸dois", "Um dois\n\n|     |     |\n| --- | --- |\n|     |     |\n"),
+        ("Um ‸dois\ntrês", "Um dois\n\n|     |     |\n| --- | --- |\n|     |     |\n\ntrês"),
         ("a\r\n‸\r\n", "a\r\n\r\n|     |     |\r\n| --- | --- |\r\n|     |     |\r\n"),
     ])
     func insertsAnEmptyTable(before: String, after: String) throws {
         let caret = (before as NSString).range(of: "‸")
         let text = (before as NSString).replacingCharacters(in: caret, with: "")
-        let (edit, start) = MarkdownTable.insertion(replacing: NSRange(location: caret.location, length: 0), in: text as NSString)
+        let (edit, start) = MarkdownTable.insertion(below: NSRange(location: caret.location, length: 0), in: text as NSString)
         let result = try applying(edit, to: text)
         #expect(result == after)
         let table = try self.table(result)
@@ -377,5 +378,19 @@ import Testing
         // The caret lands under the table, out of its lines.
         let caretAfter = try #require(edit.caret)
         #expect(caretAfter == NSMaxRange(table.range))
+    }
+
+    /// Selected text stays, and the table goes under the line where the selection ends.
+    @Test(arguments: [
+        ("Comprar «pão e leite» hoje", "Comprar pão e leite hoje\n\n|     |     |\n| --- | --- |\n|     |     |\n"),
+        ("um «dois\ntr»ês\nquatro", "um dois\ntrês\n\n|     |     |\n| --- | --- |\n|     |     |\n\nquatro"),
+        ("«um\n»dois\n", "um\n\n|     |     |\n| --- | --- |\n|     |     |\n\ndois\n"),
+    ])
+    func insertsAnEmptyTableUnderASelection(before: String, after: String) throws {
+        let start = (before as NSString).range(of: "«").location
+        let text = before.replacingOccurrences(of: "«", with: "").replacingOccurrences(of: "»", with: "")
+        let end = (before.replacingOccurrences(of: "«", with: "") as NSString).range(of: "»").location
+        let (edit, _) = MarkdownTable.insertion(below: NSRange(location: start, length: end - start), in: text as NSString)
+        #expect(try applying(edit, to: text) == after)
     }
 }

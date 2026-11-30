@@ -526,40 +526,39 @@ public struct MarkdownTable: Equatable, Sendable {
     /// What Insert Table writes, as Obsidian's command does: two empty columns, the header and one row.
     public static let emptyTable = ["|     |     |", "| --- | --- |", "|     |     |"]
 
-    /// Puts an empty table in place of `range`, on lines of its own with a blank line above and below it unless
+    /// Puts an empty table under the line where `selection` ends, as Obsidian's command does, so no text goes and
+    /// no line splits. An empty line takes the table itself. The table gets a blank line above and below it unless
     /// the note starts or ends there, since a line of text right under a table would read as one of its rows. The
     /// caret goes to the line under the table, so the table shows as a grid. `table` is where it starts.
-    public static func insertion(replacing range: NSRange, in text: NSString) -> (edit: TextEdit, table: Int) {
-        let start = min(range.location, text.length)
-        let range = NSRange(location: start, length: min(range.length, text.length - start))
+    ///
+    /// Obsidian goes by the selection's anchor, which a text view doesn't tell apart from its other end, so a
+    /// selection over several lines gets the table under its last one.
+    public static func insertion(below selection: NSRange, in text: NSString) -> (edit: TextEdit, table: Int) {
+        let end = selection.length > 0 ? NSMaxRange(selection) - 1 : selection.location
         var lineStart = 0
         var lineEnd = 0
         var contentsEnd = 0
-        text.getLineStart(&lineStart, end: nil, contentsEnd: nil, for: NSRange(location: range.location, length: 0))
-        text.getLineStart(nil, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: NSMaxRange(range), length: 0))
+        text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: min(max(end, 0), text.length), length: 0))
         let newline = lineEnd > contentsEnd ? text.substring(with: NSRange(location: contentsEnd, length: lineEnd - contentsEnd)) : "\n"
-        let before = text.substring(with: NSRange(location: lineStart, length: range.location - lineStart))
-        let after = NSRange(location: NSMaxRange(range), length: contentsEnd - NSMaxRange(range))
+        let line = text.substring(with: NSRange(location: lineStart, length: contentsEnd - lineStart))
 
         var prefix = ""
-        if !before.allSatisfy(isBlank) {
+        if !line.allSatisfy(isBlank) {
             prefix = newline + newline
-        } else if !before.isEmpty || (lineStart > 0 && !isBlankLine(at: lineStart - 1, in: text)) {
+        } else if !line.isEmpty || (lineStart > 0 && !isBlankLine(at: lineStart - 1, in: text)) {
             prefix = newline
         }
         // The last row needs a line break, and a blank line under it unless one is there already.
         var suffix = ""
-        if after.length > 0 {
-            suffix = newline + newline
-        } else if lineEnd == contentsEnd || (lineEnd < text.length && !isBlankLine(at: lineEnd, in: text)) {
+        if lineEnd == contentsEnd || (lineEnd < text.length && !isBlankLine(at: lineEnd, in: text)) {
             suffix = newline
         }
 
         let table = emptyTable.joined(separator: newline)
-        let tableStart = range.location + (prefix as NSString).length
+        let tableStart = contentsEnd + (prefix as NSString).length
         // Past the last row's line break, which may be the one already in the note.
         let caret = tableStart + (table as NSString).length + (newline as NSString).length
-        return (TextEdit(range: range, replacement: prefix + table + suffix, caret: caret), tableStart)
+        return (TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: prefix + table + suffix, caret: caret), tableStart)
     }
 
     private static func isBlankLine(at location: Int, in text: NSString) -> Bool {

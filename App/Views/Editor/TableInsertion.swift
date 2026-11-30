@@ -2,17 +2,23 @@ import AppKit
 import VaultKit
 
 extension EditorWidgetHost {
-    /// Format › Insert Table: an empty table at the caret, as Obsidian's command writes it, with the keyboard in its
-    /// first header cell.
+    /// Format › Insert Table: an empty table under the caret's line, as Obsidian's command writes it, with the
+    /// keyboard in its first header cell. With a cell being edited, the table goes under that cell's table.
     func insertTable() {
         guard let textView else { return }
+        let edited = widgets.lazy.compactMap { $0.view.content as? TableWidgetContent }.first { $0.editing != nil }
         // Ends the editing of a cell, which can change the note.
         textView.window?.makeFirstResponder(textView)
         guard pendingEdit() == nil, !textView.hasMarkedText() else {
             NSSound.beep()
             return
         }
-        let (edit, start) = MarkdownTable.insertion(replacing: textView.selectedRange(), in: textView.string as NSString)
+        var selection = textView.selectedRange()
+        if let edited, let span = tableWidget(edited)?.span {
+            // The table's last line, which ends with its last line break.
+            selection = NSRange(location: max(NSMaxRange(span.range) - 1, span.range.location), length: 0)
+        }
+        let (edit, start) = MarkdownTable.insertion(below: selection, in: textView.string as NSString)
         let caret = NSRange(location: edit.caret ?? NSMaxRange(edit.range), length: 0)
         guard replaceText(edit, selection: caret, actionName: "Insert Table") else { return }
         textView.scrollRangeToVisible(caret)
