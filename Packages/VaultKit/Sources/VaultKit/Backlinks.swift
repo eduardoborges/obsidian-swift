@@ -16,7 +16,8 @@ public struct Mention: Equatable, Sendable {
 
 /// Why a plain mention can't become a link.
 public enum LinkingError: Error, Equatable {
-    /// The text at the mention isn't what was found there.
+    /// The text at the mention isn't a plain mention any more, as when the list was found before another
+    /// mention in the same note became a link.
     case textChanged
     /// A wikilink can't hold the target or the text, as with `[`, `]`, `|`, `#` or `^`.
     case unlinkableName
@@ -26,20 +27,22 @@ extension Mention {
     /// The source note's `text` with this plain mention turned into a link to `note`: `[[Treino]]`, or
     /// `[[Treino|treino]]` when the mention is written another way, as with a different case or an alias.
     public func linking(to note: VaultItem, in text: String, resolver: LinkResolver) throws(LinkingError) -> String {
-        guard let range = Range(range, in: text), text[range] == self.text else { throw .textChanged }
+        var scan = BodyScan(note: ParsedNote(text))
+        scan.run()
+        guard let range = Range(range, in: text), text[range] == self.text,
+              NoteScan(scan, propertyLinks: []).isPlainMention(range, of: self.text) else { throw .textChanged }
         let target = resolver.linkTarget(for: note)
         let reserved: Set<Character> = ["[", "]", "|", "#", "^"]
         guard !target.contains(where: reserved.contains), !self.text.contains(where: reserved.contains) else { throw .unlinkableName }
 
         // A table cell ends at a bare pipe, so a link inside a table escapes it.
-        let pipe = Self.isInTable(range, in: text) ? "\\|" : "|"
+        let pipe = Self.isInTable(range, in: scan.note) ? "\\|" : "|"
         var linked = text
         linked.replaceSubrange(range, with: self.text == target ? "[[\(target)]]" : "[[\(target)\(pipe)\(self.text)]]")
         return linked
     }
 
-    private static func isInTable(_ range: Range<String.Index>, in text: String) -> Bool {
-        let note = ParsedNote(text)
+    private static func isInTable(_ range: Range<String.Index>, in note: ParsedNote) -> Bool {
         func contains(_ markup: Markup) -> Bool {
             if markup is Markdown.Table {
                 return markup.range.flatMap(note.map.range(of:))?.contains(range.lowerBound) ?? false
@@ -213,14 +216,16 @@ struct NoteScan {
             var searchStart = text.startIndex
             while let range = text.range(of: name, options: .caseInsensitive, range: searchStart..<text.endIndex) {
                 searchStart = range.upperBound
-                guard isWholeWord(range, name: name),
-                      !nonProse.contains(where: { $0.overlaps(range) }),
-                      !isInsideBareURL(range),
-                      !found.contains(where: { $0.overlaps(range) }) else { continue }
+                guard isPlainMention(range, of: name), !found.contains(where: { $0.overlaps(range) }) else { continue }
                 found.append(range)
             }
         }
         return found.sorted { $0.lowerBound < $1.lowerBound }.map(mention(at:))
+    }
+
+    /// Whether `name`, found at `range`, is a whole word in the note's prose.
+    func isPlainMention(_ range: Range<String.Index>, of name: String) -> Bool {
+        isWholeWord(range, name: name) && !nonProse.contains(where: { $0.overlaps(range) }) && !isInsideBareURL(range)
     }
 
     /// `Treino` in "Treino de pernas", but not in "Treinos". A name that starts or ends with a symbol,

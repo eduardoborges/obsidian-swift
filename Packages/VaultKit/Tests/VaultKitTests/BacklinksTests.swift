@@ -261,6 +261,17 @@ import Testing
         #expect(throws: LinkingError.textChanged) { try mention.linking(to: treino, in: "Tre", resolver: resolver) }
     }
 
+    @Test func refusesAMentionFromAListFoundBeforeAnotherBecameALink() throws {
+        let text = "Hoje treino e treino amanhã.\n"
+        let mentions = NoteScan(text: text, propertyLinks: []).plainMentions(of: ["Treino"])
+        let linked = try mentions[0].linking(to: treino, in: text, resolver: resolver)
+        #expect(linked == "Hoje [[Treino|treino]] e treino amanhã.\n")
+
+        // The second mention's old range now holds the alias just written.
+        #expect(throws: LinkingError.textChanged) { try mentions[1].linking(to: treino, in: linked, resolver: resolver) }
+        #expect(throws: LinkingError.textChanged) { try mentions[0].linking(to: treino, in: linked, resolver: resolver) }
+    }
+
     @Test func refusesANameALinkCantHold() throws {
         let note = VaultItem(url: URL(filePath: "/vault/C# & F#.md"), path: "C# & F#.md", kind: .note, children: nil)
         let text = "Prefiro C# & F# a Java."
