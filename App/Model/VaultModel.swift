@@ -76,6 +76,8 @@ final class VaultModel {
     /// Whether changes to what the window shows are stored for the next launch. Off until the stored ones are
     /// back, so opening a vault doesn't overwrite them with an empty window.
     @ObservationIgnored var keepsWorkspace = false
+    /// Whether the open vault's folder could be read when it opened. An empty vault counts.
+    @ObservationIgnored private(set) var hasReadVault = false
 
     var selection: String? {
         didSet {
@@ -129,6 +131,9 @@ final class VaultModel {
         selection = nil
         expandedFolders = []
         history = NavigationHistory()
+        // A vault that can't be read shows nothing, not the files of the one before.
+        show([])
+        hasReadVault = false
         reloadTree()
         watcher = VaultWatcher(root: url) { [weak self] in
             self?.updateIndex(rescanning: true)
@@ -139,6 +144,7 @@ final class VaultModel {
         guard let root else { return }
         do {
             show(try VaultScanner.scan(root))
+            hasReadVault = true
             updateIndex()
         } catch {
             errorMessage = "Couldn't read the vault: \(error.localizedDescription)"
