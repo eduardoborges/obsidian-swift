@@ -194,7 +194,7 @@ struct BaseTableView: View {
                             .id(Self.headerAnchor(for: column.key))
                             .overlay(alignment: .trailing) {
                                 ColumnResizeHandle(
-                                    column: column, width: width(of: column), document: document,
+                                    column: column, width: restingWidth(of: column), document: document,
                                     liveWidth: Binding(get: { liveWidths[column.key] }, set: { liveWidths[column.key] = $0 })
                                 )
                             }
@@ -302,11 +302,15 @@ struct BaseTableView: View {
         "header:" + key
     }
 
-    /// The width being dragged, the one the view saves, or the table's own.
+    /// The width being dragged, or else the column's resting width.
     private func width(of column: BaseTable.Column) -> CGFloat {
-        if let live = liveWidths[column.key] { return live }
-        if let saved = document.columnWidth(of: column.key) { return CGFloat(saved) }
-        return column.key == "file.name" ? 180 : 110
+        liveWidths[column.key] ?? restingWidth(of: column)
+    }
+
+    /// The width the view saves for the column, or the table's own. A drag adds to this, not to the width it has
+    /// already dragged to.
+    private func restingWidth(of column: BaseTable.Column) -> CGFloat {
+        document.columnWidth(of: column.key).map(CGFloat.init) ?? (column.key == "file.name" ? 180 : 110)
     }
 
     private func alignment(of column: BaseTable.Column) -> Alignment {
