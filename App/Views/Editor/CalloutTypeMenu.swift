@@ -8,7 +8,7 @@ extension MarkdownTextView {
         guard let item = sender as? NSMenuItem, CalloutType.menu.indices.contains(item.tag) else { return }
         let text = string
         let location = item.representedObject as? Int ?? selectedRange().location
-        guard let callout = CalloutType.callout(at: location, in: LivePreview.analyze(text).blocks) else {
+        guard let callout = CalloutType.callout(at: location, in: LivePreview.analyze(text).blocks, text: text as NSString) else {
             NSSound.beep()
             return
         }
@@ -22,7 +22,7 @@ enum CalloutTypeMenu {
     /// type checked. Nil anywhere else.
     @MainActor
     static func item(at location: Int, blocks: [LivePreview.Block], in text: NSString, for textView: MarkdownTextView) -> NSMenuItem? {
-        guard let callout = CalloutType.callout(at: location, in: blocks), case .callout(let kind, _) = callout.kind else { return nil }
+        guard let callout = CalloutType.callout(at: location, in: blocks, text: text), case .callout(let kind, _) = callout.kind else { return nil }
         let line = text.lineRange(for: NSRange(location: min(location, text.length), length: 0))
         guard NSLocationInRange(callout.range.location, line) else { return nil }
         let menu = NSMenu(title: "Callout Type")

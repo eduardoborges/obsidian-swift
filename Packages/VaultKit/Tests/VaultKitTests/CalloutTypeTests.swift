@@ -5,7 +5,7 @@ import Testing
 struct CalloutTypeTests {
     private func setting(_ type: String, at location: Int, in text: String) -> String? {
         let blocks = LivePreview.analyze(text).blocks
-        guard let callout = CalloutType.callout(at: location, in: blocks),
+        guard let callout = CalloutType.callout(at: location, in: blocks, text: text as NSString),
               let edit = CalloutType.edit(setting: type, of: callout, in: text as NSString) else { return nil }
         return TextEdit.applying([edit], to: text)
     }
@@ -17,6 +17,16 @@ struct CalloutTypeTests {
 
     @Test func theCaretAnywhereInTheCalloutPicksIt() {
         #expect(setting("info", at: 20, in: "> [!tip] Título\n> corpo longo\n") == "> [!info] Título\n> corpo longo\n")
+    }
+
+    /// A callout's block includes its last line break, but the start of the next line is outside it. The end of a
+    /// callout that ends the note is inside.
+    @Test func theStartOfTheNextLineIsOutside() {
+        #expect(setting("bug", at: 23, in: "> [!tip]- Title\n> Body\n\nAfter\n") == nil)
+        let text = "> [!note] Nota\n> corpo\n# Seção\ntexto\n"
+        #expect(setting("bug", at: (text as NSString).range(of: "# Seção").location, in: text) == nil)
+        #expect(setting("bug", at: 22, in: "> [!note] Nota\n> corpo") == "> [!bug] Nota\n> corpo")
+        #expect(setting("bug", at: 22, in: "> [!note] Nota\n> corpo\n") == "> [!bug] Nota\n> corpo\n")
     }
 
     @Test func picksTheInnermostCallout() {

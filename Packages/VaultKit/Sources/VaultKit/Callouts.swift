@@ -15,11 +15,12 @@ public enum CalloutType {
         "note", "abstract", "info", "todo", "tip", "success", "question", "warning", "failure", "danger", "bug", "example", "quote",
     ]
 
-    /// The innermost callout of `blocks` whose lines hold `location`.
-    public static func callout(at location: Int, in blocks: [LivePreview.Block]) -> LivePreview.Block? {
+    /// The innermost callout of `blocks`, the blocks of `text`, whose lines hold `location`, up to the end of the last
+    /// line's text. The start of the line after a callout isn't in it.
+    public static func callout(at location: Int, in blocks: [LivePreview.Block], text: NSString) -> LivePreview.Block? {
         blocks.last { block in
-            guard case .callout = block.kind else { return false }
-            return location >= block.range.location && location <= NSMaxRange(block.range)
+            guard case .callout = block.kind, NSMaxRange(block.range) <= text.length else { return false }
+            return location >= block.range.location && location <= FoldRanges.lineContentEnd(block.range, in: text)
         }
     }
 
