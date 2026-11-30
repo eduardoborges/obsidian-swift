@@ -1,0 +1,179 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct FileOperationsTests {
+    let vault: URL
+
+    init() throws {
+        vault = try copyOfSampleVault()
+    }
+
+    private func item(_ path: String) throws -> VaultItem {
+        try #require(try VaultScanner.scan(vault).item(atPath: path))
+    }
+
+    private func exists(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: vault.appending(path: path).path(percentEncoded: false))
+    }
+
+    /// The names in a folder as the disk spells them, which `fileExists` can't tell on a case-insensitive volume.
+    private func names(in folder: String) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: vault.appending(path: folder).path(percentEncoded: false))
+    }
+
+    private var isCaseInsensitive: Bool {
+        (try? vault.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) == false
+    }
+
+    // MARK: Names
+
+    @Test func editsTheNameWithoutTheExtension() throws {
+        #expect(FileOperations.editableName(of: try item("Áreas/Saúde/Treino.md")) == "Treino")
+        #expect(FileOperations.editableName(of: try item("Anexos/grafico-cargas.png")) == "grafico-cargas")
+        #expect(FileOperations.editableName(of: try item("Leituras.base")) == "Leituras")
+        #expect(FileOperations.editableName(of: try item("Áreas/Saúde")) == "Saúde")
+    }
+
+    @Test func refusesNamesObsidianRefusesOnTheMac() {
+        #expect(throws: FileNameError.empty) { try FileOperations.validatedName("  ") }
+        #expect(throws: FileNameError.startsWithDot) { try FileOperations.validatedName(".oculto") }
+        #expect(throws: FileNameError.reservedCharacter("/")) { try FileOperations.validatedName("a/b") }
+        #expect(throws: FileNameError.reservedCharacter(":")) { try FileOperations.validatedName("a:b") }
+        #expect(throws: FileNameError.reservedCharacter("\\")) { try FileOperations.validatedName("a\\b") }
+        #expect(throws: FileNameError.controlCharacter) { try FileOperations.validatedName("a\tb") }
+    }
+
+    @Test func acceptsWhatMacOSStores() throws {
+        #expect(try FileOperations.validatedName("  Por quê? ") == "Por quê?")
+        #expect(try FileOperations.validatedName("Família 👨‍👩‍👧") == "Família 👨‍👩‍👧")
+        // Links can't hold these, so a link to the file becomes a Markdown link, but the name is allowed.
+        #expect(try FileOperations.validatedName("C# [rascunho]") == "C# [rascunho]")
+    }
+
+    @Test func keepsTheExtensionAndDropsATypedOne() throws {
+        let treino = try item("Áreas/Saúde/Treino.md")
+        #expect(try FileOperations.path(of: treino, renamedTo: "Força") == "Áreas/Saúde/Força.md")
+        #expect(try FileOperations.path(of: treino, renamedTo: "Força.md") == "Áreas/Saúde/Força.md")
+        #expect(try FileOperations.path(of: treino, renamedTo: "Força.MD") == "Áreas/Saúde/Força.md")
+        #expect(try FileOperations.path(of: treino, renamedTo: "Node.js") == "Áreas/Saúde/Node.js.md")
+        let image = try item("Anexos/grafico-cargas.png")
+        #expect(try FileOperations.path(of: image, renamedTo: "cargas") == "Anexos/cargas.png")
+        #expect(try FileOperations.path(of: try item("Áreas/Saúde"), renamedTo: "Saúde.md") == "Áreas/Saúde.md")
+    }
+
+    // MARK: Rename
+
+    @Test func renamesANote() throws {
+        let path = try FileOperations.rename(try item("Áreas/Saúde/Treino.md"), to: "Força", inVault: vault)
+        #expect(path == "Áreas/Saúde/Força.md")
+        #expect(exists("Áreas/Saúde/Força.md"))
+        #expect(!exists("Áreas/Saúde/Treino.md"))
+    }
+
+    @Test func renamesAFolderWithItsFiles() throws {
+        let path = try FileOperations.rename(try item("Áreas/Saúde"), to: "Corpo", inVault: vault)
+        #expect(path == "Áreas/Corpo")
+        #expect(exists("Áreas/Corpo/Treino.md"))
+        #expect(!exists("Áreas/Saúde"))
+    }
+
+    @Test func refusesANameAnotherFileHas() throws {
+        let ideias = try item("Ideias soltas.md")
+        #expect(throws: FileOperationError.nameTaken("Bem-vindo.md")) {
+            try FileOperations.rename(ideias, to: "Bem-vindo", inVault: vault)
+        }
+        if isCaseInsensitive {
+            #expect(throws: FileOperationError.nameTaken("bem-vindo.md")) {
+                try FileOperations.rename(ideias, to: "bem-vindo", inVault: vault)
+            }
+        }
+        #expect(exists("Ideias soltas.md"))
+    }
+
+    @Test func changesOnlyTheCase() throws {
+        let path = try FileOperations.rename(try item("Áreas/Saúde/Treino.md"), to: "treino", inVault: vault)
+        #expect(path == "Áreas/Saúde/treino.md")
+        #expect(try names(in: "Áreas/Saúde").contains("treino.md"))
+        #expect(try !names(in: "Áreas/Saúde").contains("Treino.md"))
+        // Nothing is left behind under the temporary name.
+        #expect(try names(in: "Áreas/Saúde").allSatisfy { !$0.hasPrefix(".") })
+    }
+
+    @Test func theSameNameChangesNothing() throws {
+        let treino = try item("Áreas/Saúde/Treino.md")
+        #expect(try FileOperations.rename(treino, to: " Treino ", inVault: vault) == treino.path)
+        #expect(exists("Áreas/Saúde/Treino.md"))
+    }
+
+    // MARK: Move
+
+    @Test func movesIntoAFolder() throws {
+        let path = try FileOperations.move(try item("Ideias soltas.md"), toFolder: "Projetos", inVault: vault)
+        #expect(path == "Projetos/Ideias soltas.md")
+        #expect(exists("Projetos/Ideias soltas.md"))
+        #expect(!exists("Ideias soltas.md"))
+
+        let back = try FileOperations.move(try item("Projetos/Ideias soltas.md"), toFolder: "", inVault: vault)
+        #expect(back == "Ideias soltas.md")
+        #expect(exists("Ideias soltas.md"))
+    }
+
+    @Test func movesAFolder() throws {
+        let path = try FileOperations.move(try item("Áreas/Saúde"), toFolder: "Projetos", inVault: vault)
+        #expect(path == "Projetos/Saúde")
+        #expect(exists("Projetos/Saúde/Treino.md"))
+    }
+
+    @Test func refusesToMoveAFolderIntoItself() throws {
+        let areas = try item("Áreas")
+        #expect(throws: FileOperationError.movesIntoItself) {
+            try FileOperations.move(areas, toFolder: "Áreas", inVault: vault)
+        }
+        #expect(throws: FileOperationError.movesIntoItself) {
+            try FileOperations.move(areas, toFolder: "Áreas/Saúde", inVault: vault)
+        }
+    }
+
+    @Test func movingToItsOwnFolderChangesNothing() throws {
+        let treino = try item("Áreas/Saúde/Treino.md")
+        #expect(try FileOperations.move(treino, toFolder: "Áreas/Saúde", inVault: vault) == treino.path)
+    }
+
+    @Test func refusesToMoveOverAFileWithTheName() throws {
+        try Data("outra".utf8).write(to: vault.appending(path: "Projetos/Bem-vindo.md"))
+        #expect(throws: FileOperationError.nameTaken("Bem-vindo.md")) {
+            try FileOperations.move(try item("Bem-vindo.md"), toFolder: "Projetos", inVault: vault)
+        }
+        #expect(exists("Bem-vindo.md"))
+    }
+
+    // MARK: Delete and new folders
+
+    @Test func deletesToTheVaultsTrashFolder() throws {
+        try FileOperations.delete(try item("Ideias soltas.md"), inVault: vault, option: .local)
+        #expect(!exists("Ideias soltas.md"))
+        #expect(exists(".trash/Ideias soltas.md"))
+
+        // Another file with the name gets a number, so the first stays.
+        try Data("de novo".utf8).write(to: vault.appending(path: "Ideias soltas.md"))
+        try FileOperations.delete(try item("Ideias soltas.md"), inVault: vault, option: .local)
+        #expect(exists(".trash/Ideias soltas 1.md"))
+
+        try FileOperations.delete(try item("Áreas"), inVault: vault, option: .local)
+        #expect(exists(".trash/Áreas/Saúde/Treino.md"))
+    }
+
+    @Test func deletesForGood() throws {
+        try FileOperations.delete(try item("Áreas"), inVault: vault, option: .none)
+        #expect(!exists("Áreas"))
+        #expect(!exists(".trash"))
+    }
+
+    @Test func numbersNewFolders() throws {
+        #expect(try FileOperations.createFolder(in: "", inVault: vault) == "Untitled")
+        #expect(try FileOperations.createFolder(in: "", inVault: vault) == "Untitled 1")
+        #expect(try FileOperations.createFolder(in: "Projetos", inVault: vault) == "Projetos/Untitled")
+        #expect(try item("Projetos/Untitled").kind == .folder)
+    }
+}
