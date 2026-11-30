@@ -9,10 +9,10 @@ struct NoteView: View {
         Group {
             switch vault.mode {
             case .editing where vault.showsMarkdownSource:
-                // The source editor selects an anchor's lines, the way it shows a mention.
+                // The source editor puts the caret at an anchor without selecting it, so typing can't replace it.
                 MarkdownEditor(
                     text: $note.text, isComposing: $note.isComposing,
-                    selection: selection ?? anchor.map { $0.range ?? NSRange(location: 0, length: 0) },
+                    selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
                     onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
