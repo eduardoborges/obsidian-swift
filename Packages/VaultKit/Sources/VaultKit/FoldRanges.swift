@@ -249,3 +249,17 @@ private enum Code {
     static let period = UInt16(UInt8(ascii: "."))
     static let parenthesis = UInt16(UInt8(ascii: ")"))
 }
+
+extension FoldRanges.Fold {
+    /// The live preview block that starts the fold: the heading, list item or callout on its first line, which is
+    /// where the editor puts the fold's chevron. A callout inside another one starts after the outer `>`.
+    public func startBlock(in blocks: [LivePreview.Block]) -> LivePreview.Block? {
+        blocks.first { block in
+            guard NSLocationInRange(block.range.location, header) else { return false }
+            switch (block.kind, kind) {
+            case (.heading, .heading), (.callout, .callout), (.bullet, .listItem), (.task, .listItem), (.ordered, .listItem): return true
+            default: return false
+            }
+        }
+    }
+}

@@ -113,14 +113,7 @@ final class FoldGutter {
 
     /// The live preview block that starts the fold, which places its controls.
     private func block(for fold: FoldRanges.Fold, in tracker: LivePreviewTracker) -> LivePreview.Block? {
-        tracker.blocks(in: NSRange(location: fold.header.location, length: 0)).first { block in
-            guard block.range.location == fold.header.location else { return false }
-            switch (block.kind, fold.kind) {
-            case (.heading, .heading), (.callout, .callout): return true
-            case (.bullet, .listItem), (.task, .listItem), (.ordered, .listItem): return true
-            default: return false
-            }
-        }
+        fold.startBlock(in: tracker.blocks(in: fold.header))
     }
 
     private func frames(for control: Control, block: LivePreview.Block, layout: LiveLayoutManager) -> (chevron: NSRect, chip: NSRect?)? {

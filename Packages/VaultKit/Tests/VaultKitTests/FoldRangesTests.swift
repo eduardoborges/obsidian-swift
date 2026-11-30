@@ -101,4 +101,19 @@ import Testing
     @Test func worksWithCRLFLineBreaks() {
         #expect(folds("## A\r\nx\r\n\r\n## B\r\n") == [#"## A → "x\r\n""#])
     }
+
+    /// The sample vault's note on folding, where every fold has to find the block its chevron goes by, nested
+    /// callouts included.
+    @Test func everyFoldFindsTheBlockThatStartsIt() throws {
+        let text = try String(contentsOf: sampleVault.appending(path: "Dobras e callouts.md"), encoding: .utf8) as NSString
+        let tracker = LivePreviewTracker(text)
+        let ranges = FoldRanges(text, blocks: tracker.blocks(in: NSRange(location: 0, length: tracker.length)))
+        #expect(ranges.folds.count == 9)
+        for fold in ranges.folds {
+            let block = fold.startBlock(in: tracker.blocks(in: fold.header))
+            #expect(block != nil, "\(text.substring(with: fold.header).debugDescription)")
+        }
+        let nested = try #require(ranges.folds.last { $0.isCallout })
+        #expect(text.substring(with: nested.header) == "> > [!todo]- Por dentro\n")
+    }
 }
