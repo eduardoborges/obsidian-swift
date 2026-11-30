@@ -4,6 +4,10 @@ import VaultKit
 
 /// An open base: the table for the selected view, and the cell being edited. An edit goes straight into
 /// the note's frontmatter, where Obsidian keeps properties, so Obsidian sees the same change.
+///
+/// A base can also show inside a note, embedded as `![[Guias.base#Pendentes]]` or written out in a ```base
+/// block. There its cells still edit their notes, but the base itself can't change: an embed's undo would mix
+/// with the note's typing, and a code block has no file of its own to write.
 @Observable
 final class BaseDocument {
     struct Cell: Hashable {
@@ -11,7 +15,26 @@ final class BaseDocument {
         let key: String
     }
 
+    /// Where the base's YAML comes from.
+    enum Source: Equatable {
+        /// The `.base` file `item` names.
+        case file
+        /// The text of a ```base block in `item`, the note around it.
+        case codeBlock(String)
+    }
+
+    /// The `.base` file, or the note that holds the code block.
     let item: VaultItem
+    let source: Source
+    /// The file `this` stands for in formulas and filters: the base itself when it's open on its own, or the
+    /// note it shows in.
+    let thisPath: String
+    /// The view an embed names after `#`. Without one, the base starts on its first view.
+    let viewName: String?
+    /// Shown inside a note rather than on its own.
+    var isEmbedded: Bool { thisPath != item.path || source != .file }
+    /// Why the embed shows another view than the one it names.
+    private(set) var viewProblem: String?
     private(set) var base: BaseFile? {
         // A formula draft catches up with the file, so the editor shows what's there now.
         didSet { if let base { for target in formulaDrafts.keys { formulaDrafts[target]?.rebase(on: base) } } }
@@ -49,8 +72,26 @@ final class BaseDocument {
     var debugLoadDelay: Duration = .zero
     #endif
 
-    init(item: VaultItem, vault: VaultModel) {
+    /// A `.base` file open on its own.
+    convenience init(item: VaultItem, vault: VaultModel) {
+        self.init(item: item, source: .file, thisPath: item.path, viewName: nil, vault: vault)
+    }
+
+    /// A `.base` file embedded in the note at `notePath`, showing the view named `view`.
+    convenience init(embedding item: VaultItem, view: String?, in notePath: String, vault: VaultModel) {
+        self.init(item: item, source: .file, thisPath: notePath, viewName: view, vault: vault)
+    }
+
+    /// A ```base block in `note`.
+    convenience init(codeBlock yaml: String, in note: VaultItem, vault: VaultModel) {
+        self.init(item: note, source: .codeBlock(yaml), thisPath: note.path, viewName: nil, vault: vault)
+    }
+
+    private init(item: VaultItem, source: Source, thisPath: String, viewName: String?, vault: VaultModel) {
         self.item = item
+        self.source = source
+        self.thisPath = thisPath
+        self.viewName = viewName
         self.vault = vault
     }
 
@@ -71,7 +112,10 @@ final class BaseDocument {
         // Read after the notes, so a change to the base made in the meantime is in it.
         let base: BaseFile
         do {
-            base = try BaseFile.parse(try String(contentsOf: item.url, encoding: .utf8))
+            switch source {
+            case .file: base = try BaseFile.parse(try String(contentsOf: item.url, encoding: .utf8))
+            case .codeBlock(let yaml): base = try BaseFile.parse(yaml)
+            }
         } catch let error as BaseError {
             loadError = error.message
             return
@@ -81,8 +125,12 @@ final class BaseDocument {
         }
 
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
+        // The view on screen, by name, so a reload stays on it even when the views move around in the file.
+        let shownView = self.base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex].name : nil } ?? viewName
         self.base = base
-        let query = BaseQuery(base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes)
+        let query = BaseQuery(
+            base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes, thisPath: thisPath
+        )
         // Reading the notes again, after an edit or when the app comes back to the front, isn't loading the view.
         if let previous = self.query {
             query.keepRandomNumbers(of: previous)
@@ -91,7 +139,11 @@ final class BaseDocument {
             query.replace(BaseRecord.load(write.item))
         }
         self.query = query
-        viewIndex = min(viewIndex, max(base.views.count - 1, 0))
+        viewIndex = shownView.flatMap(base.viewIndex(named:)) ?? min(viewIndex, max(base.views.count - 1, 0))
+        viewProblem = viewName.flatMap { name in
+            guard !base.views.isEmpty, base.viewIndex(named: name) == nil else { return nil }
+            return "There's no view named “\(name)”, so this shows “\(base.views[viewIndex].name)”."
+        }
         loadError = nil
         updateTable()
     }
@@ -115,6 +167,8 @@ final class BaseDocument {
     func isEditable(_ value: BaseValue, column: BaseTable.Column, row: BaseTable.Row) -> Bool {
         column.isProperty && row.item.kind == .note && !row.readOnlyKeys.contains(column.key)
             && value.survivesEditing(forKey: column.key)
+            // The note open in the window, as around an embed, has unsaved typing that a write would run into.
+            && row.item.path != vault.openNote?.item.path
     }
 
     func isEditable(_ cell: Cell) -> Bool {
@@ -235,7 +289,7 @@ final class BaseDocument {
     /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
     private var formulaPropertyKeys: [String] = []
 
-    var canEditFormulas: Bool { base?.views.isEmpty == false && table != nil }
+    var canEditFormulas: Bool { !isEmbedded && base?.views.isEmpty == false && table != nil }
 
     func openFormulaEditor(_ target: FormulaTarget) {
         guard let base, let query, canEditFormulas, formulaEditor != target else { return }
@@ -359,7 +413,8 @@ final class BaseDocument {
     /// `editError` saying why; `unsaved` ends the message for a file that changed on disk meanwhile.
     @discardableResult
     private func changeBase(_ actionName: String, unsaved: String, _ change: (String) throws -> String) -> BaseFile? {
-        guard query != nil else { return nil }
+        // For a code block, `item` is the note around it, which this must never write.
+        guard query != nil, !isEmbedded else { return nil }
         do {
             let snapshot = try NoteStore.load(item.url)
             let text = try change(snapshot.text)

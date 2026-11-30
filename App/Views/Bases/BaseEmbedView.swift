@@ -1,0 +1,163 @@
+import SwiftUI
+import VaultKit
+
+/// A base inside a note: `![[Guias.base#Pendentes]]`, or a ```base block. A compact header names the view and
+/// counts its rows above the table, whose cells edit their notes as in the base's own window.
+struct BaseEmbedView: View {
+    @State private var document: BaseDocument
+    let vault: VaultModel
+    /// The embed of a `.base` file, for its Open button and context menu. `nil` for a code block, which has no
+    /// file to open.
+    private let request: EmbedRequest?
+
+    init(request: EmbedRequest, vault: VaultModel) {
+        _document = State(initialValue: BaseDocument(embedding: request.file, view: request.subpath, in: request.context.notePath, vault: vault))
+        self.vault = vault
+        self.request = request
+    }
+
+    init(codeBlock yaml: String, in note: VaultItem, vault: VaultModel) {
+        _document = State(initialValue: BaseDocument(codeBlock: yaml, in: note, vault: vault))
+        self.vault = vault
+        request = nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            ForEach(problems, id: \.self) { problem in
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+            }
+            if let editError = document.editError {
+                Label(editError, systemImage: "exclamationmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+            }
+            Divider()
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipShape(.rect(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityTitle)
+        .task { await document.load() }
+        // A file changed on disk, in this app or another, which includes each save of the note around the embed.
+        .onChange(of: vault.indexGeneration) {
+            Task { await document.load() }
+        }
+        .onChange(of: document.editError) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "tablecells")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            viewPicker
+            Spacer(minLength: 8)
+            if let table = document.table {
+                Text(table.rows.count == 1 ? "1 result" : "\(table.rows.count) results")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            if let request {
+                Button("Open") { open(request) }
+                    .buttonStyle(.borderless)
+                    .help("Open “\(request.file.url.lastPathComponent)”")
+                    .accessibilityLabel("Open \(request.file.name)")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .contextMenu {
+            if let request { EmbedFileMenu(request: request) }
+        }
+    }
+
+    /// The view's name, or a menu of the base's views when it has more than one. Picking one changes only
+    /// this embed, as the name after `#` stays in the note.
+    @ViewBuilder private var viewPicker: some View {
+        let views = document.base?.views.map(\.name) ?? []
+        if views.count > 1 {
+            @Bindable var document = document
+            Picker("View", selection: $document.viewIndex) {
+                ForEach(views.indices, id: \.self) { index in
+                    Text(views[index]).tag(index)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .help("Choose a View")
+        } else {
+            Text(views.first ?? title)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let loadError = document.loadError {
+            Label(loadError, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .padding(12)
+        } else if let table = document.table {
+            BaseTableView(table: table, document: document, vault: vault)
+        } else if document.base?.views.isEmpty == true {
+            Text("This base has no views yet.")
+                .foregroundStyle(.secondary)
+                .padding(12)
+        } else {
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+                .padding(12)
+        }
+    }
+
+    /// Opens the base on the view the embed shows.
+    private func open(_ request: EmbedRequest) {
+        request.open()
+        if let base = vault.openBase, base.item.path == request.file.path {
+            base.viewIndex = document.viewIndex
+        }
+    }
+
+    private var problems: [String] {
+        guard let base = document.base else { return [] }
+        return (document.viewProblem.map { [$0] } ?? []) + base.problems + (document.table?.problems ?? [])
+    }
+
+    /// The base's name: its file, or the note around a code block.
+    private var title: String {
+        request?.file.name ?? "Base"
+    }
+
+    private var accessibilityTitle: String {
+        let view = document.base.flatMap { $0.views.indices.contains(document.viewIndex) ? $0.views[document.viewIndex].name : nil }
+        return ["Embedded base", request?.file.name, view.map { "view \($0)" }].compactMap(\.self).joined(separator: ", ")
+    }
+}
+
+extension BaseEmbedView {
+    /// What `![[X.base]]` shows, in reading view and in the editor. Without a vault to read the notes from, the
+    /// embed stays a card. A new embed, in another note or naming another view, starts a new table.
+    @ViewBuilder static func view(for request: EmbedRequest) -> some View {
+        if let vault = request.context.vault {
+            BaseEmbedView(request: request, vault: vault)
+                .id([request.file.path, request.subpath ?? "", request.context.notePath])
+        } else {
+            EmbedCard(request: request)
+        }
+    }
+}
