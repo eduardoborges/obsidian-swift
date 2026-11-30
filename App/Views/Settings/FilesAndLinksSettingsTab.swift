@@ -43,7 +43,7 @@ struct FilesAndLinksSettingsTab: View {
                     Text("In the Folder Specified Below").tag(AppSettings.NewFileLocation.folder)
                 } label: {
                     Text("Default location for new notes")
-                    Text("Where File › New Note, New Canvas and New Base put the file.")
+                    Text("Where File › New Note and the quick switcher put a new note.")
                 }
                 if settings.current.newFileLocation == .folder {
                     Picker("Folder to create new notes in", selection: newNoteFolder) {

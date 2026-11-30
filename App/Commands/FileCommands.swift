@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 
 /// File › New Folder, New Canvas and New Base, then Rename, Move To…, Duplicate, Copy Path, Copy Obsidian URL and
-/// Delete for the item selected in the sidebar. A new canvas or base goes where new notes go. F2 renames, as in
-/// Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while the file list has
-/// the keyboard: the editor and text fields use it to delete to the start of the line.
+/// Delete for the item selected in the sidebar. The New commands create the item in the open file's folder, or in
+/// the folder selected in the sidebar. F2 renames, as in Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move
+/// to Trash, only while the file list has the keyboard: the editor and text fields use it to delete to the start
+/// of the line.
 struct FileCommands: Commands {
     let vault: VaultModel
     @FocusedValue(\.fileListHasFocus) private var listHasFocus

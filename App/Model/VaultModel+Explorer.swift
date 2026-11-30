@@ -35,6 +35,12 @@ extension VaultModel {
         item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/")
     }
 
+    /// Where File › New Folder, New Canvas and New Base create the item: the open file's folder, as Obsidian's
+    /// Create new canvas and Create new base do, or the folder selected in the sidebar. `""` for the vault folder.
+    var selectedFolder: String {
+        selectedItem.map(folder(of:)) ?? ""
+    }
+
     /// Creates `Untitled.md` in the folder at `folder`, `""` for the vault folder, opens it for editing and starts
     /// renaming it under the title.
     func createNote(inFolder folder: String) {
@@ -50,10 +56,10 @@ extension VaultModel {
         openNewFile(atPath: folder.isEmpty ? url.lastPathComponent : "\(folder)/\(url.lastPathComponent)")
     }
 
-    /// Creates an empty `Untitled.canvas` in `folder`, by default where new notes go, and opens it.
+    /// Creates an empty `Untitled.canvas` in `folder`, by default `selectedFolder`, and opens it.
     func createCanvas(inFolder folder: String? = nil) {
         guard let root else { return }
-        let folder = folder ?? newNoteFolder
+        let folder = folder ?? selectedFolder
         do {
             let path = try FileOperations.createFile(named: "Untitled.canvas", contents: Data(CanvasFile().text.utf8), in: folder, inVault: root)
             openNewFile(atPath: path)
@@ -62,10 +68,10 @@ extension VaultModel {
         }
     }
 
-    /// Creates `Untitled.base` in `folder`, by default where new notes go, and opens it.
+    /// Creates `Untitled.base` in `folder`, by default `selectedFolder`, and opens it.
     func createBase(inFolder folder: String? = nil) {
         guard let root else { return }
-        let folder = folder ?? newNoteFolder
+        let folder = folder ?? selectedFolder
         do {
             let url = try BaseFile.createUntitled(in: folder.isEmpty ? root : root.appending(path: folder))
             openNewFile(atPath: folder.isEmpty ? url.lastPathComponent : "\(folder)/\(url.lastPathComponent)")
