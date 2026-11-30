@@ -120,7 +120,7 @@ public struct FormulaCatalog: Sendable {
             Entry("hasTag(tags…)", "Whether the note has one of the tags, nested tags included", on: [.file]),
             Entry("inFolder(folder)", "Whether the file is in the folder or one inside it", on: [.file]),
             Entry("hasProperty(name)", "Whether the note has the property", on: [.file]),
-            Entry("hasLink(file)", "Whether the note links to the file", on: [.file]),
+            Entry("hasLink(file)", "Whether the note links to or embeds the file", on: [.file]),
             Entry("asLink(display)", "A link to the file, showing the display text if given", on: [.file]),
 
             Entry("asFile()", "The file the link points to", on: [.link]),
@@ -140,8 +140,10 @@ public struct FormulaCatalog: Sendable {
             Entry("size", "The file's size in bytes", on: [.file]),
             Entry("ctime", "When the file was created", on: [.file]),
             Entry("mtime", "When the file last changed", on: [.file]),
-            Entry("tags", "The note's tags, with their #", on: [.file]),
-            Entry("links", "The notes this one links to", on: [.file]),
+            Entry("tags", "The note's tags, with their #. Tags in code don't count", on: [.file]),
+            Entry("links", "The note's links, in its text and properties. Embeds and links in code don't count", on: [.file]),
+            Entry("embeds", "The files the note embeds", on: [.file]),
+            Entry("backlinks", "Links to the files that link to or embed this one", on: [.file]),
             Entry("properties", "The note's properties", on: [.file]),
             Entry("file", "The file itself", on: [.file]),
         ]

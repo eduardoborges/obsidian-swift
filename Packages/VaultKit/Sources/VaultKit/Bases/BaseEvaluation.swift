@@ -163,7 +163,9 @@ final class RowEvaluation {
         case "ctime": return file?.created.map(BaseValue.date) ?? .null
         case "mtime": return file?.modified.map(BaseValue.date) ?? .null
         case "tags": return .list(file?.tags.map(BaseValue.string) ?? [])
-        case "links": return .list(file?.links.map { .link(BaseLink(target: $0)) } ?? [])
+        case "links": return .list(file?.links.map { .link(BaseLink($0, in: path)) } ?? [])
+        case "embeds": return .list(file?.embeds.map { .link(BaseLink($0, in: path)) } ?? [])
+        case "backlinks": return .list(query.backlinks(to: path).map { .link(BaseLink(target: Self.linkTarget(ofPath: $0))) })
         case "properties": return .object(file?.properties ?? [:])
         case "file": return .file(path)
         default: return .null
@@ -537,9 +539,10 @@ final class RowEvaluation {
             case let value?: value.filePath
             case nil: nil
             }
-            guard let targetPath else { return .bool(false) }
-            // The file's own links resolve from where they're written.
-            return .bool((file?.links ?? []).contains { query.resolver.resolve(WikiLink(target: $0), from: path)?.path == targetPath })
+            guard let targetPath, let file else { return .bool(false) }
+            // Embeds count, as in the backlinks pane, which `file.hasLink(this.file)` stands in for in Obsidian's
+            // help. The file's own links resolve from where they're written.
+            return .bool((file.links + file.embeds).contains { query.resolver.resolve($0, from: path)?.path == targetPath })
         case "asLink":
             return .link(BaseLink(target: Self.linkTarget(ofPath: path), display: values.first.flatMap(Self.linkDisplay)))
         default:
@@ -549,9 +552,10 @@ final class RowEvaluation {
 
     // MARK: Links
 
-    /// The file a link points to, read from the row's note, the way a click on the link in that note goes.
+    /// The file a link points to, the way a click on the link goes in the note it's written in, or else in
+    /// the row's note.
     func resolve(_ link: BaseLink) -> VaultItem? {
-        guard let source = record?.item.path else { return query.resolver.resolve(link.wikiLink) }
+        guard let source = link.source ?? record?.item.path else { return query.resolver.resolve(link.wikiLink) }
         return query.resolver.resolve(link.wikiLink, from: source)
     }
 

@@ -4,10 +4,13 @@ import Foundation
 public struct BaseRecord: Sendable {
     public let item: VaultItem
     let properties: [String: BaseValue]
-    /// With their `#`: `#ficcao`.
+    /// With their `#`: `#ficcao`. From the frontmatter and the text, but not from code.
     let tags: [String]
-    /// Wikilink targets as written.
-    let links: [String]
+    /// Wikilinks, Markdown links to files in the vault and links in properties. Embeds and links inside code
+    /// don't count.
+    let links: [IndexedLink]
+    /// `![[capa.png]]` and `![](capa.png)`.
+    var embeds: [IndexedLink] = []
     let size: Int
     let created: Date?
     let modified: Date?
@@ -39,42 +42,37 @@ public struct BaseRecord: Sendable {
 extension BaseRecord {
     /// For a note, `text` is what the file holds. Other files pass `nil` and get only their file info.
     init(item: VaultItem, text: String?, size: Int, created: Date?, modified: Date?) {
-        var properties: [String: BaseValue] = [:]
-        var inexactKeys: Set<String> = []
-        var tags: [String] = []
-        var links: [String] = []
+        self = Self.read(item, text: text, size: size, created: created, modified: modified).record
+    }
 
-        if let text {
-            (properties, inexactKeys) = Self.properties(in: text)
-            for (key, value) in properties where key.lowercased() != "tags" {
-                properties[key] = value.readingDateText()
-            }
-            switch properties["tags"] {
-            case .string(let tag): tags.append(tag)
-            case .list(let list): tags += list.map(\.text)
-            default: break
-            }
-            for match in InlineScanner.matches(in: String(Frontmatter.body(of: text))) {
-                switch match.kind {
-                case .tag(let tag): tags.append(tag)
-                case .wikiLink(let link): links.append(link.target)
-                }
-            }
-            for case .link(let link) in properties.values.flatMap({ if case .list(let list) = $0 { list } else { [$0] } }) {
-                links.append(link.target)
-            }
+    /// Reads a note once for its record and for the metadata the index keeps, whose scan finds its links and
+    /// tags outside code. Other files pass `nil` for `text` and get only their file info.
+    static func read(
+        _ item: VaultItem, text: String?, size: Int, created: Date?, modified: Date?
+    ) -> (record: BaseRecord, scan: BodyScan?, metadata: NoteMetadata?) {
+        guard let text else {
+            let record = BaseRecord(item: item, properties: [:], tags: [], links: [], size: size, created: created, modified: modified)
+            return (record, nil, nil)
         }
-
-        self.init(
+        var (properties, inexactKeys) = Self.properties(in: text)
+        for (key, value) in properties where key.lowercased() != "tags" {
+            properties[key] = value.readingDateText()
+        }
+        var scan = BodyScan(note: ParsedNote(text))
+        scan.run()
+        let metadata = NoteMetadata(scan: scan, properties: properties)
+        let record = BaseRecord(
             item: item,
             properties: properties,
-            tags: tags.map { $0.hasPrefix("#") ? $0 : "#" + $0 },
-            links: links,
+            tags: metadata.tags.map { "#" + $0 },
+            links: metadata.links.filter { !$0.isEmbed },
+            embeds: metadata.links.filter(\.isEmbed),
             size: size,
             created: created,
             modified: modified,
             inexactKeys: inexactKeys
         )
+        return (record, scan, metadata)
     }
 }
 
@@ -88,8 +86,8 @@ extension BaseRecord {
             if let type = types[key] { properties[key] = type.reading(value) }
         }
         return BaseRecord(
-            item: item, properties: properties, tags: tags, links: links, size: size, created: created, modified: modified,
-            inexactKeys: inexactKeys
+            item: item, properties: properties, tags: tags, links: links, embeds: embeds, size: size, created: created,
+            modified: modified, inexactKeys: inexactKeys
         )
     }
 }
@@ -151,6 +149,9 @@ public final class BaseQuery {
     let types: [String: PropertyType]
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
+    /// The files that link to or embed each file, by path. Worked out the first time a formula reads
+    /// `file.backlinks`, since it resolves every link in the vault.
+    private var backlinksByPath: [String: [String]]?
     /// What `random()` gives each note, by path. Obsidian draws new numbers each time a view loads, so a
     /// note's number is the same in its filters, sort, group and cells until then.
     private var randomNumbers = RandomNumbers()
@@ -301,6 +302,23 @@ public final class BaseQuery {
             records.append(record)
         }
         recordsByPath[record.item.path] = record
+        backlinksByPath = nil
+    }
+
+    /// The paths of the files with a link to or an embed of the file at `path`, as the backlinks pane finds
+    /// them. A file's links to itself don't count.
+    func backlinks(to path: String) -> [String] {
+        if backlinksByPath == nil {
+            var sources: [String: Set<String>] = [:]
+            for record in records {
+                for link in record.links + record.embeds {
+                    guard let target = resolver.resolve(link, from: record.item.path)?.path, target != record.item.path else { continue }
+                    sources[target, default: []].insert(record.item.path)
+                }
+            }
+            backlinksByPath = sources.mapValues { $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+        }
+        return backlinksByPath?[path] ?? []
     }
 
     func reportFilterProblem(_ problem: String) {

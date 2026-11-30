@@ -14,11 +14,25 @@ public struct BaseLink: Equatable, Sendable {
     /// The heading or `^block` after `#`.
     public var subpath: String?
     public var display: Display?
+    /// The note the link is written in, which it resolves from: set for the links `file.links` reads from a
+    /// note. `nil` for links in properties and links formulas make, which resolve from the row's note.
+    var source: String?
 
     public init(target: String, subpath: String? = nil, display: Display? = nil) {
         self.target = target
         self.subpath = subpath
         self.display = display
+    }
+
+    /// A link `NoteMetadata` found in the note at `source`. A Markdown link's path is percent-decoded, so
+    /// `Roteiro%20do%20app.md` becomes `Roteiro do app.md`.
+    init(_ link: IndexedLink, in source: String) {
+        if link.source == .markdownLink, let destination = MarkdownLinkDestination(link.target + (link.subpath.map { "#" + $0 } ?? "")) {
+            self.init(target: destination.path, subpath: destination.heading)
+        } else {
+            self.init(target: link.target, subpath: link.subpath)
+        }
+        self.source = source
     }
 
     init(_ link: WikiLink) {
