@@ -43,6 +43,10 @@ struct BaseView: View {
                             .onChange(of: document.formulaEditor) { _, target in
                                 if let target { proxy.scrollTo(target.anchor) }
                             }
+                            // Base › Summarize can open Add Summary on a column out of sight too.
+                            .onChange(of: document.summaryEditor) { _, key in
+                                if let key { proxy.scrollTo(BaseTableView.headerAnchor(for: key)) }
+                            }
                             // Undo and Redo can change a column out of sight. The table gets the column in
                             // this update, so the scroll waits for the next one.
                             .onChange(of: document.revealed) { _, revealed in
@@ -171,6 +175,15 @@ struct BaseTableView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .cell(width: width(of: column), alignment: alignment(of: column))
+                            .contentShape(Rectangle())
+                            .contextMenu {
+                                // An embed can't change its base.
+                                if !document.isEmbedded {
+                                    BaseColumnMenuItems(column: column, document: document)
+                                }
+                            }
+                            .summaryEditor(for: column, document: document, vault: vault)
+                            .id(Self.headerAnchor(for: column.key))
                     }
                     if !document.isEmbedded {
                         AddFormulaButton(document: document, vault: vault)
@@ -206,8 +219,8 @@ struct BaseTableView: View {
                     rows(table.rows)
                 }
 
-                // An embed can't add a summary, so without one it has no summary row.
-                if !document.isEmbedded || table.summaries.contains(where: { $0 != nil }) {
+                // The summary bar shows once a column has a summary, as in Obsidian. A header's Summarize menu adds one.
+                if table.summaries.contains(where: { $0 != nil }) {
                     summaryRow
                 }
             }
@@ -256,6 +269,11 @@ struct BaseTableView: View {
             }
             Divider()
         }
+    }
+
+    /// The id to scroll to before a popover opens on a column's header.
+    static func headerAnchor(for key: String) -> String {
+        "header:" + key
     }
 
     private func width(of column: BaseTable.Column) -> CGFloat {
@@ -497,7 +515,8 @@ private struct GroupSummaryCell: View {
     }
 }
 
-/// The total under a column. A click opens the summaries that fit the column, as in Notion.
+/// The total under a column. A click opens the summaries that fit the column, as in Notion. A column without
+/// one shows Calculate while the pointer is over it.
 private struct SummaryCell: View {
     let summary: BaseTable.Summary?
     let column: BaseTable.Column
@@ -506,23 +525,12 @@ private struct SummaryCell: View {
     @State private var isHovered = false
 
     var body: some View {
-        if column.key == "file.name" {
-            Text("")
-        } else if document.isEmbedded {
+        if document.isEmbedded {
             // An embed can't change its base, so its summaries only show.
             if summary != nil { label }
         } else {
             Menu {
-                ForEach(document.summaryChoices(for: column), id: \.self) { name in
-                    Toggle(name, isOn: Binding(
-                        get: { summary?.name == name },
-                        set: { _ in document.setSummary(name, forColumn: column.key) }
-                    ))
-                }
-                if summary != nil {
-                    Divider()
-                    Button("None") { document.setSummary(nil, forColumn: column.key) }
-                }
+                SummaryMenuItems(column: column, document: document)
             } label: {
                 label
             }

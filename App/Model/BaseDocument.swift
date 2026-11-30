@@ -76,7 +76,8 @@ final class BaseDocument {
     private(set) var columnTypes: [String: PropertyType] = [:]
 
     private unowned let vault: VaultModel
-    private var query: BaseQuery?
+    /// Read by the table's extensions, such as a summary's preview.
+    private(set) var query: BaseQuery?
     private var declaredTypes: [String: PropertyType] = [:]
     /// Notes written while a load was reading the vault. That load may have read them before the write,
     /// so it reads them again when it finishes, or the table would show the old value.
@@ -363,6 +364,10 @@ final class BaseDocument {
     /// Formulas being edited. A draft stays after its editor closes when it can't be saved yet, so the
     /// editor shows it again, error and all. Only Cancel throws it away.
     var formulaDrafts: [FormulaTarget: BaseFormulaEdit] = [:]
+    /// The column whose Add Summary editor is open, and the summaries being defined, by column. See
+    /// `BaseDocument+Table`.
+    var summaryEditor: String?
+    var summaryDrafts: [String: SummaryDraft] = [:]
     /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
     private var formulaPropertyKeys: [String] = []
 

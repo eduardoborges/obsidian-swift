@@ -43,6 +43,13 @@ struct BaseCommands: Commands {
                 Button("Group…") { document.openPanel = .group }
                 Button("Filter…") { document.openPanel = .filter }
                 Button("Properties…") { document.openPanel = .properties }
+                Menu("Summarize") {
+                    ForEach(document.table?.columns ?? []) { column in
+                        Menu(column.title) {
+                            SummaryMenuItems(column: column, document: document)
+                        }
+                    }
+                }
                 Button("Search Rows") { document.searchFocusRequest += 1 }
                     .keyboardShortcut("f", modifiers: [.command, .option])
                 Divider()
@@ -76,6 +83,7 @@ struct BaseCommands: Commands {
                     Button("Group…") {}
                     Button("Filter…") {}
                     Button("Properties…") {}
+                    Menu("Summarize") {}
                     Button("Search Rows") {}
                         .keyboardShortcut("f", modifiers: [.command, .option])
                     Divider()

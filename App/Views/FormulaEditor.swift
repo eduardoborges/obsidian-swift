@@ -26,6 +26,8 @@ struct ColumnHeader: View {
                 Button("Edit Formula…") { document.openFormulaEditor(target) }
                 Divider()
                 Button("Delete Formula", role: .destructive) { document.deleteFormula(key) }
+                Divider()
+                BaseColumnMenuItems(column: column, document: document)
             }
             .formulaEditor(for: target, document: document, vault: vault)
         } else {

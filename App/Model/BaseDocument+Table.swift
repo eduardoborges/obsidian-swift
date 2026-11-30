@@ -1,0 +1,71 @@
+import Foundation
+import VaultKit
+
+/// What the table itself changes in the base: the summaries a column's menu adds.
+extension BaseDocument {
+    /// A summary being defined in Add Summary: its name and its formula over the column's `values`.
+    struct SummaryDraft: Equatable {
+        var name = ""
+        var formula = ""
+
+        var canSave: Bool {
+            !name.trimmingCharacters(in: .whitespaces).isEmpty
+                && !formula.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && FormulaPreview.problem(in: formula) == nil
+        }
+    }
+
+    /// Opens Add Summary on the column `key`. A draft left there before comes back.
+    func openSummaryEditor(for key: String) {
+        guard canChangeBase, table?.columns.contains(where: { $0.key == key }) == true else { return }
+        if editing != nil, !commitEdit() {
+            cancelEdit()
+        }
+        if summaryDrafts[key] == nil {
+            summaryDrafts[key] = SummaryDraft()
+        }
+        summaryEditor = key
+    }
+
+    /// Defines the summary in the base and shows it under the column, as one step for Undo. The editor stays open
+    /// when the base can't be written, so nothing typed is lost.
+    func saveSummary() {
+        guard let key = summaryEditor, let draft = summaryDrafts[key], draft.canSave else { return }
+        let index = viewIndex
+        let saved = changeBase("Add Summary", unsaved: "the summary wasn't added") {
+            try BaseFileWriter.addingSummary(draft.name, formula: draft.formula, forColumn: key, inView: index, of: $0)
+        }
+        if saved != nil {
+            summaryDrafts[key] = nil
+            summaryEditor = nil
+        }
+    }
+
+    /// Cancel, or Escape: the draft goes.
+    func cancelSummary() {
+        guard let key = summaryEditor else { return }
+        summaryDrafts[key] = nil
+        summaryEditor = nil
+    }
+
+    /// A click outside the editor closes it and keeps the draft for the next time it opens.
+    func closeSummaryEditor() {
+        summaryEditor = nil
+    }
+
+    /// The summary the draft gives over the column's values on screen.
+    func summaryPreview(of draft: SummaryDraft, column key: String) -> FormulaPreview? {
+        guard let query, let table, let index = table.columns.firstIndex(where: { $0.key == key }) else { return nil }
+        return query.summaryPreview(draft.formula, of: table.rows.map { $0.cells[index] })
+    }
+
+    /// Completions for a summary's formula, which works on `values`.
+    func summarySuggestions(for text: String) -> [FormulaCompletion] {
+        FormulaCompletion.suggestions(for: text, properties: ["values"], formulas: [])
+    }
+
+    /// Whether a summary the base defines already has this name, which saving gives the new formula.
+    func definesSummary(named name: String) -> Bool {
+        base?.summaries[name.trimmingCharacters(in: .whitespaces)] != nil
+    }
+}
