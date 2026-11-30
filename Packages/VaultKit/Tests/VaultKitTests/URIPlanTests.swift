@@ -98,6 +98,18 @@ import Testing
         #expect(try plan("obsidian://new?path=%2FUsers%2Fme%2FNotas%2FNova.md") == .write(NoteWrite(path: "Nova.md", original: nil, text: ""), opens: true))
     }
 
+    @Test func spellsFoldersAsTheyAreOnDisk() throws {
+        // The Mac's file system puts `projetos/Nova.md` in `Projetos`, so the plan names it that way.
+        #expect(try plan("obsidian://new?file=projetos%2FNova&content=a") == .write(NoteWrite(path: "Projetos/Nova.md", original: nil, text: "a"), opens: true))
+        #expect(try plan("obsidian://new?file=PROJETOS%2Fnovo%2FNota") == .write(NoteWrite(path: "Projetos/novo/Nota.md", original: nil, text: ""), opens: true))
+        var plans = self
+        plans.config.dailyNotes.folder = "diário"
+        #expect(try plans.plan("obsidian://daily") == .write(NoteWrite(path: "Diário/2026-11-30.md", original: nil, text: ""), opens: true))
+        // A folder name written decomposed, as some file systems store it, still matches.
+        plans.config.dailyNotes.folder = "Dia\u{301}rio"
+        #expect(try plans.plan("obsidian://daily") == .write(NoteWrite(path: "Diário/2026-11-30.md", original: nil, text: ""), opens: true))
+    }
+
     @Test func numbersANameThatsTaken() throws {
         #expect(try plan("obsidian://new?file=Treino&content=x") == .write(NoteWrite(path: "Treino 1.md", original: nil, text: "x"), opens: true))
         var plans = self

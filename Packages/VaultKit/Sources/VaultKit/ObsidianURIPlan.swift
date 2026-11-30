@@ -205,7 +205,7 @@ extension ObsidianURI {
             return try change(existing, with: content, request, in: context)
         }
         // Like Obsidian, a name that's taken gets the next free one, so the note that's there never changes.
-        let free = CoreNotes.freePath(for: path) { context.resolver.file(atPath: $0) != nil }
+        let free = CoreNotes.freePath(for: context.tree.spelledOnDisk(path)) { context.resolver.file(atPath: $0) != nil }
         let text = request.heading == nil ? content : NoteInsertion.inserting(
             content, into: "", at: .end, heading: request.heading, spacing: request.spacing
         )
@@ -239,7 +239,8 @@ extension ObsidianURI {
         guard context.config.corePlugins.isEnabled(CorePlugins.dailyNotes) else { throw .pluginOff("Daily notes") }
         let settings = context.config.dailyNotes
         let name = CoreNotes.dailyNoteName(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
-        let path = CoreNotes.path(name, in: CoreNotes.folder(settings.folder, config: context.config, tree: context.tree))
+        let folder = CoreNotes.folder(settings.folder, config: context.config, tree: context.tree)
+        let path = context.tree.spelledOnDisk(CoreNotes.path(name, in: folder))
         _ = try Self.noteName(path)
         let content = content(of: request, in: context)
         // Obsidian's daily handler ignores `overwrite`: the content goes at the start with `prepend`, and at the
@@ -261,7 +262,8 @@ extension ObsidianURI {
         guard context.config.corePlugins.isEnabled(CorePlugins.uniqueNotes) else { throw .pluginOff("Unique note creator") }
         let settings = context.config.uniqueNotes
         let name = CoreNotes.uniqueNoteName(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
-        let wanted = CoreNotes.path(name, in: CoreNotes.folder(settings.folder, config: context.config, tree: context.tree))
+        let folder = CoreNotes.folder(settings.folder, config: context.config, tree: context.tree)
+        let wanted = context.tree.spelledOnDisk(CoreNotes.path(name, in: folder))
         _ = try Self.noteName(wanted)
         // Obsidian's help doesn't say what a second note in the same minute is called. A number keeps both.
         let path = CoreNotes.freePath(for: wanted) { context.resolver.file(atPath: $0) != nil }
