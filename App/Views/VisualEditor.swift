@@ -673,8 +673,9 @@ struct VisualEditor: NSViewRepresentable {
         /// Shows the syntax in `range` again as the caret has it, after a fold there opened, and puts back the folds
         /// still inside it.
         private func restoreSyntax(in range: NSRange) {
-            guard !isEditing, pendingEdit == nil, range.length > 0, let storage = textView?.textStorage,
-                  NSMaxRange(range) <= storage.length else { return }
+            guard !isEditing, pendingEdit == nil, let storage = textView?.textStorage else { return }
+            let range = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+            guard range.length > 0 else { return }
             storage.beginEditing()
             storage.removeAttribute(.liveHidden, range: range)
             for syntax in tracker.preview(in: range).hidden where isHidden(syntax, for: appliedSelection) {

@@ -101,12 +101,13 @@ final class EditorFolds: NSObject {
         cachedRanges = nil
         setNeedsGutterUpdate()
         guard !state.isEmpty else { return [] }
-        var unfolded = state.apply(edit, in: text)
+        // Where the lines of the folds the edit reached into are now, so their syntax can show again.
+        var reopened = state.apply(edit, in: text).map { edit.map($0.body) }
         if !state.isEmpty {
-            unfolded += state.keepOnly(foldsIn: ranges)
+            reopened += state.keepOnly(foldsIn: ranges).map(\.body)
         }
         scheduleSave()
-        return unfolded.map(\.body)
+        return reopened
     }
 
     /// Puts the attribute that folds lines back on the folded lines in `range`, which a restyle or the caret just
@@ -200,8 +201,9 @@ final class EditorFolds: NSObject {
     }
 
     private func unfold(_ fold: Fold) {
-        guard state.remove(headerAt: fold.header.location) != nil else { return }
-        restoreSyntax(fold.body)
+        // The fold as it was folded, whose lines can differ from what folds there now, as after a heading's level changed.
+        guard let folded = state.remove(headerAt: fold.header.location) else { return }
+        restoreSyntax(folded.body)
         didChange()
     }
 
