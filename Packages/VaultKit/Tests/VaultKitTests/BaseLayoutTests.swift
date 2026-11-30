@@ -126,3 +126,41 @@ import Testing
         #expect(query.table(for: base.views[1]).rows.allSatisfy { $0.image == nil })
     }
 }
+
+/// `Estante.base` in the sample vault, which the app's snapshots draw as cards, a list and a board.
+@Suite struct SampleLayoutTests {
+    let tree = try! VaultScanner.scan(sampleVault)
+
+    func view(_ index: Int) throws -> (BaseFile.View, BaseTable) {
+        let base = try BaseFile.parse(try String(contentsOf: sampleVault.appending(path: "Estante.base"), encoding: .utf8))
+        let query = BaseQuery(base: base, basePath: "Estante.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        return (base.views[index], query.table(for: base.views[index]))
+    }
+
+    @Test func drawsTheBooksAsCardsWithCovers() throws {
+        let (view, table) = try view(0)
+        #expect(view.type == "cards")
+        let covers = table.rows.map { row in
+            row.image.flatMap { BaseCover.cover(for: $0, from: row.item.path, resolver: LinkResolver(tree: tree)) }
+        }
+        let paisagem = try #require(tree.allFiles.first { $0.path == "Anexos/paisagem.png" })
+        #expect(table.rows.map(\.item.name) == ["Clean Code", "Duna", "Neuromancer", "O Hobbit", "Sapiens"])
+        #expect(covers == [.color("#C2410C"), .file(paisagem), .color("#3A7D44"), .color("#3A7D44"), .color("#C2410C")])
+    }
+
+    @Test func listsTheBooksWithTheirValues() throws {
+        let (view, table) = try view(1)
+        let items = view.layout.listItems(table.rows)
+        #expect(view.type == "list")
+        #expect(items.map(\.number) == [1, 2, 3, 4, 5])
+        #expect(items.map { $0.cells.map { table.columns[$0].key } }.allSatisfy { $0 == ["file.name", "autor", "paginas"] })
+    }
+
+    @Test func putsTheBooksOnABoardByRating() throws {
+        let (view, table) = try view(2)
+        let board = BaseKanban(table: table, view: view)
+        #expect(board.grouping == .property("nota"))
+        #expect(board.columns.map { "\($0.id): \($0.rows.map(\.item.name).joined(separator: ", "))" }
+            == [": Clean Code", "5: Duna", "4: O Hobbit, Sapiens", "3: Neuromancer"])
+    }
+}

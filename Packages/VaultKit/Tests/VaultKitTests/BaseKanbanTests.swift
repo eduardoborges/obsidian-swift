@@ -150,6 +150,28 @@ import Testing
     }
 }
 
+/// Cards and lists draw only the groups with rows, as Obsidian does, while a board keeps a listed group no card is
+/// in as an empty column.
+@Suite struct BaseFilledGroupTests {
+    @Test func leavesOutGroupsWithoutRows() throws {
+        let tree = try VaultScanner.scan(sampleVault)
+        let base = try BaseFile.parse("""
+            filters: 'file.inFolder("Leituras") && tipo == "livro"'
+            views:
+              - type: cards
+                groupBy:
+                  property: nota
+                groupOrder: [5, 7, null]
+            """)
+        let query = BaseQuery(base: base, basePath: "C.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        let table = query.table(for: base.views[0])
+        #expect(table.groups?.map(\.id) == ["5", "7", ""])
+        #expect(table.filledGroups?.map(\.id) == ["5", ""])
+        #expect(BaseKanban(table: table, view: base.views[0]).columns.map(\.id) == ["5", "7", ""])
+        #expect(try BaseQuery(base: base, basePath: "C.base", records: [], resolver: LinkResolver(tree: tree)).table(for: base.views[0]).filledGroups?.isEmpty == true)
+    }
+}
+
 @Suite struct BaseListItemTests {
     func row(_ name: String, _ cells: [BaseValue]) -> BaseTable.Row {
         BaseTable.Row(item: VaultItem(url: URL(filePath: "/v/\(name).md"), path: "\(name).md", kind: .note), cells: cells, readOnlyKeys: [])

@@ -121,6 +121,14 @@ public enum BaseCover: Equatable, Sendable {
     }
 }
 
+extension BaseTable {
+    /// The groups a cards or list view draws: only those with rows, as in Obsidian. A group that `groupOrder` lists
+    /// and no file is in yet still shows on a kanban board, as a column to drop cards in.
+    public var filledGroups: [Group]? {
+        groups?.filter { !$0.rows.isEmpty }
+    }
+}
+
 /// A row of a list view: the values it shows and its number.
 public struct BaseListItem: Identifiable, Sendable {
     public let row: BaseTable.Row

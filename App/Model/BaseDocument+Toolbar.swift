@@ -7,7 +7,7 @@ enum BasePanel: Hashable {
     case views, results, sort, group, filter, properties
 }
 
-/// The layouts a new view can have, as Obsidian offers them. This app draws each as a table for now.
+/// The layouts a view can have, as Obsidian offers them.
 enum BaseViewKind: String, CaseIterable, Identifiable {
     case table, cards, list, kanban
 
@@ -40,9 +40,9 @@ extension BaseDocument {
 
     /// Why the view on screen shows as a table, for a type this app doesn't draw.
     var viewTypeNote: String? {
-        guard let type = currentView?.type, type != "table" else { return nil }
+        guard let type = currentView?.type, BaseViewKind(rawValue: type) == nil || type == "kanban" else { return nil }
         switch type {
-        case "cards", "list", "kanban": return "This app doesn't draw \(type) views yet, so this one shows as a table."
+        case "kanban": return "This app doesn't draw kanban views yet, so this one shows as a table."
         case "map": return "Map views need Obsidian's Maps plugin, so this one shows as a table."
         default: return "“\(type)” isn't a view type this app knows, so this view shows as a table."
         }

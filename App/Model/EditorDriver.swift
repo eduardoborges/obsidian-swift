@@ -29,7 +29,8 @@ import VaultKit
 /// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
 /// window's stack, where the base's changes go. The toolbar's views, sort, group, filter, properties, limit,
 /// search, copy, CSV and New have their own steps (see `driveBaseToolbar`), and so do the table's summaries,
-/// widths, cell selection and clipboard (see `driveBaseTable`).
+/// widths, cell selection and clipboard (see `driveBaseTable`), and the cards, list and kanban layouts (see
+/// `driveBaseLayouts`).
 ///
 /// `quickopen=PATH` picks that file in the open quick switcher, the way Return does, `focus` prints which
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
@@ -187,6 +188,10 @@ enum EditorDriver {
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
+                continue
+            }
+            if baseLayoutSteps.contains(command) {
+                guard await driveBaseLayouts(command, argument) else { return }
                 continue
             }
             if baseTableSteps.contains(command) {

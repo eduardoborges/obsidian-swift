@@ -68,7 +68,7 @@ struct BaseEmbedView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "tablecells")
+            Image(systemName: BaseViewKind.symbol(for: document.currentView?.type ?? "table"))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             viewPicker
@@ -121,7 +121,7 @@ struct BaseEmbedView: View {
                 .foregroundStyle(.red)
                 .padding(12)
         } else if let table = document.table {
-            BaseTableView(table: table, document: document, vault: vault)
+            BaseLayoutContent(table: table, document: document, vault: vault)
         } else {
             ProgressView()
                 .controlSize(.small)
@@ -137,7 +137,9 @@ struct BaseEmbedView: View {
 
     private var problems: [String] {
         guard let base = document.base else { return [] }
-        return (document.viewProblem.map { [$0] } ?? []) + base.problems + (document.table?.problems ?? [])
+        // A map view, say, shows as a table, and the line says why, as in the base's own window.
+        return (document.viewProblem.map { [$0] } ?? []) + (document.viewTypeNote.map { [$0] } ?? []) + base.problems
+            + (document.table?.problems ?? [])
     }
 
     /// The base's name: its file, or the note around a code block.
