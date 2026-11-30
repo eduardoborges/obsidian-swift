@@ -133,7 +133,7 @@ struct SummaryChange: BaseChange {
             var summaries = view["summaries"]?.mapping ?? [:]
             let existing = summaries.existingKey(key.string)
             guard name != nil || existing != nil else { return }
-            if let existing, let name, summaries[existing]?.readsInBase(as: name.string) == true { return }
+            if let existing, let name, summaries[existing]?.readsInBase(as: name.requested) == true { return }
             summaries[existing ?? key.node] = name?.node
             view["summaries"] = summaries.isEmpty ? nil : .mapping(summaries)
         }
@@ -188,7 +188,7 @@ struct FormulaChange: BaseChange {
     func apply(to root: inout Node.Mapping) throws(BaseError) {
         var formulas = root["formulas"]?.mapping ?? [:]
         let existing = formulas.existingKey(name.string)
-        if let existing, formulas[existing]?.readsInBase(as: expression.string) == true { return }
+        if let existing, formulas[existing]?.readsInBase(as: expression.requested) == true { return }
         formulas[existing ?? name.node] = expression.node
         root["formulas"] = .mapping(formulas)
     }
@@ -409,6 +409,7 @@ struct DisplayNameChange: BaseChange {
         var settings = keyNode.flatMap { properties[$0]?.mapping } ?? [:]
         let nameKey = settings.existingKey("displayName")
         guard displayName != nil || nameKey != nil else { return }
+        if let nameKey, let displayName, settings[nameKey] == .scalar(.init(displayName.requested, Tag(.str))) { return }
         settings[nameKey ?? .scalar(.init("displayName", Tag(.str)))] = displayName?.node
         properties[keyNode ?? key.node] = settings.isEmpty ? nil : .mapping(settings)
         root["properties"] = properties.isEmpty ? nil : .mapping(properties)
@@ -474,6 +475,9 @@ struct ScalarText {
         case flowItem
     }
 
+    /// The string as the caller passed it. A value already in the file that reads as this one stays as
+    /// written, even when it runs over several lines.
+    let requested: String
     let string: String
     let text: String
     let style: Node.Scalar.Style
@@ -482,14 +486,15 @@ struct ScalarText {
     var node: Node { .scalar(.init(string, Tag(.str), style)) }
 
     /// Tries the styles in `order`, starting with the style of `existing`, the value this one replaces.
-    init(_ string: String, as place: Place, order: [Node.Scalar.Style] = [.plain, .singleQuoted], replacing existing: Node? = nil) throws(BaseError) {
-        let string = String(string.map { $0.isNewline ? " " : $0 })
+    init(_ requested: String, as place: Place, order: [Node.Scalar.Style] = [.plain, .singleQuoted], replacing existing: Node? = nil) throws(BaseError) {
+        let string = String(requested.map { $0.isNewline ? " " : $0 })
         var order = order + [.doubleQuoted]
         if let style = existing?.scalar?.style, [.plain, .singleQuoted, .doubleQuoted].contains(style) {
             order = [style] + order.filter { $0 != style }
         }
         for style in order {
             guard let text = Self.text(string, style: style, place: place), Self.reads(text, as: string, place: place) else { continue }
+            self.requested = requested
             self.string = string
             self.text = text
             self.style = style

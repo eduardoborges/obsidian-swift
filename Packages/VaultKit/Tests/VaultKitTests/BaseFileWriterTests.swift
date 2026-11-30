@@ -291,6 +291,49 @@ let trickyScalars = [
         #expect(try formula("curta", "y", in: base) == base.replacingOccurrences(of: "'x'", with: "'y'"))
     }
 
+    /// A value over several lines reads back with its line breaks. Saving that same text again, as an
+    /// editor does when nothing changed, gives back the same bytes.
+    @Test func keepsAnUnchangedValueOverSeveralLines() throws {
+        let base = """
+            # Projetos
+            filters:
+              and:
+                - file.inFolder("Projects") # só projetos
+            formulas:
+              folder_list: |-
+                [
+                  ["Write/01 Drafts", "✏️"],
+                  ["/",               "🏡"]
+                ]
+              total: |
+                if(funds, length(funds), 0)
+              dobro: >
+                total
+                * 2
+              aspas: "if(lido,
+                0)"
+              plana: if(lido,
+                0)
+            properties:
+              formula.total:
+                displayName: |
+                  Total
+            views:
+              - type: table
+                summaries:
+                  formula.total: |
+                    Sum
+
+            """
+        let parsed = try BaseFile.parse(base)
+        #expect(parsed.formulas["total"] == "if(funds, length(funds), 0)\n")
+        for (name, expression) in parsed.formulas {
+            #expect(try formula(name, expression, in: base) == base, "\(name)")
+        }
+        #expect(try displayName(parsed.displayNames["formula.total"], "formula.total", in: base) == base)
+        #expect(try summary(parsed.views[0].summaries["formula.total"], "formula.total", in: base) == base)
+    }
+
     @Test(arguments: trickyScalars)
     func readsBackTheSameExpression(_ expression: String) throws {
         let changed = try formula("novo", expression, in: source)
