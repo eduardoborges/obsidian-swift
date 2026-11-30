@@ -40,13 +40,14 @@ extension VaultModel {
     }
 
     /// A link in a base cell, which no note holds. One that matches no file beeps: a cell's link can be a file's
-    /// path without its extension, and creating a note for it would leave a stray file in the vault.
+    /// path without its extension, and creating a note for it would leave a stray file in the vault. A base keeps
+    /// the heading of `link("Note#Plan")` apart from its target, and that heading comes first.
     func follow(_ link: WikiLink) {
         guard let (file, subpath) = resolver.resolve(baseCellLink: link.target) else {
             NSSound.beep()
             return
         }
-        open(file, at: subpath)
+        open(file, at: link.subpath ?? subpath)
     }
 
     /// Opens `file`, scrolled to `subpath` when it's a note. A note that's already open scrolls there, or to its
