@@ -11,7 +11,7 @@ public enum BaseCellCompletion {
     }
 
     /// What's being typed at the end of `draft` that a suggestion can finish, in a cell of type `type`. In a list
-    /// only the last item counts, since commas separate the items.
+    /// only the last item counts, since commas separate the items. A comma in a link being typed doesn't.
     public static func query(in draft: String, type: PropertyType) -> Query? {
         let item = draft[itemStart(in: draft, type: type)...]
         switch type {
@@ -43,10 +43,10 @@ public enum BaseCellCompletion {
         }
     }
 
-    /// Where the item being typed starts: after the last comma and the blanks after it in a list, or else at
-    /// the start of the text.
+    /// Where the item being typed starts: after the last comma that separates items and the blanks after it in a
+    /// list, or else at the start of the text.
     private static func itemStart(in draft: String, type: PropertyType) -> String.Index {
-        guard type == .list || type == .tags, let comma = draft.lastIndex(of: ",") else { return draft.startIndex }
+        guard type == .list || type == .tags, let comma = PropertyType.itemSeparators(in: draft[...]).last else { return draft.startIndex }
         let afterComma = draft.index(after: comma)
         return draft[afterComma...].firstIndex { !$0.isWhitespace } ?? draft.endIndex
     }

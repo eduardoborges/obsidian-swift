@@ -11,7 +11,10 @@ import Testing
         #expect(BaseCellCompletion.query(in: "Duna", type: .text) == nil)
         // Only the last item of a list.
         #expect(BaseCellCompletion.query(in: "[[Duna]], [[Sap", type: .list) == .note("Sap"))
-        #expect(BaseCellCompletion.query(in: "[[Duna, x", type: .list) == nil)
+        // A note's name can have a comma.
+        #expect(BaseCellCompletion.query(in: "[[Duna, x", type: .list) == .note("Duna, x"))
+        #expect(BaseCellCompletion.query(in: "Ana, [[Smith, J", type: .list) == .note("Smith, J"))
+        #expect(BaseCellCompletion.query(in: "[[Smith, John]], [[Sap", type: .list) == .note("Sap"))
         #expect(BaseCellCompletion.query(in: "[[Duna", type: .number) == nil)
     }
 
@@ -27,6 +30,17 @@ import Testing
         #expect(BaseCellCompletion.completing("[[Duna]], [[Sap", type: .list, with: "[[Sapiens]]") == "[[Duna]], [[Sapiens]]")
         #expect(BaseCellCompletion.completing("ficcao,  #cla", type: .tags, with: "classico") == "ficcao,  classico")
         #expect(BaseCellCompletion.completing("hist", type: .tags, with: "historia") == "historia")
+    }
+
+    /// Picking a note whose name or alias has a comma gives a list item that reads back as one link.
+    @Test func aPickedLinkWithACommaStaysOneItem() throws {
+        let draft = BaseCellCompletion.completing("Ana, [[Smi", type: .list, with: "[[Smith, John|Smith, J.]]")
+        #expect(draft == "Ana, [[Smith, John|Smith, J.]]")
+        let value = try PropertyType.list.value(from: draft)
+        #expect(value == .list([.string("Ana"), .link(BaseLink(target: "Smith, John", display: .text("Smith, J.")))]))
+        #expect(value.survivesEditing(forKey: "autores"))
+        // Commas outside links still separate the items.
+        #expect(try PropertyType.list.value(from: "a, [[b]], c") == .list([.string("a"), .link("b"), .string("c")]))
     }
 
     @Test func linksToTheNoteByItsShortestTarget() throws {
