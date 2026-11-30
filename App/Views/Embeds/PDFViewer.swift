@@ -280,15 +280,27 @@ struct PDFSidebar: View {
                 List(model.outline, children: \.children, selection: $selectedEntry) { entry in
                     Text(entry.title)
                         .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
                         .help(entry.title)
+                        // A click on the selected row doesn't change the selection, and it still has to go
+                        // there, as after scrolling away.
+                        .simultaneousGesture(TapGesture().onEnded { model.go(to: entry) })
                 }
                 .listStyle(.sidebar)
-                .onChange(of: selectedEntry) {
-                    if let entry = find(selectedEntry, in: model.outline) {
-                        model.go(to: entry)
-                    }
+                .onChange(of: selectedEntry) { goToSelectedEntry() }
+                .onKeyPress(.return) {
+                    guard selectedEntry != nil else { return .ignored }
+                    goToSelectedEntry()
+                    return .handled
                 }
             }
+        }
+    }
+
+    private func goToSelectedEntry() {
+        if let entry = find(selectedEntry, in: model.outline) {
+            model.go(to: entry)
         }
     }
 
