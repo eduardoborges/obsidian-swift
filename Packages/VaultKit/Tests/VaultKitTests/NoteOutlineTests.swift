@@ -1,0 +1,133 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct NoteOutlineTests {
+    /// The text with the section of heading `index` moved before heading `destination`, or nil when it doesn't move.
+    private func move(_ index: Int, before destination: Int, in text: String) -> String? {
+        let headings = NoteOutline.headings(in: text)
+        return NoteOutline.moveSection(index, before: destination, in: headings, text: text).map { TextEdit.applying($0, to: text) }
+    }
+
+    @Test func indentsHeadingsUnderTheOnesTheySitIn() {
+        let text = """
+        ---
+        tags: [a]
+        ---
+        Intro
+        # Note
+        ### Skipped a level
+        ## Plan
+        ### Week **1**
+        ## Other
+        """
+        let headings = NoteOutline.headings(in: text)
+        #expect(headings.map(\.text) == ["Note", "Skipped a level", "Plan", "Week 1", "Other"])
+        #expect(headings.map(\.depth) == [0, 1, 1, 2, 1])
+        #expect(headings.map(\.level) == [1, 3, 2, 3, 2])
+        #expect(headings.map(\.line) == [4, 5, 6, 7, 8])
+        // The path names headings as the note writes them, the way a link does.
+        #expect(headings[3].path == ["Note", "Plan", "Week **1**"])
+        #expect(headings[3].subpath == .headings(["Note", "Plan", "Week **1**"]))
+        #expect((text as NSString).substring(with: headings[2].range) == "## Plan")
+    }
+
+    @Test func leavesOutHeadingsInCodeAndKeepsOnesInQuotes() throws {
+        let text = "# A\n```\n# not a heading\n```\n> ## Quoted\n# B\n"
+        let headings = NoteOutline.headings(in: text)
+        #expect(headings.map(\.text) == ["A", "Quoted", "B"])
+        #expect(headings.map(\.depth) == [0, 1, 0])
+        // A heading in a quote has no section of its own and doesn't end the one it sits in.
+        #expect(headings[1].section == nil)
+        let section = try #require(headings[0].section)
+        #expect((text as NSString).substring(with: section) == "# A\n```\n# not a heading\n```\n> ## Quoted\n")
+    }
+
+    @Test func takesBothLinesOfASetextHeading() throws {
+        let text = "Title\n=====\nText.\n## Sub\n"
+        let headings = NoteOutline.headings(in: text)
+        #expect(headings.map(\.text) == ["Title", "Sub"])
+        #expect((text as NSString).substring(with: headings[0].range) == "Title\n=====")
+        let section = try #require(headings[0].section)
+        #expect(section.location == 0 && NSMaxRange(section) == (text as NSString).length)
+    }
+
+    @Test func findsTheHeadingTheCaretIsUnder() {
+        let text = "Intro\n# A\nText\n## B\nMore\n"
+        let headings = NoteOutline.headings(in: text)
+        #expect(NoteOutline.headingIndex(at: 2, in: headings) == nil)
+        #expect(NoteOutline.headingIndex(at: 6, in: headings) == 0)
+        #expect(NoteOutline.headingIndex(at: 12, in: headings) == 0)
+        #expect(NoteOutline.headingIndex(at: 16, in: headings) == 1)
+        #expect(NoteOutline.headingIndex(at: (text as NSString).length, in: headings) == 1)
+    }
+
+    @Test func movesASectionUpWithEverythingUnderIt() {
+        let text = "# A\na\n# B\nb\n## B1\nb1\n"
+        #expect(move(1, before: 0, in: text) == "# B\nb\n## B1\nb1\n# A\na\n")
+    }
+
+    @Test func movesASectionDownAndToTheEnd() {
+        let text = "# A\na\n# B\nb\n# C\nc\n"
+        #expect(move(0, before: 2, in: text) == "# B\nb\n# A\na\n# C\nc\n")
+        #expect(move(0, before: 3, in: text) == "# B\nb\n# C\nc\n# A\na\n")
+    }
+
+    @Test func keepsANoteWithoutAFinalLineBreakThatWay() {
+        // The last section moves up and takes a line break along.
+        #expect(move(1, before: 0, in: "# A\na\n# B\nb") == "# B\nb\n# A\na")
+        // A section moved to the end gives its line break to the section before it.
+        #expect(move(0, before: 2, in: "# A\na\n# B\nb") == "# B\nb\n# A\na")
+    }
+
+    @Test func keepsWindowsLineBreaks() {
+        #expect(move(1, before: 0, in: "# A\r\na\r\n# B\r\nb") == "# B\r\nb\r\n# A\r\na")
+        #expect(move(0, before: 2, in: "# A\r\na\r\n# B\r\nb\r\n") == "# B\r\nb\r\n# A\r\na\r\n")
+    }
+
+    @Test func leavesTheFrontmatterAndTheTextBeforeTheFirstHeading() {
+        let text = "---\nx: 1\n---\nIntro\n# A\na\n# B\nb\n"
+        #expect(move(1, before: 0, in: text) == "---\nx: 1\n---\nIntro\n# B\nb\n# A\na\n")
+    }
+
+    @Test func movesASubheadingOutOfItsSection() {
+        let text = "# A\n## A1\nx\n# B\n"
+        #expect(move(1, before: 0, in: text) == "## A1\nx\n# A\n# B\n")
+        #expect(move(1, before: 3, in: text) == "# A\n# B\n## A1\nx\n")
+    }
+
+    @Test func doesNothingForADropInsideOrNextToItsOwnSection() {
+        let text = "# A\n## A1\n# B\n"
+        #expect(move(0, before: 0, in: text) == nil)
+        #expect(move(0, before: 1, in: text) == nil)
+        #expect(move(0, before: 2, in: text) == nil)
+        #expect(move(2, before: 3, in: text) == nil)
+    }
+
+    @Test func refusesHeadingsInQuotes() {
+        let text = "# A\n> ## Q\n# B\n"
+        #expect(move(1, before: 0, in: text) == nil)
+        #expect(move(2, before: 1, in: text) == nil)
+        #expect(move(2, before: 0, in: text) == "# B\n# A\n> ## Q\n")
+    }
+
+    @Test func makesEditsInOrderThatDontOverlap() throws {
+        let text = "# A\na\n# B\nb\n# C\nc\n"
+        let headings = NoteOutline.headings(in: text)
+        for (index, destination) in [(2, 0), (0, 3), (1, 0), (0, 2)] {
+            let edits = try #require(NoteOutline.moveSection(index, before: destination, in: headings, text: text))
+            #expect(edits.count == 2)
+            #expect(NSMaxRange(edits[0].range) <= edits[1].range.location)
+        }
+    }
+
+    @Test func locatesTheHeadingOnALine() throws {
+        let text = "## Notes\na\n## Notes\nb\n\nTitle\n---\n"
+        let second = try #require(AnchorLocator.locate(headingOnLine: 2, in: text))
+        #expect(second.line == 2)
+        #expect(text[second.range] == "## Notes")
+        #expect(text[try #require(AnchorLocator.locate(headingOnLine: 5, in: text)).range] == "Title\n---")
+        #expect(AnchorLocator.locate(headingOnLine: 1, in: text) == nil)
+        #expect(AnchorLocator.locate(headingOnLine: 40, in: text) == nil)
+    }
+}

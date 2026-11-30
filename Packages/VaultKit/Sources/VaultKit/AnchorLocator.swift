@@ -22,6 +22,17 @@ public enum AnchorLocator {
         return found.map { anchor(spanning: $0, in: note.map) }
     }
 
+    /// The heading that starts on `line`, zero-based and counting the frontmatter, as the outline names one. Unlike
+    /// a heading path, a line tells apart two headings with the same text under the same heading. Nil when no
+    /// heading starts there.
+    public static func locate(headingOnLine line: Int, in text: String) -> Anchor? {
+        let note = ParsedNote(text)
+        guard line < note.map.lineCount,
+              headings(in: note).contains(where: { note.map.line(of: $0.range.lowerBound) == line }) else { return nil }
+        let last = lastLine(ofHeadingOn: line, in: note.map)
+        return Anchor(range: note.map.contentRange(ofLine: line).lowerBound..<note.map.contentRange(ofLine: last).upperBound, line: line)
+    }
+
     // MARK: Headings
 
     /// Each heading of `path` has to sit in the section of the one before it, as `Week 1` under `Plan`. When no
@@ -66,7 +77,7 @@ public enum AnchorLocator {
 
     /// The last line of the heading that starts on `first`: that line for `## Plan`, or the `===` or `---` line
     /// under a setext heading. The parser's range for a setext heading followed by text runs into the next line.
-    private static func lastLine(ofHeadingOn first: Int, in map: SourceMap) -> Int {
+    static func lastLine(ofHeadingOn first: Int, in map: SourceMap) -> Int {
         let text = map.text
         guard text[map.contentRange(ofLine: first)].drop(while: { $0 == " " }).first != "#" else { return first }
         return (first..<map.lineCount).first { text[map.contentRange(ofLine: $0)].wholeMatch(of: setextUnderline) != nil } ?? first
