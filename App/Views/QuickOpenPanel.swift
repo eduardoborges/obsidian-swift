@@ -137,9 +137,8 @@ struct QuickOpenPanel: View {
     /// Ranks the files again, for a new query or after the vault changes. A new query selects the best match.
     private func updateRows(keepingSelection: Bool) {
         guard let catalog else { return }
-        // The file already open isn't one to switch to.
-        let recent = vault.recentFiles.paths.filter { $0 != vault.selectedItem?.path }
-        rows = catalog.rows(for: query, recent: recent, limit: Self.limit)
+        // The open file stays first, as in Obsidian, so Down and Return go back to the one before it.
+        rows = catalog.rows(for: query, recent: vault.recentFiles.paths, limit: Self.limit)
         if !keepingSelection || selectedRow == nil {
             selection = rows.first?.id
         }
