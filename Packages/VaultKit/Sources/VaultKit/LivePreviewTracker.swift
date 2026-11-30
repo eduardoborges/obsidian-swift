@@ -10,8 +10,9 @@ import Markdown
 /// touches plus one on each side. When the region after them no longer starts a block (the edit opened a
 /// code fence, say), the analysis grows until one does.
 ///
-/// Link reference definitions (`[label]: url`) are the exception: a link anywhere in the note can use one.
-/// While the note may hold one, every edit analyzes the whole note again.
+/// Link reference definitions (`[label]: url`) reach further: a link anywhere in the note can use one. An edit
+/// that re-analyzes a region that may hold one, or a link that may use one from elsewhere, analyzes the whole
+/// note again.
 public final class LivePreviewTracker {
     /// Characters that changed between two versions of a text.
     public struct Edit: Equatable, Sendable {
@@ -48,8 +49,8 @@ public final class LivePreviewTracker {
     /// UTF-16 length of the text last analyzed.
     public private(set) var length = 0
     private var regions: [Region] = []
-    /// How many regions may hold a link reference definition.
-    private var definingRegions = 0
+    /// How many times each label may be defined, by `labelKey`.
+    private var definedLabels: [String: Int] = [:]
 
     public init(_ text: NSString) {
         reset(text)
@@ -58,7 +59,10 @@ public final class LivePreviewTracker {
     /// Analyzes all of `text`.
     public func reset(_ text: NSString) {
         regions = Self.analyze(text, in: NSRange(location: 0, length: text.length)).regions
-        definingRegions = regions.count { $0.mayDefineLinks }
+        definedLabels = [:]
+        for label in regions.flatMap(\.definitions) {
+            definedLabels[label, default: 0] += 1
+        }
         length = text.length
     }
 
@@ -80,11 +84,8 @@ public final class LivePreviewTracker {
         // and the one after, which has to keep starting a block for the rest of the note to stay as it is.
         var first = max(firstRegion { $0.end >= edit.range.location } - 1, 0)
         var last = min(touchedLast + 1, regions.count - 1)
-        if definingRegions > 0 || mayCloseFrontmatter(text, edit) {
+        if mayCloseFrontmatter(text, edit) {
             first = 0
-        }
-        if definingRegions > 0 {
-            last = regions.count - 1
         }
 
         while true {
@@ -110,13 +111,19 @@ public final class LivePreviewTracker {
                     continue
                 }
             }
-            if !(first == 0 && reachesEnd), window.regions.contains(where: \.mayDefineLinks) {
+            if !(first == 0 && reachesEnd), !standsAlone(window, at: start, replacing: first...last, in: text) {
                 first = 0
                 last = regions.count - 1
                 continue
             }
 
-            definingRegions += window.regions.count { $0.mayDefineLinks } - regions[first...last].count { $0.mayDefineLinks }
+            for label in regions[first...last].flatMap(\.definitions) {
+                definedLabels[label, default: 0] -= 1
+                if definedLabels[label] == 0 { definedLabels[label] = nil }
+            }
+            for label in window.regions.flatMap(\.definitions) {
+                definedLabels[label, default: 0] += 1
+            }
             regions.replaceSubrange(first...last, with: window.regions.map { region in
                 var region = region
                 region.start += start
@@ -128,6 +135,19 @@ public final class LivePreviewTracker {
             length = text.length
             return NSRange(location: start, length: end - start)
         }
+    }
+
+    /// Whether the window's analysis holds without the rest of the note as far as link reference definitions go:
+    /// the window held none before the edit and holds none after it, and no link in it may use one from outside.
+    /// Whether a line defines a link depends on the blocks around it, which the edit may have changed anywhere
+    /// in the window, so a definition there sends the edit to the whole note.
+    private func standsAlone(_ window: Window, at start: Int, replacing old: ClosedRange<Int>, in text: NSString) -> Bool {
+        guard regions[old].allSatisfy({ $0.definitions.isEmpty }), window.regions.allSatisfy({ $0.definitions.isEmpty }) else {
+            return false
+        }
+        guard !definedLabels.isEmpty else { return true }
+        let end = start + (window.regions.last?.end ?? 0)
+        return Self.referenceLabels(in: text, range: NSRange(location: start, length: end - start)).isDisjoint(with: definedLabels.keys)
     }
 
     // MARK: Results
@@ -238,7 +258,8 @@ public final class LivePreviewTracker {
         var inlineMarkers: [SyntaxSpan] = []
         var inlineHidden: [LivePreview.HiddenSyntax] = []
         var inlineLinks: [LivePreview.Link] = []
-        var mayDefineLinks = false
+        /// The labels of what may be link reference definitions, by `labelKey`.
+        var definitions: [String] = []
     }
 
     /// The first region for which `isPast` holds, for a condition that turns true once along the note and
@@ -398,7 +419,16 @@ public final class LivePreviewTracker {
             region.blocks = analyzer.blocks.map { $0.offset(by: offset) }
             region.links = analyzer.links[..<parsed.links].map { $0.offset(by: offset) }
             region.inlineLinks = analyzer.links[parsed.links...].map { $0.offset(by: offset) }
-            region.mayDefineLinks = mayDefineLinks(in: nsString, range: NSRange(location: segment.start, length: end - segment.start))
+            // Where nothing defines a link. Only whole blocks: cmark places what's inside a paragraph that opens with
+            // a definition as if the definition were still there, so inline code can land on it.
+            var excluded: [NSRange] = []
+            if index == 0, let frontmatter = note.frontmatter {
+                excluded.append(NSRange(frontmatter.blockRange, in: string))
+            }
+            for markup in segment.markups {
+                collectCodeAndHTML(in: markup, map: note.map, text: nsString, into: &excluded)
+            }
+            region.definitions = definitionLabels(in: nsString, range: NSRange(location: segment.start, length: end - segment.start), excluding: excluded)
             regions.append(region)
         }
 
@@ -407,6 +437,19 @@ public final class LivePreviewTracker {
             blockStarts: blockStarts,
             frontmatterRunsPast: atNoteStart && note.frontmatter == nil && opensFrontmatter(string)
         )
+    }
+
+    /// The lines of the code and HTML blocks in `markup`.
+    private static func collectCodeAndHTML(in markup: Markup, map: SourceMap, text: NSString, into ranges: inout [NSRange]) {
+        if markup is CodeBlock || markup is HTMLBlock {
+            if let range = markup.range.flatMap(map.range(of:)) {
+                ranges.append(text.lineRange(for: NSRange(range, in: map.text)))
+            }
+            return
+        }
+        for child in markup.children where child is BlockMarkup {
+            collectCodeAndHTML(in: child, map: map, text: text, into: &ranges)
+        }
     }
 
     /// Where `markup` and everything inside it start and end.
@@ -453,36 +496,128 @@ public final class LivePreviewTracker {
         line.trimmingCharacters(in: .whitespaces) == "---"
     }
 
-    /// Whether `range` may hold a link reference definition: a `]:` whose label opens a line, after nothing
-    /// but indentation and the marks of quotes, lists and tasks. When unsure, it says yes.
-    static func mayDefineLinks(in text: NSString, range: NSRange) -> Bool {
+    /// The labels, by `labelKey`, of what may be link reference definitions in `range`: a label that opens a line,
+    /// after nothing but indentation and the marks of quotes, lists and tasks, then `:` and a destination with
+    /// nothing after it on its line but maybe a title. A label inside `excluded` (code, HTML, frontmatter) defines
+    /// nothing, unless it's on the last line there: cmark ends a fenced code block that its list item or quote
+    /// closes on the line after it. When unsure, a candidate counts.
+    static func definitionLabels(in text: NSString, range: NSRange, excluding excluded: [NSRange] = []) -> [String] {
+        var labels: [String] = []
         var searchRange = range
         while searchRange.length > 0 {
             let found = text.range(of: "]:", options: .literal, range: searchRange)
-            guard found.location != NSNotFound else { return false }
-            if labelOpensLine(in: text, closingAt: found.location, lowerBound: range.location) { return true }
+            guard found.location != NSNotFound else { break }
+            if let opening = labelOpening(in: text, closingAt: found.location, lowerBound: range.location),
+               !excluded.contains(where: { NSLocationInRange(opening, $0) && NSMaxRange(text.lineRange(for: NSRange(location: opening, length: 0))) < NSMaxRange($0) }),
+               hasDestination(in: text, from: NSMaxRange(found)) {
+                labels.append(labelKey(text.substring(with: NSRange(location: opening + 1, length: found.location - opening - 1))))
+            }
             searchRange = NSRange(location: found.location + 1, length: NSMaxRange(range) - found.location - 1)
         }
-        return false
+        return labels
     }
 
-    private static func labelOpensLine(in text: NSString, closingAt closing: Int, lowerBound: Int) -> Bool {
+    /// The keys of every bracketed text in `range` that could name a link reference. A label holds no unescaped
+    /// brackets, so only the innermost pairs count.
+    static func referenceLabels(in text: NSString, range: NSRange) -> Set<String> {
+        var labels: Set<String> = []
+        var opening: Int?
+        var index = range.location
+        while index < NSMaxRange(range) {
+            switch text.character(at: index) {
+            case Code.backslash:
+                index += 1
+            case Code.openingBracket:
+                opening = index
+            case Code.closingBracket:
+                if let start = opening, index - start <= 1000 {
+                    labels.insert(labelKey(text.substring(with: NSRange(location: start + 1, length: index - start - 1))))
+                }
+                opening = nil
+            default:
+                break
+            }
+            index += 1
+        }
+        return labels
+    }
+
+    /// A key at least as loose as CommonMark's label matching (case folding, any run of whitespace as one
+    /// space), so two labels it matches always share a key.
+    static func labelKey(_ label: String) -> String {
+        label.uppercased().lowercased()
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .filter { !$0.isWhitespace }
+    }
+
+    /// Where the `[` that opens the label ending at `closing` is, if it opens its line.
+    private static func labelOpening(in text: NSString, closingAt closing: Int, lowerBound: Int) -> Int? {
         // A label holds at most 999 characters and no unescaped brackets.
         var index = closing - 1
         while index >= max(lowerBound, closing - 1000) {
             let character = text.character(at: index)
             if character == Code.openingBracket || character == Code.closingBracket, !isEscaped(text, at: index, lowerBound: lowerBound) {
-                guard character == Code.openingBracket else { return false }
+                guard character == Code.openingBracket else { return nil }
                 var before = index - 1
                 while before >= lowerBound, let scalar = Unicode.Scalar(text.character(at: before)), scalar != "\n", scalar != "\r" {
-                    guard containerMarks.contains(scalar) else { return false }
+                    guard containerMarks.contains(scalar) else { return nil }
                     before -= 1
                 }
-                return true
+                return index
             }
             index -= 1
         }
-        return false
+        return nil
+    }
+
+    /// Whether a link destination follows the `]:` that ends before `location`, the way CommonMark reads a
+    /// definition: on the same line or the next, then nothing else on its line but maybe a title. So
+    /// `[^1]: A footnote.` has none. True when unsure.
+    private static func hasDestination(in text: NSString, from location: Int) -> Bool {
+        var index = location
+        @discardableResult func skipSpaces() -> Int {
+            let start = index
+            while index < text.length, text.character(at: index) == Code.space || text.character(at: index) == Code.tab {
+                index += 1
+            }
+            return index - start
+        }
+        func isLineEnd(_ character: unichar) -> Bool { character == Code.lineFeed || character == Code.carriageReturn }
+
+        skipSpaces()
+        if index < text.length, isLineEnd(text.character(at: index)) {
+            let isCRLF = text.character(at: index) == Code.carriageReturn && index + 1 < text.length && text.character(at: index + 1) == Code.lineFeed
+            index += isCRLF ? 2 : 1
+            skipSpaces()
+        }
+        guard index < text.length else { return true }
+        guard !isLineEnd(text.character(at: index)) else { return false }
+
+        if text.character(at: index) == Code.lessThan {
+            // `<…>` on one line, with no other unescaped `<` inside.
+            index += 1
+            while true {
+                guard index < text.length else { return false }
+                let character = text.character(at: index)
+                if character == Code.greaterThan { break }
+                if character == Code.lessThan || isLineEnd(character) { return false }
+                index += character == Code.backslash ? 2 : 1
+            }
+            index += 1
+        } else {
+            // Anything up to a space or a control character.
+            let start = index
+            while index < text.length, text.character(at: index) > Code.space, text.character(at: index) != Code.delete {
+                index += 1
+            }
+            guard index > start else { return false }
+        }
+
+        let spaces = skipSpaces()
+        guard index < text.length else { return true }
+        let next = text.character(at: index)
+        if isLineEnd(next) || next < Code.space { return true }
+        return spaces > 0 && (next == Code.quote || next == Code.apostrophe || next == Code.openingParenthesis)
     }
 
     private static func isEscaped(_ text: NSString, at index: Int, lowerBound: Int) -> Bool {
@@ -502,6 +637,16 @@ private enum Code {
     static let openingBracket = UInt16(UInt8(ascii: "["))
     static let closingBracket = UInt16(UInt8(ascii: "]"))
     static let backslash = UInt16(UInt8(ascii: "\\"))
+    static let lessThan = UInt16(UInt8(ascii: "<"))
+    static let greaterThan = UInt16(UInt8(ascii: ">"))
+    static let quote = UInt16(UInt8(ascii: "\""))
+    static let apostrophe = UInt16(UInt8(ascii: "'"))
+    static let openingParenthesis = UInt16(UInt8(ascii: "("))
+    static let space = UInt16(UInt8(ascii: " "))
+    static let tab = UInt16(UInt8(ascii: "\t"))
+    static let lineFeed = UInt16(UInt8(ascii: "\n"))
+    static let carriageReturn = UInt16(UInt8(ascii: "\r"))
+    static let delete = UInt16(0x7F)
 }
 
 private extension NSRange {

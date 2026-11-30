@@ -184,17 +184,100 @@ import Testing
     }
 
     @Test func spotsWhatMayDefineALinkReference() {
-        func check(_ text: String) -> Bool {
-            LivePreviewTracker.mayDefineLinks(in: text as NSString, range: NSRange(location: 0, length: (text as NSString).length))
+        func labels(_ text: String) -> [String] {
+            LivePreviewTracker.definitionLabels(in: text as NSString, range: NSRange(location: 0, length: (text as NSString).length))
         }
-        #expect(check("[site]: https://example.com"))
-        #expect(check("> - [ ] [site]: /url"))
-        #expect(check("[a\\]b]: /url"))
-        #expect(check("[two\nlines]: /url"))
-        #expect(!check("- [[PUB-768]]: the flag is on"))
-        #expect(!check("see [site]: there"))
-        #expect(!check("\\[site]: /url"))
-        #expect(!check("no colon [here]"))
+        #expect(labels("[site]: https://example.com") == ["site"])
+        #expect(labels("> - [ ] [Site]: /url") == ["site"])
+        #expect(labels("[a\\]b]: /url") == [LivePreviewTracker.labelKey("a\\]b")])
+        #expect(labels("[two\nlines]: /url") == ["twolines"])
+        #expect(labels("[ref]: <a b> 'title'") == ["ref"])
+        #expect(labels("[^1]: https://example.com") == ["^1"])
+        // CommonMark reads these as paragraphs, like an Obsidian footnote of more than one word.
+        #expect(labels("[^1]: A footnote with a few words.").isEmpty)
+        #expect(labels("[ref]: /url and more").isEmpty)
+        #expect(labels("[ref]:\n\n/url").isEmpty)
+        #expect(labels("[ref]: <unclosed").isEmpty)
+        #expect(labels("- [[PUB-768]]: the flag is on").isEmpty)
+        #expect(labels("see [site]: there").isEmpty)
+        #expect(labels("\\[site]: /url").isEmpty)
+        #expect(labels("no colon [here]").isEmpty)
+    }
+
+    /// cmark ends a fence that its list item closes on the next line, but a definition there still counts.
+    @Test func aDefinitionRightAfterAFenceThatItsListItemCloses() {
+        let text = NSMutableString(string: "See [ref].\n\n" + (1...50).map { "Paragraph \($0)\n\n" }.joined() + "- ```\n")
+        let tracker = LivePreviewTracker(text)
+        let location = text.length
+        text.append("[ref]: /url\n")
+        tracker.update(text, after: .init(range: NSRange(location: location, length: 12), changeInLength: 12))
+        #expect(tracker.preview.links.map(\.target) == [.markdown("/url")])
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+    }
+
+    /// cmark places the inline code of a paragraph that opens with a definition as if the definition were still
+    /// there, which mustn't hide the definition.
+    @Test func aDefinitionAboveInlineCodeStillCounts() {
+        let text = NSMutableString(string: "[label]: https://example.com\n`code\nspan`\n\n" + (1...50).map { "Paragraph \($0)\n\n" }.joined() + "See [LABEL] here.\n")
+        let tracker = LivePreviewTracker(text)
+        let location = text.range(of: "here").location
+        text.insert("x", at: location)
+        tracker.update(text, after: .init(range: NSRange(location: location, length: 1), changeInLength: 1))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+    }
+
+    /// Whatever cmark takes for a definition has to count as one, or a link that uses it would be missed.
+    @Test(arguments: [
+        "[ref]: /url", "[ref]: /url \"title\"", "[ref]: /url 'title'", "[ref]:\t/url\t(title)", "[ref]:/url", "[ref]: <>",
+        "[ref]: <a b>", "[ref]:\n  /next/line", "[ref]: /url\n\"title\"", "[ref]: /url \"open title", "[ref]: /url)x",
+        "[ref]: /url and more", "[ref]:\n\n/url", "[ref]: <unclosed", "> [ref]: /url", "- [ref]: /url", "[REF]: /url",
+        "[ref]: /url\u{0B}", "[ref]: ü/ñ", "   [ref]: /url", "[ref]: /url\r\"title\"",
+    ])
+    func countsEveryDefinitionCommonMarkSees(definition: String) {
+        let isDefinition = !LivePreview.analyze("[ref]\n\n\(definition)\n").links.isEmpty
+        let labels = LivePreviewTracker.definitionLabels(in: definition as NSString, range: NSRange(location: 0, length: (definition as NSString).length))
+        #expect(!isDefinition || labels == ["ref"])
+    }
+
+    /// CommonMark matches labels after case folding, so a link may use a definition spelled differently.
+    @Test(arguments: [("Straße", "STRASSE"), ("ẞ", "ss"), ("ﬁ", "FI"), ("\u{212A}", "k"), ("ΣΑΣ", "σας"), ("İ", "i\u{307}"), ("Foo  Bar", "foo bar"), ("ſ", "S"), ("µ", "μ")])
+    func labelsThatCommonMarkMatchesShareAKey(defined: String, used: String) {
+        #expect(!LivePreview.analyze("[\(used)]\n\n[\(defined)]: /url\n").links.isEmpty)
+        #expect(LivePreviewTracker.labelKey(defined) == LivePreviewTracker.labelKey(used))
+    }
+
+    /// A footnote of a few words, or code that looks like a definition, defines nothing, so typing elsewhere stays local.
+    @Test(arguments: ["\n[^1]: A footnote with a few words.\n", "\n```ts\ninterface Bag {\n  [key: string]: unknown;\n}\n```\n"])
+    func lookalikesOfADefinitionStayLocal(tail: String) {
+        let text = NSMutableString(string: (1...300).map { "Paragraph \($0) with [[Link]].\n\n" }.joined() + tail)
+        let tracker = LivePreviewTracker(text)
+        let location = text.range(of: "Paragraph 150").location
+        text.insert("x", at: location)
+        let updated = tracker.update(text, after: .init(range: NSRange(location: location, length: 1), changeInLength: 1))
+        #expect(updated.length < 200)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+    }
+
+    /// Only the links that may use a definition from outside the re-analyzed blocks need the whole note.
+    @Test func aDefinitionFarAwayOnlyReachesTheLinksThatUseIt() {
+        let text = NSMutableString(string: "See [site] and [^1].\n\n" + (1...300).map { "Paragraph \($0)\n\n" }.joined() + "[site]: https://example.com\n[^1]: https://example.org\n")
+        let tracker = LivePreviewTracker(text)
+        func type(_ typed: String, at location: Int) -> NSRange {
+            text.insert(typed, at: location)
+            let length = (typed as NSString).length
+            return tracker.update(text, after: .init(range: NSRange(location: location, length: length), changeInLength: length))
+        }
+
+        #expect(type("x", at: text.range(of: "Paragraph 150").location).length < 200)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+
+        type("x", at: text.range(of: "See").location)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.preview.links.map(\.target) == [.markdown("https://example.com"), .markdown("https://example.org")])
+
+        type("/docs", at: NSMaxRange(text.range(of: "https://example.com")))
+        #expect(tracker.preview.links.first?.target == .markdown("https://example.com/docs"))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
     }
 
     @Test func mergesEditsAndMapsRanges() {
@@ -253,9 +336,13 @@ enum NoteFuzz {
         "- ```\n", "  code in an item\n", "> ```\n", "> quoted code\n", "<script>\n", "</script>\n", "<pre>\n", "</pre>\n",
         "Lazy *start\n", "end* here\n", "`span\n", "end`\n", "-\n", "+ plus\n", "10. ten\n", "# closed #\n", "#\n",
         "line\u{2028}separator\n", "e\u{301} combining\n", "text---\n", "abc```\n",
+        "See [^1], [LABEL] and [multi line].\n", "[^2]: A footnote of a few words.\n", "  [key: string]: unknown;\n",
     ]
-    /// Kept apart, since a note that may hold one is analyzed whole on every edit.
-    static let definitions = ["[label]: https://example.com\n", "[^1]: note\n", "[ref]: /url \"title\"\n"]
+    /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
+    static let definitions = [
+        "[label]: https://example.com\n", "[^1]: note\n", "[ref]: /url \"title\"\n", "[Label]: <https://example.org>\n",
+        "[multi\nline]:\n/m\n",
+    ]
     static let characters = ["x", " ", "\n", "#", "-", ">", "`", "*", "[", "]", "|", "!", "\t", "\r", ":", "~", "=", "<", "é", "😀"]
 
     static func note(lines: Int, using random: inout SeededRandom) -> String {
