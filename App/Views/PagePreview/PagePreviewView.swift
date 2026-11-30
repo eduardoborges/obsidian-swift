@@ -75,6 +75,8 @@ struct PagePreviewView: View {
         }
         .frame(width: Self.width, height: loaded == nil ? 100 : min(max(contentHeight, 60), Self.maxHeight))
         .environment(\.showsPagePreviews, false)
+        // The previewed note's lines aren't those of the note in reading view behind it.
+        .environment(\.readingFolds, nil)
         .onHover(perform: onPointerInside)
         .task(id: target) {
             await load()
