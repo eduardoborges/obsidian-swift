@@ -1,6 +1,6 @@
 import Foundation
 
-public struct VaultItem: Identifiable, Sendable {
+public struct VaultItem: Identifiable, Equatable, Sendable {
     public enum Kind: Sendable {
         /// `base` is an Obsidian base: a `.base` file that shows notes as a table.
         case folder, note, base, attachment

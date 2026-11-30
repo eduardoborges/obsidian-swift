@@ -5,6 +5,7 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
 ## What works
 
 - Opens a vault folder and remembers it across launches
+- Notes and folders created, renamed or deleted in Finder, Obsidian or iCloud show up in the sidebar a moment later. The app watches the vault folder with FSEvents, and checks every file's date and size again when it comes back to the front, in case it missed a change.
 - File tree with search by note name
 - A visual editor in the style of Notion. Markdown syntax hides while you write and shows again around the caret, and typing `# `, `- `, `[] ` or `**bold**` formats the text right away. The file stays plain Markdown, so Obsidian opens it unchanged.
   - Enter continues a list, a task list or a quote, and Enter on an empty item ends the list
