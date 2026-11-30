@@ -45,8 +45,16 @@ import Testing
     }
 
     @Test func readsEscapes() throws {
-        let value = try JSONParser.parse(#""\"\\\/\b\f\n\r\t\u00e9\ud83d\ude00\ud800x""#)
-        #expect(value == .string("\"\\/\u{08}\u{0C}\n\r\té😀\u{FFFD}x"))
+        let value = try JSONParser.parse(#""\"\\\/\b\f\n\r\t\u00e9\ud83d\ude00""#)
+        #expect(value == .string("\"\\/\u{08}\u{0C}\n\r\té😀"))
+    }
+
+    @Test func keepsTheLiteralOfAStringWithALoneSurrogate() throws {
+        for literal in [#"cut \ud83d"#, #"\udc00 and \u00e9"#, #"\ud83d\u0041"#] {
+            let value = try JSONParser.parse("\"\(literal)\"")
+            #expect(value.string?.contains("\u{FFFD}") == true)
+            #expect(value.obsidianText == "\"\(literal)\"")
+        }
     }
 
     @Test func skipsAByteOrderMark() throws {

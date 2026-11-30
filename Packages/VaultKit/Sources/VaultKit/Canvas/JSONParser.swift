@@ -18,6 +18,8 @@ struct JSONParser {
     private let bytes: [UInt8]
     private var index = 0
     private var depth = 0
+    /// Whether the string read last held a lone surrogate.
+    private var replacedLoneSurrogate = false
 
     static func parse(_ text: String) throws(JSONParseError) -> OrderedJSON {
         var parser = JSONParser(bytes: Array(text.utf8))
@@ -44,7 +46,7 @@ struct JSONParser {
         switch byte {
         case UInt8(ascii: "{"): return .object(try object())
         case UInt8(ascii: "["): return .array(try array())
-        case UInt8(ascii: "\""): return .string(try string())
+        case UInt8(ascii: "\""): return try stringValue()
         case UInt8(ascii: "t"): try literal("true"); return .bool(true)
         case UInt8(ascii: "f"): try literal("false"); return .bool(false)
         case UInt8(ascii: "n"): try literal("null"); return .null
@@ -109,8 +111,17 @@ struct JSONParser {
         guard depth <= Self.maximumDepth else { throw error("The JSON nests too deeply") }
     }
 
+    /// Keeps the literal of a string with a lone surrogate, so the escape isn't lost when it's written back.
+    private mutating func stringValue() throws(JSONParseError) -> OrderedJSON {
+        let start = index + 1
+        let value = try string()
+        guard replacedLoneSurrogate else { return .string(value) }
+        return .unpairedString(literal: String(decoding: bytes[start..<index - 1], as: UTF8.self), value: value)
+    }
+
     private mutating func string() throws(JSONParseError) -> String {
         index += 1
+        replacedLoneSurrogate = false
         var utf8: [UInt8] = []
         while let byte = current {
             switch byte {
@@ -165,7 +176,11 @@ struct JSONParser {
             }
         }
         // A Swift string can't hold a lone surrogate.
-        let scalar = Unicode.Scalar(code) ?? "\u{FFFD}"
+        guard let scalar = Unicode.Scalar(code) else {
+            replacedLoneSurrogate = true
+            utf8.append(contentsOf: "\u{FFFD}".utf8)
+            return
+        }
         utf8.append(contentsOf: String(scalar).utf8)
     }
 

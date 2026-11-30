@@ -6,6 +6,9 @@ enum OrderedJSON: Equatable, Sendable {
     case object(JSONObject)
     case array([OrderedJSON])
     case string(String)
+    /// A string with a lone surrogate, which a Swift string can't hold: the text between its quotes as
+    /// written, and the string with U+FFFD in its place. Writing it back keeps the escape, as Obsidian does.
+    case unpairedString(literal: String, value: String)
     /// The number as the file writes it, such as `-120` or `1.5e3`.
     case number(String)
     case bool(Bool)
@@ -16,7 +19,10 @@ enum OrderedJSON: Equatable, Sendable {
     }
 
     var string: String? {
-        if case .string(let string) = self { string } else { nil }
+        switch self {
+        case .string(let string), .unpairedString(_, let string): string
+        default: nil
+        }
     }
 
     var object: JSONObject? {
@@ -110,7 +116,7 @@ extension OrderedJSON {
 
     private var isScalar: Bool {
         switch self {
-        case .string, .number, .bool: true
+        case .string, .unpairedString, .number, .bool: true
         case .object, .array, .null: false
         }
     }
@@ -135,6 +141,7 @@ extension OrderedJSON {
         case .array(let items):
             "[" + items.map(\.compactText).joined(separator: ",") + "]"
         case .string(let string): Self.quoted(string)
+        case .unpairedString(let literal, _): "\"" + literal + "\""
         case .number(let literal): literal
         case .bool(let bool): bool ? "true" : "false"
         case .null: "null"

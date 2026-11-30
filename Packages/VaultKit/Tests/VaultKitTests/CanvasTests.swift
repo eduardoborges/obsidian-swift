@@ -315,6 +315,26 @@ let everyKindOfNode = tabbed(#"""
         #expect(moved.text.contains(#""x":130,"y":" -40.5 ""#))
     }
 
+    @Test func writesALoneSurrogateBackAsWritten() throws {
+        // What Obsidian writes for a text cut in the middle of an emoji.
+        let text = tabbed(#"""
+            {
+                "nodes":[
+                    {"id":"a","type":"text","text":"cut \ud83d","x":0,"y":0,"width":250,"height":60},
+                    {"id":"b","type":"text","text":"other","x":300,"y":0,"width":250,"height":60}
+                ],
+                "edges":[]
+            }
+            """#)
+        var canvas = try CanvasFile(parsing: text)
+        #expect(canvas.nodes[0].content == .text("cut \u{FFFD}"))
+        #expect(canvas.text == text)
+        canvas.nodes[1].x = 310
+        #expect(canvas.text == text.replacingOccurrences(of: #""x":300"#, with: #""x":310"#))
+        canvas.nodes[0].content = .text("cut")
+        #expect(canvas.text.contains(#""text":"cut","#))
+    }
+
     @Test func reportsDuplicateIDs() throws {
         let canvas = try CanvasFile(parsing: #"""
             {"nodes":[{"id":"a","type":"text","text":"","x":0,"y":0,"width":1,"height":1},
