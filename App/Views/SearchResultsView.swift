@@ -17,6 +17,15 @@ struct SearchResultsView: View {
     private struct Found {
         let text: String
         let results: SearchResults
+        /// Whether the notes found by their text show their lines until folded by hand.
+        let showsContentLines: Bool
+
+        init(text: String, results: SearchResults) {
+            self.text = text
+            self.results = results
+            // Thousands of line rows would slow the sidebar down, as for the first letter of a search.
+            showsContentLines = results.contentMatches.reduce(0) { $0 + $1.lines.count } <= SearchResultsView.maxShownLines
+        }
     }
 
     private struct Refresh: Hashable {
@@ -30,12 +39,10 @@ struct SearchResultsView: View {
     var body: some View {
         let hasQuery = !SearchQuery(parsing: text).isEmpty
         List(selection: selection) {
-            if let results = found?.results {
+            if let found {
                 // A note whose name matches is usually the one wanted, so its lines start folded.
-                section("File Names", results.nameMatches, linesShown: false)
-                // Thousands of line rows would slow the sidebar down, as for the first letter of a search.
-                let lineCount = results.contentMatches.reduce(0) { $0 + $1.lines.count }
-                section("Note Contents", results.contentMatches, linesShown: lineCount <= Self.maxShownLines)
+                section("File Names", found.results.nameMatches, linesShown: false)
+                section("Note Contents", found.results.contentMatches, linesShown: found.showsContentLines)
             } else if hasQuery {
                 ProgressView()
                     .controlSize(.small)
@@ -164,11 +171,12 @@ struct SearchResultsView: View {
         guard !query.isEmpty else { return }
         // The index searches on its own actor, off the main thread, and stops early when this task is cancelled.
         guard let results = try? await vault.index.search(query), !Task.isCancelled else { return }
-        if found?.text != text {
-            // Folds the user changed by hand belong to the previous results.
+        let newFound = Found(text: text, results: results)
+        // Folds changed by hand belong to other results, and would flip if Note Contents changed its default.
+        if found?.text != text || found?.showsContentLines != newFound.showsContentLines {
             toggledFiles = []
         }
-        found = Found(text: text, results: results)
+        found = newFound
     }
 }
 
