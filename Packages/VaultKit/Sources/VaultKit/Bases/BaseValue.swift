@@ -96,6 +96,9 @@ public enum BaseValue: Equatable, Sendable {
         switch (self, other) {
         case (.link(let lhs), .string(let rhs)), (.string(let lhs), .link(let rhs)):
             LinkResolver.normalized(lhs) == LinkResolver.normalized(rhs)
+        case (.duration(let lhs), .duration(let rhs)):
+            // As `<` and `>` compare them, so `1d` equals `24h`.
+            lhs.milliseconds == rhs.milliseconds
         default:
             self == other
         }
@@ -107,28 +110,32 @@ public enum BaseValue: Equatable, Sendable {
         case (.number(let lhs), .number(let rhs)): lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
         case (.string(let lhs), .string(let rhs)): lhs.localizedStandardCompare(rhs)
         case (.date(let lhs), .date(let rhs)): lhs.compare(rhs)
-        case (.duration(let lhs), .duration(let rhs)): lhs.seconds < rhs.seconds ? .orderedAscending : lhs.seconds > rhs.seconds ? .orderedDescending : .orderedSame
+        case (.duration(let lhs), .duration(let rhs)):
+            lhs.milliseconds < rhs.milliseconds ? .orderedAscending : lhs.milliseconds > rhs.milliseconds ? .orderedDescending : .orderedSame
         case (.bool(let lhs), .bool(let rhs)): lhs == rhs ? .orderedSame : (lhs ? .orderedDescending : .orderedAscending)
         default: nil
         }
     }
 }
 
-/// A span of time. Months stay apart from seconds because their length depends on the date they're added to.
+/// A span of time, kept the way Moment keeps one: months, days and seconds apart. A month's length depends on
+/// the date it's added to, and a day is a calendar day, so a day after 9:00 is 9:00 even across a daylight
+/// saving change.
 public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
     public var months: Int = 0
+    public var days: Int = 0
     public var seconds: Double = 0
 
     /// `"1M"`, `"2h"`, `"1 week"`, `"1d 4h"`.
     init?(_ text: String) {
-        let units: [(names: [String], months: Int, seconds: Double)] = [
-            (["y", "year", "years"], 12, 0),
-            (["M", "month", "months"], 1, 0),
-            (["w", "week", "weeks"], 0, 7 * 86_400),
-            (["d", "day", "days"], 0, 86_400),
-            (["h", "hour", "hours"], 0, 3_600),
-            (["m", "minute", "minutes"], 0, 60),
-            (["s", "second", "seconds"], 0, 1),
+        let units: [(names: [String], months: Int, days: Double, seconds: Double)] = [
+            (["y", "year", "years"], 12, 0, 0),
+            (["M", "month", "months"], 1, 0, 0),
+            (["w", "week", "weeks"], 0, 7, 0),
+            (["d", "day", "days"], 0, 1, 0),
+            (["h", "hour", "hours"], 0, 0, 3_600),
+            (["m", "minute", "minutes"], 0, 0, 60),
+            (["s", "second", "seconds"], 0, 0, 1),
         ]
         let matches = text.matches(of: /(?<amount>-?\d+(?:\.\d+)?)\s*(?<unit>[A-Za-z]+)/)
         guard !matches.isEmpty else { return nil }
@@ -136,25 +143,55 @@ public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
             guard let amount = Double(match.amount), abs(amount) < 1e6,
                   let unit = units.first(where: { $0.names.contains(String(match.unit)) }) else { return nil }
             months += Int(amount) * unit.months
+            add(days: amount * unit.days)
             seconds += amount * unit.seconds
         }
     }
 
-    init(months: Int = 0, seconds: Double) {
+    init(months: Int = 0, days: Int = 0, seconds: Double) {
         self.months = months
+        self.days = days
         self.seconds = seconds
+    }
+
+    /// Whole days stay days, and the rest of a fraction of a day becomes seconds.
+    private mutating func add(days amount: Double) {
+        guard amount.isFinite, abs(amount) < 1e9 else { return }
+        let whole = amount.rounded(.towardZero)
+        days += Int(whole)
+        seconds += (amount - whole) * 86_400
     }
 
     func multiplied(by factor: Double) -> BaseDuration {
         let scaledMonths = Double(months) * factor
-        return BaseDuration(months: scaledMonths.isFinite && abs(scaledMonths) < 1e6 ? Int(scaledMonths) : 0, seconds: seconds * factor)
+        var scaled = BaseDuration(months: scaledMonths.isFinite && abs(scaledMonths) < 1e6 ? Int(scaledMonths) : 0, seconds: seconds * factor)
+        scaled.add(days: Double(days) * factor)
+        return scaled
+    }
+
+    static func + (lhs: BaseDuration, rhs: BaseDuration) -> BaseDuration {
+        BaseDuration(months: lhs.months + rhs.months, days: lhs.days + rhs.days, seconds: lhs.seconds + rhs.seconds)
+    }
+
+    /// The length as Moment's `valueOf()` counts it, which `<`, `==` and `number()` go by: a month is 30 days
+    /// and a year 365.
+    var milliseconds: Double {
+        seconds * 1_000 + Double(days) * 86_400_000 + Double(months % 12) * 2_592_000_000 + Double(months / 12) * 31_536_000_000
+    }
+
+    /// The whole duration in one unit, as Moment's `as()` gives it for `.days` and the other fields: a month is
+    /// 146097 / 4800 days, rounded to a whole number of days.
+    func total(inUnitsOf unit: Double) -> Double {
+        // JavaScript's `Math.round`, which rounds halves up.
+        let days = Double(self.days) + (Double(months) * 146_097 / 4_800 + 0.5).rounded(.down)
+        return (days * 86_400 + seconds) / unit
     }
 
     public var description: String {
         if months != 0 { return "\(months) months" }
-        let days = seconds / 86_400
-        if days == days.rounded() { return "\(Int(days)) \(abs(days) == 1 ? "day" : "days")" }
-        return "\(BaseValue.plain((seconds / 3_600 * 10).rounded() / 10)) hours"
+        let days = total(inUnitsOf: 86_400)
+        if days == days.rounded(), abs(days) < 1e15 { return "\(Int(days)) \(abs(days) == 1 ? "day" : "days")" }
+        return "\(BaseValue.plain((total(inUnitsOf: 3_600) * 10).rounded() / 10)) hours"
     }
 }
 
@@ -235,8 +272,11 @@ enum BaseDates {
         return sign * (hours * 3_600 + minutes * 60)
     }
 
+    /// In Moment's order: months, then days, then seconds. Months and days follow the local calendar, so
+    /// 31 January plus a month is 28 February, and a day later is the same time of day.
     static func adding(_ duration: BaseDuration, to date: Date) -> Date {
-        let shifted = calendar.date(byAdding: .month, value: duration.months, to: date) ?? date
+        var shifted = calendar.date(byAdding: .month, value: duration.months, to: date) ?? date
+        shifted = calendar.date(byAdding: .day, value: duration.days, to: shifted) ?? shifted
         return shifted.addingTimeInterval(duration.seconds)
     }
 

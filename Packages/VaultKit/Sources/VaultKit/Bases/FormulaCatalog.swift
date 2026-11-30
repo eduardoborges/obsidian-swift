@@ -6,7 +6,7 @@ public struct FormulaCatalog: Sendable {
     public struct Entry: Equatable, Sendable {
         /// The values a method or field works on.
         public enum Receiver: Sendable {
-            case any, string, number, list, date, file, link, object, regex
+            case any, string, number, list, date, duration, file, link, object, regex
         }
 
         public let name: String
@@ -106,6 +106,12 @@ public struct FormulaCatalog: Sendable {
             Entry("minute", "The date's minute", on: [.date]),
             Entry("second", "The date's second", on: [.date]),
             Entry("millisecond", "The date's millisecond", on: [.date]),
+
+            Entry("days", "The whole duration in days, like 1.5", on: [.duration]),
+            Entry("hours", "The whole duration in hours", on: [.duration]),
+            Entry("minutes", "The whole duration in minutes", on: [.duration]),
+            Entry("seconds", "The whole duration in seconds", on: [.duration]),
+            Entry("milliseconds", "The whole duration in milliseconds", on: [.duration]),
 
             Entry("hasTag(tags…)", "Whether the note has one of the tags, nested tags included", on: [.file]),
             Entry("inFolder(folder)", "Whether the file is in the folder or one inside it", on: [.file]),

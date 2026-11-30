@@ -152,3 +152,70 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 }
+
+@Suite struct BaseDurationTests {
+    @Test(arguments: testZones) func countsDaysUntilADate(zone: String) {
+        inZone(zone) {
+            for (due, days) in [("2026-12-05", 5), ("2026-11-30", 0), ("2026-11-25", -5)] {
+                #expect(evaluate("(date(due) - today()).days.round(0)", on: note("due: \(due)")) == .number(Double(days)), "\(due)")
+            }
+            #expect(evaluate("(now() - today()).hours") == .number(23.5))
+            #expect(evaluate("(now() - today()).minutes") == .number(1_410))
+            #expect(evaluate("(now() - today()).seconds") == .number(84_600))
+            #expect(evaluate("(now() - today()).milliseconds") == .number(84_600_000))
+            #expect(evaluate(#"duration("36h").days"#) == .number(1.5))
+            #expect(evaluate(#"duration("2w").days"#) == .number(14))
+        }
+    }
+
+    @Test func subtractsAndDividesDurations() {
+        inZone("UTC") {
+            #expect(evaluate(#"(duration("1d") - duration("6h")).hours"#) == .number(18))
+            #expect(evaluate(#"(duration("1d") / 4).hours"#) == .number(6))
+            #expect(evaluate(#"(duration("3d") / 2).hours"#) == .number(36))
+            #expect(evaluate(#"(duration("1d") * 2 - duration("12h")).toString()"#) == .string("36 hours"))
+            guard case .error = evaluate(#"duration("1d") / 0"#) else {
+                Issue.record("dividing by 0 should be an error")
+                return
+            }
+        }
+    }
+
+    /// Comparisons count a month as 30 days and a year as 365, as Moment's `valueOf()` does. The fields count
+    /// a month as 146097 / 4800 days, rounded, as its `as()` does.
+    @Test func comparesDurationsThatCountMonths() {
+        inZone("UTC") {
+            #expect(evaluate(#"duration("1M") > duration("29d")"#) == .bool(true))
+            #expect(evaluate(#"duration("1M") == duration("30d")"#) == .bool(true))
+            #expect(evaluate(#"duration("1M") < duration("31d")"#) == .bool(true))
+            #expect(evaluate(#"duration("1y") == duration("365d")"#) == .bool(true))
+            #expect(evaluate(#"duration("13M") == duration("395d")"#) == .bool(true))
+            #expect(evaluate(#"duration("1d") == duration("24h")"#) == .bool(true))
+            #expect(evaluate(#"duration("1M").days"#) == .number(30))
+            #expect(evaluate(#"duration("1y").days"#) == .number(365))
+            #expect(evaluate(#"duration("2M").days"#) == .number(61))
+        }
+    }
+
+    @Test(arguments: testZones) func addsDurationsToDates(zone: String) {
+        inZone(zone) {
+            #expect(evaluate(#"(date("2024-12-01") + "1M" + "4h" + "3m").format("YYYY-MM-DD HH:mm:ss")"#) == .string("2025-01-01 04:03:00"))
+            #expect(evaluate(#"(date("2026-01-31") + "1M").format("YYYY-MM-DD")"#) == .string("2026-02-28"))
+            #expect(evaluate(#"(date("2026-11-30") + "1.5d").format("YYYY-MM-DD HH:mm")"#) == .string("2026-12-01 12:00"))
+            #expect(evaluate(#"(today() + "7d").toString()"#) == .string("2026-12-07"))
+            #expect(evaluate(#"(today() - duration("1w")).toString()"#) == .string("2026-11-23"))
+        }
+    }
+
+    /// Brazil started daylight saving time at midnight on 4 November 2018, so that day was 23 hours long.
+    @Test func addsCalendarDaysAcrossADaylightSavingChange() {
+        inZone("America/Sao_Paulo") {
+            #expect(evaluate(#"(date("2018-11-03 12:00") + "1d").format("YYYY-MM-DD HH:mm")"#) == .string("2018-11-04 12:00"))
+            #expect(evaluate(#"(date("2018-11-03") + "1d").toString()"#) == .string("2018-11-04"))
+            #expect(evaluate(#"(date("2018-11-03 12:00") + "24h").format("YYYY-MM-DD HH:mm")"#) == .string("2018-11-04 13:00"))
+            // The 4th runs from 01:00 to midnight.
+            #expect(evaluate(#"(date("2018-11-05") - date("2018-11-04")).hours"#) == .number(23))
+            #expect(evaluate(#"(date("2018-11-04") - date("2018-11-03")).hours"#) == .number(24))
+        }
+    }
+}

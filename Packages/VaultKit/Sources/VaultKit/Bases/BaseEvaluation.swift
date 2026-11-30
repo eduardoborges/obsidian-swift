@@ -137,6 +137,16 @@ final class RowEvaluation {
             default: nil
             }
             return field.map { .number(Double($0)) } ?? .null
+        case .duration(let duration):
+            // Totals, so `(date(due) - today()).days` counts every day until `due`.
+            switch name {
+            case "days": return .number(duration.total(inUnitsOf: 86_400))
+            case "hours": return .number(duration.total(inUnitsOf: 3_600))
+            case "minutes": return .number(duration.total(inUnitsOf: 60))
+            case "seconds": return .number(duration.total(inUnitsOf: 1))
+            case "milliseconds": return .number(duration.total(inUnitsOf: 1) * 1_000)
+            default: return .null
+            }
         default: return .null
         }
     }
@@ -189,8 +199,12 @@ final class RowEvaluation {
         case ("-", .date(let date), .string(let text)):
             return BaseDuration(text).map { .date(BaseDates.adding($0.multiplied(by: -1), to: date)) } ?? .error("Can't subtract \"\(text)\" from a date")
         case ("-", .date(let lhs), .date(let rhs)): return .duration(BaseDuration(seconds: lhs.timeIntervalSince(rhs)))
-        case ("+", .duration(let lhs), .duration(let rhs)): return .duration(BaseDuration(months: lhs.months + rhs.months, seconds: lhs.seconds + rhs.seconds))
+        case ("+", .duration(let lhs), .duration(let rhs)): return .duration(lhs + rhs)
+        case ("-", .duration(let lhs), .duration(let rhs)): return .duration(lhs + rhs.multiplied(by: -1))
         case ("*", .duration(let duration), .number(let factor)): return .duration(duration.multiplied(by: factor))
+        case ("/", .duration(let duration), .number(let divisor)):
+            guard divisor != 0 else { return .error("Can't divide a duration by 0") }
+            return .duration(duration.multiplied(by: 1 / divisor))
         case ("+", .list(let lhs), .list(let rhs)): return .list(lhs + rhs)
         case ("+", .string, _), ("+", _, .string): return .string(left.text + right.text)
         default: break

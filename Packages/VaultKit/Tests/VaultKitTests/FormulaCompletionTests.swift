@@ -30,7 +30,7 @@ import Testing
         let row = try row()
         let samples: [FormulaCatalog.Entry.Receiver: String] = [
             .any: "'a'", .string: "'a'", .number: "1.5", .list: "[1, 2]", .date: "date('2026-11-30')",
-            .file: "file", .link: "link('Duna')", .object: "note", .regex: "/a/",
+            .duration: "duration('1d')", .file: "file", .link: "link('Duna')", .object: "note", .regex: "/a/",
         ]
         for entry in catalog.members + catalog.fileFields {
             #expect(!entry.receivers.isEmpty, "\(entry.name)")
