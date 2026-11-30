@@ -160,7 +160,9 @@ struct CanvasEditMenu: View {
                 .pickerStyle(.menu)
                 Button("Remove Background") { viewer.setBackground(of: node.id, to: nil) }
             }
-        case .link, .unknown:
+        case .link:
+            Button("Change URL…") { viewer.sheet = .changeAddress(node: node.id) }
+        case .unknown:
             EmptyView()
         }
     }

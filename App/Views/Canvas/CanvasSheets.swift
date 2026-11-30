@@ -24,6 +24,10 @@ struct CanvasSheetView: View {
             }
         case .webPage(let point):
             CanvasWebPageSheet { address in viewer.addWebPage(address, at: point) }
+        case .changeAddress(let node):
+            CanvasWebPageSheet(title: "Change URL", action: "Change", address: viewer.addressOfCard(node)) { address in
+                viewer.setAddress(of: node, to: address)
+            }
         case .convertToFile(let node):
             CanvasConvertSheet(text: viewer.textOfCard(node)) { name in viewer.convertToFile(node, name: name) }
         case .narrow(let node):
@@ -38,6 +42,11 @@ extension CanvasViewer {
     /// A text card's Markdown, or `""`.
     func textOfCard(_ id: String) -> String {
         if case .text(let text)? = scene?.node(withID: id)?.content { text } else { "" }
+    }
+
+    /// A web page card's address, or `""`.
+    func addressOfCard(_ id: String) -> String {
+        if case .link(let address)? = scene?.node(withID: id)?.content { address } else { "" }
     }
 }
 
@@ -151,11 +160,14 @@ private struct CanvasFileRow: View {
     }
 }
 
-/// Add Web Page: asks for the address of the page a card shows.
+/// Add Web Page and Change URL: asks for the address of the page a card shows.
 struct CanvasWebPageSheet: View {
+    var title = "Add Web Page"
+    var action = "Add"
+    /// The address the field starts with.
+    @State var address = ""
     let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
 
     /// An address with a scheme as typed, or `https://` in front of one typed without, as a browser does.
     private var url: String? {
@@ -168,7 +180,7 @@ struct CanvasWebPageSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add Web Page")
+            Text(title)
                 .font(.headline)
             TextField("Address", text: $address, prompt: Text("https://obsidian.md"))
                 .textFieldStyle(.roundedBorder)
@@ -177,7 +189,7 @@ struct CanvasWebPageSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Add", action: save)
+                Button(action, action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(url == nil)
             }

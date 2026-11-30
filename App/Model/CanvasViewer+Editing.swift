@@ -332,6 +332,15 @@ extension CanvasViewer {
         }
     }
 
+    /// Change URL…: points a web page card at another address. A page loaded in the card goes back to its title,
+    /// and a click loads the new one.
+    func setAddress(of id: String, to address: String) {
+        edit("Change URL") { canvas in
+            canvas.setContent(.link(address), ofNode: id)
+        }
+        setLive(id, false)
+    }
+
     /// `subpath` is `#Heading` or `#^block`, or `nil` for the whole note.
     func narrow(_ id: String, to subpath: String?) {
         guard case .file(let path, _)? = scene?.node(withID: id)?.content else { return }

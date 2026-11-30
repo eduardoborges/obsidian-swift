@@ -125,6 +125,8 @@ enum CanvasSheet: Identifiable, Equatable {
     case background(group: String)
     /// A web page card's address, added around a canvas point.
     case webPage(at: CGPoint)
+    /// A new address for a web page card.
+    case changeAddress(node: String)
     /// The name of the note a text card becomes.
     case convertToFile(node: String)
     /// The heading or block a note card shows.
@@ -138,6 +140,7 @@ enum CanvasSheet: Identifiable, Equatable {
         case .swapFile(let node, _): "swap-\(node)"
         case .background(let group): "background-\(group)"
         case .webPage(let point): "page-\(point.x),\(point.y)"
+        case .changeAddress(let node): "address-\(node)"
         case .convertToFile(let node): "convert-\(node)"
         case .narrow(let node): "narrow-\(node)"
         case .connect(let node): "connect-\(node)"
