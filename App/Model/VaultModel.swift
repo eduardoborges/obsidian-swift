@@ -88,7 +88,7 @@ final class VaultModel {
         expandedFolders = []
         reloadTree()
         watcher = VaultWatcher(root: url) { [weak self] in
-            self?.refreshFromDisk()
+            self?.updateIndex(rescanning: true)
         }
     }
 
@@ -102,10 +102,11 @@ final class VaultModel {
         }
     }
 
-    /// Picks up changes made in Obsidian or by iCloud, when FSEvents reports them and when the app becomes
-    /// active, in case it missed any.
+    /// Picks up changes made in Obsidian or by iCloud that FSEvents missed. Runs when the app becomes active.
     func refreshFromDisk() {
         updateIndex(rescanning: true)
+        // The index reports a change only once, and the note may have skipped that reload for edits since undone.
+        openNote?.reloadIfUntouched()
     }
 
     /// Call after the app writes a file in the vault, so the index and an open base catch up right away.
