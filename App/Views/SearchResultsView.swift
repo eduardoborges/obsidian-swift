@@ -24,12 +24,17 @@ struct SearchResultsView: View {
         let generation: Int
     }
 
+    /// Past this many lines, the notes found by their text start folded.
+    private static let maxShownLines = 200
+
     var body: some View {
         List(selection: selection) {
             if let results = found?.results {
                 // A note whose name matches is usually the one wanted, so its lines start folded.
                 section("File Names", results.nameMatches, linesShown: false)
-                section("Note Contents", results.contentMatches, linesShown: true)
+                // Thousands of line rows would slow the sidebar down, as for the first letter of a search.
+                let lineCount = results.contentMatches.reduce(0) { $0 + $1.lines.count }
+                section("Note Contents", results.contentMatches, linesShown: lineCount <= Self.maxShownLines)
             }
         }
         .overlay {
@@ -147,6 +152,10 @@ struct SearchResultsView: View {
         guard !query.isEmpty else { return }
         // The index searches on its own actor, off the main thread, and stops early when this task is cancelled.
         guard let results = try? await vault.index.search(query), !Task.isCancelled else { return }
+        if found?.text != text {
+            // Folds the user changed by hand belong to the previous results.
+            toggledFiles = []
+        }
         found = Found(text: text, results: results)
     }
 }
