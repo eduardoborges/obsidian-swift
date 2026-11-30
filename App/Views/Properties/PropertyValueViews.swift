@@ -145,7 +145,7 @@ private struct LinkTextField: View {
                     }
                         .buttonStyle(.link)
                         .lineLimit(1)
-                        .help("Open \(text) in the browser")
+                        .help(NoteLink(url: address) == nil ? "Open \(text) in the browser" : "Run this link in Obsidian Swift")
                 }
             }
         }
