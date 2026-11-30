@@ -188,4 +188,14 @@ import Testing
         #expect(ObsidianURI.route(scheme: "obsidian", isDefaultForObsidianLinks: false, isObsidianInstalled: false) == .handle)
         #expect(ObsidianURI.route(scheme: "obsidian-swift", isDefaultForObsidianLinks: false, isObsidianInstalled: true) == .handle)
     }
+
+    @Test func dropsTheChoiceOnceObsidianTakesItsLinksBack() {
+        let app = "dev.obsidianswift.app"
+        #expect(ObsidianURI.choiceHolds(optedIn: true, handler: app, thisApp: app))
+        // Obsidian.app makes itself the handler again when it starts.
+        #expect(!ObsidianURI.choiceHolds(optedIn: true, handler: "md.obsidian", thisApp: app))
+        #expect(!ObsidianURI.choiceHolds(optedIn: true, handler: nil, thisApp: app))
+        // Launch Services picking this app isn't the user's choice.
+        #expect(!ObsidianURI.choiceHolds(optedIn: false, handler: app, thisApp: app))
+    }
 }

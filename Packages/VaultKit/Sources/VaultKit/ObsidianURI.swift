@@ -282,4 +282,13 @@ extension ObsidianURI {
         guard scheme.lowercased() == obsidianScheme, !isDefaultForObsidianLinks, isObsidianInstalled else { return .handle }
         return .forward
     }
+
+    /// Whether the user's choice to open `obsidian://` links in this app still holds, given the bundle identifier
+    /// of the app Launch Services sends them to. Obsidian.app makes itself their handler again each time it
+    /// starts, and then the choice has lapsed. Launch Services naming this app isn't a choice on its own, since it
+    /// can pick a release build by itself.
+    public static func choiceHolds(optedIn: Bool, handler: String?, thisApp: String?) -> Bool {
+        guard optedIn, let handler, let thisApp else { return false }
+        return handler.lowercased() == thisApp.lowercased()
+    }
 }
