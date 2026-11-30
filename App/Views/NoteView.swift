@@ -119,6 +119,20 @@ struct AttachmentView: View {
     let vault: VaultModel
 
     var body: some View {
+        // A new file gets new viewer state, rather than the page or playback of the one before.
+        Group {
+            switch EmbedKind(file: item) {
+            case .pdf:
+                PDFPane(item: item, vault: vault)
+            default:
+                image
+            }
+        }
+        .id(item.path)
+    }
+
+    @ViewBuilder
+    private var image: some View {
         if let image = NSImage(contentsOf: item.url) {
             ScrollView([.horizontal, .vertical]) {
                 Image(nsImage: image)

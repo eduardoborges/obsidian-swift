@@ -231,6 +231,7 @@ struct SizeReporting<Content: View>: View {
 enum EditorEmbedWidgets {
     static let registered: [EmbedKind: (EmbedRequest) -> any EditorWidgetContent] = [
         .image: { EmbedImageWidget(location: .file($0.file.url), embed: $0.embed, placement: .block) },
+        .pdf: { HostedWidgetContent(rootView: PDFEmbedView(request: $0)) },
     ]
 }
 

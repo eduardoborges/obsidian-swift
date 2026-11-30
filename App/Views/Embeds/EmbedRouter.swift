@@ -31,6 +31,7 @@ struct EmbedRequest {
 enum EmbedViews {
     static let registered: [EmbedKind: (EmbedRequest) -> AnyView] = [
         .image: { AnyView(EmbedImageView(request: $0)) },
+        .pdf: { AnyView(PDFEmbedView(request: $0)) },
     ]
 }
 

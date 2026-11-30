@@ -247,6 +247,7 @@ struct CanvasFileContent: View {
                 if let view = EmbedViews.registered[kind] {
                     view(request(for: file))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .environment(\.embedFillsFrame, true)
                 } else {
                     CanvasFileChip(name: file.url.lastPathComponent, kind: kind.title, symbol: kind.symbol)
                 }
