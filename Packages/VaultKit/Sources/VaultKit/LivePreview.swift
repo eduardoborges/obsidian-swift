@@ -46,7 +46,8 @@ public struct LivePreview: Equatable, Sendable {
         public let kind: Kind
         /// The lines the block covers, line breaks included. For list items, only the first line.
         public let range: NSRange
-        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place.
+        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place. For a code block the
+        /// editor draws, the opening fence's line.
         public let markerRange: NSRange
         /// Nesting level of a list item.
         public let depth: Int
@@ -250,10 +251,19 @@ struct Analyzer {
         let block = linesRange(range)
         excluded.append(block)
         let language = language.flatMap { $0.isEmpty ? nil : $0 }
-        blocks.append(.init(kind: .codeBlock(language: language), range: block, markerRange: NSRange(location: block.location, length: 0), depth: 0))
+        let opening = lineRange(at: block.location)
+        // A block the editor draws, like ```base, has its opening line as its marker: the drawing goes there.
+        let isRendered = language.map(LivePreview.renderedCodeLanguages.contains) == true && isFence(opening)
+        blocks.append(.init(
+            kind: .codeBlock(language: language), range: block,
+            markerRange: isRendered ? opening : NSRange(location: block.location, length: 0), depth: 0
+        ))
+        if isRendered {
+            hideRenderedCodeBlock(block, opening: opening)
+            return
+        }
 
         // Indented code blocks have no fences to hide.
-        let opening = lineRange(at: block.location)
         guard isFence(opening) else { return }
         hidden.append(.init(range: opening, revealRange: block, revealsAtStart: true, foldsLines: true))
 
