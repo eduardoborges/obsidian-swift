@@ -106,6 +106,8 @@ final class CanvasViewer {
     /// Each note card's latest text and its blocks, by the note's path. A note that changes while the canvas is
     /// open replaces its entry rather than adding one per version.
     @ObservationIgnored private var parsedNotes: [String: (text: String, blocks: [Block])] = [:]
+    /// The Strict line breaks setting both caches were parsed with.
+    @ObservationIgnored private var parsedWithStrictLineBreaks = false
     /// Where each canvas was last left in this session, so switching away and back keeps the place.
     private static var viewports: [URL: CanvasViewport] = [:]
 
@@ -487,21 +489,35 @@ final class CanvasViewer {
     }
 
     func blocks(ofNote path: String, text: String) -> [Block] {
+        let strict = currentStrictLineBreaks()
         if let parsed = parsedNotes[path], parsed.text == text {
             return parsed.blocks
         }
-        let blocks = ReadingModel.blocks(for: text)
+        let blocks = ReadingModel.blocks(for: text, strictLineBreaks: strict)
         parsedNotes[path] = (text, blocks)
         return blocks
     }
 
     func blocks(forMarkdown text: String) -> [Block] {
+        let strict = currentStrictLineBreaks()
         if let blocks = parsedText[text] {
             return blocks
         }
-        let blocks = ReadingModel.blocks(for: text)
+        let blocks = ReadingModel.blocks(for: text, strictLineBreaks: strict)
         parsedText[text] = blocks
         return blocks
+    }
+
+    /// The vault's Strict line breaks, which cards follow as reading view does. Cards parsed under the other value
+    /// are dropped first.
+    private func currentStrictLineBreaks() -> Bool {
+        let strict = vault?.config.strictLineBreaks ?? false
+        if strict != parsedWithStrictLineBreaks {
+            parsedText = [:]
+            parsedNotes = [:]
+            parsedWithStrictLineBreaks = strict
+        }
+        return strict
     }
 
     /// A note's text from the index, which keeps it current, or from disk before the index has it.
