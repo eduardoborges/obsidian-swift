@@ -178,6 +178,35 @@ import Testing
         #expect(newNoteShows(in: base, view: 1))
     }
 
+    /// One filter that joins its conditions with `&&` asks for each of them, as an `and` list does.
+    @Test func readsConditionsJoinedWithAnd() throws {
+        let base = try BaseFile.parse("""
+            filters: 'file.inFolder("Leituras") && tipo == "livro" && lido == false'
+            views:
+              - type: table
+            """)
+        #expect(base.newNote(forView: 0).folder == "Leituras")
+        #expect(base.newNote(forView: 0).properties.map(\.key) == ["tipo", "lido"])
+        #expect(newNoteShows(in: base))
+    }
+
+    /// Obsidian's New adds the properties `file.hasProperty` filters ask for, empty unless an equality sets them.
+    @Test func addsThePropertiesAHasPropertyFilterAsksFor() throws {
+        let base = try BaseFile.parse("""
+            filters:
+              and:
+                - file.hasProperty("due")
+                - file.hasProperty("status")
+                - status == "todo"
+            views:
+              - type: table
+            """)
+        let note = base.newNote(forView: 0)
+        #expect(note.properties.map(\.key) == ["status", "due"])
+        #expect(note.properties.map(\.value) == [.string("todo"), .null])
+        #expect(newNoteShows(in: base))
+    }
+
     /// A folder that climbs out of the vault isn't one New can use.
     @Test func ignoresAFolderOutsideTheVault() throws {
         let base = try BaseFile.parse("filters: 'file.inFolder(\"../../etc\")'\nviews:\n  - type: table\n")

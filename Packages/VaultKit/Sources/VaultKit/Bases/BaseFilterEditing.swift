@@ -238,7 +238,7 @@ public struct BaseFilterCondition: Equatable, Sendable {
         }
     }
 
-    private static func condition(in expression: BaseExpression) -> BaseFilterCondition? {
+    static func condition(in expression: BaseExpression) -> BaseFilterCondition? {
         switch expression {
         case .binary(let symbol, let left, let right):
             guard let op = Operator.allCases.first(where: { $0.symbol == symbol }), let (property, reference) = property(left),

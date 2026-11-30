@@ -1,8 +1,9 @@
 import Foundation
 
 /// What the New button puts in a note so that it shows in the view it's made from: a folder that a
-/// `file.inFolder` filter asks for, and the properties that equality filters like `status == "todo"` ask for.
-/// Only filters every note must pass count, those at the top or under `and`, in the base and in the view.
+/// `file.inFolder` filter asks for, the properties that equality filters like `status == "todo"` ask for, and
+/// an empty property for each `file.hasProperty(...)`, as Obsidian adds them. Only filters every note must pass
+/// count, those at the top, under `and` or joined by `&&`, in the base and in the view.
 public struct BaseNewNote: Equatable, Sendable {
     public struct Property: Equatable, Sendable {
         public let key: String
@@ -18,9 +19,16 @@ extension BaseFile {
     public func newNote(forView index: Int) -> BaseNewNote {
         var note = BaseNewNote(folder: nil, properties: [])
         var folders: [FolderRule] = []
+        var requiredKeys: [String] = []
         let filters = [self.filters, views.indices.contains(index) ? views[index].filters : nil].compactMap(\.self)
-        for expression in filters.flatMap(\.requiredExpressions) {
-            guard let condition = BaseFilterCondition.reading(expression), let value = condition.value else { continue }
+        let parts = filters.flatMap(\.requiredExpressions).flatMap { (try? BaseExpression.parse($0))?.requiredParts ?? [] }
+        for part in parts {
+            if case .call(.member(.identifier("file"), "hasProperty"), let arguments) = part,
+               arguments.count == 1, case .literal(.string(let key)) = arguments[0] {
+                requiredKeys.append(key)
+                continue
+            }
+            guard let condition = BaseFilterCondition.condition(in: part), let value = condition.value else { continue }
             switch (condition.op, condition.property) {
             case (.inFolder, _), (.equals, "file.folder"):
                 // `..` would put the note outside the vault, where the view can't show it.
@@ -34,6 +42,10 @@ extension BaseFile {
             default:
                 continue
             }
+        }
+        // An equality gives the property a value, so the empty one goes only where none did.
+        for key in requiredKeys where !note.properties.contains(where: { $0.key == key }) {
+            note.properties.append(.init(key: key, value: .null))
         }
         note.folder = FolderRule.folder(meeting: folders)
         return note
@@ -75,6 +87,13 @@ private extension BaseFile.Filter {
         case .and(let filters): filters.flatMap(\.requiredExpressions)
         case .or, .not: []
         }
+    }
+}
+
+private extension BaseExpression {
+    /// Each side of `a && b`, all the way down, since a note has to pass both.
+    var requiredParts: [BaseExpression] {
+        if case .binary("&&", let left, let right) = self { left.requiredParts + right.requiredParts } else { [self] }
     }
 }
 
