@@ -2,7 +2,7 @@ import Foundation
 
 extension CanvasFile {
     /// Reads a canvas file. An empty file is an empty canvas, as in Obsidian. Throws only when the text
-    /// isn't a JSON object. Anything else that breaks the spec goes in `problems`.
+    /// isn't a JSON object. Anything else the app can't read goes in `problems`.
     public init(parsing text: String) throws(CanvasError) {
         self.init()
         guard !text.allSatisfy({ $0.isWhitespace || $0 == "\u{FEFF}" }) else { return }

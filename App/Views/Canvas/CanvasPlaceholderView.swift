@@ -3,7 +3,7 @@ import SwiftUI
 import VaultKit
 
 /// Shows what a canvas holds until the app can draw the board: its cards, groups and connections, and
-/// anything in the file that breaks the format.
+/// anything in the file it can't read or show.
 struct CanvasPlaceholderView: View {
     let item: VaultItem
     @State private var document: CanvasDocument?

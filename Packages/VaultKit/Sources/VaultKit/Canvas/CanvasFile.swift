@@ -9,7 +9,7 @@ public struct CanvasFile: Equatable, Sendable {
     /// the other nodes whatever their place, so a view stacks them by `nodesInDrawingOrder`.
     public var nodes: [CanvasNode]
     public var edges: [CanvasEdge]
-    /// What didn't follow the spec when the file was read. The values stay in the file as written.
+    /// What the app couldn't read or show in the file. Those values stay in the file as written.
     public internal(set) var problems: [CanvasProblem] = []
     var json = JSONObject()
 
@@ -188,7 +188,7 @@ public struct CanvasColor: RawRepresentable, Hashable, Sendable {
     }
 }
 
-/// Something in a canvas file that doesn't follow the spec.
+/// Something in a canvas file that the app can't read or show.
 public enum CanvasProblem: Equatable, Sendable, CustomStringConvertible {
     /// `nodes` or `edges` isn't a list.
     case notAList(key: String)
