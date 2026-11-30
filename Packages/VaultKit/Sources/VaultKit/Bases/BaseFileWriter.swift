@@ -15,6 +15,17 @@ public enum BaseFileWriter {
         try write(original) { root throws(BaseError) in try SummaryChange(name, column: key, view: index, in: root) }.text
     }
 
+    /// Sets a formula's expression, and adds the formula under `formulas` when the base doesn't have it yet.
+    public static func settingFormula(_ name: String, to expression: String, in original: String) throws(BaseError) -> String {
+        try write(original) { root throws(BaseError) in try FormulaChange(name, expression: expression, in: root) }.text
+    }
+
+    /// Sets the name a column's header shows, or removes it when `displayName` is `nil`. `key` is the
+    /// column's key, like `autor` or `formula.restantes`.
+    public static func settingDisplayName(_ displayName: String?, forColumn key: String, in original: String) throws(BaseError) -> String {
+        try write(original) { root throws(BaseError) in try DisplayNameChange(displayName, column: key, in: root) }.text
+    }
+
     /// The changed text, and whether it had to be written again from the tree.
     struct Written {
         let text: String
@@ -145,6 +156,127 @@ struct SummaryChange: BaseChange {
     }
 }
 
+// MARK: - Formulas
+
+/// Sets a formula's expression under the top-level `formulas`, adding the formula when it's new.
+struct FormulaChange: BaseChange {
+    let name: ScalarText
+    let expression: ScalarText
+
+    init(_ name: String, expression: String, in root: Node.Mapping) throws(BaseError) {
+        let formulas = root["formulas"]?.mapping ?? [:]
+        self.name = try ScalarText(name, as: .key)
+        let existing = formulas.existingKey(self.name.string).flatMap { formulas[$0] }
+        // A new expression goes in single quotes like the examples in Obsidian's help, so none of its
+        // characters can read as YAML. One being replaced keeps its own style when it can.
+        self.expression = try ScalarText(expression, as: .value, order: [.singleQuoted], replacing: existing)
+    }
+
+    func apply(to root: inout Node.Mapping) throws(BaseError) {
+        var formulas = root["formulas"]?.mapping ?? [:]
+        formulas[formulas.existingKey(name.string) ?? name.node] = expression.node
+        root["formulas"] = .mapping(formulas)
+    }
+
+    func edits(in yaml: YAMLLines) throws(YAMLLines.Unsupported) -> [YAMLLines.Edit] {
+        func line(_ column: Int) -> String { yaml.entryLine(name.text, expression.text, column: column) }
+        guard let formulas = yaml.root["formulas"] else {
+            let lines = [yaml.entryLine("formulas", column: yaml.root.column), line(yaml.root.column + yaml.indentUnit)]
+            return [yaml.inserting(lines, key: "formulas", into: yaml.root, order: YAMLLines.baseKeys)]
+        }
+        switch formulas.value {
+        case .mapping(let mapping):
+            if let entry = mapping[name.string] {
+                return [try yaml.replacingValue(of: entry, with: expression.text)]
+            }
+            return [yaml.inserting([line(mapping.column)], after: mapping.lastLine)]
+        case .empty:
+            return [yaml.inserting([line(formulas.column + yaml.indentUnit)], after: formulas.line)]
+        case .inline, .sequence:
+            throw YAMLLines.Unsupported(reason: "The base's formulas aren't a block mapping.")
+        }
+    }
+}
+
+// MARK: - Display names
+
+/// Sets or removes `properties.<column>.displayName`, the name a column's header shows.
+struct DisplayNameChange: BaseChange {
+    /// The column as `properties` names it, where `note.data` and `data` are the same column.
+    let key: ScalarText
+    let displayName: ScalarText?
+
+    init(_ displayName: String?, column: String, in root: Node.Mapping) throws(BaseError) {
+        let properties = root["properties"]?.mapping ?? [:]
+        let existing = properties.keys.first { $0.string.map(BaseFile.columnKey) == BaseFile.columnKey(column) }
+        key = try ScalarText(existing?.string ?? column, as: .key)
+        if let displayName {
+            let current = existing.flatMap { properties[$0]?.mapping?["displayName"] }
+            self.displayName = try ScalarText(displayName, as: .value, replacing: current)
+        } else {
+            self.displayName = nil
+        }
+    }
+
+    func apply(to root: inout Node.Mapping) throws(BaseError) {
+        var properties = root["properties"]?.mapping ?? [:]
+        let keyNode = properties.existingKey(key.string)
+        var settings = keyNode.flatMap { properties[$0]?.mapping } ?? [:]
+        let nameKey = settings.existingKey("displayName")
+        guard displayName != nil || nameKey != nil else { return }
+        settings[nameKey ?? .scalar(.init("displayName", Tag(.str)))] = displayName?.node
+        properties[keyNode ?? key.node] = settings.isEmpty ? nil : .mapping(settings)
+        root["properties"] = properties.isEmpty ? nil : .mapping(properties)
+    }
+
+    func edits(in yaml: YAMLLines) throws(YAMLLines.Unsupported) -> [YAMLLines.Edit] {
+        let unit = yaml.indentUnit
+        func lines(at column: Int, _ displayName: ScalarText) -> [String] {
+            [yaml.entryLine(key.text, column: column), yaml.entryLine("displayName", displayName.text, column: column + unit)]
+        }
+        guard let properties = yaml.root["properties"] else {
+            guard let displayName else { return [] }
+            let column = yaml.root.column
+            let newLines = [yaml.entryLine("properties", column: column)] + lines(at: column + unit, displayName)
+            return [yaml.inserting(newLines, key: "properties", into: yaml.root, order: YAMLLines.baseKeys)]
+        }
+
+        let mapping: YAMLLines.Mapping
+        switch properties.value {
+        case .mapping(let found):
+            mapping = found
+        case .empty:
+            guard let displayName else { return [] }
+            return [yaml.inserting(lines(at: properties.column + unit, displayName), after: properties.line)]
+        case .inline, .sequence:
+            throw YAMLLines.Unsupported(reason: "The base's properties aren't a block mapping.")
+        }
+        guard let entry = mapping[key.string] else {
+            guard let displayName else { return [] }
+            return [yaml.inserting(lines(at: mapping.column, displayName), after: mapping.lastLine)]
+        }
+
+        switch entry.value {
+        case .mapping(let settings):
+            guard let name = settings["displayName"] else {
+                guard let displayName else { return [] }
+                return [yaml.inserting([yaml.entryLine("displayName", displayName.text, column: settings.column)], after: settings.lastLine)]
+            }
+            if let displayName {
+                return [try yaml.replacingValue(of: name, with: displayName.text)]
+            }
+            // The column's last setting takes its key along, and the last column takes `properties`.
+            if settings.entries.count > 1 { return [try yaml.removing(name)] }
+            return [try yaml.removing(mapping.entries.count > 1 ? entry : properties)]
+        case .empty:
+            guard let displayName else { return [] }
+            return [yaml.inserting([yaml.entryLine("displayName", displayName.text, column: entry.column + unit)], after: entry.line)]
+        case .inline, .sequence:
+            throw YAMLLines.Unsupported(reason: "The settings of \(entry.key) aren't a block mapping.")
+        }
+    }
+}
+
 // MARK: - Scalars
 
 /// A string as YAML text: plain when Yams and Obsidian read it back as that same string, otherwise in single
@@ -168,7 +300,7 @@ struct ScalarText {
     init(_ string: String, as place: Place, order: [Node.Scalar.Style] = [.plain, .singleQuoted], replacing existing: Node? = nil) throws(BaseError) {
         let string = String(string.map { $0.isNewline ? " " : $0 })
         var order = order + [.doubleQuoted]
-        if let style = existing?.scalar?.style, order.contains(style) {
+        if let style = existing?.scalar?.style, [.plain, .singleQuoted, .doubleQuoted].contains(style) {
             order = [style] + order.filter { $0 != style }
         }
         for style in order {

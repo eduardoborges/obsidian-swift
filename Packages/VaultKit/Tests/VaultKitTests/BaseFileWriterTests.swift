@@ -18,6 +18,25 @@ func summary(_ name: String?, _ column: String, view: Int = 0, in base: String, 
     try edited(base, sourceLocation: sourceLocation) { root throws(BaseError) in try SummaryChange(name, column: column, view: view, in: root) }
 }
 
+func formula(_ name: String, _ expression: String, in base: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> String {
+    try edited(base, sourceLocation: sourceLocation) { root throws(BaseError) in try FormulaChange(name, expression: expression, in: root) }
+}
+
+func displayName(_ name: String?, _ column: String, in base: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> String {
+    try edited(base, sourceLocation: sourceLocation) { root throws(BaseError) in try DisplayNameChange(name, column: column, in: root) }
+}
+
+/// Strings YAML would read as something else if they were written plain, or that break a line's layout.
+let trickyScalars = [
+    "123", "-1", "1.50", "1e5", "0x1F", ".5", "true", "yes", "NO", "null", "~", "<<", "=", "2026-01-01",
+    "2026-01-01T10:00:00Z", "10:30", "'aspas", "\"duplas", "[lista]", "{mapa}", "!lido", "-traço", "*estrela",
+    "&e", "#hash", "%pct", "@arroba", "`crase", "|barra", ">maior", "?q", "a: b", "a #b", "termina:", "a,b",
+    "it's", "  espaços  ", "", "tab\there", "sino\u{7}", "emoji 📅 👨‍👩‍👧", "é a ação",
+    #"/\d+\.\d{2}/g.test(valor)"#,
+    #"valor.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")"#,
+    #"html("<span style='color:#fff'>" + status + "</span>")"#,
+]
+
 @Suite struct BaseFileWriterTests {
     let source = try! String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
 
@@ -187,5 +206,119 @@ func summary(_ name: String?, _ column: String, view: Int = 0, in base: String, 
         var expected = try BaseFile.parse(base)
         expected.views[view].summaries["nota"] = "Max"
         #expect(try BaseFile.parse(written.text) == expected)
+    }
+}
+
+@Suite struct BaseFormulaLineTests {
+    let source = try! String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+
+    @Test func replacesOnlyThatLine() throws {
+        #expect(try formula("restantes", "if(lido, 0, paginas * 2)", in: source)
+            == source.replacingOccurrences(of: "'if(lido, 0, paginas)'", with: "'if(lido, 0, paginas * 2)'"))
+        #expect(try BaseFileWriter.settingFormula("restantes", to: "if(lido, 0, paginas)", in: source) == source)
+    }
+
+    @Test func addsANewFormulaLast() throws {
+        #expect(try formula("dobro", "paginas * 2", in: source)
+            == source.replacingOccurrences(of: "repeat(nota), \"\")'\n", with: "repeat(nota), \"\")'\n  dobro: 'paginas * 2'\n"))
+    }
+
+    @Test func keepsAPlainExpressionPlain() throws {
+        let base = "formulas:\n  brl: valor * 2 # reais\nviews: []\n"
+        #expect(try formula("brl", "valor * 3", in: base) == "formulas:\n  brl: valor * 3 # reais\nviews: []\n")
+        #expect(try formula("brl", "\"R$ \" + valor", in: base) == "formulas:\n  brl: '\"R$ \" + valor' # reais\nviews: []\n")
+    }
+
+    @Test func turnsLineBreaksIntoSpaces() throws {
+        let changed = try formula("restantes", "if(lido,\n1,\r\npaginas)", in: source)
+        #expect(changed == source.replacingOccurrences(of: "'if(lido, 0, paginas)'", with: "'if(lido, 1, paginas)'"))
+    }
+
+    @Test func addsFormulasWhereObsidianPutsThem() throws {
+        let afterFilters = "filters: 'tipo == \"livro\"'\n\nviews:\n  - type: table\n    name: T\n"
+        #expect(try formula("dobro", "paginas * 2", in: afterFilters)
+            == "filters: 'tipo == \"livro\"'\nformulas:\n  dobro: 'paginas * 2'\n\nviews:\n  - type: table\n    name: T\n")
+
+        let beforeViews = "# Leituras\n\n# As tabelas\nviews:\n    - type: table\n      name: T\n      groupBy:\n          property: autor\n"
+        #expect(try formula("dobro", "paginas * 2", in: beforeViews)
+            == "# Leituras\n\nformulas:\n    dobro: 'paginas * 2'\n# As tabelas\nviews:\n    - type: table\n      name: T\n      groupBy:\n          property: autor\n")
+
+        #expect(try formula("dobro", "paginas * 2", in: "") == "formulas:\n  dobro: 'paginas * 2'\n")
+        #expect(try formula("dobro", "paginas * 2", in: "formulas:\n") == "formulas:\n  dobro: 'paginas * 2'\n")
+    }
+
+    @Test func keepsCommentsAndCRLF() throws {
+        let base = "# Contas\r\nformulas:\r\n  # em reais\r\n  brl: 'valor * 2'\r\n\r\nviews:\r\n  - type: table\r\n    name: T\r\n"
+        #expect(try formula("brl", "valor * 3", in: base) == base.replacingOccurrences(of: "'valor * 2'", with: "'valor * 3'"))
+        #expect(try formula("mes", "data.format(\"MM\")", in: base)
+            == base.replacingOccurrences(of: "'valor * 2'\r\n", with: "'valor * 2'\r\n  mes: 'data.format(\"MM\")'\r\n"))
+    }
+
+    @Test func replacesAValueThatTakesSeveralLines() throws {
+        let base = "formulas:\n  longa: |\n    if(lido,\n      0)\n  curta: 'x' # fica\nviews: []\n"
+        #expect(try formula("longa", "if(lido, 1)", in: base) == "formulas:\n  longa: 'if(lido, 1)'\n  curta: 'x' # fica\nviews: []\n")
+    }
+
+    @Test(arguments: trickyScalars)
+    func readsBackTheSameExpression(_ expression: String) throws {
+        let changed = try formula("novo", expression, in: source)
+        #expect(try BaseFile.parse(changed).formulas["novo"] == expression)
+        // Single quotes hold everything but control characters, which need double quotes and escapes.
+        let line = changed.split(separator: "\n").first { $0.hasPrefix("  novo: ") }
+        #expect(line?.dropFirst(8).first == (expression.contains("\u{7}") ? "\"" : "'"))
+
+        let replaced = try formula("restantes", expression, in: source)
+        #expect(try BaseFile.parse(replaced).formulas["restantes"] == expression)
+        #expect(replaced.split(separator: "\n").count == source.split(separator: "\n").count)
+    }
+}
+
+@Suite struct BaseDisplayNameLineTests {
+    let source = try! String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+
+    @Test func changesOnlyThatName() throws {
+        #expect(try displayName("Escritor", "autor", in: source)
+            == source.replacingOccurrences(of: "displayName: Autor\n", with: "displayName: Escritor\n"))
+        #expect(try BaseFileWriter.settingDisplayName("Autor", forColumn: "autor", in: source) == source)
+    }
+
+    @Test func removesTheColumnWithItsLastSetting() throws {
+        #expect(try displayName(nil, "nota", in: source)
+            == source.replacingOccurrences(of: "  nota:\n    displayName: Nota\n", with: ""))
+
+        let one = "properties:\n  autor:\n    displayName: Autor\nviews: []\n"
+        #expect(try displayName(nil, "autor", in: one) == "views: []\n")
+
+        let more = "properties:\n  autor:\n    displayName: Autor\n    width: 200\nviews: []\n"
+        #expect(try displayName(nil, "autor", in: more) == "properties:\n  autor:\n    width: 200\nviews: []\n")
+        #expect(try BaseFileWriter.settingDisplayName(nil, forColumn: "editora", in: more) == more)
+    }
+
+    @Test func addsANewColumnLast() throws {
+        #expect(try displayName("Dobro", "formula.dobro", in: source)
+            == source.replacingOccurrences(of: "    displayName: Estrelas\n", with: "    displayName: Estrelas\n  formula.dobro:\n    displayName: Dobro\n"))
+    }
+
+    @Test func findsColumnsWrittenWithTheirPrefix() throws {
+        let base = "properties:\n  note.data:\n    displayName: Vencimento\nviews: []\n"
+        #expect(try displayName("Data", "data", in: base) == base.replacingOccurrences(of: "Vencimento", with: "Data"))
+    }
+
+    @Test func addsPropertiesAfterTheFormulas() throws {
+        let base = "summaries:\n  Σ: values.sum()\nfilters:\n  and:\n    - file.inFolder(\"Contas\")\nformulas:\n  brl: valor * 2\nviews:\n  - type: table\n    name: T\n"
+        #expect(try displayName("Valor", "formula.brl", in: base)
+            == base.replacingOccurrences(of: "valor * 2\n", with: "valor * 2\nproperties:\n  formula.brl:\n    displayName: Valor\n"))
+    }
+
+    @Test func fillsEmptyKeys() throws {
+        #expect(try displayName("Autor", "autor", in: "properties:\n") == "properties:\n  autor:\n    displayName: Autor\n")
+        #expect(try displayName("Autor", "autor", in: "properties:\n  autor:\n") == "properties:\n  autor:\n    displayName: Autor\n")
+    }
+
+    @Test(arguments: trickyScalars)
+    func readsBackTheSameName(_ name: String) throws {
+        #expect(try BaseFile.parse(displayName(name, "autor", in: source)).displayNames["autor"] == name)
+        #expect(try BaseFile.parse(displayName(name, "editora", in: source)).displayNames["editora"] == name)
+        #expect(try BaseFile.parse(summary(name, "paginas", in: source)).views[0].summaries["paginas"] == name)
     }
 }
