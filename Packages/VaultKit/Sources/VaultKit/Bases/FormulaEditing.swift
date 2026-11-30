@@ -81,3 +81,57 @@ extension BaseQuery {
         return keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 }
+
+/// A formula as the table's editor holds it: its key, the name its column shows and its expression.
+public struct BaseFormulaEdit: Equatable, Sendable {
+    /// `nil` for a new formula, which gets a key from its name when it's saved.
+    public var key: String?
+    public var name: String
+    public var expression: String
+
+    public init(key: String?, name: String, expression: String) {
+        self.key = key
+        self.name = name
+        self.expression = expression
+    }
+
+    /// The formula `key` as `base` has it, or a blank new one for `nil`.
+    public init(_ key: String?, in base: BaseFile) {
+        self.key = key
+        name = key.map { base.title(for: "formula." + $0) } ?? ""
+        expression = key.flatMap { base.formulas[$0] } ?? ""
+    }
+
+    /// A name and an expression that parses.
+    public var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && FormulaPreview.problem(in: expression) == nil
+    }
+}
+
+extension BaseFileWriter {
+    /// Saves a formula edited in the table. A new one gets a key from its name that `original` doesn't
+    /// have yet, so a formula added in Obsidian meanwhile stays, and its column goes at the end of view
+    /// `index`. The name becomes the column's display name, unless it's empty or the key itself. Gives back
+    /// `original` when nothing changes.
+    public static func saving(_ edit: BaseFormulaEdit, inView index: Int, of original: String) throws(BaseError) -> String {
+        let expression = edit.expression.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !expression.isEmpty else { throw .syntax("The formula is empty.") }
+        if let problem = FormulaPreview.problem(in: expression) { throw .syntax(problem) }
+
+        let name = edit.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key: String
+        if let existing = edit.key {
+            key = existing
+        } else {
+            key = try BaseFile.parse(original).newFormulaKey(for: name)
+        }
+        let column = "formula." + key
+        var text = try settingFormula(key, to: expression, in: original)
+        if edit.key == nil {
+            text = try addingColumn(column, toView: index, of: text)
+        }
+        return try settingDisplayName(name.isEmpty || name == key ? nil : name, forColumn: column, in: text)
+    }
+}

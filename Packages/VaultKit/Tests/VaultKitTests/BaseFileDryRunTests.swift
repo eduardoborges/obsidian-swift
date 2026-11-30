@@ -5,7 +5,7 @@ import Yams
 
 /// A copy of a real vault to read the `.base` files from: `VAULTKIT_REAL_VAULT`, or the copy the app's
 /// container keeps on the developer's Mac. Nothing is ever written to it.
-private let realVault: URL? = {
+let realVault: URL? = {
     if let path = ProcessInfo.processInfo.environment["VAULTKIT_REAL_VAULT"] { return URL(filePath: path) }
     let copy = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Containers/dev.obsidianswift.app/Data/Notas-copia")

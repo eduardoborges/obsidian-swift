@@ -135,3 +135,115 @@ import Testing
         print("perf: 2000 notes, formula preview of 5 rows \(time / 100)")
     }
 }
+
+@Suite struct FormulaSavingTests {
+    let source = try! String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+
+    func saving(_ key: String?, _ name: String, _ expression: String, view: Int = 0) throws -> String {
+        try BaseFileWriter.saving(BaseFormulaEdit(key: key, name: name, expression: expression), inView: view, of: source)
+    }
+
+    @Test func addsANewFormulaAtTheEndOfTheView() throws {
+        let text = try saving(nil, "Preço médio", "paginas / 2")
+        func adding(_ lines: String, after line: String, in text: String) -> String {
+            text.replacingOccurrences(of: line + "\n", with: line + "\n" + lines)
+        }
+        var expected = adding("  preco_medio: 'paginas / 2'\n", after: #"  estrelas: 'if(nota, "★".repeat(nota), "")'"#, in: source)
+        expected = adding("  formula.preco_medio:\n    displayName: Preço médio\n", after: "    displayName: Estrelas", in: expected)
+        expected = adding("      - formula.preco_medio\n", after: "      - formula.restantes", in: expected)
+        #expect(text == expected)
+
+        let base = try BaseFile.parse(text)
+        #expect(base.views[0].order.last == "formula.preco_medio")
+        #expect(base.views[1].order.last == "paginas")
+    }
+
+    @Test func namesTheColumnOnlyWhenTheNameIsNotTheKey() throws {
+        let base = try BaseFile.parse(try saving(nil, "dobro", "paginas * 2", view: 1))
+        #expect(base.formulas["dobro"] == "paginas * 2")
+        #expect(base.displayNames["formula.dobro"] == nil)
+        #expect(base.views[1].order.last == "formula.dobro")
+        #expect(base.views[0].order.last == "formula.restantes")
+    }
+
+    @Test func keepsAFormulaTheFileAlreadyHas() throws {
+        // The table's base may be older than the file, which now has the key the name gives.
+        let base = try BaseFile.parse(try saving(nil, "Restantes", "1"))
+        #expect(base.formulas["restantes"] == "if(lido, 0, paginas)")
+        #expect(base.formulas["restantes_2"] == "1")
+        #expect(base.title(for: "formula.restantes_2") == "Restantes")
+    }
+
+    @Test func editsTheExpressionUnderTheSameKey() throws {
+        let text = try saving("restantes", "Restantes", "if(lido, 0, paginas - 1)")
+        #expect(text == source.replacingOccurrences(of: "'if(lido, 0, paginas)'", with: "'if(lido, 0, paginas - 1)'"))
+    }
+
+    @Test func renamesTheColumn() throws {
+        let text = try saving("restantes", " Faltam ", "if(lido, 0, paginas)")
+        #expect(text == source.replacingOccurrences(of: "displayName: Restantes", with: "displayName: Faltam"))
+    }
+
+    @Test(arguments: ["restantes", "", "  "])
+    func dropsADisplayNameThatIsTheKeyOrEmpty(name: String) throws {
+        let text = try saving("restantes", name, "if(lido, 0, paginas)")
+        #expect(text == source.replacingOccurrences(of: "  formula.restantes:\n    displayName: Restantes\n", with: ""))
+    }
+
+    @Test func changesNothingWhenNothingChanged() throws {
+        #expect(try saving("restantes", "Restantes", "if(lido, 0, paginas)") == source)
+        // A formula goes on one line, so a line break typed in the editor becomes a space.
+        #expect(try saving("restantes", "Restantes", "if(lido,\n  0, paginas)\n") == source.replacingOccurrences(of: "'if(lido, 0, paginas)'", with: "'if(lido,   0, paginas)'"))
+        #expect(try saving("restantes", "Restantes", "  if(lido, 0, paginas)\n") == source)
+    }
+
+    @Test func refusesAFormulaThatDoesNotParse() {
+        #expect(throws: BaseError.syntax("Unclosed string")) { try saving(nil, "Nova", "'abc") }
+        #expect(throws: BaseError.syntax("The formula is empty.")) { try saving(nil, "Nova", " ") }
+    }
+
+    @Test func startsAnEditFromTheBase() throws {
+        let base = try BaseFile.parse(source)
+        #expect(BaseFormulaEdit("restantes", in: base) == BaseFormulaEdit(key: "restantes", name: "Restantes", expression: "if(lido, 0, paginas)"))
+        #expect(BaseFormulaEdit(nil, in: base) == BaseFormulaEdit(key: nil, name: "", expression: ""))
+    }
+
+    @Test func savesOnlyANamedFormulaThatParses() {
+        #expect(BaseFormulaEdit(key: nil, name: "Nova", expression: "1 + 1").canSave)
+        #expect(!BaseFormulaEdit(key: nil, name: " ", expression: "1 + 1").canSave)
+        #expect(!BaseFormulaEdit(key: nil, name: "Nova", expression: "").canSave)
+        #expect(!BaseFormulaEdit(key: nil, name: "Nova", expression: "1 +").canSave)
+    }
+}
+
+/// Saves formulas into every real base, in memory.
+@Suite struct FormulaSavingDryRunTests {
+    @Test(.enabled(if: realVault != nil, "Needs a copy of a real vault"))
+    func touchesOnlyTheFormulasLines() throws {
+        let files = try FileManager.default.subpathsOfDirectory(atPath: realVault!.path).filter { $0.hasSuffix(".base") }.sorted()
+        #expect(!files.isEmpty)
+        for path in files {
+            let text = try String(contentsOf: realVault!.appending(path: path), encoding: .utf8)
+            let base = try BaseFile.parse(text)
+            for key in base.formulas.keys {
+                #expect(try BaseFileWriter.saving(BaseFormulaEdit(key, in: base), inView: 0, of: text) == text, "\(path): keep \(key)")
+            }
+            guard !base.views.isEmpty else { continue }
+
+            let expression = base.formulas.values.max { $0.count < $1.count } ?? #"if(valor < 0, "-", "") + "R$ ""#
+            let written = try BaseFileWriter.saving(BaseFormulaEdit(key: nil, name: "Preço médio", expression: expression), inView: 0, of: text)
+            let key = base.newFormulaKey(for: "Preço médio")
+            var expected = base
+            expected.formulas[key] = expression
+            expected.displayNames["formula." + key] = "Preço médio"
+            if expected.views[0].order.isEmpty { expected.views[0].order = ["file.name"] }
+            expected.views[0].order.append("formula." + key)
+            #expect(try BaseFile.parse(written) == expected, "\(path)")
+
+            // Only a flow list like `order: [a, b]` changes in place; everything else is a new line.
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            let removed = written.split(separator: "\n", omittingEmptySubsequences: false).difference(from: lines).removals
+            #expect(removed.allSatisfy { if case .remove(_, let line, _) = $0 { line.contains("order: [") } else { false } }, "\(path): \(removed)")
+        }
+    }
+}
