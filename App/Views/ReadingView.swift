@@ -23,6 +23,7 @@ struct ReadingView: View {
                     .padding(.vertical, 28)
                     .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
+                    .environment(\.showsPagePreviews, true)
             }
             .scrollsWithKeyboard(takingFocusFor: note.item.path, in: vault)
             .onAppear {

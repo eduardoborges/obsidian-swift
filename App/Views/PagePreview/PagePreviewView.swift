@@ -26,8 +26,9 @@ struct PagePreviewTarget: Equatable {
 }
 
 extension EnvironmentValues {
-    /// Off inside a preview, so its own links don't open another one.
-    @Entry var showsPagePreviews = true
+    /// On in reading view, where resting the pointer on a link previews its note. Off elsewhere: the editor's
+    /// widgets wait for ⌘ like the rest of the editor, and a preview's own links don't open another one.
+    @Entry var showsPagePreviews = false
 }
 
 extension VaultModel {
