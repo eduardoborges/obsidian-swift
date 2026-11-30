@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VaultKit
 
@@ -55,6 +56,8 @@ struct PreviewableText: View {
     @State private var hover = PagePreviewHover<HoveredLink>()
     @State private var shown: HoveredLink?
     @State private var waiting: Task<Void, Never>?
+    /// Watches for Escape while a preview is up, since the popover doesn't take the keyboard.
+    @State private var escapeMonitor: Any?
 
     /// A link by its place in `links`, with the rect of the line the pointer found it on, for the popover's arrow.
     nonisolated struct HoveredLink: Equatable, Identifiable, Sendable {
@@ -92,9 +95,14 @@ struct PreviewableText: View {
                 preview(of: hovered)
             }
             .onChange(of: shown) {
-                // Closed by a click elsewhere or Escape, which the hover rules have to hear about.
-                if shown == nil, hover.shown != nil {
-                    close()
+                if shown == nil {
+                    stopWatchingEscape()
+                    // Closed by a click elsewhere, which the hover rules have to hear about.
+                    if hover.shown != nil {
+                        close()
+                    }
+                } else {
+                    watchEscape()
                 }
             }
             .onDisappear(perform: close)
@@ -153,6 +161,24 @@ struct PreviewableText: View {
         waiting = nil
         hover.close()
         shown = nil
+        stopWatchingEscape()
+    }
+
+    private func watchEscape() {
+        guard escapeMonitor == nil else { return }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // 53 is Escape.
+            guard event.keyCode == 53 else { return event }
+            MainActor.assumeIsolated { close() }
+            return nil
+        }
+    }
+
+    private func stopWatchingEscape() {
+        if let escapeMonitor {
+            NSEvent.removeMonitor(escapeMonitor)
+        }
+        escapeMonitor = nil
     }
 
     /// The marked runs' rects in this view, from the layout of the one `Text` inside it.
