@@ -1,8 +1,8 @@
 import Foundation
 
 /// Writes a new link to a file the way the vault's Files and links settings ask: a wikilink or a Markdown link
-/// (`useMarkdownLinks`), with the shortest unique path, the path from the linking note or the vault path
-/// (`newLinkFormat`). Every link it writes resolves back to the same file from the note it's written in.
+/// (`useMarkdownLinks`), with the file's name when no other file has it, the path from the linking note or the
+/// vault path (`newLinkFormat`). Every link it writes resolves back to the same file from the note it's written in.
 public struct LinkFormatter: Sendable {
     public let resolver: LinkResolver
     public let format: AppSettings.LinkFormat
@@ -59,13 +59,14 @@ public struct LinkFormatter: Sendable {
             return LinkResolver.linkPath(of: file)
         case .relative:
             let path = relativePath(to: file, from: sourcePath)
-            if path.hasPrefix("../") {
+            // From the vault folder the relative path is the vault path, and a name no other file has needs no
+            // folder. Anything else inside the note's folder could match another file first, like one at the same
+            // path from the vault folder, so `./` keeps it relative.
+            let isVaultPath = !sourcePath.contains("/")
+            if path.hasPrefix("../") || isVaultPath || path == resolver.linkTarget(for: file) {
                 return path
             }
-            // A path into the note's own folder can match another file first, such as one at the same path
-            // from the vault folder. `./` keeps it relative.
-            let link = WikiLink(target: path)
-            return resolver.resolve(link, from: sourcePath)?.path == file.path ? path : "./" + path
+            return "./" + path
         }
     }
 

@@ -81,18 +81,12 @@ public struct LinkResolver: Sendable {
         return resolve(target: destination.path, from: notePath, fallingBackToName: true)
     }
 
-    /// The shortest target that points to `file` from any note: its name when no other file has it, or else
-    /// its name with as many of its folders as it takes to tell it apart, up to its vault path. Notes leave out
-    /// `.md`. Taking only what no other file matches keeps the link right in Obsidian too, whatever its tie-break.
+    /// The shortest target that points to `file` from any note: its name when no other file has it, or else its
+    /// vault path. Notes leave out `.md`. Obsidian resolves both whatever its tie-break between same-named files.
+    /// A shorter tail of the path, like `Saúde/Treino`, resolves here, but nothing confirms Obsidian resolves it.
     public func linkTarget(for file: VaultItem) -> String {
-        let components = Self.linkPath(of: file).split(separator: "/")
-        for count in 1..<max(components.count, 1) {
-            let suffix = components.suffix(count).joined(separator: "/")
-            if matches(for: Self.normalized(suffix)).count == 1 {
-                return suffix
-            }
-        }
-        return components.joined(separator: "/")
+        let name = file.kind == .note ? file.name : file.url.lastPathComponent
+        return matches(for: Self.normalized(name)).count == 1 ? name : Self.linkPath(of: file)
     }
 
     /// The path as a wikilink writes it: notes without `.md`, other files with their extension.

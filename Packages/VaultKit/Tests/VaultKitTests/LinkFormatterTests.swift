@@ -29,12 +29,12 @@ import Testing
         try #require(files.first { $0.path == path })
     }
 
-    @Test func writesTheShortestPathThatOnlyThisFileHas() throws {
+    @Test func writesTheNameOrElseTheVaultPath() throws {
         let links = formatter(.shortest)
         let source = "💼 Trabalho/📁 Projetos/Ata.md"
         #expect(links.link(to: try file("Áreas/Saúde/Treino.md"), from: source) == "[[Treino]]")
         #expect(links.link(to: try file("💼 Trabalho/📓 Diario/2026-10-09.md"), from: source) == "[[💼 Trabalho/📓 Diario/2026-10-09]]")
-        #expect(links.link(to: try file("X/Sub/Ideia.md"), from: source) == "[[Sub/Ideia]]")
+        #expect(links.link(to: try file("X/Sub/Ideia.md"), from: source) == "[[X/Sub/Ideia]]")
         #expect(links.link(to: try file("A/Nota.md"), from: source) == "[[A/Nota]]")
         #expect(links.link(to: try file("Nota.md"), from: "A/Sub/Fundo.md") == "[[Nota]]")
         #expect(links.link(to: try file("Anexos/foto 1.png"), from: source, isEmbed: true) == "![[foto 1.png]]")
@@ -47,11 +47,13 @@ import Testing
             == "[[../📓 Diario/2026-10-09]]")
         #expect(links.link(to: try file("💼 Trabalho/📁 Projetos/Roteiro do app.md"), from: "💼 Trabalho/📁 Projetos/Ata.md")
             == "[[Roteiro do app]]")
-        #expect(links.link(to: try file("A/Sub/Fundo.md"), from: "A/Nova.md") == "[[Sub/Fundo]]")
+        #expect(links.link(to: try file("A/Sub/Fundo.md"), from: "A/Nova.md") == "[[./Sub/Fundo]]")
         #expect(links.link(to: try file("Nota.md"), from: "A/Sub/Fundo.md") == "[[../../Nota]]")
         #expect(links.link(to: try file("Áreas/Saúde/Treino.md"), from: "Nova.md") == "[[Áreas/Saúde/Treino]]")
         // From A, `Nota` alone would mean the Nota.md in the vault folder.
         #expect(links.link(to: try file("A/Nota.md"), from: "A/Nova.md") == "[[./Nota]]")
+        #expect(links.link(to: try file("💼 Trabalho/📓 Diario/2026-10-09.md"), from: "💼 Trabalho/📓 Diario/2026-10-10.md")
+            == "[[./2026-10-09]]")
     }
 
     @Test func writesTheVaultPath() throws {

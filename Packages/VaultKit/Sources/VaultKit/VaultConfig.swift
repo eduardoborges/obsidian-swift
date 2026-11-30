@@ -92,7 +92,7 @@ public struct AppSettings: Equatable, Sendable {
     }
 
     public enum LinkFormat: String, CaseIterable, Sendable {
-        /// The file's name, with as much of its path as it takes to tell it apart.
+        /// The file's name, or its vault path when another file has the same name.
         case shortest
         /// The path from the linking note's folder.
         case relative
