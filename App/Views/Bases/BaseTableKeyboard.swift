@@ -42,25 +42,52 @@ private struct BaseTableKeyboard: ViewModifier {
                 .upArrow, .downArrow, .leftArrow, .rightArrow, .pageUp, .pageDown, .home, .end, .tab,
                 .return, .escape, .space, BaseTableFocus.backtab,
             ]) { press in
-                // The cell being edited, and any other text field, keeps its keys.
-                if document.editing != nil || (NSApp.keyWindow?.firstResponder as? NSTextView)?.isFieldEditor == true { return .ignored }
+                if let cell = document.editing { return closeDateCell(cell, on: press) }
+                // Any other text field keeps its keys.
+                if (NSApp.keyWindow?.firstResponder as? NSTextView)?.isFieldEditor == true { return .ignored }
                 guard let key = Self.tableKey(for: press, pageRows: pageRows) else { return .ignored }
                 return document.perform(key) ? .handled : .ignored
             }
             // Edit › Select All (⌘A) selects the active cell's group, as in Obsidian.
-            .onCommand(#selector(NSResponder.selectAll(_:))) { document.perform(.selectGroup) }
+            .onCommand(#selector(NSResponder.selectAll(_:))) {
+                if takesCellCommands { document.perform(.selectGroup) }
+            }
             // Edit › Copy (⌘C) puts the selected cells on the clipboard, Paste (⌘V) writes into them, and Delete,
             // Backspace or Edit › Delete clears them.
-            .onCopyCommand(perform: document.hasSelection ? { document.copiedCells.map(Self.items) ?? [] } : nil)
+            .onCopyCommand(perform: takesCellCommands ? { document.copiedCells.map(Self.items) ?? [] } : nil)
             .onPasteCommand(of: [.plainText]) { _ in
-                document.hasSelection ? NSPasteboard.general.string(forType: .string) : nil
+                takesCellCommands ? NSPasteboard.general.string(forType: .string) : nil
             } perform: { text in
                 document.paste(text)
             }
-            .onDeleteCommand(perform: document.hasSelection ? { document.clearSelectedCells() } : nil)
+            .onDeleteCommand(perform: takesCellCommands ? { document.clearSelectedCells() } : nil)
             .onChange(of: document.tableFocusRequest) { focus.wrappedValue = .table }
             .onAppear(perform: takePendingFocus)
             .onChange(of: vault.pendingFocus, takePendingFocus)
+    }
+
+    /// Whether Select All, Copy, Paste and Delete work on the selected cells. While a cell is edited they belong
+    /// to the cell, so a date picker's Delete doesn't clear the selection under it.
+    private var takesCellCommands: Bool {
+        document.hasSelection && document.editing == nil
+    }
+
+    /// Return saves a date cell and Escape lets it go, in case its picker never took the keyboard from the
+    /// table. Every other key, and every key while a text cell is edited, belongs to the cell.
+    private func closeDateCell(_ cell: BaseDocument.Cell, on press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isEmpty, document.columnTypes[cell.key] == .date || document.columnTypes[cell.key] == .dateTime else {
+            return .ignored
+        }
+        switch press.key {
+        case .return:
+            if document.commitEdit() { focus.wrappedValue = .table }
+        case .escape:
+            document.cancelEdit()
+            focus.wrappedValue = .table
+        default:
+            return .ignored
+        }
+        return .handled
     }
 
     /// Plain text for anything that pastes text, tab-separated values for spreadsheets, and Markdown.
