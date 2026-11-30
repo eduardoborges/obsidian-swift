@@ -321,7 +321,7 @@ final class DocumentMatcher {
         return SearchResult(item: document.item, lines: lines, lineCount: lineCount, matchCount: found.count)
     }
 
-    /// Sorted, with ranges that overlap made one. An empty range, which marks a line, joins a range it touches.
+    /// Sorted, with overlapping ranges merged into one. An empty range, which marks a line, merges into a range it touches.
     private static func merged(_ ranges: [Range<String.Index>]) -> [Range<String.Index>] {
         var merged: [Range<String.Index>] = []
         for range in ranges.sorted(by: { ($0.lowerBound, $0.upperBound) < ($1.lowerBound, $1.upperBound) }) {
