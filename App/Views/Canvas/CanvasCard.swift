@@ -45,8 +45,12 @@ struct CanvasCard: View, Equatable {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(node.accessibilityTitle)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityAction(named: "Select") { viewer.selection = node.id }
-            .accessibilityAction(named: actionName) { viewer.activate(node) }
+            .accessibilityActions {
+                Button("Select") { viewer.selection = node.id }
+                if let actionName {
+                    Button(actionName) { viewer.activate(node) }
+                }
+            }
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -61,11 +65,12 @@ struct CanvasCard: View, Equatable {
         return StrokeStyle(lineWidth: CanvasMetrics.borderWidth)
     }
 
-    private var actionName: String {
+    /// What Return does to the card, for VoiceOver. Text cards and unknown ones do nothing beyond selecting.
+    private var actionName: String? {
         switch node.content {
         case .file: "Open"
         case .link(let address): CanvasViewer.loadableURL(address) == nil ? "Open in Browser" : "Load Page"
-        default: "Select"
+        case .text, .group, .unknown: nil
         }
     }
 
