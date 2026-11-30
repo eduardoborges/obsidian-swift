@@ -65,11 +65,18 @@ final class EditorWidgetView: NSView {
         noteFocusRingMaskChanged()
     }
 
-    /// Clicks on the content go to the widget, unless the content handles them or they land on a control in it.
+    /// Clicks on the content go to the widget, unless the content handles them or they land on a control in it. A
+    /// right-click always gets the widget's menu, which a card's own menu would hide.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
+        if Self.isContextClick(NSApp.currentEvent) { return self }
         if content.handlesClicks || hit is NSControl { return hit }
         return self
+    }
+
+    private static func isContextClick(_ event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        return event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
     }
 
     override func resetCursorRects() {
