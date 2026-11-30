@@ -204,7 +204,7 @@ final class DocumentMatcher {
             // Names ignore accents as well as case, so `diario` finds `Diário`.
             term.matchesCase ? name.contains(needle) : name.localizedStandardContains(needle)
         case .regex(let pattern):
-            patterns.regex(pattern, matchesCase: term.matchesCase)?.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+            patterns.regex(pattern, matchesCase: term.matchesCase)?.findsText(in: name) ?? false
         }
     }
 
@@ -234,7 +234,7 @@ final class DocumentMatcher {
             var found: [Range<String.Index>] = []
             // A pattern like `/(a+)+$/` can take seconds on one note, so it stops partway when the search is cancelled.
             regex.enumerateMatches(in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)) { match, _, stop in
-                if let match, let range = Range(match.range, in: text) {
+                if let match, match.range.length > 0, let range = Range(match.range, in: text) {
                     found.append(range)
                 }
                 if Task.isCancelled {
@@ -304,7 +304,7 @@ final class DocumentMatcher {
         case .text(let needle):
             text.range(of: needle, options: term.matchesCase ? [] : .caseInsensitive) != nil
         case .regex(let pattern):
-            patterns.regex(pattern, matchesCase: term.matchesCase)?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+            patterns.regex(pattern, matchesCase: term.matchesCase)?.findsText(in: text) ?? false
         }
     }
 
@@ -508,5 +508,20 @@ extension Array where Element == Range<String.Index> {
 private extension Character {
     var isASCIIDigit: Bool {
         isASCII && isNumber
+    }
+}
+
+private extension NSRegularExpression {
+    /// Whether the pattern matches at least one character of `text`. `/a*/` also matches the empty text
+    /// between other letters, and an empty match has nothing to show, so the search ignores it.
+    func findsText(in text: String) -> Bool {
+        var found = false
+        enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) { match, _, stop in
+            if let match, match.range.length > 0 {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
     }
 }

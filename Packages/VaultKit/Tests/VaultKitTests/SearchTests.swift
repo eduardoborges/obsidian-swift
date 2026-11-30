@@ -247,6 +247,14 @@ import Testing
         #expect(try lines(#"/^- \[ \]/"#, "text\n- [ ] open\n- [x] done") == [1])
     }
 
+    @Test func aRegularExpressionHasToMatchSomeText() throws {
+        let result = try #require(try search("/a*/", ["Note.md": "abc\ndef\nxxxxxxxxxx"]).contentMatches.first)
+        #expect(result.matchCount == 1)
+        #expect(result.lines.map(\.line) == [0])
+        #expect(try search("/^/", ["Note.md": "text"], attachments: ["foto.png"]).isEmpty)
+        #expect(try paths("[status:/x*/]", ["a.md": "---\nstatus: done\n---\n"]).isEmpty)
+    }
+
     // MARK: Results
 
     @Test func linesShowTheirMatches() throws {
