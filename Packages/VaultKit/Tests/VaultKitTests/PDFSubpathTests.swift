@@ -1,0 +1,110 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct PDFSubpathTests {
+    @Test func readsAPageAHeightOrBoth() {
+        #expect(PDFSubpath("page=3") == PDFSubpath(page: 3))
+        #expect(PDFSubpath("height=400") == PDFSubpath(height: 400))
+        #expect(PDFSubpath("page=3&height=400") == PDFSubpath(page: 3, height: 400))
+        #expect(PDFSubpath("height=400&page=3") == PDFSubpath(page: 3, height: 400))
+        #expect(PDFSubpath("#page=12") == PDFSubpath(page: 12))
+        #expect(PDFSubpath(" page = 2 & height = 300 ") == PDFSubpath(page: 2, height: 300))
+        #expect(PDFSubpath("PAGE=2") == PDFSubpath(page: 2))
+    }
+
+    @Test func opensThePageOfACopiedSelection() {
+        #expect(PDFSubpath("page=3&selection=4,0,4,12") == PDFSubpath(page: 3))
+        #expect(PDFSubpath("page=5&annotation=120R") == PDFSubpath(page: 5))
+        #expect(PDFSubpath("selection=4,0,4,12") == PDFSubpath())
+    }
+
+    @Test(arguments: ["", "page", "page=", "page=0", "page=-2", "page=abc", "page=2.5", "height=0", "height=400px", "Intro", "^bloco"])
+    func skipsWhatIsNotAPositiveNumber(_ text: String) {
+        #expect(PDFSubpath(text) == PDFSubpath())
+    }
+
+    @Test func keepsTheFirstOfARepeatedKey() {
+        #expect(PDFSubpath("page=2&page=5") == PDFSubpath(page: 2))
+        #expect(PDFSubpath("page=x&page=5") == PDFSubpath(page: 5))
+    }
+
+    @Test func readsTheSubpathNavigationCarries() {
+        #expect(PDFSubpath(LinkSubpath("page=3&height=400")) == PDFSubpath(page: 3, height: 400))
+        #expect(PDFSubpath(LinkSubpath("page=3#height=400")) == PDFSubpath(page: 3, height: 400))
+        #expect(PDFSubpath(LinkSubpath("^bloco")) == PDFSubpath())
+        #expect(PDFSubpath(nil) == PDFSubpath())
+    }
+
+    @Test func readsTheSubpathOfAnEmbed() throws {
+        let pieces = InlineScanner.pieces(of: "![[Laudo.pdf#page=3&height=400]]")
+        guard case .match(.wikiLink(let link)) = pieces.first else {
+            Issue.record("expected a link")
+            return
+        }
+        let embed = Embed(link)
+        #expect(embed.kind == .pdf)
+        #expect(PDFSubpath(try #require(embed.subpath)) == PDFSubpath(page: 3, height: 400))
+
+        let markdown = Embed(markdownDestination: "Anexos/Laudo%20final.pdf#page=2&height=250", alt: "")
+        #expect(PDFSubpath(try #require(markdown.subpath)) == PDFSubpath(page: 2, height: 250))
+    }
+
+    @Test func writesTheTextAfterTheHash() {
+        #expect(PDFSubpath(page: 3).text == "page=3")
+        #expect(PDFSubpath(height: 400).text == "height=400")
+        #expect(PDFSubpath(page: 3, height: 400).text == "page=3&height=400")
+        #expect(PDFSubpath().text == "")
+        #expect(PDFSubpath(PDFSubpath(page: 7, height: 90).text) == PDFSubpath(page: 7, height: 90))
+    }
+
+    @Test func linksToAPageTheWayTheVaultLinks() throws {
+        let files = vaultFiles(["Anexos/Manual do app.pdf", "Notas/Leitura.md"])
+        let pdf = try #require(files.first { $0.path == "Anexos/Manual do app.pdf" })
+        let subpath = PDFSubpath(page: 4).text
+        let wiki = LinkFormatter(resolver: LinkResolver(tree: files))
+        #expect(wiki.link(to: pdf, from: "", subpath: subpath) == "[[Manual do app.pdf#page=4]]")
+        let markdown = LinkFormatter(resolver: LinkResolver(tree: files), format: .absolute, usesMarkdownLinks: true)
+        #expect(markdown.link(to: pdf, from: "", subpath: subpath) == "[Manual do app.pdf](Anexos/Manual%20do%20app.pdf#page=4)")
+    }
+}
+
+@Suite struct PDFFindOptionsTests {
+    @Test func ignoresCaseAndDiacriticsUntilAskedNotTo() {
+        #expect(PDFFindOptions().compareOptions == [.caseInsensitive, .diacriticInsensitive])
+        #expect(PDFFindOptions(matchesCase: true).compareOptions == [.diacriticInsensitive])
+        #expect(PDFFindOptions(matchesDiacritics: true).compareOptions == [.caseInsensitive])
+        #expect(PDFFindOptions(matchesCase: true, matchesDiacritics: true).compareOptions == [])
+    }
+
+    private func matches(_ query: String, in text: String, _ options: PDFFindOptions) -> [String] {
+        let page = text as NSString
+        var ranges: [NSRange] = []
+        var searched = NSRange(location: 0, length: page.length)
+        while true {
+            let found = page.range(of: query, options: options.compareOptions, range: searched)
+            guard found.location != NSNotFound else { break }
+            ranges.append(found)
+            searched = NSRange(location: NSMaxRange(found), length: page.length - NSMaxRange(found))
+        }
+        return ranges.filter { options.keeps($0, in: page) }.map(page.substring)
+    }
+
+    @Test func keepsOnlyWholeWordsWhenAsked() {
+        let text = "O café da cafeteria, um Cafe e o CAFÉ."
+        #expect(matches("café", in: text, PDFFindOptions()) == ["café", "cafe", "Cafe", "CAFÉ"])
+        #expect(matches("café", in: text, PDFFindOptions(matchesWholeWords: true)) == ["café", "Cafe", "CAFÉ"])
+        #expect(matches("café", in: text, PDFFindOptions(matchesCase: true, matchesWholeWords: true, matchesDiacritics: true)) == ["café"])
+    }
+
+    @Test func needsNoBoundaryNextToPunctuation() {
+        #expect(matches("-x", in: "a-x b", PDFFindOptions(matchesWholeWords: true)) == ["-x"])
+        #expect(matches("café,", in: "o café, e", PDFFindOptions(matchesWholeWords: true)) == ["café,"])
+        #expect(matches("ab", in: "ab_ ab1 ab", PDFFindOptions(matchesWholeWords: true)) == ["ab", "ab"])
+    }
+
+    @Test func countsDigitsAndLettersPastTheBasicPlane() {
+        #expect(matches("12", in: "123 12 a12", PDFFindOptions(matchesWholeWords: true)) == ["12"])
+        #expect(matches("x", in: "𝐀x x", PDFFindOptions(matchesWholeWords: true)) == ["x"])
+    }
+}
