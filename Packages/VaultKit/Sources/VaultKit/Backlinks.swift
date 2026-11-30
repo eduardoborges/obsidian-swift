@@ -1,4 +1,5 @@
 import Foundation
+import Markdown
 
 /// A place in a note that points to another file: a link, or a note's name written as plain text.
 public struct Mention: Equatable, Sendable {
@@ -11,6 +12,35 @@ public struct Mention: Equatable, Sendable {
     /// The rest of its line on either side, trimmed, and cut short on a long line.
     public let before: String
     public let after: String
+}
+
+extension Mention {
+    /// The source note's `text` with this plain mention turned into a link to `note`: `[[Treino]]`, or
+    /// `[[Treino|treino]]` when the mention is written another way, as with a different case or an alias.
+    /// `nil` when the text at the mention changed since it was found, or when a wikilink can't hold the name.
+    public func linking(to note: VaultItem, in text: String, resolver: LinkResolver) -> String? {
+        guard let range = Range(range, in: text), text[range] == self.text else { return nil }
+        let target = resolver.linkTarget(for: note)
+        let reserved: Set<Character> = ["[", "]", "|", "#", "^"]
+        guard !target.contains(where: reserved.contains), !self.text.contains(where: reserved.contains) else { return nil }
+
+        // A table cell ends at a bare pipe, so a link inside a table escapes it.
+        let pipe = Self.isInTable(range, in: text) ? "\\|" : "|"
+        var linked = text
+        linked.replaceSubrange(range, with: self.text == target ? "[[\(target)]]" : "[[\(target)\(pipe)\(self.text)]]")
+        return linked
+    }
+
+    private static func isInTable(_ range: Range<String.Index>, in text: String) -> Bool {
+        let note = ParsedNote(text)
+        func contains(_ markup: Markup) -> Bool {
+            if markup is Markdown.Table {
+                return markup.range.flatMap(note.map.range(of:))?.contains(range.lowerBound) ?? false
+            }
+            return markup.children.contains(where: contains)
+        }
+        return contains(note.document)
+    }
 }
 
 /// The mentions found in one note.

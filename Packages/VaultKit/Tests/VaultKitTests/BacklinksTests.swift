@@ -189,3 +189,72 @@ import Testing
     }
 }
 
+@Suite struct LinkingMentionTests {
+    let tree: [VaultItem]
+    let resolver: LinkResolver
+    let treino: VaultItem
+
+    init() throws {
+        tree = try VaultScanner.scan(sampleVault)
+        resolver = LinkResolver(tree: tree)
+        treino = try #require(tree.item(atPath: "Áreas/Saúde/Treino.md"))
+    }
+
+    func mention(of names: [String], in text: String) throws -> Mention {
+        try #require(NoteScan(text: text, propertyLinks: []).plainMentions(of: names).first)
+    }
+
+    @Test func turnsAMentionIntoALink() async throws {
+        let index = VaultIndex()
+        await index.update(files: tree.allFiles)
+        let backlinks = await index.backlinks(to: treino, resolver: resolver)
+        let mention = try #require(backlinks.unlinked.first?.mentions.first)
+        let text = try NoteStore.load(sampleVault.appending(path: "Diário/2026-11-29.md")).text
+
+        let linked = try #require(mention.linking(to: treino, in: text, resolver: resolver))
+        #expect(linked == text.replacingOccurrences(of: "Treino de pernas", with: "[[Treino]] de pernas"))
+    }
+
+    @Test func keepsTheTextAsWrittenWhenItDiffers() throws {
+        let text = "Hoje tem treino, e a ACADEMIA abre cedo."
+        let lowercase = try mention(of: ["Treino"], in: text)
+        #expect(lowercase.linking(to: treino, in: text, resolver: resolver) == "Hoje tem [[Treino|treino]], e a ACADEMIA abre cedo.")
+        let alias = try mention(of: ["Academia"], in: text)
+        #expect(alias.linking(to: treino, in: text, resolver: resolver) == "Hoje tem treino, e a [[Treino|ACADEMIA]] abre cedo.")
+    }
+
+    @Test func escapesThePipeInATable() throws {
+        let text = "| Dia | Foco |\n| --- | --- |\n| Seg | treino |\n"
+        let mention = try mention(of: ["Treino"], in: text)
+        #expect(mention.linking(to: treino, in: text, resolver: resolver) == "| Dia | Foco |\n| --- | --- |\n| Seg | [[Treino\\|treino]] |\n")
+    }
+
+    @Test func refusesWhenTheTextChanged() throws {
+        let mention = try mention(of: ["Treino"], in: "Treino hoje")
+        #expect(mention.linking(to: treino, in: "Mais um treino hoje", resolver: resolver) == nil)
+        #expect(mention.linking(to: treino, in: "Tre", resolver: resolver) == nil)
+    }
+
+    @Test func writesThePathWhenAnotherNoteHasTheSameName() throws {
+        let vault = try copyOfSampleVault()
+        try FileManager.default.createDirectory(at: vault.appending(path: "Arquivo"), withIntermediateDirectories: true)
+        try Data("# Treino antigo".utf8).write(to: vault.appending(path: "Arquivo/Treino.md"))
+        let tree = try VaultScanner.scan(vault)
+        let resolver = LinkResolver(tree: tree)
+        let treino = try #require(tree.item(atPath: "Áreas/Saúde/Treino.md"))
+
+        #expect(resolver.resolve(WikiLink(target: "Treino"))?.path == "Arquivo/Treino.md")
+        let text = "Treino de hoje"
+        let linked = try #require(try mention(of: ["Treino"], in: text).linking(to: treino, in: text, resolver: resolver))
+        #expect(linked == "[[Áreas/Saúde/Treino|Treino]] de hoje")
+        guard case .wikiLink(let link)? = InlineScanner.matches(in: linked).first?.kind else {
+            Issue.record("No link in \(linked)")
+            return
+        }
+        #expect(resolver.resolve(link)?.path == treino.path)
+
+        for file in tree.allFiles {
+            #expect(resolver.resolve(WikiLink(target: resolver.linkTarget(for: file)))?.path == file.path)
+        }
+    }
+}

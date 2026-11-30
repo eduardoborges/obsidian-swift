@@ -59,6 +59,15 @@ public struct LinkResolver: Sendable {
         return nil
     }
 
+    /// What a wikilink to `file` writes: its name, or its path when another file with the same name wins.
+    public func linkTarget(for file: VaultItem) -> String {
+        let name = file.kind == .note ? file.name : file.url.lastPathComponent
+        if resolve(WikiLink(target: name))?.path == file.path {
+            return name
+        }
+        return file.kind == .note ? String(file.path.dropLast(3)) : file.path
+    }
+
     /// The file a link from the index points to. `notePath` is the note that holds the link, which
     /// Markdown links are relative to.
     public func resolve(_ link: IndexedLink, from notePath: String) -> VaultItem? {
