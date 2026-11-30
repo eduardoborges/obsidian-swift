@@ -76,9 +76,13 @@ struct CanvasEditMenu: View {
         if let edge {
             Button("Follow Connection") { viewer.followConnection(edge, near: clickPoint) }
         }
+        if let node {
+            CanvasConnectionsMenu(viewer: viewer, node: node)
+        }
         Group {
             if let node {
                 nodeItems(node)
+                Button("Connect To…") { viewer.sheet = .connect(from: node.id) }
             }
             if let edge {
                 Button("Edit Label") { viewer.beginEditing(.edgeLabel(edge.id)) }
@@ -108,6 +112,9 @@ struct CanvasEditMenu: View {
                         .keyboardShortcut(showsShortcuts ? KeyboardShortcut("d") : nil)
                 }
                 .disabled(viewer.editing != nil)
+            }
+            if nodeCount > 0 {
+                CanvasSizeMenu(viewer: viewer)
             }
             if nodeCount > 1 {
                 CanvasLayoutMenus(viewer: viewer)
@@ -155,6 +162,42 @@ struct CanvasEditMenu: View {
             }
         case .link, .unknown:
             EmptyView()
+        }
+    }
+}
+
+/// A node's connections, each with the node at its other end. Picking one selects it, so the keyboard can reach
+/// what a click on the line reaches: its label, direction, color and Follow Connection.
+struct CanvasConnectionsMenu: View {
+    let viewer: CanvasViewer
+    let node: CanvasNode
+
+    var body: some View {
+        let connections = viewer.connections(of: node.id)
+        Menu("Select Connection") {
+            ForEach(connections, id: \.edge.id) { connection in
+                let arrow = connection.edge.from.node == node.id ? "To" : "From"
+                let label = connection.edge.label.map { " (\($0))" } ?? ""
+                Button("\(arrow) \(connection.other.accessibilityTitle)\(label)") { viewer.selectConnection(connection.edge.id) }
+            }
+        }
+        .disabled(connections.isEmpty)
+    }
+}
+
+/// Size: the selected cards a grid step wider, narrower, taller or shorter. Option and the arrow keys do the
+/// same a unit at a time on the board. The menu shows no shortcut for them, since a menu would take Option-arrow
+/// from text fields too.
+struct CanvasSizeMenu: View {
+    let viewer: CanvasViewer
+
+    var body: some View {
+        let step = Int(CanvasSnapping.gridSize)
+        Menu("Size") {
+            Button("Wider") { viewer.resizeSelection(width: step, height: 0) }
+            Button("Narrower") { viewer.resizeSelection(width: -step, height: 0) }
+            Button("Taller") { viewer.resizeSelection(width: 0, height: step) }
+            Button("Shorter") { viewer.resizeSelection(width: 0, height: -step) }
         }
     }
 }

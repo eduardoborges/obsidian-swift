@@ -13,8 +13,8 @@ extension EditorDriver {
     /// does, and `load:ID` loads a link card's page. `click:X,Y` clicks the board at that point of the window,
     /// counted from its top left, and `click:X,Y,2` double-clicks, both through the board's own event handling.
     /// `wheel:X,Y,DY` scrolls a trackpad's DY points there, and `wheel:X,Y,DY,cmd` holds ⌘ to zoom.
-    /// `key:NAME` sends `tab`, `shift-tab`, `control-tab`, `escape` or `return` to the window as the keyboard
-    /// would, to whatever has the keyboard, so `click` the board first.
+    /// `key:NAME` sends `tab`, `shift-tab`, `control-tab`, `escape`, `return` or `option-left`, `-right`, `-up`
+    /// or `-down` to the window as the keyboard would, to whatever has the keyboard, so `click` the board first.
     /// `stress:COUNT` writes `Stress.canvas` with that many cards and edges at the vault's root and opens it.
     ///
     /// Editing: `add` adds a text card in the middle of the view as the toolbar does (`click:X,Y,2` on empty
@@ -29,6 +29,8 @@ extension EditorDriver {
     /// every edge's ends, as the canvas holds them now. `conflict` moves the first card and, before the move
     /// saves, changes the file on disk, so the conflict banner shows. `quit` posts the notification the app gets
     /// as it quits, without quitting, and prints each conflicted copy next to the canvas; run it last.
+    /// `connect:FROM,TO` connects two nodes as Connect To… does, and `resize:DW,DH` resizes the selection as
+    /// Canvas › Size does; `key:option-right` and the other Option-arrows resize it through the board's keys.
     /// `addfile:PATH` adds a card for a vault file in the middle of the view, as the sheet of Add Note from Vault
     /// does, without ending an edit in place first, so `add`, `type:abc`, `addfile:Bem-vindo.md` and `undo` show
     /// whether Undo takes back the card alone.
@@ -187,6 +189,10 @@ extension EditorDriver {
             "control-tab": (48, "\t", [.control]),
             "escape": (53, "\u{1b}", []),
             "return": (36, "\r", []),
+            "option-left": (123, "\u{F702}", [.option, .function, .numericPad]),
+            "option-right": (124, "\u{F703}", [.option, .function, .numericPad]),
+            "option-down": (125, "\u{F701}", [.option, .function, .numericPad]),
+            "option-up": (126, "\u{F700}", [.option, .function, .numericPad]),
         ]
         guard let key = keys[name], let window = CanvasInputView.current?.window else { return false }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -261,6 +267,13 @@ extension EditorDriver {
             // A line break at the end reads the same but makes other bytes, as an edit elsewhere would.
             guard (try? Data((text + "\n").utf8).write(to: viewer.item.url)) != nil else { return false }
             viewer.reload()
+        case "connect":
+            guard parts.count == 2 else { return false }
+            viewer.connect(from: parts[0], to: parts[1])
+        case "resize":
+            let numbers = parts.compactMap { Int($0) }
+            guard numbers.count == 2 else { return false }
+            viewer.resizeSelection(width: numbers[0], height: numbers[1])
         case "addfile":
             guard let file = vault?.tree.item(atPath: value) else { return false }
             viewer.addFileCards([file], at: viewer.viewCenter)

@@ -28,6 +28,8 @@ struct CanvasSheetView: View {
             CanvasConvertSheet(text: viewer.textOfCard(node)) { name in viewer.convertToFile(node, name: name) }
         case .narrow(let node):
             CanvasNarrowSheet(node: node, viewer: viewer, vault: vault)
+        case .connect(let node):
+            CanvasConnectSheet(node: node, viewer: viewer)
         }
     }
 }
@@ -316,5 +318,88 @@ struct CanvasNarrowSheet: View {
     private func pick(_ subpath: String?) {
         dismiss()
         viewer.narrow(node, to: subpath)
+    }
+}
+
+/// Connect To…: the other cards and groups, which a typed name narrows, for a connection made without dragging.
+struct CanvasConnectSheet: View {
+    let node: String
+    let viewer: CanvasViewer
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var selection: String?
+    @FocusState private var fieldHasFocus: Bool
+
+    /// The other nodes, cards top to bottom and then groups, as Tab reaches the cards.
+    private var targets: [CanvasNode] {
+        guard let scene = viewer.scene else { return [] }
+        // A node whose id another one took first isn't drawn, so it isn't offered either.
+        var seen: Set<String> = [node]
+        let others = (scene.cardsInReadingOrder + scene.nodes.filter(\.isGroup)).filter { seen.insert($0.id).inserted }
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return others }
+        return others.filter { $0.accessibilityTitle.localizedStandardContains(query) }
+    }
+
+    var body: some View {
+        let targets = targets
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect To")
+                .font(.headline)
+            TextField("Search", text: $query, prompt: Text("Type part of a card’s text or name"))
+                .textFieldStyle(.roundedBorder)
+                .focused($fieldHasFocus)
+                .onSubmit { pick(selection ?? targets.first?.id) }
+                .onKeyPress(.downArrow) { move(by: 1, in: targets) }
+                .onKeyPress(.upArrow) { move(by: -1, in: targets) }
+                .accessibilityLabel("Search cards")
+            Group {
+                if targets.isEmpty {
+                    ContentUnavailableView(
+                        "No Cards to Connect To",
+                        systemImage: "rectangle.connected.to.line.below",
+                        description: Text(query.isEmpty ? "This canvas has no other card or group." : "No card matches “\(query)”.")
+                    )
+                } else {
+                    List(targets, selection: $selection) { target in
+                        Text(target.accessibilityTitle)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .contentShape(.rect)
+                            .onTapGesture(count: 2) { pick(target.id) }
+                    }
+                    .listStyle(.inset)
+                }
+            }
+            .frame(minHeight: 260)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Connect") { pick(selection) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selection == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .onAppear { fieldHasFocus = true }
+        .onChange(of: query) { selection = self.targets.first?.id }
+    }
+
+    private func move(by offset: Int, in targets: [CanvasNode]) -> KeyPress.Result {
+        guard !targets.isEmpty else { return .ignored }
+        let index = selection.flatMap { id in targets.firstIndex { $0.id == id } } ?? (offset > 0 ? -1 : targets.count)
+        selection = targets[min(max(index + offset, 0), targets.count - 1)].id
+        return .handled
+    }
+
+    private func pick(_ target: String?) {
+        guard let target else {
+            NSSound.beep()
+            return
+        }
+        dismiss()
+        viewer.connect(from: node, to: target)
     }
 }

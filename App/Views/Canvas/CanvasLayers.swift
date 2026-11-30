@@ -155,6 +155,50 @@ struct CanvasEdgeLayer: View {
     }
 }
 
+/// The connections on screen as elements VoiceOver can find and act on, one at the middle of each line. The edge
+/// layer draws every line into one picture, which VoiceOver can't look into. Laid out in canvas units like the
+/// cards, so a pan moves the layer rather than each element.
+struct CanvasEdgeAccessibility: View {
+    let viewer: CanvasViewer
+    let edges: [CanvasScene.Edge]
+    let viewport: CanvasViewport
+    let size: CGSize
+
+    private static let side: CGFloat = 24
+
+    var body: some View {
+        let origin = viewport.viewPoint(.zero, in: size)
+        let isEditable = viewer.isEditable
+        ZStack(alignment: .topLeading) {
+            ForEach(edges) { edge in
+                let middle = edge.curve.midpoint
+                Color.clear
+                    .frame(width: Self.side, height: Self.side)
+                    .contentShape(.rect)
+                    .offset(x: middle.x - Self.side / 2, y: middle.y - Self.side / 2)
+                    .accessibilityElement()
+                    .accessibilityLabel(viewer.accessibilityTitle(of: edge.edge))
+                    .accessibilityAddTraits(viewer.selectedEdges.contains(edge.id) ? .isSelected : [])
+                    .accessibilityActions {
+                        Button("Select") { viewer.selectConnection(edge.id) }
+                        Button("Follow Connection") { viewer.followConnection(edge.edge, near: edge.curve.fromAnchor) }
+                        if isEditable {
+                            Button("Edit Label") { viewer.beginEditing(.edgeLabel(edge.id)) }
+                            Button("Remove") {
+                                viewer.selectConnection(edge.id)
+                                viewer.removeSelection()
+                            }
+                        }
+                    }
+            }
+        }
+        .frame(width: 0, height: 0, alignment: .topLeading)
+        .scaleEffect(viewport.zoom, anchor: .topLeading)
+        .offset(x: origin.x, y: origin.y)
+        .allowsHitTesting(false)
+    }
+}
+
 /// Puts nodes at their canvas positions, then scales and moves the whole layer to the viewport, so a pan
 /// moves one layer instead of every card.
 struct CanvasNodeLayer<Content: View>: View {

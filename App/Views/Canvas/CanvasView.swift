@@ -126,6 +126,8 @@ struct CanvasBoard: View {
                     )
                     .equatable()
                 }
+                // Only with the cards' content, so a board zoomed far out doesn't make an element per line.
+                CanvasEdgeAccessibility(viewer: viewer, edges: visible.uniqueEdges, viewport: viewport, size: size)
             }
             CanvasEditingOverlay(viewer: viewer)
             editor
@@ -267,8 +269,10 @@ struct CanvasBoard: View {
         // A label field on the board keeps its own keys.
         guard viewer.editing == nil else { return false }
         let step = Self.arrowStep * (press.modifiers.contains(.shift) ? 4 : 1)
-        // With cards selected on a canvas that can change, the arrows move them a unit at a time, ten with Shift.
+        // With cards selected on a canvas that can change, the arrows move them a unit at a time, ten with Shift,
+        // and with Option make them bigger or smaller.
         let nudge = viewer.isEditable && !viewer.selectedNodes.isEmpty
+        let resize = nudge && press.modifiers.contains(.option)
         let unit = press.modifiers.contains(.shift) ? 10 : 1
         switch press.key {
         case .tab, Self.backtab:
@@ -289,10 +293,20 @@ struct CanvasBoard: View {
             case .group where viewer.isEditable: viewer.beginEditing(.groupLabel(node.id))
             default: viewer.activate(node)
             }
-        case .upArrow: nudge ? viewer.nudgeSelection(x: 0, y: -unit) : viewer.pan(by: CGSize(width: 0, height: step))
-        case .downArrow: nudge ? viewer.nudgeSelection(x: 0, y: unit) : viewer.pan(by: CGSize(width: 0, height: -step))
-        case .leftArrow: nudge ? viewer.nudgeSelection(x: -unit, y: 0) : viewer.pan(by: CGSize(width: step, height: 0))
-        case .rightArrow: nudge ? viewer.nudgeSelection(x: unit, y: 0) : viewer.pan(by: CGSize(width: -step, height: 0))
+        case .upArrow, .downArrow, .leftArrow, .rightArrow:
+            let (dx, dy) = switch press.key {
+            case .upArrow: (0, -1)
+            case .downArrow: (0, 1)
+            case .leftArrow: (-1, 0)
+            default: (1, 0)
+            }
+            if resize {
+                viewer.resizeSelection(width: dx * unit, height: dy * unit)
+            } else if nudge {
+                viewer.nudgeSelection(x: dx * unit, y: dy * unit)
+            } else {
+                viewer.pan(by: CGSize(width: -CGFloat(dx) * step, height: -CGFloat(dy) * step))
+            }
         default: return false
         }
         return true

@@ -250,6 +250,53 @@ extension CanvasViewer {
         edit("Arrange") { canvas in canvas.arrange(selectedNodes, arrangement) }
     }
 
+    /// The arrow keys with Option, and Canvas › Size: makes the selected cards wider or taller, from their top left.
+    func resizeSelection(width dw: Int, height dh: Int) {
+        guard !selectedNodes.isEmpty else { return }
+        edit("Resize") { canvas in
+            canvas.resizeNodes(selectedNodes, width: dw, height: dh)
+        }
+    }
+
+    /// Connect To…, which needs no pointer: a connection from one node to another by the sides that face each
+    /// other. It ends up selected, so its label, direction and color can be set from the keyboard as well.
+    func connect(from id: String, to other: String) {
+        var added: CanvasEdge?
+        edit("Connect") { canvas in
+            added = canvas.connect(from: id, to: other)
+        }
+        if let added { selectConnection(added.id) }
+    }
+
+    /// A node's connections, with the node at the other end of each, for Select Connection and VoiceOver.
+    func connections(of id: String) -> [(edge: CanvasEdge, other: CanvasNode)] {
+        guard let scene else { return [] }
+        return scene.canvas.edges(of: id).compactMap { edge in
+            let otherID = edge.from.node == id ? edge.to.node : edge.from.node
+            return scene.node(withID: otherID).map { (edge, $0) }
+        }
+    }
+
+    /// Selects a connection and moves it into view, as Tab does for a card.
+    func selectConnection(_ id: String) {
+        selectedNodes = []
+        selectedEdges = [id]
+        if let frame = selectionFrame {
+            animate(to: viewport.revealing(frame, in: size, padding: Self.fitPadding))
+        }
+        if let edge = scene?.canvas.edge(withID: id) {
+            AccessibilityNotification.Announcement(accessibilityTitle(of: edge)).post()
+        }
+    }
+
+    /// What VoiceOver reads for a connection: the nodes at its ends and its label.
+    func accessibilityTitle(of edge: CanvasEdge) -> String {
+        let from = scene?.node(withID: edge.from.node)?.accessibilityTitle ?? edge.from.node
+        let to = scene?.node(withID: edge.to.node)?.accessibilityTitle ?? edge.to.node
+        let label = edge.label.map { ", \($0)" } ?? ""
+        return "Connection from \(from) to \(to)\(label)"
+    }
+
     var selectedEdge: CanvasEdge? {
         guard selectedNodes.isEmpty, selectedEdges.count == 1, let id = selectedEdges.first else { return nil }
         return scene?.canvas.edge(withID: id)

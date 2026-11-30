@@ -70,6 +70,31 @@ private let board = tabbed(#"""
             ))
     }
 
+    @Test func connectsTwoNodesByTheSidesThatFaceEachOther() throws {
+        var canvas = try CanvasFile(parsing: board)
+        let maybeAcross = canvas.connect(from: "a", to: "c")
+        let across = try #require(maybeAcross)
+        #expect((across.from.side, across.to.side) == (.right, .left))
+        #expect((across.from.shape, across.to.shape) == (.none, .arrow))
+        let maybeDown = canvas.connect(from: "a", to: "b")
+        let down = try #require(maybeDown)
+        #expect((down.from.side, down.to.side) == (.bottom, .top))
+        #expect(canvas.connect(from: "a", to: "missing") == nil)
+        #expect(canvas.text.contains(#"{"id":"\#(across.id)","fromNode":"a","fromSide":"right","toNode":"c","toSide":"left"}"#))
+        #expect(canvas.edges(of: "a").map(\.id) == ["ab", across.id, down.id])
+        #expect(canvas.edges(of: "c").map(\.id) == ["bc", across.id])
+    }
+
+    @Test func resizesFromTheKeyboardDownToTheMinimum() throws {
+        var canvas = try CanvasFile(parsing: board)
+        canvas.resizeNodes(["a", "c"], width: 10, height: -20)
+        #expect(canvas.node(withID: "a")?.box == [40, 40, 210, 80])
+        #expect(canvas.node(withID: "c")?.box == [800, 40, 310, 180])
+        canvas.resizeNodes(["a"], width: -1000, height: -1000)
+        #expect(canvas.node(withID: "a")?.box == [40, 40, 50, 30])
+        #expect(canvas.text.contains(#""shape":"pill","x":40,"y":40,"width":50,"height":30}"#))
+    }
+
     @Test func movesAGroupWithTheCardsInsideIt() throws {
         var canvas = try CanvasFile(parsing: board)
         let moving = canvas.nodesMoving(with: ["g"])

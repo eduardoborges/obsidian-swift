@@ -127,6 +127,8 @@ enum CanvasSheet: Identifiable, Equatable {
     case convertToFile(node: String)
     /// The heading or block a note card shows.
     case narrow(node: String)
+    /// The node a new connection from this one goes to.
+    case connect(from: String)
 
     var id: String {
         switch self {
@@ -136,6 +138,7 @@ enum CanvasSheet: Identifiable, Equatable {
         case .webPage(let point): "page-\(point.x),\(point.y)"
         case .convertToFile(let node): "convert-\(node)"
         case .narrow(let node): "narrow-\(node)"
+        case .connect(let node): "connect-\(node)"
         }
     }
 }

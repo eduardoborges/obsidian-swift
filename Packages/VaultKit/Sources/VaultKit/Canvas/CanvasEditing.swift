@@ -135,6 +135,14 @@ extension CanvasFile {
         return edge
     }
 
+    /// Connects two nodes by the sides that face each other, for Connect To…, which has no handle to drag from.
+    /// `nil` when either node isn't in the canvas.
+    @discardableResult
+    public mutating func connect(from: String, to: String) -> CanvasEdge? {
+        guard let source = node(withID: from), let target = node(withID: to) else { return nil }
+        return connect(from: from, side: source.side(facing: target), to: to, side: target.side(facing: source))
+    }
+
     /// A connection dropped on empty canvas: a new text card whose side facing the node it comes from sits at
     /// `point`, and the edge to it. `nil` when the node isn't in the canvas.
     @discardableResult
@@ -225,6 +233,15 @@ extension CanvasFile {
         }
     }
 
+    /// Makes the nodes wider or taller by these amounts, from their top left corner, for resizing from the
+    /// keyboard. They stop at `minimum`.
+    public mutating func resizeNodes(_ ids: Set<String>, width dw: Int, height dh: Int, minimum: CGSize = CanvasNode.minimumSize) {
+        for index in nodes.indices where ids.contains(nodes[index].id) {
+            nodes[index].width = max(nodes[index].width + dw, Int(minimum.width))
+            nodes[index].height = max(nodes[index].height + dh, Int(minimum.height))
+        }
+    }
+
     public mutating func setFrame(_ frame: CGRect, ofNode id: String) {
         for index in nodes.indices where nodes[index].id == id {
             nodes[index].setFrame(frame)
@@ -267,6 +284,11 @@ extension CanvasFile {
     /// The edge with this id, if there is one.
     public func edge(withID id: String) -> CanvasEdge? {
         edges.first { $0.id == id }
+    }
+
+    /// The edges to or from a node, in the file's order.
+    public func edges(of id: String) -> [CanvasEdge] {
+        edges.filter { $0.from.node == id || $0.to.node == id }
     }
 }
 

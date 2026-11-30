@@ -15,6 +15,12 @@ final class CanvasViewer {
         var edges: [CanvasScene.Edge] = []
         /// `false` draws the cards as plain shapes, when they're too small to read or too many to lay out.
         var showsContent = true
+
+        /// The edges without the ones whose id another took first, for views that need unique ids.
+        var uniqueEdges: [CanvasScene.Edge] {
+            var seen: Set<String> = []
+            return edges.filter { seen.insert($0.id).inserted }
+        }
     }
 
     let document: CanvasDocument
