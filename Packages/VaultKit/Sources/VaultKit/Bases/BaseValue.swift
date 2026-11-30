@@ -184,19 +184,29 @@ public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
         self.seconds = seconds
     }
 
-    /// Whole days stay days, and the rest of a fraction of a day becomes seconds.
+    /// Whole days stay days, and the rest of a fraction of a day becomes seconds. So many days that no
+    /// calendar holds them go into seconds too.
     private mutating func add(days amount: Double) {
-        guard amount.isFinite, abs(amount) < 1e9 else { return }
         let whole = amount.rounded(.towardZero)
+        guard abs(whole) < 1e9 else {
+            seconds += amount * 86_400
+            return
+        }
         days += Int(whole)
         seconds += (amount - whole) * 86_400
     }
 
-    func multiplied(by factor: Double) -> BaseDuration {
+    /// `nil` when the factor isn't finite or the months grow past what a date can take.
+    func multiplied(by factor: Double) -> BaseDuration? {
         let scaledMonths = Double(months) * factor
-        var scaled = BaseDuration(months: scaledMonths.isFinite && abs(scaledMonths) < 1e6 ? Int(scaledMonths) : 0, seconds: seconds * factor)
+        guard factor.isFinite, abs(scaledMonths) < 1e6 else { return nil }
+        var scaled = BaseDuration(months: Int(scaledMonths), seconds: seconds * factor)
         scaled.add(days: Double(days) * factor)
         return scaled
+    }
+
+    var negated: BaseDuration {
+        BaseDuration(months: -months, days: -days, seconds: -seconds)
     }
 
     static func + (lhs: BaseDuration, rhs: BaseDuration) -> BaseDuration {

@@ -193,18 +193,18 @@ final class RowEvaluation {
 
         switch (operation, left, right) {
         case ("+", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration, to: date))
-        case ("-", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration.multiplied(by: -1), to: date))
+        case ("-", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration.negated, to: date))
         case ("+", .date(let date), .string(let text)):
             return BaseDuration(text).map { .date(BaseDates.adding($0, to: date)) } ?? .string(left.text + text)
         case ("-", .date(let date), .string(let text)):
-            return BaseDuration(text).map { .date(BaseDates.adding($0.multiplied(by: -1), to: date)) } ?? .error("Can't subtract \"\(text)\" from a date")
+            return BaseDuration(text).map { .date(BaseDates.adding($0.negated, to: date)) } ?? .error("Can't subtract \"\(text)\" from a date")
         case ("-", .date(let lhs), .date(let rhs)): return .duration(BaseDuration(seconds: lhs.timeIntervalSince(rhs)))
-        case ("+", .duration(let lhs), .duration(let rhs)): return .duration(lhs + rhs)
-        case ("-", .duration(let lhs), .duration(let rhs)): return .duration(lhs + rhs.multiplied(by: -1))
-        case ("*", .duration(let duration), .number(let factor)): return .duration(duration.multiplied(by: factor))
+        case ("+", .duration(let lhs), .duration(let rhs)): return Self.checked(lhs + rhs)
+        case ("-", .duration(let lhs), .duration(let rhs)): return Self.checked(lhs + rhs.negated)
+        case ("*", .duration(let duration), .number(let factor)): return Self.checked(duration.multiplied(by: factor))
         case ("/", .duration(let duration), .number(let divisor)):
             guard divisor != 0 else { return .error("Can't divide a duration by 0") }
-            return .duration(duration.multiplied(by: 1 / divisor))
+            return Self.checked(duration.multiplied(by: 1 / divisor))
         case ("+", .list(let lhs), .list(let rhs)): return .list(lhs + rhs)
         case ("+", .string, _), ("+", _, .string): return .string(left.text + right.text)
         default: break
@@ -223,6 +223,13 @@ final class RowEvaluation {
         default: return .error("Unknown operator \(operation)")
         }
         return result.replacingNaN(with: problem)
+    }
+
+    /// A duration that's too long to measure, like one multiplied by Infinity, is an error here rather than
+    /// a NaN in the fields read from it later.
+    private static func checked(_ duration: BaseDuration?) -> BaseValue {
+        guard let duration, duration.milliseconds.isFinite else { return .error("The duration is too long") }
+        return .duration(duration)
     }
 
     private static func number(_ value: BaseValue) -> Double? {
