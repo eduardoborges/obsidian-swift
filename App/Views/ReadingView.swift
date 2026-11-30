@@ -9,7 +9,7 @@ struct ReadingView: View {
     @State private var propertyWriter: ReadingPropertyWriter?
 
     var body: some View {
-        let blocks = ReadingModel.blocks(for: note.text)
+        let blocks = ReadingModel.blocks(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
 
         ScrollViewReader { proxy in
             ScrollView {
