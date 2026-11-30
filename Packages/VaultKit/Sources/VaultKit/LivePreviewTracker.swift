@@ -493,7 +493,7 @@ public final class LivePreviewTracker {
                 collector.visit(markup)
             }
             let parsed = (hidden: analyzer.hidden.count, links: analyzer.links.count, spans: collector.spans.count, markers: collector.markers.count)
-            analyzer.addWikiLinks(matches)
+            analyzer.addInlineLinks(matches)
             collector.addObsidianSyntax(matches)
 
             let offset = -segment.start

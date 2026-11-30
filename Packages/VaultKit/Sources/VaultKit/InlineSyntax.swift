@@ -45,13 +45,15 @@ public struct InlineMatch: Equatable, Sendable {
         case wikiLink(WikiLink)
         /// The tag without `#`.
         case tag(String)
+        /// `https://x.com` or `www.x.com` in plain text.
+        case url(BareURL)
     }
 
     public let range: Range<String.Index>
     public let kind: Kind
 }
 
-/// Finds Obsidian syntax that CommonMark doesn't know: wikilinks, embeds and tags.
+/// Finds Obsidian syntax that CommonMark doesn't know: wikilinks, embeds, tags and bare URLs.
 public enum InlineScanner {
     public static func matches(in text: String) -> [InlineMatch] {
         let links = text.matches(of: wikiLinkPattern).map { match in
@@ -74,7 +76,11 @@ public enum InlineScanner {
             return InlineMatch(range: range, kind: .tag(name))
         }
 
-        return (links + tags).sorted { $0.range.lowerBound < $1.range.lowerBound }
+        let urls = BareURL.matches(in: text).filter { url in
+            !links.contains { $0.range.overlaps(url.range) } && !tags.contains { $0.range.overlaps(url.range) }
+        }
+
+        return (links + tags + urls).sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
     public enum Piece: Equatable, Sendable {

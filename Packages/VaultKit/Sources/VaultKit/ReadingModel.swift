@@ -198,7 +198,7 @@ public enum ReadingModel {
 }
 
 /// cmark splits plain text at brackets, so `[[link]]` can arrive as several Text nodes.
-/// The text is buffered and scanned once per style run.
+/// The text is buffered and scanned once per style run for wikilinks, tags and bare URLs.
 private struct InlineBuilder {
     var runs: [InlineRun] = []
     private var pendingText = ""
@@ -229,7 +229,8 @@ private struct InlineBuilder {
                 appendText(image.plainText, style: style)
             }
         case let html as InlineHTML:
-            appendText(html.rawHTML, style: style)
+            // Shown as written, and not scanned: a URL in an attribute isn't a link of its own.
+            append(InlineRun(text: html.rawHTML, style: style))
         default:
             addChildren(of: markup, style: style)
         }
@@ -248,6 +249,8 @@ private struct InlineBuilder {
                 runs.append(InlineRun(text: link.displayText, kind: .wikiLink(link), style: pendingStyle))
             case .match(.tag(let name)):
                 runs.append(InlineRun(text: "#" + name, kind: .tag(name), style: pendingStyle))
+            case .match(.url(let url)):
+                runs.append(InlineRun(text: url.text, kind: .link(destination: url.destination), style: pendingStyle))
             }
         }
         pendingText = ""

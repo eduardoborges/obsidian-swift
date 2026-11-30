@@ -58,6 +58,7 @@ extension BaseRecord {
                 switch match.kind {
                 case .tag(let tag): tags.append(tag)
                 case .wikiLink(let link): links.append(link.target)
+                case .url: break
                 }
             }
             for case .link(let target) in properties.values.flatMap({ if case .list(let list) = $0 { list } else { [$0] } }) {

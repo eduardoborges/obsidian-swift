@@ -193,7 +193,8 @@ import Testing
         #expect(tracker.preview.links.isEmpty)
         text.append("[site]: https://example.com\n")
         tracker.update(text, after: .init(range: NSRange(location: text.length - 28, length: 28), changeInLength: 28))
-        #expect(tracker.preview.links.map(\.target) == [.markdown("https://example.com")])
+        // The link, then the address in the definition, which is a bare URL.
+        #expect(tracker.preview.links.map(\.target) == [.markdown("https://example.com"), .markdown("https://example.com")])
         #expect(tracker.preview == LivePreview.analyze(text as String))
     }
 
@@ -315,7 +316,8 @@ import Testing
 
         type("x", at: text.range(of: "See").location)
         #expect(tracker.preview == LivePreview.analyze(text as String))
-        #expect(tracker.preview.links.map(\.target) == [.markdown("https://example.com"), .markdown("https://example.org")])
+        // The two links, then the bare URLs in their definitions.
+        #expect(tracker.preview.links.map(\.target) == [.markdown("https://example.com"), .markdown("https://example.org")] + [.markdown("https://example.com"), .markdown("https://example.org")])
 
         type("/docs", at: NSMaxRange(text.range(of: "https://example.com")))
         #expect(tracker.preview.links.first?.target == .markdown("https://example.com/docs"))
@@ -380,6 +382,7 @@ enum NoteFuzz {
         "line\u{2028}separator\n", "e\u{301} combining\n", "text---\n", "abc```\n",
         "See [^1], [LABEL] and [multi line].\n", "[^2]: A footnote of a few words.\n", "  [key: string]: unknown;\n",
         "a [[link across\r", "lone CRs]] b\r", "a [[link across a blank CRLF line\r\n\r\n",
+        "PR (https://github.com/o/r/pull/1)); e www.x.com.\n", "`https://in.code` and [a](https://x.com/a_(b))\n",
     ]
     /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
     static let definitions = [

@@ -10,7 +10,7 @@ public struct SyntaxSpan: Equatable, Sendable {
         case strikethrough
         /// Inline code and code blocks.
         case code
-        /// Markdown links and wikilinks.
+        /// Markdown links, wikilinks and bare URLs.
         case link
         case tag
         case quote
@@ -67,6 +67,8 @@ struct SpanCollector {
     var markers: [SyntaxSpan] = []
     /// Code and frontmatter, where wikilinks and tags don't apply.
     var excluded: [Range<String.Index>] = []
+    /// Markdown links and images, whose destinations and labels hold no bare URL of their own.
+    var linkRanges: [Range<String.Index>] = []
 
     init(text: String, map: SourceMap) {
         self.text = text
@@ -106,6 +108,9 @@ struct SpanCollector {
             excluded.append(range)
         case is Markdown.Link:
             add(range, .link)
+            linkRanges.append(range)
+        case is Markdown.Image:
+            linkRanges.append(range)
         case is BlockQuote:
             add(range, .quote)
         case is ThematicBreak:
@@ -120,7 +125,7 @@ struct SpanCollector {
         excluded.append(frontmatter.blockRange)
     }
 
-    /// Wikilinks and tags, from `InlineScanner.matches(in: text)`.
+    /// Wikilinks, tags and bare URLs, from `InlineScanner.matches(in: text)`.
     mutating func addObsidianSyntax(_ matches: [InlineMatch]) {
         for match in matches where !excluded.contains(where: { $0.overlaps(match.range) }) {
             switch match.kind {
@@ -130,6 +135,10 @@ struct SpanCollector {
                 addMarker(suffixOf: match.range, length: 2)
             case .tag:
                 add(match.range, .tag)
+            case .url where !linkRanges.contains(where: { $0.overlaps(match.range) }):
+                add(match.range, .link)
+            case .url:
+                break
             }
         }
     }

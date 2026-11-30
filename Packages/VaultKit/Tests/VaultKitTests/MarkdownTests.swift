@@ -93,6 +93,31 @@ import Testing
         ))])
     }
 
+    @Test func linksBareURLs() {
+        let blocks = ReadingModel.blocks(for: "PR: https://github.com/o/r/pull/1 e www.obsidian.md.")
+        #expect(blocks == [.paragraph([
+            InlineRun(text: "PR: "),
+            InlineRun(text: "https://github.com/o/r/pull/1", kind: .link(destination: "https://github.com/o/r/pull/1")),
+            InlineRun(text: " e "),
+            InlineRun(text: "www.obsidian.md", kind: .link(destination: "http://www.obsidian.md")),
+            InlineRun(text: "."),
+        ])])
+    }
+
+    @Test func leavesURLsInCodeLinksAndHTMLAlone() {
+        let blocks = ReadingModel.blocks(for: "`https://a.com` [PR](https://b.com) <https://c.com> <a href=\"https://d.com\">")
+        #expect(blocks == [.paragraph([
+            InlineRun(text: "https://a.com", kind: .code),
+            InlineRun(text: " "),
+            InlineRun(text: "PR", kind: .link(destination: "https://b.com")),
+            InlineRun(text: " "),
+            InlineRun(text: "https://c.com", kind: .link(destination: "https://c.com")),
+            InlineRun(text: " "),
+            InlineRun(text: "<a href=\"https://d.com\">"),
+        ])])
+        #expect(ReadingModel.blocks(for: "```\nhttps://e.com\n```") == [.code(language: nil, code: "https://e.com")])
+    }
+
     @Test func readsEveryNoteInTheSampleVault() throws {
         for file in try VaultScanner.scan(sampleVault).allFiles where file.kind == .note {
             let text = try NoteStore.load(file.url).text
@@ -132,9 +157,60 @@ import Testing
         #expect(spans(text, .link) == ["[[Casa]]"])
     }
 
+    @Test func colorsBareURLsAsLinks() {
+        let text = "PR (https://x.com/pull/1). [PR](https://y.com) `https://z.com`"
+        // Markdown's own links come first, then what `InlineScanner` finds.
+        #expect(spans(text, .link) == ["[PR](https://y.com)", "https://x.com/pull/1"])
+    }
+
     @Test func skipsObsidianSyntaxInsideCode() {
         let text = "```\n#nao-e-tag [[nao-e-link]]\n```\n`#inline` #sim"
         #expect(spans(text, .tag) == ["#sim"])
         #expect(spans(text, .link).isEmpty)
+    }
+}
+
+@Suite struct BareURLTests {
+    func urls(in text: String) -> [String] {
+        InlineScanner.matches(in: text).compactMap { match in
+            if case .url(let url) = match.kind { url.text } else { nil }
+        }
+    }
+
+    @Test(arguments: [
+        ("PR #63 (https://bitbucket.org/o/r/pull-requests/63));", "https://bitbucket.org/o/r/pull-requests/63"),
+        ("PR (https://github.com/o/r/pull/1):", "https://github.com/o/r/pull/1"),
+        ("Design: https://claude.ai/artifact/JPTe.", "https://claude.ai/artifact/JPTe"),
+        ("Veja https://x.com/a?, que tal?", "https://x.com/a"),
+        ("Pronto: https://y.com/b!", "https://y.com/b"),
+        ("https://en.wikipedia.org/wiki/Pikachu_(Electric)", "https://en.wikipedia.org/wiki/Pikachu_(Electric)"),
+        ("(https://en.wikipedia.org/wiki/Pikachu_(Electric))", "https://en.wikipedia.org/wiki/Pikachu_(Electric)"),
+        ("https://x.com/search?q=a&amp;", "https://x.com/search?q=a"),
+        ("https://x.com/a;", "https://x.com/a"),
+        ("**https://x.com/forte**", "https://x.com/forte"),
+        ("_www.commonmark.org/help_", "www.commonmark.org/help"),
+        ("~www.x.com~", "www.x.com"),
+        ("HTTPS://X.COM/A", "HTTPS://X.COM/A"),
+        ("dev em http://localhost:3000/login.", "http://localhost:3000/login"),
+        ("ftp://files.x.com/a.zip", "ftp://files.x.com/a.zip"),
+        ("até https://x.com<br>", "https://x.com"),
+        ("https://pt.wikipedia.org/wiki/São_Paulo", "https://pt.wikipedia.org/wiki/São_Paulo"),
+    ])
+    func endsWhereGFMEndsIt(text: String, url: String) {
+        #expect(urls(in: text) == [url])
+    }
+
+    @Test(arguments: [
+        "https://", "só https:// aqui", "xhttps://x.com", "2https://x.com", "https://-x", "www.", "awww.x.com", "Www.x.com",
+        "www.x_y.com", "https://a.b_c.d", "mailto:a@b.com", "#tag/https://x.com", "[[https://x.com]]", "a@www.x.com",
+    ])
+    func needsAWordBoundaryAndAValidDomain(text: String) {
+        #expect(urls(in: text).isEmpty)
+    }
+
+    @Test func linksBareURLsOnlyOutsideTheirOwnTarget() {
+        #expect(BareURL("www.x.com").destination == "http://www.x.com")
+        #expect(BareURL("https://x.com").destination == "https://x.com")
+        #expect(urls(in: "a https://x.com b www.y.org") == ["https://x.com", "www.y.org"])
     }
 }

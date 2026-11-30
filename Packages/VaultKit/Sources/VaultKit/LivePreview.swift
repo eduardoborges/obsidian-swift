@@ -58,7 +58,7 @@ public struct LivePreview: Equatable, Sendable {
             case markdown(String)
         }
 
-        /// The visible text: the alias, the note name or the Markdown label.
+        /// The visible text: the alias, the note name, the Markdown label or the URL.
         public let range: NSRange
         public let target: Target
     }
@@ -130,6 +130,8 @@ struct Analyzer {
     var links: [LivePreview.Link] = []
     /// Code and frontmatter, where wikilinks don't apply.
     var excluded: [NSRange] = []
+    /// Markdown links and images, whose destinations and labels hold no bare URL of their own.
+    var linkRanges: [NSRange] = []
 
     init(note: ParsedNote) {
         text = note.text
@@ -142,7 +144,7 @@ struct Analyzer {
             addFrontmatter(frontmatter)
         }
         visit(note.document, listDepth: 0, insideQuote: false)
-        addWikiLinks(inline)
+        addInlineLinks(inline)
     }
 
     mutating func addFrontmatter(_ frontmatter: Frontmatter) {
@@ -171,7 +173,10 @@ struct Analyzer {
                 excluded.append(nsRange)
                 hideDelimiters(of: nsRange, length: leadingCount(of: "`", in: nsRange))
             case let link as Markdown.Link:
+                linkRanges.append(nsRange)
                 addLink(link, nsRange)
+            case is Markdown.Image:
+                linkRanges.append(nsRange)
             case let code as CodeBlock:
                 addCodeBlock(language: code.language, nsRange)
             case is HTMLBlock, is InlineHTML:
@@ -288,8 +293,13 @@ struct Analyzer {
     }
 
     private mutating func addLink(_ link: Markdown.Link, _ range: NSRange) {
-        // Autolinks (`<https://…>` or a bare URL) have no brackets to hide.
-        guard range.length > 0, nsText.character(at: range.location) == UInt16(UInt8(ascii: "[")) else { return }
+        guard range.length > 0 else { return }
+        // An autolink, `<https://…>`, has no brackets to hide. Its address is the link.
+        if nsText.character(at: range.location) == UInt16(UInt8(ascii: "<")), range.length > 2 {
+            links.append(.init(range: NSRange(location: range.location + 1, length: range.length - 2), target: .markdown(link.destination ?? "")))
+            return
+        }
+        guard nsText.character(at: range.location) == UInt16(UInt8(ascii: "[")) else { return }
         let labelEnd = link.children
             .compactMap { $0.range.flatMap(map.range(of:)) }
             .map { NSMaxRange(NSRange($0, in: text)) }
@@ -301,31 +311,41 @@ struct Analyzer {
         links.append(.init(range: NSRange(location: range.location + 1, length: labelEnd - range.location - 1), target: .markdown(link.destination ?? "")))
     }
 
-    /// Wikilinks from `InlineScanner.matches(in: text)`.
-    mutating func addWikiLinks(_ matches: [InlineMatch]) {
+    /// Wikilinks and bare URLs from `InlineScanner.matches(in: text)`.
+    mutating func addInlineLinks(_ matches: [InlineMatch]) {
         for match in matches {
-            guard case .wikiLink(let link) = match.kind else { continue }
             let range = NSRange(match.range, in: text)
             guard !excluded.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }
-
-            let opening = link.isEmbed ? 3 : 2
-            let inner = NSRange(location: range.location + opening, length: range.length - opening - 2)
-            let pipe = nsText.range(of: "|", range: inner)
-            let visible: NSRange
-            if pipe.location == NSNotFound {
-                visible = inner
-            } else if link.size != nil {
-                // `![[chart.png|300]]` shows the file's name, not its size. In a table the pipe is escaped.
-                let escaped = pipe.location > inner.location && nsText.character(at: pipe.location - 1) == 0x5C
-                visible = NSRange(location: inner.location, length: pipe.location - inner.location - (escaped ? 1 : 0))
-            } else {
-                visible = NSRange(location: NSMaxRange(pipe), length: NSMaxRange(inner) - NSMaxRange(pipe))
+            switch match.kind {
+            case .wikiLink(let link):
+                addWikiLink(link, range)
+            case .url(let url) where !linkRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }):
+                // A bare URL shows as written, so it hides nothing.
+                links.append(.init(range: range, target: .markdown(url.destination)))
+            case .url, .tag:
+                break
             }
-
-            hidden.append(.init(range: NSRange(location: range.location, length: visible.location - range.location), revealRange: range, revealsAtStart: false))
-            hidden.append(.init(range: NSRange(location: NSMaxRange(visible), length: NSMaxRange(range) - NSMaxRange(visible)), revealRange: range, revealsAtStart: false))
-            links.append(.init(range: visible, target: .wiki(link)))
         }
+    }
+
+    private mutating func addWikiLink(_ link: WikiLink, _ range: NSRange) {
+        let opening = link.isEmbed ? 3 : 2
+        let inner = NSRange(location: range.location + opening, length: range.length - opening - 2)
+        let pipe = nsText.range(of: "|", range: inner)
+        let visible: NSRange
+        if pipe.location == NSNotFound {
+            visible = inner
+        } else if link.size != nil {
+            // `![[chart.png|300]]` shows the file's name, not its size. In a table the pipe is escaped.
+            let escaped = pipe.location > inner.location && nsText.character(at: pipe.location - 1) == 0x5C
+            visible = NSRange(location: inner.location, length: pipe.location - inner.location - (escaped ? 1 : 0))
+        } else {
+            visible = NSRange(location: NSMaxRange(pipe), length: NSMaxRange(inner) - NSMaxRange(pipe))
+        }
+
+        hidden.append(.init(range: NSRange(location: range.location, length: visible.location - range.location), revealRange: range, revealsAtStart: false))
+        hidden.append(.init(range: NSRange(location: NSMaxRange(visible), length: NSMaxRange(range) - NSMaxRange(visible)), revealRange: range, revealsAtStart: false))
+        links.append(.init(range: visible, target: .wiki(link)))
     }
 
     // MARK: Helpers

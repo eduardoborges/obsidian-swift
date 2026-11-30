@@ -55,9 +55,29 @@ import Testing
         #expect(LivePreview.analyze(text).links.first?.target == .markdown("Projetos/Roteiro%20do%20app.md"))
     }
 
-    @Test func leavesAutolinksAlone() {
-        let text = "veja https://obsidian.md agora"
+    @Test func linksBareURLsWithoutHidingAnything() {
+        let text = "veja https://obsidian.md agora, ou www.obsidian.md."
         #expect(visible(text, caret: 0) == text)
+        let preview = LivePreview.analyze(text)
+        let nsText = text as NSString
+        #expect(preview.links.map { nsText.substring(with: $0.range) } == ["https://obsidian.md", "www.obsidian.md"])
+        #expect(preview.links.map(\.target) == [.markdown("https://obsidian.md"), .markdown("http://www.obsidian.md")])
+    }
+
+    @Test func linksAnAutolinksAddressAndKeepsItsBrackets() {
+        let text = "veja <https://obsidian.md> agora"
+        #expect(visible(text, caret: 0) == text)
+        let link = LivePreview.analyze(text).links.first
+        #expect(link.map { (text as NSString).substring(with: $0.range) } == "https://obsidian.md")
+        #expect(link?.target == .markdown("https://obsidian.md"))
+    }
+
+    @Test func leavesURLsInCodeAndInsideOtherLinksAlone() {
+        let text = "`https://a.com` [b](https://b.com) ![c](https://c.com/i.png) [[https://d.com]] <span title=\"https://e.com\"> https://f.com\n```\nhttps://g.com\n```"
+        let preview = LivePreview.analyze(text)
+        let nsText = text as NSString
+        #expect(preview.links.map { nsText.substring(with: $0.range) } == ["b", "https://d.com", "https://f.com"])
+        #expect(preview.links.last?.target == .markdown("https://f.com"))
     }
 
     @Test func collapsesCodeFencesUntilTheCaretIsInside() {
