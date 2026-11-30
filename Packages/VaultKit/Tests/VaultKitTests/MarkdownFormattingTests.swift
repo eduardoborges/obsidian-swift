@@ -89,6 +89,13 @@ import Testing
         #expect(toggle(.bold, "**a⟦b\nc⟧d**") == "a⟦b\nc⟧d")
     }
 
+    /// cmark doesn't break lines at these. The source map that places its spans in the note mustn't either, or the
+    /// unwrap would delete the wrong characters.
+    @Test(arguments: ["\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}"])
+    func unwrapsOnlyRealDelimitersAfterOddLineBreaks(separator: String) {
+        #expect(toggle(.bold, "para\(separator)more\n\n**t|wo words** here") == "para\(separator)more\n\nt|wo words here")
+    }
+
     @Test func leavesDelimitersThatDontPairAlone() {
         #expect(toggle(.italic, "2 * |3 * 4") == "2 * *|3* * 4")
         #expect(toggle(.highlight, "x == |y == z") == "x == ==|y== == z")
