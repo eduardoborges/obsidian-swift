@@ -11,16 +11,29 @@ import Testing
         NoteInsertion.inserting(content, into: text, at: .start, heading: heading, spacing: spacing)
     }
 
+    // The expected text follows Obsidian 1.15.1's `insertIntoFile` and `insertIntoHeadingSection`, run under Node
+    // with the same inputs.
+
     // MARK: The whole note
 
     @Test func appendsWithTheSpacingAsked() {
-        #expect(append("b", to: "a\n") == "a\n\nb\n")
-        #expect(append("b", to: "a\n", spacing: .newline) == "a\nb\n")
-        #expect(append("b", to: "a\n", spacing: .inline) == "ab\n")
+        // Obsidian puts the separator after the note's last line break, so `newline` leaves a blank line.
+        #expect(append("b", to: "a\n") == "a\n\nb")
+        #expect(append("b", to: "a\n", spacing: .newline) == "a\n\nb")
+        #expect(append("b", to: "a\n", spacing: .inline) == "a\nb")
         #expect(append("b", to: "a") == "a\n\nb")
-        // Blank lines at the end stay at the end.
-        #expect(append("b", to: "a\n\n\n", spacing: .newline) == "a\nb\n\n\n")
+        #expect(append("b", to: "a\n\n\n", spacing: .newline) == "a\n\n\n\nb")
         #expect(append("b", to: "") == "b")
+        #expect(append("x\n", to: "abc\n") == "abc\n\nx\n")
+    }
+
+    @Test func neverJoinsTheLastLine() {
+        // The text starts after the note's last line break, so a heading on the last line keeps its name.
+        #expect(append("x", to: "## Plano\n- a\n\n## Log\n", spacing: .inline) == "## Plano\n- a\n\n## Log\nx")
+    }
+
+    @Test func usesTheNotesLineBreaks() {
+        #expect(append("x", to: "a\r\nb\r\n") == "a\r\nb\r\n\r\nx")
     }
 
     @Test func prependsAfterTheProperties() {
@@ -28,8 +41,8 @@ import Testing
         #expect(prepend("b", to: "a\n", spacing: .newline) == "b\na\n")
         #expect(prepend("b", to: "a\n", spacing: .inline) == "ba\n")
         #expect(prepend("b", to: "---\ntags: [x]\n---\na\n") == "---\ntags: [x]\n---\nb\n\na\n")
-        #expect(prepend("b", to: "---\ntags: [x]\n---\n") == "---\ntags: [x]\n---\nb\n")
-        #expect(append("b", to: "---\ntags: [x]\n---\n") == "---\ntags: [x]\n---\nb\n")
+        #expect(prepend("b", to: "---\ntags: [x]\n---\n") == "---\ntags: [x]\n---\nb")
+        #expect(append("b", to: "---\ntags: [x]\n---\n") == "---\ntags: [x]\n---\nb")
     }
 
     // MARK: A heading's section
@@ -69,28 +82,33 @@ import Testing
     }
 
     @Test func fillsAnEmptySection() {
-        #expect(append("x", to: "## Log\n## Next\n", heading: "Log") == "## Log\nx\n## Next\n")
-        #expect(append("x", to: "## Log\n", heading: "Log") == "## Log\nx\n")
-        #expect(append("x", to: "## Log", heading: "Log") == "## Log\nx")
-        #expect(prepend("x", to: "## Log\n", heading: "Log") == "## Log\nx\n")
+        #expect(append("x", to: "## Log\n## Next\n", heading: "Log") == "## Log\nx\n\n## Next\n")
+        #expect(append("x", to: "## Log\n## Next\n", heading: "Log", spacing: .inline) == "## Log\nx\n## Next\n")
+        #expect(append("x", to: "## Log\n", heading: "Log") == "## Log\nx\n\n")
+        #expect(append("x", to: "## Log", heading: "Log") == "## Log\nx\n\n")
+        #expect(prepend("x", to: "## Log\n", heading: "Log") == "## Log\nx\n\n")
     }
 
     @Test func addsAMissingHeadingAtTheEnd() {
-        #expect(append("x", to: "texto\n", heading: "Log") == "texto\n\n## Log\nx\n")
-        #expect(prepend("x", to: "texto\n", heading: "Log") == "texto\n\n## Log\nx\n")
+        #expect(append("x", to: "texto\n", heading: "Log") == "texto\n\n## Log\nx")
+        #expect(prepend("x", to: "texto\n", heading: "Log") == "texto\n\n## Log\nx")
         #expect(append("x", to: "", heading: "Log") == "## Log\nx")
     }
 
     @Test func ignoresHeadingsInCode() {
         let text = "```\n## Log\n```\n"
-        #expect(append("x", to: text, heading: "Log") == text + "\n## Log\nx\n")
+        #expect(append("x", to: text, heading: "Log") == text + "\n## Log\nx")
     }
 
     // MARK: Properties
 
     @Test func mergesTheContentsProperties() {
         let merged = append("---\ntags: [b]\nstatus: novo\n---\nTexto", to: "---\ntags:\n  - a\n---\nCorpo\n")
-        #expect(merged == "---\ntags:\n  - a\n  - b\nstatus: novo\n---\nCorpo\n\nTexto\n")
+        #expect(merged == "---\ntags:\n  - a\n  - b\nstatus: novo\n---\nCorpo\n\nTexto")
+    }
+
+    @Test func addsNothingToTheTextForContentThatIsOnlyProperties() {
+        #expect(append("---\ntags: [x]\n---\n", to: "abc\n") == "---\ntags: [x]\n---\nabc\n")
     }
 
     @Test func givesANoteWithoutPropertiesTheContentsBlock() {

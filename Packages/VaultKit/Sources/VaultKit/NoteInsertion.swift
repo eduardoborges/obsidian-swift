@@ -2,7 +2,8 @@ import Foundation
 
 /// Adds text to a note the way `obsidian://new` with `append` or `prepend` does: at the end or start of the
 /// note, or of the section under a heading, set apart by `spacing`, with the added text's properties merged
-/// into the note's.
+/// into the note's. The text goes in as Obsidian 1.15.1's `insertIntoFile` puts it, line breaks and all, except
+/// that the line breaks it adds are the note's own.
 public enum NoteInsertion {
     public enum Position: Sendable {
         case end, start
@@ -12,72 +13,79 @@ public enum NoteInsertion {
         _ content: String, into text: String, at position: Position,
         heading: String? = nil, spacing: ObsidianURI.Spacing = .auto
     ) -> String {
+        let newline = text.contains("\r\n") ? "\r\n" : "\n"
         let text = PropertyMerge.merging(content, into: text)
         let body = String(Frontmatter.body(of: content))
         let bodyStart = Frontmatter.find(in: text)?.blockRange.upperBound ?? text.startIndex
+        let head = String(text[..<bodyStart])
+        let existing = String(text[bodyStart...])
 
         guard let heading else {
-            return insert(body, in: text, region: bodyStart..<text.endIndex, at: position, spacing: spacing)
+            let joined = position == .start
+                ? join(body, existing, spacing: spacing, newline: newline)
+                : join(existing, body, spacing: spacing, newline: newline)
+            return head + joined
         }
         if let section = AnchorLocator.section(under: [heading], in: text), section.lowerBound >= bodyStart {
-            // A heading on the note's last line, without a line break, needs one before its content.
-            guard section.lowerBound == text.endIndex, text.last?.isNewline == false else {
-                return insert(body, in: text, region: section, at: position, spacing: spacing)
-            }
-            let opened = text + "\n"
-            let inserted = insert(body, in: opened, region: opened.endIndex..<opened.endIndex, at: position, spacing: spacing)
-            // The note didn't end with a line break, so it doesn't now either.
-            return inserted.last?.isNewline == true ? String(inserted.dropLast()) : inserted
+            return insert(body, in: text, section: section, at: position, spacing: spacing, newline: newline)
         }
-        // Obsidian's help doesn't say what a missing heading does. The URI plan only gets here for a note it
-        // creates, such as today's note from a template without the heading. The section goes at the end, whether
-        // appending or prepending, so the content sits under its heading and the template's text doesn't.
-        let section = "## \(heading.trimmingCharacters(in: .whitespaces))\n" + body
-        return insert(section, in: text, region: bodyStart..<text.endIndex, at: .end, spacing: .auto)
+        // Obsidian leaves the note alone and reports the missing heading. The URI plan only gets here for a note it
+        // creates, such as today's note from a template without the heading, and rather than lose the content
+        // there, it goes at the end under the heading.
+        let section = "## \(heading.trimmingCharacters(in: .whitespaces))" + newline + body
+        return head + join(existing, section, spacing: .auto, newline: newline)
     }
 
-    /// `region` holds whole lines: it starts at a line's start and ends at a line's start or the end of `text`.
+    /// `first` then `second`, as `insertIntoFile` joins a whole note and the added text. Automatic spacing leaves
+    /// one blank line between them, adding only the line breaks that aren't there.
+    private static func join(_ first: String, _ second: String, spacing: ObsidianURI.Spacing, newline: String) -> String {
+        switch spacing {
+        case .newline:
+            return first + newline + second
+        case .inline:
+            return first + second
+        case .auto:
+            guard !first.isEmpty, !second.isEmpty else { return first + second }
+            let seam = Array(first.suffix(2) + second.prefix(2))
+            if zip(seam, seam.dropFirst()).contains(where: { $0.isNewline && $1.isNewline }) {
+                return first + second
+            }
+            if first.last?.isNewline == true || second.first?.isNewline == true {
+                return first + newline + second
+            }
+            return first + newline + newline + second
+        }
+    }
+
+    /// The text added to the section under a heading, as `insertIntoHeadingSection` adds it: prepended, or put in an
+    /// empty section, right under the heading's line breaks; appended after the section's last text, before the
+    /// line breaks that end it.
     private static func insert(
-        _ body: String, in text: String, region: Range<String.Index>, at position: Position, spacing: ObsidianURI.Spacing
+        _ body: String, in text: String, section: Range<String.Index>, at position: Position,
+        spacing: ObsidianURI.Spacing, newline: String
     ) -> String {
-        let before = text[..<region.lowerBound]
-        let existing = text[region]
-        let after = text[region.upperBound...]
+        var before = String(text[..<section.lowerBound])
+        // A heading on the note's last line, without a line break.
+        if before.last?.isNewline != true {
+            before += newline
+        }
+        let content = text[section]
+        let after = text[section.upperBound...]
+        let leading = content.prefix { $0.isNewline }
+        let rest = content[leading.endIndex...]
         let separator = switch spacing {
-        case .auto: "\n\n"
-        case .newline: "\n"
+        case .auto: newline + newline
+        case .newline: newline
         case .inline: ""
         }
 
-        switch position {
-        case .end:
-            // Blank lines at the end of the section stay after the added text, before what follows.
-            var head = existing[existing.startIndex..<existing.startIndex]
-            var tail = existing
-            if let last = existing.lastIndex(where: { !$0.isWhitespace }) {
-                let lineEnd = existing[last...].firstIndex(where: \.isNewline) ?? existing.endIndex
-                head = existing[..<lineEnd]
-                tail = existing[lineEnd...]
-            }
-            let ending = tail.isEmpty && needsLineBreak(followedBy: after, in: existing, precededBy: before) ? "\n" : String(tail)
-            return before + head + (head.isEmpty ? "" : separator) + body + ending + after
-        case .start:
-            // Blank lines at the top of the section stay above the added text.
-            let contentStart = existing.firstIndex { !$0.isNewline } ?? existing.endIndex
-            let lead = existing[..<contentStart]
-            let rest = existing[contentStart...]
-            guard rest.contains(where: { !$0.isWhitespace }) else {
-                let ending = rest.isEmpty && needsLineBreak(followedBy: after, in: existing, precededBy: before) ? "\n" : String(rest)
-                return before + lead + body + ending + after
-            }
-            return before + lead + body + separator + rest + after
+        if position == .start || rest.isEmpty {
+            // An empty section still puts the text on a line of its own.
+            let gap = rest.isEmpty && spacing == .inline ? newline : separator
+            return before + leading + body + gap + rest + after
         }
-    }
-
-    /// Whether the added text needs a line break after it: before a heading that follows, or at the end of a note
-    /// that ended with one.
-    private static func needsLineBreak(followedBy after: Substring, in region: Substring, precededBy before: Substring) -> Bool {
-        !after.isEmpty || (region.allSatisfy(\.isNewline) && before.last?.isNewline == true)
+        let end = rest.lastIndex { !$0.isNewline }.map(rest.index(after:)) ?? rest.startIndex
+        return before + leading + rest[..<end] + separator + body + rest[end...] + after
     }
 }
 

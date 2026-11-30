@@ -126,13 +126,13 @@ import Testing
         let merged = try plan("obsidian://new?file=Treino&append=true&content=---%0Atags%3A%20%5Bperna%5D%0A---%0AFeito")
         #expect(merged == .write(NoteWrite(
             path: "Treino.md", original: notes["Treino.md"],
-            text: "---\ntags: [perna]\n---\n# Treino\n\n## Plano\n- agachamento\n\n## Log\n\nFeito\n"
+            text: "---\ntags: [perna]\n---\n# Treino\n\n## Plano\n- agachamento\n\n## Log\n\nFeito"
         ), opens: true))
     }
 
     @Test func findsTheNoteToChangeAsALinkWould() throws {
         let original = notes["Projetos/Roteiro.md"]!
-        let appended = URIPlan.write(NoteWrite(path: "Projetos/Roteiro.md", original: original, text: original + "\nx\n"), opens: true)
+        let appended = URIPlan.write(NoteWrite(path: "Projetos/Roteiro.md", original: original, text: original + "\nx"), opens: true)
         #expect(try plan("obsidian://new?name=Roteiro&append=true&content=x") == appended)
         #expect(try plan("obsidian://new?file=Roteiro&append&content=x") == appended)
         #expect(try plan("obsidian://new?file=projetos%2Froteiro.md&overwrite=true&content=y")
@@ -206,7 +206,7 @@ import Testing
         let logged = try plans.plan("obsidian://daily?append=true&heading=Log&content=Liguei%20pro%20Sam")
         #expect(logged == .write(NoteWrite(
             path: "Diário/2026-11-30.md", original: nil,
-            text: "---\ntags: [diario]\ndata: 2026-11-30\n---\n# 2026-11-30\n\n## Log\nLiguei pro Sam\n"
+            text: "---\ntags: [diario]\ndata: 2026-11-30\n---\n# 2026-11-30\n\n## Log\nLiguei pro Sam\n\n"
         ), opens: true))
     }
 
@@ -241,7 +241,7 @@ import Testing
         #expect(try plans.plan("obsidian://daily?heading=Log&content=-%2010h&spacing=newline")
             == .write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "## Log\n- 9h\n- 10h\n"), opens: true))
         // Content goes at the end unless the link says prepend, and overwrite counts as append, as in Obsidian.
-        let appended = URIPlan.write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "## Log\n- 9h\n\nx\n"), opens: true)
+        let appended = URIPlan.write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "## Log\n- 9h\n\nx"), opens: true)
         #expect(try plans.plan("obsidian://daily?content=x") == appended)
         #expect(try plans.plan("obsidian://daily?overwrite=true&content=x") == appended)
         #expect(try plans.plan("obsidian://daily?prepend&content=x")
