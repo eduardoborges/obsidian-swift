@@ -222,19 +222,20 @@ struct ObsidianLinksSection: View {
                 }
                 .disabled(!links.opensObsidianLinks)
             }
+            // On the row, since a modifier on the section would apply to each of its rows.
+            .alert(
+                "Couldn't Change Which App Opens obsidian:// Links",
+                isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } }),
+                presenting: linkError
+            ) { _ in
+                Button("OK") {}
+            } message: { message in
+                Text(message)
+            }
             Toggle(isOn: $links.allowsCallbacks) {
                 Text("Allow URI callbacks")
                 Text("Let links open the x-success and x-error addresses they give. This Mac keeps it, not the vault.")
             }
-        }
-        .alert(
-            "Couldn't Change Which App Opens obsidian:// Links",
-            isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } }),
-            presenting: linkError
-        ) { _ in
-            Button("OK") {}
-        } message: { message in
-            Text(message)
         }
     }
 
