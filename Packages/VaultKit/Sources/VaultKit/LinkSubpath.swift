@@ -9,14 +9,15 @@ public enum LinkSubpath: Hashable, Sendable {
     case block(String)
 
     /// Reads what follows the first `#`, such as `Plan#Week 1` or `^summary`. Nil when that names nothing,
-    /// as in `[[Note#]]`.
+    /// as in `[[Note#]]`. Like Obsidian, only a `^` part on its own is a block: `Plan#^summary` is a heading
+    /// path whose last heading is `^summary`.
     public init?(_ text: some StringProtocol) {
         let parts = text.split(separator: "#")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        guard let last = parts.last else { return nil }
-        if last.hasPrefix("^") {
-            let id = last.dropFirst().trimmingCharacters(in: .whitespaces)
+        guard !parts.isEmpty else { return nil }
+        if parts.count == 1, parts[0].hasPrefix("^") {
+            let id = parts[0].dropFirst().trimmingCharacters(in: .whitespaces)
             guard !id.isEmpty else { return nil }
             self = .block(id)
         } else {

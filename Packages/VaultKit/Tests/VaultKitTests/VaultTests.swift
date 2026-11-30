@@ -224,7 +224,7 @@ func copyOfSampleVault() throws -> URL {
 
         #expect(wikiLink(in: "[[Treino#^resumo]]")?.subpath == .block("resumo"))
         #expect(wikiLink(in: "[[#^resumo]]")?.subpath == .block("resumo"))
-        #expect(wikiLink(in: "[[Treino#Plano#^resumo]]")?.subpath == .block("resumo"))
+        #expect(wikiLink(in: "[[Treino#Plano#^resumo]]")?.subpath == .headings(["Plano", "^resumo"]))
         #expect(wikiLink(in: "[[#Plano]]")?.subpath == .headings(["Plano"]))
         #expect(wikiLink(in: "[[Treino#]]")?.subpath == nil)
         #expect(wikiLink(in: "[[Treino#^]]")?.subpath == nil)
