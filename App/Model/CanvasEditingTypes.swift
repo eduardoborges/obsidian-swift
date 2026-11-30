@@ -92,7 +92,7 @@ struct CanvasPendingConnection: Equatable {
 
 /// The files a picker lists.
 enum CanvasFileChoice: Equatable {
-    /// Notes and bases, for Add Note from Vault.
+    /// Notes, bases and canvases, for Add Note from Vault.
     case notes
     /// Images, PDFs, audio, video and other attachments, for Add Media from Vault.
     case media

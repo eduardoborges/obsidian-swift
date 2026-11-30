@@ -154,7 +154,7 @@ struct CanvasBoard: View {
                     .allowsHitTesting(false)
             }
         }
-        // Files from Finder or the sidebar, and web addresses from a browser, become cards where they land.
+        // Files from Finder, and web addresses from a browser, become cards where they land.
         .dropDestination(for: URL.self) { urls, location in
             viewer.drop(urls, atViewPoint: location)
         } isTargeted: { isDropTargeted = $0 && viewer.isEditable }

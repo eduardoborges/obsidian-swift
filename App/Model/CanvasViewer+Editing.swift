@@ -275,7 +275,7 @@ extension CanvasViewer {
 
     // MARK: Content
 
-    /// Points a file card at another file, keeping its heading or block when the file is the same kind.
+    /// Points a file card at another file, the whole of it: a heading or block of the old file is dropped.
     func swapFile(of id: String, to file: VaultItem) {
         edit("Swap File") { canvas in
             canvas.setContent(.file(file.path, subpath: nil), ofNode: id)
