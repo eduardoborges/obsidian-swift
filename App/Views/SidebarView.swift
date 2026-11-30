@@ -74,7 +74,7 @@ private struct ItemRow: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 1) {
-                Text(item.name)
+                Text(emoji?.rest ?? item.name)
                     .lineLimit(1)
                 if showsFolder, let folder {
                     Text(folder)
@@ -84,8 +84,17 @@ private struct ItemRow: View {
                 }
             }
         } icon: {
-            Image(systemName: symbol)
+            if let emoji {
+                Text(emoji.emoji)
+            } else {
+                Image(systemName: symbol)
+            }
         }
+    }
+
+    /// A folder named `🏠 Pessoal` shows the emoji in place of the folder icon.
+    private var emoji: (emoji: String, rest: String)? {
+        item.kind == .folder ? EmojiPrefix.split(item.name) : nil
     }
 
     private var folder: String? {
