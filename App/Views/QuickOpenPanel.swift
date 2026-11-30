@@ -365,19 +365,21 @@ private struct QuickOpenField: NSViewRepresentable {
     }
 }
 
-/// Takes the keyboard once it's in a window. When it leaves, it hands the keyboard back to the note's editor
-/// if that had it before.
+/// Takes the keyboard once it's in a window. When it leaves, it hands the keyboard back to whatever had it
+/// before: the note's editor, the sidebar, a search field.
 private final class FocusingTextField: NSTextField {
-    private weak var previousEditor: NSTextView?
+    private weak var previousResponder: NSResponder?
     private var hasTakenFocus = false
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let window, !hasTakenFocus else { return }
         hasTakenFocus = true
-        // A field editor belongs to whichever text field has the keyboard, so only a real text view comes back.
-        if let editor = window.firstResponder as? NSTextView, !editor.isFieldEditor {
-            previousEditor = editor
+        // A field editor is shared by every text field, so the one it was editing is what comes back.
+        if let fieldEditor = window.firstResponder as? NSTextView, fieldEditor.isFieldEditor {
+            previousResponder = fieldEditor.delegate as? NSResponder
+        } else if window.firstResponder !== window {
+            previousResponder = window.firstResponder
         }
         // SwiftUI is still placing the panel.
         DispatchQueue.main.async { [weak self] in
@@ -388,11 +390,13 @@ private final class FocusingTextField: NSTextField {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        guard newWindow == nil, let window, let editor = previousEditor else { return }
-        // After SwiftUI has removed the panel, and only if nothing else took the keyboard meanwhile.
-        DispatchQueue.main.async { [weak window, weak editor] in
-            guard let window, let editor, editor.window === window, window.firstResponder === window else { return }
-            window.makeFirstResponder(editor)
+        guard newWindow == nil, let window, let responder = previousResponder else { return }
+        // After SwiftUI has removed the panel, and only if nothing else took the keyboard meanwhile, like the
+        // editor of a note the panel opened. The editor of the note it switched away from has left the window.
+        DispatchQueue.main.async { [weak window, weak responder] in
+            guard let window, let responder, window.firstResponder === window else { return }
+            if let view = responder as? NSView, view.window !== window { return }
+            window.makeFirstResponder(responder)
         }
     }
 }
