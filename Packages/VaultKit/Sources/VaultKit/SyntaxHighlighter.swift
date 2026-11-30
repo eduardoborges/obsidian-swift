@@ -173,6 +173,10 @@ struct SourceMap {
         return lower..<upper
     }
 
+    var lineCount: Int {
+        lineStarts.count
+    }
+
     /// The zero-based line that `index` is on.
     func line(of index: String.Index) -> Int {
         // Binary search for the last line that starts at or before `index`.

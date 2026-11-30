@@ -117,3 +117,25 @@ extension PerformanceTests {
         print("perf: backlinks of \(min(notes.count, 100)) notes in \(files.count) files, \(linked) linked and \(unlinked) unlinked mentions. Total \(total), slowest \(slowest.0) for \(slowest.1)")
     }
 }
+
+extension PerformanceTests {
+    /// Runs searches over a copy of a real vault through a built index, the work the sidebar does after each
+    /// pause in typing. Only reads the vault.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    func searchRealVault() async throws {
+        let index = VaultIndex()
+        await index.update(files: try VaultScanner.scan(realVault).allFiles)
+
+        let clock = ContinuousClock()
+        let queries = [
+            "a", "de", "reunião", "\"para o\"", "tag:#diario", "line:(hoje amanhã)", "block:(app swift)",
+            "section:(obsidian -swift)", "task-todo:", #"/\d{4}-\d{2}-\d{2}/"#, "[status]", "file:2026 -tag:x",
+        ]
+        for text in queries {
+            var results = SearchResults.none
+            let time = try await clock.measure { results = try await index.search(SearchQuery(parsing: text)) }
+            let lines = results.contentMatches.map(\.lineCount).reduce(0, +)
+            print("perf: search \(text) found \(results.nameMatches.count) by name, \(results.contentMatches.count) by content with \(lines) lines in \(time)")
+        }
+    }
+}

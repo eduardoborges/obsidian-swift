@@ -187,7 +187,7 @@ struct NoteScan {
     private let nonProse: [Range<String.Index>]
     /// The text in lowercase NFC, like `LinkResolver.normalized`, to rule a note out before the slower
     /// case-insensitive search.
-    private let foldedText: String
+    let foldedText: String
     private let lines: SourceMap
 
     init(text: String, propertyLinks: [IndexedLink]) {
@@ -269,7 +269,7 @@ struct NoteScan {
 
     /// The case-insensitive search runs at about 30 MB/s, and each note's backlinks search the whole vault.
     /// A byte comparison first leaves it only the few notes that hold the name.
-    private static func bytes(of haystack: String, contain needle: String) -> Bool {
+    static func bytes(of haystack: String, contain needle: String) -> Bool {
         var haystack = haystack
         var needle = needle
         return haystack.withUTF8 { haystack in
