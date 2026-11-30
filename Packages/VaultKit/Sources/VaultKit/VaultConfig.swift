@@ -360,7 +360,7 @@ public struct TemplateSettings: Equatable, Sendable {
 
 /// The Daily notes core plugin's settings.
 public struct DailyNoteSettings: Equatable, Sendable {
-    /// Relative to the vault. Empty for the vault folder.
+    /// Relative to the vault. Empty for the Default location for new notes.
     public var folder = ""
     /// A Moment.js format for the note's name, which may hold folders too. Help: `YYYY-MM-DD` by default.
     public var format = "YYYY-MM-DD"
@@ -383,7 +383,7 @@ public struct DailyNoteSettings: Equatable, Sendable {
 /// The Unique note creator core plugin's settings, which Obsidian keeps under its old name, Zettelkasten prefixer.
 /// The key names are unconfirmed.
 public struct UniqueNoteSettings: Equatable, Sendable {
-    /// Relative to the vault. Empty for the vault folder.
+    /// Relative to the vault. Empty for the Default location for new notes.
     public var folder = ""
     /// A Moment.js format for the note's name. Help: a note made at 09:45 on Jan 1st, 2024 is `202401010945`.
     public var format = "YYYYMMDDHHmm"

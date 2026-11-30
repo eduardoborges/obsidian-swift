@@ -3,16 +3,8 @@ import Foundation
 /// Where the Daily notes and Unique note creator plugins put their notes. Dates are written in local time, as
 /// Moment writes them in Obsidian, so a note made at 23:30 is named after that day, not the one in UTC.
 public enum CoreNotes {
-    /// The vault path of the daily note for `date`: the settings' folder, then the date in their format, which
-    /// can hold folders too, as in `YYYY/MM/YYYY-MM-DD`.
-    public static func dailyNotePath(
-        for date: Date, settings: DailyNoteSettings, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent
-    ) -> String {
-        path(dailyNoteName(for: date, settings: settings, timeZone: timeZone, locale: locale), in: settings.folder)
-    }
-
-    /// The daily note's name for `date`, without `.md`: the date in the settings' format, trimmed as Obsidian
-    /// trims it. It's also the template's `{{title}}`, folders and all.
+    /// The daily note's name for `date`, without `.md`: the date in the settings' format, which can hold folders
+    /// too, as in `YYYY/MM/YYYY-MM-DD`, trimmed as Obsidian trims it. It's also the template's `{{title}}`.
     public static func dailyNoteName(
         for date: Date, settings: DailyNoteSettings, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent
     ) -> String {
@@ -20,13 +12,18 @@ public enum CoreNotes {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    /// The vault path a unique note made at `date` takes, before any number that makes it free: the settings'
-    /// folder, then the time in their format, `202611302130` by default.
-    public static func uniqueNotePath(
+    /// The name a unique note made at `date` takes, before anything that makes it free: the time in the settings'
+    /// format, `202611302130` by default.
+    public static func uniqueNoteName(
         for date: Date, settings: UniqueNoteSettings, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent
     ) -> String {
-        let name = MomentFormat.string(from: date, format: settings.format, timeZone: timeZone, locale: locale)
-        return path(name, in: settings.folder)
+        MomentFormat.string(from: date, format: settings.format, timeZone: timeZone, locale: locale)
+    }
+
+    /// The folder a plugin puts its notes in: the one its settings name, or else the vault's Default location for
+    /// new notes, as Obsidian works it out with no file open.
+    public static func folder(_ setting: String, config: VaultConfig, tree: [VaultItem]) -> String {
+        setting.isEmpty ? config.app.newNoteLocation.folder(currentFile: nil, in: tree) : setting
     }
 
     /// The vault path of the note `name` in `folder`, `""` being the vault folder.

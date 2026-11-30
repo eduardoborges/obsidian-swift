@@ -236,6 +236,17 @@ import Testing
             == .write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "x\n\n## Log\n- 9h\n"), opens: true))
     }
 
+    @Test func putsCoreNotesWhereNewNotesGoWithoutAFolder() throws {
+        var plans = self
+        plans.config.app.newFileLocation = .folder
+        plans.config.app.newFileFolderPath = "Projetos"
+        #expect(try plans.plan("obsidian://daily") == .write(NoteWrite(path: "Projetos/2026-11-30.md", original: nil, text: ""), opens: true))
+        plans.notes["Projetos/2026-11-30.md"] = "hoje\n"
+        #expect(try plans.plan("obsidian://daily") == .open(path: "Projetos/2026-11-30.md", subpath: nil))
+        plans.config.corePlugins = CorePlugins(json: ["zk-prefixer": true])
+        #expect(try plans.plan("obsidian://unique") == .write(NoteWrite(path: "Projetos/202611302330.md", original: nil, text: ""), opens: true))
+    }
+
     @Test func needsThePluginsOn() throws {
         var plans = self
         plans.config.corePlugins = CorePlugins(json: ["daily-notes": false])

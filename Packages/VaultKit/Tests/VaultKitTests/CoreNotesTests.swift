@@ -14,35 +14,47 @@ import Testing
     @Test func namesTheDailyNoteInLocalTime() {
         let settings = DailyNoteSettings()
         // 23:30 in São Paulo is 02:30 the next day in UTC, and the note is still the local day's.
-        #expect(CoreNotes.dailyNotePath(for: date("2026-11-30T23:30:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
-            == "2026-11-30.md")
+        #expect(CoreNotes.dailyNoteName(for: date("2026-11-30T23:30:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "2026-11-30")
         // Ten past midnight starts the next day's note.
-        #expect(CoreNotes.dailyNotePath(for: date("2026-12-01T00:10:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
-            == "2026-12-01.md")
-        #expect(CoreNotes.dailyNotePath(for: date("2026-11-30T23:59:59-03:00"), settings: settings, timeZone: .gmt, locale: english)
-            == "2026-12-01.md")
+        #expect(CoreNotes.dailyNoteName(for: date("2026-12-01T00:10:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "2026-12-01")
+        #expect(CoreNotes.dailyNoteName(for: date("2026-11-30T23:59:59-03:00"), settings: settings, timeZone: .gmt, locale: english)
+            == "2026-12-01")
     }
 
     @Test func putsTheDailyNoteInItsFolderAndFormat() {
         var settings = DailyNoteSettings()
         settings.folder = "Diário"
         settings.format = "YYYY/MM/YYYY-MM-DD dddd"
-        #expect(CoreNotes.dailyNotePath(for: date("2026-11-30T09:00:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
-            == "Diário/2026/11/2026-11-30 Monday.md")
+        let name = CoreNotes.dailyNoteName(for: date("2026-11-30T09:00:00-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+        #expect(CoreNotes.path(name, in: settings.folder) == "Diário/2026/11/2026-11-30 Monday.md")
         settings.format = "D [de] MMMM"
-        #expect(CoreNotes.dailyNotePath(
+        #expect(CoreNotes.dailyNoteName(
             for: date("2026-11-30T09:00:00-03:00"), settings: settings, timeZone: saoPaulo, locale: Locale(identifier: "pt_BR")
-        ) == "Diário/30 de novembro.md")
+        ) == "30 de novembro")
     }
 
     @Test func namesUniqueNotesToTheMinute() {
         var settings = UniqueNoteSettings()
-        #expect(CoreNotes.uniqueNotePath(for: date("2024-01-01T09:45:30-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
-            == "202401010945.md")
-        settings.folder = "Zettel"
+        #expect(CoreNotes.uniqueNoteName(for: date("2024-01-01T09:45:30-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "202401010945")
         settings.format = "YYYYMMDDHHmmss"
-        #expect(CoreNotes.uniqueNotePath(for: date("2026-11-30T23:30:05-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
-            == "Zettel/20261130233005.md")
+        #expect(CoreNotes.uniqueNoteName(for: date("2026-11-30T23:30:05-03:00"), settings: settings, timeZone: saoPaulo, locale: english)
+            == "20261130233005")
+    }
+
+    @Test func usesTheDefaultLocationWhenThePluginNamesNoFolder() {
+        var config = VaultConfig()
+        let tree = [VaultItem(url: URL(filePath: "/v/Inbox"), path: "Inbox", kind: .folder, children: [])]
+        #expect(CoreNotes.folder("Diário", config: config, tree: tree) == "Diário")
+        #expect(CoreNotes.folder("", config: config, tree: tree) == "")
+        config.app.newFileLocation = .folder
+        config.app.newFileFolderPath = "Inbox"
+        #expect(CoreNotes.folder("", config: config, tree: tree) == "Inbox")
+        // With no file open, the open file's folder is the vault folder.
+        config.app.newFileLocation = .current
+        #expect(CoreNotes.folder("", config: config, tree: tree) == "")
     }
 
     @Test func numbersATakenPath() {

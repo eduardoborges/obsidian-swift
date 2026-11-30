@@ -239,7 +239,7 @@ extension ObsidianURI {
         guard context.config.corePlugins.isEnabled(CorePlugins.dailyNotes) else { throw .pluginOff("Daily notes") }
         let settings = context.config.dailyNotes
         let name = CoreNotes.dailyNoteName(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
-        let path = CoreNotes.path(name, in: settings.folder)
+        let path = CoreNotes.path(name, in: CoreNotes.folder(settings.folder, config: context.config, tree: context.tree))
         _ = try Self.noteName(path)
         let content = content(of: request, in: context)
         // Obsidian's daily handler ignores `overwrite`: the content goes at the start with `prepend`, and at the
@@ -260,7 +260,8 @@ extension ObsidianURI {
     private func planUnique(_ request: NoteRequest, in context: URIContext) throws(URIProblem) -> URIPlan {
         guard context.config.corePlugins.isEnabled(CorePlugins.uniqueNotes) else { throw .pluginOff("Unique note creator") }
         let settings = context.config.uniqueNotes
-        let wanted = CoreNotes.uniqueNotePath(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
+        let name = CoreNotes.uniqueNoteName(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
+        let wanted = CoreNotes.path(name, in: CoreNotes.folder(settings.folder, config: context.config, tree: context.tree))
         _ = try Self.noteName(wanted)
         // Obsidian's help doesn't say what a second note in the same minute is called. A number keeps both.
         let path = CoreNotes.freePath(for: wanted) { context.resolver.file(atPath: $0) != nil }
