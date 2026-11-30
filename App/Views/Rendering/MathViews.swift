@@ -27,6 +27,8 @@ struct MathBlockView: View {
                     .frame(maxWidth: formula.image.size.width)
                     .accessibilityLabel("Formula")
                     .accessibilityValue(tex)
+                    // An empty one draws nothing, as in Obsidian, and has nothing to read out.
+                    .accessibilityHidden(tex.allSatisfy(\.isWhitespace))
             case .failure(let failure)?:
                 FormulaSource(tex: tex, failure: failure)
             case nil where rendersStill:

@@ -426,8 +426,10 @@ final class EditorWidgetHost {
         // The same embed can show more than once, so each identity keeps its widgets in the order of the text.
         var pool = Dictionary(grouping: reusable.sorted { $0.range.location < $1.range.location }, by: \.identity)
         let text = storage.mutableString
+        // An empty formula draws nothing, so its dollar signs stay in sight rather than an invisible widget.
+        let formulas = preview.math.filter { !$0.source.allSatisfy(\.isWhitespace) }
         let spans = preview.embeds.map(WidgetSpan.embed) + preview.renderedCodeBlocks.map(WidgetSpan.codeBlock)
-            + preview.renderedTables.map(WidgetSpan.table) + preview.math.map(WidgetSpan.math)
+            + preview.renderedTables.map(WidgetSpan.table) + formulas.map(WidgetSpan.math)
         for span in spans.sorted(by: { $0.range.location < $1.range.location }) {
             let plan = switch span {
             case .embed(let embed): plan(for: embed, in: storage)
