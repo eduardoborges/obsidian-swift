@@ -69,7 +69,8 @@ import VaultKit
 /// `driveSuggestions`). `key=tab` sends Tab too.
 ///
 /// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
-/// holding `TEXT` and the selection, and `format=NAME` runs a Format menu command (see `driveFormatting`).
+/// holding `TEXT` and the selection, `format=NAME` runs a Format menu command and `pasteboard` prints the pasteboard
+/// (see `driveFormatting`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?

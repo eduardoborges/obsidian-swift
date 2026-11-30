@@ -98,4 +98,52 @@ class MarkdownTextView: NSTextView {
         defer { isPerformingCommand = false }
         return applyEdits(edits, to: string, actionName: actionName)
     }
+
+    // MARK: Copy and Cut
+
+    /// With nothing selected, Copy takes the caret's line, as in Obsidian.
+    override func copy(_ sender: Any?) {
+        guard selectedRange().length == 0, !string.isEmpty else {
+            super.copy(sender)
+            return
+        }
+        writeToPasteboard(MarkdownFormatting.lineRange(at: selectedRange().location, in: string))
+    }
+
+    /// With nothing selected, Cut takes the caret's line, as in Obsidian.
+    override func cut(_ sender: Any?) {
+        guard selectedRange().length == 0, !string.isEmpty, !hasMarkedText() else {
+            super.cut(sender)
+            return
+        }
+        let line = MarkdownFormatting.lineRange(at: selectedRange().location, in: string)
+        writeToPasteboard(line)
+        if applyCommandEdits([TextEdit(range: line, replacement: "")], actionName: "Cut") {
+            setSelectedRange(NSRange(location: line.location, length: 0))
+        }
+    }
+
+    private func writeToPasteboard(_ range: NSRange) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString((string as NSString).substring(with: range), forType: .string)
+    }
+
+    /// The text view turns Copy and Cut off without a selection, which would keep the line commands from running.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        lineCommandIsEnabled(item.action) ?? super.validateUserInterfaceItem(item)
+    }
+
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        lineCommandIsEnabled(menuItem.action) ?? super.validateMenuItem(menuItem)
+    }
+
+    private func lineCommandIsEnabled(_ action: Selector?) -> Bool? {
+        guard selectedRange().length == 0 else { return nil }
+        switch action {
+        case #selector(copy(_:)): return !string.isEmpty
+        case #selector(cut(_:)): return !string.isEmpty && isEditable
+        default: return nil
+        }
+    }
 }
