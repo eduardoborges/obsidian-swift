@@ -65,12 +65,20 @@ final class RowEvaluation {
             return value
         case .list(let items):
             return .list(items.map { evaluate($0, locals: locals) })
+        case .object(let entries):
+            return .object(entries.mapValues { evaluate($0, locals: locals) })
         case .identifier(let name):
             return identifier(name, locals: locals)
         case .member(.identifier("formula"), let name) where locals["formula"] == nil:
             return formula(name)
         case .member(let base, let name):
             return member(name, of: evaluate(base, locals: locals))
+        // `formula['Type icon']` names a formula whose key a dot can't reach.
+        case .index(.identifier("formula"), let index) where locals["formula"] == nil:
+            switch evaluate(index, locals: locals) {
+            case .error(let message): return .error(message)
+            case let name: return formula(name.text)
+            }
         case .index(let base, let index):
             switch (evaluate(base, locals: locals), evaluate(index, locals: locals)) {
             case (.list(let list), .number):
@@ -78,6 +86,8 @@ final class RowEvaluation {
                 return list.indices.contains(position) ? list[position] : .null
             case (.object(let object), .string(let key)):
                 return object[key] ?? .null
+            case (.file(let path), .string(let field)):
+                return fileField(field, path: path)
             case (.error(let message), _), (_, .error(let message)):
                 return .error(message)
             default:

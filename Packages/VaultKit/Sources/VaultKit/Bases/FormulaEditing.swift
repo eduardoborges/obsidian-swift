@@ -68,12 +68,13 @@ private extension BaseFile.Filter {
 }
 
 extension BaseExpression {
-    /// Whether it reads `formula.<key>`, which is how `RowEvaluation` looks up another formula.
+    /// Whether it reads `formula.<key>` or `formula['<key>']`, which is how `RowEvaluation` looks up another formula.
     func uses(formula key: String) -> Bool {
         switch self {
-        case .member(.identifier("formula"), let name): name == key
+        case .member(.identifier("formula"), let name), .index(.identifier("formula"), .literal(.string(let name))): name == key
         case .literal, .identifier: false
         case .list(let items): items.contains { $0.uses(formula: key) }
+        case .object(let entries): entries.values.contains { $0.uses(formula: key) }
         case .member(let base, _): base.uses(formula: key)
         case .index(let base, let index): base.uses(formula: key) || index.uses(formula: key)
         case .call(let function, let arguments): function.uses(formula: key) || arguments.contains { $0.uses(formula: key) }
