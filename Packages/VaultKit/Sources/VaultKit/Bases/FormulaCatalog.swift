@@ -53,7 +53,7 @@ public struct FormulaCatalog: Sendable {
             Entry("list(value)", "The value as a list"),
             Entry("link(path)", "A link to the note at the path"),
             Entry("file(path)", "The file a path or link names"),
-            Entry("random()", "A random number from 0 up to 1"),
+            Entry("random()", "A random number from 0 up to 1, the same for a note until the view loads again"),
             Entry("html(text)", "Shows the text as HTML"),
         ],
         members: [

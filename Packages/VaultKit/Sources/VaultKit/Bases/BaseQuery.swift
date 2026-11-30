@@ -130,6 +130,9 @@ public final class BaseQuery {
     let resolver: LinkResolver
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
+    /// What `random()` gives each note, by path. Obsidian draws new numbers each time a view loads, so a
+    /// note's number is the same in its filters, sort, group and cells until then.
+    private var randomNumbers: [String: Double] = [:]
 
     public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver) {
         self.base = base
@@ -142,22 +145,22 @@ public final class BaseQuery {
     public func table(for view: BaseFile.View) -> BaseTable {
         filterProblems = []
         let keys = view.order.isEmpty ? ["file.name"] : view.order
-        var matching = records.filter { record in
-            let row = RowEvaluation(query: self, record: record)
-            return [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
+        // One evaluation per note serves the filters, the sort, the groups and the cells, so each formula runs
+        // once per row.
+        var matching: [Candidate] = records.map { ($0, RowEvaluation(query: self, record: $0)) }.filter { _, row in
+            [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
         }
         matching = sorted(matching, by: view.sort)
         if let limit = view.limit {
             matching = Array(matching.prefix(limit))
         }
 
-        var rows = matching.map { record in
-            let row = RowEvaluation(query: self, record: record)
-            return BaseTable.Row(item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys)
+        var rows = matching.map { record, row in
+            BaseTable.Row(item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys)
         }
         var groups: [BaseTable.Group]?
         if let groupBy = view.groupBy {
-            groups = grouped(rows, records: matching, by: groupBy).map { value, rows in
+            groups = grouped(rows, evaluations: matching.map(\.row), by: groupBy).map { value, rows in
                 BaseTable.Group(value: value, rows: rows, summaries: summaries(of: rows, keys: keys, view: view))
             }
             rows = groups?.flatMap(\.rows) ?? rows
@@ -172,26 +175,26 @@ public final class BaseQuery {
     }
 
     /// Rows follow the file names, like the file tree, unless the view sorts them.
-    private func sorted(_ records: [BaseRecord], by sort: [BaseFile.View.Order]) -> [BaseRecord] {
-        let keyed = records.map { record in
-            let row = RowEvaluation(query: self, record: record)
-            return (record: record, values: sort.map { row.column($0.property) })
-        }
+    /// A note and the evaluation that works out its row.
+    private typealias Candidate = (record: BaseRecord, row: RowEvaluation)
+
+    private func sorted(_ rows: [Candidate], by sort: [BaseFile.View.Order]) -> [Candidate] {
+        let keyed = rows.map { entry in (entry: entry, values: sort.map { entry.row.column($0.property) }) }
         return keyed.sorted { lhs, rhs in
             for (index, order) in sort.enumerated() {
                 let result = Self.compare(lhs.values[index], rhs.values[index], ascending: order.ascending)
                 if result != .orderedSame { return result == .orderedAscending }
             }
-            return lhs.record.item.name.localizedStandardCompare(rhs.record.item.name) == .orderedAscending
-        }.map(\.record)
+            return lhs.entry.record.item.name.localizedStandardCompare(rhs.entry.record.item.name) == .orderedAscending
+        }.map(\.entry)
     }
 
     /// Groups keep the order of their rows. Rows whose values read the same share a group.
-    private func grouped(_ rows: [BaseTable.Row], records: [BaseRecord], by order: BaseFile.View.Order) -> [(BaseValue, [BaseTable.Row])] {
+    private func grouped(_ rows: [BaseTable.Row], evaluations: [RowEvaluation], by order: BaseFile.View.Order) -> [(BaseValue, [BaseTable.Row])] {
         var groups: [(value: BaseValue, rows: [BaseTable.Row])] = []
         var indexByText: [String: Int] = [:]
-        for (row, record) in zip(rows, records) {
-            let value = RowEvaluation(query: self, record: record).column(order.property)
+        for (row, evaluation) in zip(rows, evaluations) {
+            let value = evaluation.column(order.property)
             let text = value.isEmpty ? "" : value.text
             if let index = indexByText[text] {
                 groups[index].rows.append(row)
@@ -231,9 +234,26 @@ public final class BaseQuery {
         }
     }
 
-    /// The same notes under a changed base, so a new setting doesn't mean reading the vault again.
+    /// The same notes under a changed base, so a new setting doesn't mean reading the vault again. `random()`
+    /// keeps its numbers, so a formula's preview matches the table.
     public func with(_ base: BaseFile) -> BaseQuery {
-        BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver)
+        let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver)
+        query.randomNumbers = randomNumbers
+        return query
+    }
+
+    /// Draws new numbers for `random()`, as Obsidian does when a view loads.
+    public func drawRandomNumbers() {
+        randomNumbers = [:]
+    }
+
+    /// The note's number for `random()`. Without a note, as in a summary, every call draws a new one.
+    func randomNumber(for path: String?) -> Double {
+        guard let path else { return Double.random(in: 0..<1) }
+        if let number = randomNumbers[path] { return number }
+        let number = Double.random(in: 0..<1)
+        randomNumbers[path] = number
+        return number
     }
 
     /// Swaps in a fresh copy of a file the app just changed, so the table updates without reading the

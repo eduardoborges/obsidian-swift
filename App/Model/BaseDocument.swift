@@ -19,7 +19,12 @@ final class BaseDocument {
     private(set) var table: BaseTable?
     private(set) var loadError: String?
     var viewIndex = 0 {
-        didSet { if viewIndex != oldValue { updateTable() } }
+        didSet {
+            guard viewIndex != oldValue else { return }
+            // Obsidian draws new numbers for `random()` each time a view loads.
+            query?.drawRandomNumbers()
+            updateTable()
+        }
     }
 
     /// The cell being edited and its text. They live here rather than in the cell, so a reload of the

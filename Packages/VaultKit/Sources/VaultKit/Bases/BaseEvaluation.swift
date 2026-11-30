@@ -4,7 +4,7 @@ import Foundation
 /// through the rest of the formula, so one bad cell doesn't take down the table.
 final class RowEvaluation {
     private let query: BaseQuery
-    private let record: BaseRecord?
+    let record: BaseRecord?
     private var formulas: [String: BaseValue] = [:]
     /// Formulas can use other formulas; this catches a formula that ends up using itself.
     private var formulasInProgress: Set<String> = []
@@ -283,7 +283,7 @@ final class RowEvaluation {
             if case .file = first { return first }
             if query.recordsByPath[first.text] != nil { return .file(first.text) }
             return query.resolver.resolve(WikiLink(target: first.text)).map { .file($0.path) } ?? .null
-        case "random": return .number(Double.random(in: 0..<1))
+        case "random": return .number(query.randomNumber(for: record?.item.path))
         case "html": return .html(first.text)
         default: return .error("Unknown function \(name)()")
         }

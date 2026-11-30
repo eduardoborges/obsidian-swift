@@ -82,3 +82,59 @@ import Testing
         #expect(table.summaries[2]?.value == .string("R$ 0,00"))
     }
 }
+
+/// `random()` gives each note one number per view load, which its filters, sort, group and cells all see.
+@Suite struct BaseRandomTests {
+    let base = try! BaseFile.parse("""
+    formulas:
+      r: random()
+      bucket: (random() * 3).floor()
+    views:
+      - type: table
+        name: Sorted
+        filters: 'random() < 0.5'
+        order: [file.name, formula.r, formula.bucket]
+        sort:
+          - property: formula.r
+            direction: ASC
+      - type: table
+        name: Grouped
+        groupBy:
+          property: formula.bucket
+          direction: ASC
+        order: [file.name, formula.r]
+    """)
+    let notes = (1...60).map { note("", name: "Nota \($0)") }
+
+    func numbers(_ table: BaseTable) -> [Double] {
+        table.rows.map { if case .number(let number) = $0.cells[1] { number } else { -1 } }
+    }
+
+    @Test func givesEachNoteOneNumber() {
+        let query = BaseQuery(base: base, basePath: "Random.base", records: notes, resolver: LinkResolver(tree: []))
+        let table = query.table(for: base.views[0])
+        let numbers = numbers(table)
+        #expect(!numbers.isEmpty)
+        #expect(numbers.allSatisfy { (0..<0.5).contains($0) })
+        #expect(numbers == numbers.sorted())
+        #expect(table.rows.map { $0.cells[2] } == numbers.map { .number(($0 * 3).rounded(.down)) })
+
+        let grouped = query.table(for: base.views[1])
+        for group in grouped.groups ?? [] {
+            for row in group.rows {
+                guard case .number(let number) = row.cells[1] else { continue }
+                #expect(group.value == .number((number * 3).rounded(.down)))
+            }
+        }
+    }
+
+    @Test func keepsTheNumbersUntilTheViewLoadsAgain() {
+        let query = BaseQuery(base: base, basePath: "Random.base", records: notes, resolver: LinkResolver(tree: []))
+        let first = numbers(query.table(for: base.views[1]))
+        #expect(numbers(query.table(for: base.views[1])) == first)
+        query.replace(note("edited: true", name: "Nota 1"))
+        #expect(numbers(query.with(base).table(for: base.views[1])) == first)
+        query.drawRandomNumbers()
+        #expect(numbers(query.table(for: base.views[1])) != first)
+    }
+}
