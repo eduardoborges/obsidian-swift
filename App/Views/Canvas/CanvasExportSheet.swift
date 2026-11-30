@@ -117,19 +117,23 @@ struct CanvasExportSheet: View {
     private func draw() async {
         // Lets a run of quick changes settle before drawing, which can take a moment on a large canvas.
         try? await Task.sleep(for: .milliseconds(120))
-        guard !Task.isCancelled, let scene = viewer.scene,
-              let export = CanvasPictureRenderer.export(area, scale: scale, viewer: viewer) else { return }
+        guard !Task.isCancelled else { return }
+        guard let scene = viewer.scene, let export = CanvasPictureRenderer.export(area, scale: scale, viewer: viewer) else {
+            isDrawing = false
+            return
+        }
         isDrawing = true
-        defer { isDrawing = false }
         if content == nil {
             content = await CanvasStillContent.load(scene.nodes, viewer: viewer)
         }
+        // A newer choice took over while the cards loaded, and it ends the drawing.
         guard !Task.isCancelled, let content else { return }
         picture = CanvasPictureRenderer.render(
             export, area: area, scene: scene, content: content, hidesText: hidesText,
             colorScheme: colorScheme, vault: vault, viewport: viewer.viewport
         )
         errorMessage = picture == nil ? "Couldn't draw the image." : nil
+        isDrawing = false
     }
 
     /// Shows the save panel over the sheet, named after the canvas as Obsidian names it.
