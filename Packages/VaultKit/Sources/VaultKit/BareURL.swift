@@ -17,8 +17,9 @@ public struct BareURL: Equatable, Hashable, Sendable {
 }
 
 extension BareURL {
-    /// Every bare URL in `text`, by GFM's extended autolink rules as cmark-gfm's `autolink.c` applies them.
-    /// It doesn't know about code, HTML or Markdown links; the caller leaves those out.
+    /// Every bare URL in `text`, by GFM's extended autolink rules as cmark-gfm's `autolink.c` applies them, except
+    /// that a domain ends before any `_` that closes it, as in `_https://x.com_`. It doesn't know about code, HTML or
+    /// Markdown links; the caller leaves those out.
     static func matches(in text: String) -> [InlineMatch] {
         let scalars = text.unicodeScalars
         var matches: [InlineMatch] = []
@@ -39,8 +40,27 @@ extension BareURL {
         return matches
     }
 
-    /// Where the URL that starts at `start` ends, or nil when none starts there.
-    private static func urlEnd(in scalars: String.UnicodeScalarView, at start: String.Index, after previous: Unicode.Scalar?) -> String.Index? {
+    /// The part of the URL that `match` found which reading view links. The editor scans the raw note, where a URL
+    /// can run into syntax that reading view never sees as text: `blocked` holds the code, comments, HTML and
+    /// Markdown links around it, and in a table row a `|` ends the cell. Nil when the URL starts inside one of
+    /// those, or when nothing of it is left.
+    static func linkedRange(of match: InlineMatch, in text: String, blocked: [Range<String.Index>], inTableRow: Bool) -> Range<String.Index>? {
+        let start = match.range.lowerBound
+        var limit = match.range.upperBound
+        for range in blocked where range.overlaps(match.range) {
+            guard range.lowerBound > start else { return nil }
+            limit = min(limit, range.lowerBound)
+        }
+        if inTableRow, let pipe = text.unicodeScalars[start..<limit].firstIndex(of: "|") {
+            limit = pipe
+        }
+        guard limit < match.range.upperBound else { return match.range }
+        return urlEnd(in: text.unicodeScalars, at: start, after: nil, limit: limit).map { start..<$0 }
+    }
+
+    /// Where the URL that starts at `start` ends, before `limit` if there's one, or nil when none starts there.
+    private static func urlEnd(in scalars: String.UnicodeScalarView, at start: String.Index, after previous: Unicode.Scalar?, limit: String.Index? = nil) -> String.Index? {
+        let limit = limit ?? scalars.endIndex
         let hostStart: String.Index
         if let afterScheme = schemeEnd(in: scalars, at: start) {
             // A scheme can't be the end of a longer word: `xhttps://` isn't a link.
@@ -54,14 +74,11 @@ extension BareURL {
             return nil
         }
 
-        guard let hostEnd = domainEnd(in: scalars, from: hostStart),
+        guard let hostEnd = domainEnd(in: scalars, from: hostStart), hostEnd <= limit,
               hostStart != start || scalars.distance(from: start, to: hostEnd) > 4 else { return nil }
 
         var end = hostEnd
-        // A URL can't hold a raw `|` either. Reading view gets a table's cells already split, while the editor
-        // still sees the pipes.
-        while end < scalars.endIndex, !scalars[end].properties.isWhitespace, scalars[end] != "<", scalars[end] != "|",
-              !opensComment(in: scalars, at: end) {
+        while end < limit, !scalars[end].properties.isWhitespace, scalars[end] != "<" {
             end = scalars.index(after: end)
         }
         end = trimmingTrailingPunctuation(in: scalars, from: start, to: end)
@@ -141,12 +158,6 @@ extension BareURL {
             }
         }
         return end
-    }
-
-    /// `%%` opens a comment, which reading view takes out before it looks for URLs. It's never valid in a URL.
-    private static func opensComment(in scalars: String.UnicodeScalarView, at index: String.Index) -> Bool {
-        let next = scalars.index(after: index)
-        return scalars[index] == "%" && next < scalars.endIndex && scalars[next] == "%"
     }
 
     /// A letter or digit, or any other character that isn't whitespace or punctuation.

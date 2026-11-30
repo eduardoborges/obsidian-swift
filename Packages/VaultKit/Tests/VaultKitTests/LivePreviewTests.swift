@@ -64,10 +64,23 @@ import Testing
         #expect(preview.links.map(\.target) == [.markdown("https://obsidian.md"), .markdown("http://www.obsidian.md")])
     }
 
-    @Test func linksBareURLsNextToEmphasisAndComments() {
-        let text = "_https://under.com_ e https://x.com/a%%c%%"
+    @Test func endsABareURLWhereTheTextReadingViewSeesEnds() {
+        let text = "_https://under.com_ e https://x.com/a%%c%% https://y.com/b`código` https://z.com/c[d](e) https://w.com/a|b"
         let nsText = text as NSString
-        #expect(LivePreview.analyze(text).links.map { nsText.substring(with: $0.range) } == ["https://under.com", "https://x.com/a"])
+        // Markdown's own links come first, then what `InlineScanner` finds.
+        #expect(LivePreview.analyze(text).links.map { nsText.substring(with: $0.range) } == [
+            "d", "https://under.com", "https://x.com/a", "https://y.com/b", "https://z.com/c", "https://w.com/a|b",
+        ])
+        guard case .paragraph(let runs) = ReadingModel.blocks(for: text).first else {
+            Issue.record("expected a paragraph")
+            return
+        }
+        #expect(runs.compactMap { if case .link = $0.kind { $0.text } else { nil } } == [
+            "https://under.com", "https://x.com/a", "https://y.com/b", "https://z.com/c", "d", "https://w.com/a|b",
+        ])
+        #expect(SyntaxHighlighter.spans(in: text).filter { $0.role == .link }.map { nsText.substring(with: $0.range) } == [
+            "[d](e)", "https://under.com", "https://x.com/a", "https://y.com/b", "https://z.com/c", "https://w.com/a|b",
+        ])
     }
 
     @Test func endsABareURLAtATableCellsPipe() {

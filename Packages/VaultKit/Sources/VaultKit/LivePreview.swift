@@ -133,6 +133,8 @@ struct Analyzer {
     var excluded: [NSRange] = []
     /// Markdown links and images, whose destinations and labels hold no bare URL of their own.
     var linkRanges: [NSRange] = []
+    /// Tables, where a `|` ends a bare URL along with its cell.
+    var tables: [NSRange] = []
     /// Markdown inside a comment is just text: nothing there hides, links or draws.
     let comments: CommentRanges<Int>
 
@@ -194,6 +196,7 @@ struct Analyzer {
                 hidden.append(.init(range: nsRange, revealRange: line, revealsAtStart: true))
                 blocks.append(.init(kind: .rule, range: line, markerRange: nsRange, depth: 0))
             case is Markdown.Table:
+                tables.append(nsRange)
                 blocks.append(.init(kind: .table, range: linesRange(nsRange), markerRange: NSRange(location: nsRange.location, length: 0), depth: 0))
             case is BlockQuote where !insideQuote:
                 addQuote(nsRange)
@@ -343,17 +346,25 @@ struct Analyzer {
     mutating func addInlineLinks(_ matches: [InlineMatch]) {
         for match in matches {
             let range = NSRange(match.range, in: text)
+            if case .url = match.kind {
+                addBareURL(match, range)
+                continue
+            }
             guard !excluded.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }
-            switch match.kind {
-            case .wikiLink(let link):
+            if case .wikiLink(let link) = match.kind {
                 addWikiLink(link, range)
-            case .url(let url) where !linkRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }):
-                // A bare URL shows as written, so it hides nothing.
-                links.append(.init(range: range, target: .markdown(url.destination)))
-            case .url, .tag:
-                break
             }
         }
+    }
+
+    /// A bare URL shows as written, so it hides nothing.
+    private mutating func addBareURL(_ match: InlineMatch, _ range: NSRange) {
+        let overlaps = { (other: NSRange) in NSIntersectionRange(other, range).length > 0 }
+        let blocked = (excluded.filter(overlaps) + linkRanges.filter(overlaps)).compactMap { Range($0, in: text) }
+        let inTableRow = tables.contains { NSLocationInRange(range.location, $0) }
+        guard let linked = BareURL.linkedRange(of: match, in: text, blocked: blocked, inTableRow: inTableRow) else { return }
+        let url = BareURL(String(text.unicodeScalars[linked]))
+        links.append(.init(range: NSRange(linked, in: text), target: .markdown(url.destination)))
     }
 
     private mutating func addWikiLink(_ link: WikiLink, _ range: NSRange) {

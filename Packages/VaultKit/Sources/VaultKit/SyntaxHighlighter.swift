@@ -72,6 +72,8 @@ struct SpanCollector {
     var excluded: [Range<String.Index>] = []
     /// Markdown links and images, whose destinations and labels hold no bare URL of their own.
     var linkRanges: [Range<String.Index>] = []
+    /// Tables, where a `|` ends a bare URL along with its cell.
+    var tables: [Range<String.Index>] = []
     /// Markdown inside a comment is just text.
     let comments: CommentRanges<String.Index>
 
@@ -134,6 +136,7 @@ struct SpanCollector {
         case is Paragraph:
             addBlockIDMarker(onLineEndingAt: range.upperBound, alone: false)
         case is Markdown.Table:
+            tables.append(range)
             addBlockIDMarker(onLineEndingAt: range.upperBound, alone: true)
         default:
             break
@@ -167,6 +170,14 @@ struct SpanCollector {
         }
         for match in matches {
             addComments(before: match.range.lowerBound)
+            if case .url = match.kind {
+                let blocked = excluded.filter { $0.overlaps(match.range) } + linkRanges.filter { $0.overlaps(match.range) }
+                let inTableRow = tables.contains { $0.contains(match.range.lowerBound) }
+                if let linked = BareURL.linkedRange(of: match, in: text, blocked: blocked, inTableRow: inTableRow) {
+                    add(linked, .link)
+                }
+                continue
+            }
             guard !excluded.contains(where: { $0.overlaps(match.range) }) else { continue }
             switch match.kind {
             case .wikiLink(let link):
@@ -175,8 +186,6 @@ struct SpanCollector {
                 addMarker(suffixOf: match.range, length: 2)
             case .tag:
                 add(match.range, .tag)
-            case .url where !linkRanges.contains(where: { $0.overlaps(match.range) }):
-                add(match.range, .link)
             case .url:
                 break
             }

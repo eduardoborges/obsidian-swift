@@ -375,16 +375,16 @@ import Testing
         #expect(urls(in: text) == [url])
     }
 
-    // The editor scans the raw note, where emphasis marks, comments and table pipes are still there. Reading view
-    // gets the text without them and finds the same address.
+    // The editor scans the raw note, where emphasis marks are still there. Reading view gets the text without them
+    // and finds the same address.
     @Test(arguments: [
         ("_https://under.com_", "https://under.com"),
         ("__https://bold-under.com__", "https://bold-under.com"),
         ("_www.x.com_", "www.x.com"),
-        ("veja https://x.com/a%%c%%", "https://x.com/a"),
-        ("|https://github.com/o/r/pull/1|merged|", "https://github.com/o/r/pull/1"),
+        ("https://fonts.googleapis.com/css?family=Roboto|Open+Sans", "https://fonts.googleapis.com/css?family=Roboto|Open+Sans"),
+        ("https://x.com/a%%b", "https://x.com/a%%b"),
     ])
-    func endsBeforeSyntaxThatIsntPartOfTheAddress(text: String, url: String) {
+    func endsBeforeEmphasisAroundTheAddress(text: String, url: String) {
         #expect(urls(in: text) == [url])
     }
 
