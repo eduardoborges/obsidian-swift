@@ -215,6 +215,27 @@ import Testing
         #expect(linked == text.replacingOccurrences(of: "Treino de pernas", with: "[[Treino]] de pernas"))
     }
 
+    @Test func aSavedLinkMovesTheMentionToLinked() async throws {
+        let vault = try copyOfSampleVault()
+        let tree = try VaultScanner.scan(vault)
+        let resolver = LinkResolver(tree: tree)
+        let treino = try #require(tree.item(atPath: "Áreas/Saúde/Treino.md"))
+        let index = VaultIndex()
+        await index.update(files: tree.allFiles)
+
+        let before = await index.backlinks(to: treino, resolver: resolver)
+        let group = try #require(before.unlinked.first)
+        let snapshot = try NoteStore.load(group.source.url)
+        let text = try #require(group.mentions[0].linking(to: treino, in: snapshot.text, resolver: resolver))
+        _ = try NoteStore.save(text, to: group.source.url, replacing: snapshot)
+
+        #expect(await index.update(files: tree.allFiles) == [group.source.path])
+        let after = await index.backlinks(to: treino, resolver: resolver)
+        #expect(after.unlinked.isEmpty)
+        let linked = try #require(after.linked.first { $0.source.path == group.source.path })
+        #expect(linked.mentions.map(\.text) == ["[[Treino]]", "[[Treino#Semana atual]]"])
+    }
+
     @Test func keepsTheTextAsWrittenWhenItDiffers() throws {
         let text = "Hoje tem treino, e a ACADEMIA abre cedo."
         let lowercase = try mention(of: ["Treino"], in: text)

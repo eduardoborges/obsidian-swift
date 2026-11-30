@@ -38,7 +38,10 @@ struct BacklinksInspector: View {
                 if let found, found.file.path == file.path {
                     mentions("Linked Mentions", groups: found.backlinks.linked, isExpanded: $showsLinked, empty: "No notes link here.")
                     if file.kind == .note {
-                        mentions("Unlinked Mentions", groups: found.backlinks.unlinked, isExpanded: $showsUnlinked, empty: "No other notes mention this name.")
+                        mentions(
+                            "Unlinked Mentions", groups: found.backlinks.unlinked, isExpanded: $showsUnlinked,
+                            empty: "No other notes mention this name.", linkingTo: file
+                        )
                     }
                 } else {
                     ProgressView()
@@ -55,7 +58,10 @@ struct BacklinksInspector: View {
         }
     }
 
-    private func mentions(_ title: String, groups: [MentionGroup], isExpanded: Binding<Bool>, empty: String) -> some View {
+    /// `linkingTo` gives each mention a Link button that links it to that file.
+    private func mentions(
+        _ title: String, groups: [MentionGroup], isExpanded: Binding<Bool>, empty: String, linkingTo target: VaultItem? = nil
+    ) -> some View {
         Section(isExpanded: isExpanded) {
             if groups.isEmpty {
                 Text(empty)
@@ -64,7 +70,10 @@ struct BacklinksInspector: View {
             ForEach(groups) { group in
                 DisclosureGroup(isExpanded: expansion(of: group, in: title)) {
                     ForEach(group.mentions, id: \.range.location) { mention in
-                        MentionRow(mention: mention, source: group.source) {
+                        MentionRow(
+                            mention: mention, source: group.source, linkTarget: target,
+                            onLink: { target.map { vault.link(mention, in: group.source, to: $0) } }
+                        ) {
                             vault.reveal(group.source, selecting: mention.range, line: mention.line)
                         }
                     }
@@ -187,23 +196,41 @@ private struct OutgoingLinkRow: View {
     }
 }
 
-/// A mention with the rest of its line, the mention itself in bold.
+/// A mention with the rest of its line, the mention itself in bold. An unlinked mention also gets a
+/// Link button.
 private struct MentionRow: View {
     let mention: Mention
     let source: VaultItem
+    let linkTarget: VaultItem?
+    let onLink: () -> Void
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(context)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
+        HStack(alignment: .firstTextBaseline) {
+            Button(action: action) {
+                Text(context)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Show this in “\(source.name)”")
+
+            if let linkTarget {
+                Button("Link", action: onLink)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Turn “\(mention.text)” into a link to “\(linkTarget.name)”")
+            }
         }
-        .buttonStyle(.plain)
-        .help("Show this in “\(source.name)”")
+        .contextMenu {
+            Button("Show in “\(source.name)”", action: action)
+            if linkTarget != nil {
+                Button("Link Mention", action: onLink)
+            }
+        }
     }
 
     private var context: AttributedString {
