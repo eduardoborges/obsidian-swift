@@ -17,6 +17,9 @@ struct CanvasExportSheet: View {
     /// What the cards show, read once when the sheet opens.
     @State private var content: CanvasStillContent?
     @State private var picture: CanvasPicture?
+    /// The choices `picture` was drawn with. Save stays off until they match the ones on screen, so it can't
+    /// write a picture that still shows the text privacy mode just hid.
+    @State private var drawnChoices: Choices?
     @State private var isDrawing = false
     @State private var errorMessage: String?
 
@@ -33,6 +36,14 @@ struct CanvasExportSheet: View {
         guard let region = CanvasPictureRenderer.export(area, scale: 1, viewer: viewer)?.region else { return all }
         let fitting = all.filter { CanvasImageExport.fits(region, pixelsPerUnit: $0 * (area == .visibleArea ? viewer.viewport.zoom : 1)) }
         return fitting.isEmpty ? [all[0]] : fitting
+    }
+
+    private var choices: Choices {
+        Choices(area: area, scale: scale, hidesText: hidesText, isDark: colorScheme == .dark)
+    }
+
+    private var canSave: Bool {
+        picture != nil && drawnChoices == choices && !isDrawing
     }
 
     /// The scale chosen, or the largest that fits when the chosen one doesn't.
@@ -73,14 +84,14 @@ struct CanvasExportSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Save…", action: save)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(picture == nil || isDrawing)
+                    .disabled(!canSave)
                     .help("Choose where to save the PNG")
             }
         }
         .padding(20)
         .frame(width: 480)
-        .task(id: Choices(area: area, scale: scale, hidesText: hidesText, isDark: colorScheme == .dark)) {
-            await draw()
+        .task(id: choices) {
+            await draw(choices)
         }
     }
 
@@ -114,31 +125,33 @@ struct CanvasExportSheet: View {
         return picture.export.isReduced ? size + ", made smaller to fit the size limit" : size
     }
 
-    private func draw() async {
+    private func draw(_ choices: Choices) async {
+        isDrawing = true
         // Lets a run of quick changes settle before drawing, which can take a moment on a large canvas.
         try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled else { return }
-        guard let scene = viewer.scene, let export = CanvasPictureRenderer.export(area, scale: scale, viewer: viewer) else {
+        guard let scene = viewer.scene, let export = CanvasPictureRenderer.export(choices.area, scale: choices.scale, viewer: viewer) else {
+            picture = nil
             isDrawing = false
             return
         }
-        isDrawing = true
         if content == nil {
             content = await CanvasStillContent.load(scene.nodes, viewer: viewer)
         }
         // A newer choice took over while the cards loaded, and it ends the drawing.
         guard !Task.isCancelled, let content else { return }
         picture = CanvasPictureRenderer.render(
-            export, area: area, scene: scene, content: content, hidesText: hidesText,
-            colorScheme: colorScheme, vault: vault, viewport: viewer.viewport
+            export, area: choices.area, scene: scene, content: content, hidesText: choices.hidesText,
+            colorScheme: choices.isDark ? .dark : .light, vault: vault, viewport: viewer.viewport
         )
+        drawnChoices = choices
         errorMessage = picture == nil ? "Couldn't draw the image." : nil
         isDrawing = false
     }
 
     /// Shows the save panel over the sheet, named after the canvas as Obsidian names it.
     private func save() {
-        guard let picture, let window = NSApp.keyWindow else { return }
+        guard canSave, let picture, let window = NSApp.keyWindow else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "\(viewer.item.name).png"
