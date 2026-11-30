@@ -349,6 +349,7 @@ private struct BaseCell: View {
             Button {
                 document.select(position)
                 document.toggle(cell)
+                returnToTable()
             } label: {
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
                     .foregroundStyle(isOn ? Color.accentColor : .secondary)
