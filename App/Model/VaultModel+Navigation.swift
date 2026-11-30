@@ -4,9 +4,9 @@ import VaultKit
 extension VaultModel {
     // MARK: Links
 
-    /// Opens what a click on `link` points to. Every link the app shows comes through here, from the editor,
-    /// reading view or a base. `sourcePath` is the note that holds the link, which relative links and
-    /// `[[#Heading]]` start from, and nil for a link no note holds.
+    /// Opens what a click on `link` points to. Every link in a note comes through here, from the editor or
+    /// reading view. `sourcePath` is the note that holds the link, which relative links and `[[#Heading]]` start
+    /// from, and nil for a link no note holds.
     ///
     /// A link to a heading or block opens the note there, and one to the note already open scrolls it. A link
     /// to a note that doesn't exist creates the note, as in Obsidian.
@@ -32,21 +32,21 @@ extension VaultModel {
         if let file {
             open(file, at: subpath)
         } else if target.isEmpty {
-            // `[[#Heading]]` outside a note, as in a base, has no note to scroll.
+            // `[[#Heading]]` outside a note has no note to scroll.
             NSSound.beep()
         } else {
             createLinkedNote(target, from: sourcePath)
         }
     }
 
-    /// A link in a base cell, which no note holds. A formula such as `link("Note#Plan")` can put a heading in the
-    /// target, so it's read the way a wikilink's text is, and a click never creates `Note#Plan.md`.
+    /// A link in a base cell, which no note holds. One that matches no file beeps: a cell's link can be a file's
+    /// path without its extension, and creating a note for it would leave a stray file in the vault.
     func follow(_ link: WikiLink) {
-        let parsed = InlineScanner.matches(in: "[[\(link.target)]]").first.flatMap { match -> WikiLink? in
-            guard case .wikiLink(let wikiLink) = match.kind else { return nil }
-            return wikiLink
+        guard let (file, subpath) = resolver.resolve(baseCellLink: link.target) else {
+            NSSound.beep()
+            return
         }
-        follow(.wiki(parsed ?? link), from: nil)
+        open(file, at: subpath)
     }
 
     /// Opens `file`, scrolled to `subpath` when it's a note. A note that's already open scrolls there, or to its
