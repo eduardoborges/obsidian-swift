@@ -566,7 +566,7 @@ extension YAMLLines {
         }
     }
 
-    private func removingLines(_ first: Int, through last: Int) -> Edit {
+    func removingLines(_ first: Int, through last: Int) -> Edit {
         // Without a line break on the last line, the break before the first one goes instead.
         if lines[last].next == lines[last].end, first > 0 {
             return Edit(range: lines[first - 1].end..<lines[last].end, replacement: "", removedLines: first...last)
