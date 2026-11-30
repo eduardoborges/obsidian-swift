@@ -33,6 +33,11 @@ struct QueryBlockView: View {
     }
 
     private var oneLineQuery: String {
+        Self.searchText(for: query)
+    }
+
+    /// The block's text on one line, as the sidebar's search field takes it.
+    static func searchText(for query: String) -> String {
         query.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
     }
 
