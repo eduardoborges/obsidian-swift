@@ -133,8 +133,9 @@ import Testing
 
         let bare = "a | b\n-- | --\n1 | 2\n"
         #expect(try applying(table(bare).settingText("um", at: at(1, 0)), to: bare) == "a | b\n-- | --\num | 2\n")
-        // An empty first cell needs the pipe before it, or the row would read as one cell.
-        #expect(try applying(table(bare).settingText("", at: at(1, 0)), to: bare) == "a | b\n-- | --\n|   | 2\n")
+        // An empty first cell needs the pipe before it, and Obsidian reads a row that starts with one only in a table
+        // with outer pipes, so the whole table gets them.
+        #expect(try applying(table(bare).settingText("", at: at(1, 0)), to: bare) == "| a | b |\n| -- | -- |\n|   | 2 |\n")
     }
 
     // MARK: Rows
@@ -194,9 +195,9 @@ import Testing
         #expect(try applying(table.insertingColumn(at: 0), to: note).contains("|     | Dia | Foco |\n| --- | --- | :-: |\n"))
         #expect(try applying(table.insertingColumn(at: 2), to: note).contains("| Dia | Foco |     |\n| --- | :-: | --- |\n"))
         let bare = "a | b\n-- | --\n1 | 2\n"
-        // A row without outer pipes gets one next to an empty cell, which would read as no cell at all.
-        #expect(try applying(self.table(bare).insertingColumn(at: 2), to: bare) == "a | b |     |\n-- | -- | ---\n1 | 2 |     |\n")
-        #expect(try applying(self.table(bare).insertingColumn(at: 0), to: bare) == "|     | a | b\n--- | -- | --\n|     | 1 | 2\n")
+        // An empty cell at either end needs a pipe there, so a table without outer pipes gets them on every line.
+        #expect(try applying(self.table(bare).insertingColumn(at: 2), to: bare) == "| a | b |     |\n| -- | -- | --- |\n| 1 | 2 |     |\n")
+        #expect(try applying(self.table(bare).insertingColumn(at: 0), to: bare) == "|     | a | b |\n| --- | -- | -- |\n|     | 1 | 2 |\n")
     }
 
     @Test func deletesColumns() throws {
@@ -239,6 +240,103 @@ import Testing
         }
         let edit = try #require(table.settingText("x", at: at(2, 0)))
         #expect(NSIntersectionRange(edit.range, (note as NSString).range(of: "| Seg | Pernas |")).length == 0)
+    }
+
+    // MARK: Staying a table
+
+    /// Tables in every way a note writes them: with and without outer pipes or spaces, ragged, with CRLF, with an
+    /// `^id` line, and at the end of the note.
+    static let shapes = [
+        "| Dia | Foco |\n| --- | :-: |\n| Seg | Pernas |\n| Qua | Costas |\n",
+        "|a|b|\n|---|---|\n|1|2|\n|3|4|\n",
+        "Fruta | Preço\n--- | ---\nMaçã | 3,50\nBanana | 2,00\n",
+        "Nome | Nota\n:-- | --:\nAna | 10\nBia | 9\n",
+        "a|b\n-|-\n1|2\n3|4",
+        "| A | B | C |\n| - | - | - |\n| 1 |\n| 1 | 2 | 3 | 4 |\n",
+        "| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n| 3 | 4 |\r\n",
+        "| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n^tabela\n",
+    ]
+
+    /// Every edit, with the size it leaves the table at.
+    private func everyEdit(of table: MarkdownTable) -> [(name: String, edit: TextEdit?, rows: Int, columns: Int)] {
+        let (rows, columns) = (table.rowCount, table.columnCount)
+        var edits: [(String, TextEdit?, Int, Int)] = []
+        for row in 0..<rows {
+            for column in 0..<columns {
+                for text in ["x", "", "- x", "# x", "> x", "1. x", "```", "a|b", "c:\\"] {
+                    edits.append(("set \(row),\(column) \(text)", table.settingText(text, at: at(row, column)), rows, columns))
+                }
+            }
+        }
+        for row in 1...rows {
+            edits.append(("insert row \(row)", table.insertingRow(at: row), rows + 1, columns))
+        }
+        for row in 1..<rows {
+            edits.append(("delete row \(row)", table.deletingRow(row), rows - 1, columns))
+            edits.append(("move row \(row) up", table.movingRow(row, to: row - 1), rows, columns))
+        }
+        for column in 0...columns {
+            edits.append(("insert column \(column)", table.insertingColumn(at: column), rows, columns + 1))
+        }
+        for column in 0..<columns {
+            edits.append(("delete column \(column)", table.deletingColumn(column), rows, columns - 1))
+            edits.append(("move column \(column) left", table.movingColumn(column, to: column - 1), rows, columns))
+            edits.append(("sort \(column)", table.sortingRows(byColumn: column, ascending: false), rows, columns))
+            for alignment in [MarkdownTable.Alignment.none, .left, .center, .right] {
+                edits.append(("align \(column) \(alignment)", table.aligningColumn(column, alignment), rows, columns))
+            }
+        }
+        return edits
+    }
+
+    /// Obsidian's Live Preview patterns for a table's lines, as its app.js writes them: a header and delimiter row
+    /// without outer pipes, then one with them, and the rows that carry on each kind.
+    private func obsidianReadsATable(_ table: String) -> Bool {
+        func matches(_ pattern: String, _ line: String) -> Bool {
+            let regex = try? NSRegularExpression(pattern: pattern)
+            return regex?.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil
+        }
+        let lines = table.components(separatedBy: .newlines).filter { !$0.isEmpty && !$0.hasPrefix("^") }
+        guard lines.count >= 2 else { return false }
+        let (bareHeader, pipedHeader) = (#"^\s*[^\|].*?\|.*[^|]\s*$"#, #"^\|(?:[^|]+\|)+?\s*$"#)
+        if matches(bareHeader, lines[0]), matches(bareHeader, lines[1]) {
+            return lines.dropFirst(2).allSatisfy { matches(#"^\s*[^\|].*\|"#, $0) }
+        }
+        if matches(pipedHeader, lines[0]), matches(pipedHeader, lines[1]) {
+            return lines.dropFirst(2).allSatisfy { matches(#"^\|"#, $0) }
+        }
+        return false
+    }
+
+    /// After any edit, the note still has the one table, at its new size, with the text around it as it was, and
+    /// Obsidian still reads it as a table if it did before.
+    @Test(arguments: shapes)
+    func staysATableThroughEveryEdit(shape: String) throws {
+        let after = shape.hasSuffix("\n") ? "\nDepois\n" : ""
+        let note = "Antes\n\n" + shape + after
+        let span = try #require(LivePreview.analyze(note).renderedTables.first)
+        let table = try #require(span.table(in: note as NSString))
+        let readByObsidian = obsidianReadsATable(shape)
+        for (name, edit, rows, columns) in everyEdit(of: table) {
+            guard let edit else { continue }
+            let edited = try applying(edit, to: note)
+            #expect(edited.hasPrefix("Antes\n\n") && edited.hasSuffix(after), "\(name): \(edited.debugDescription)")
+            let tables = LivePreview.analyze(edited).renderedTables
+            #expect(tables.count == 1, "\(name): \(edited.debugDescription)")
+            let result = try #require(tables.first?.table(in: edited as NSString), "\(name)")
+            #expect(result.rowCount == rows && result.columnCount == columns, "\(name): \(edited.debugDescription)")
+            if readByObsidian {
+                let text = (edited as NSString).substring(with: tables[0].range)
+                #expect(obsidianReadsATable(text), "\(name): \(edited.debugDescription)")
+            }
+        }
+    }
+
+    /// Down to one column, a table without outer pipes would read as a heading over a paragraph.
+    @Test func givesALastColumnItsPipes() throws {
+        let text = "Antes\n\nFruta | Preço\n--- | ---\nMaçã | 3,50\nBanana | 2,00\n\nDepois\n"
+        let edited = try applying(table(text).deletingColumn(0), to: text)
+        #expect(edited == "Antes\n\n| Preço |\n| --- |\n| 3,50 |\n| 2,00 |\n\nDepois\n")
     }
 
     // MARK: Inserting a table

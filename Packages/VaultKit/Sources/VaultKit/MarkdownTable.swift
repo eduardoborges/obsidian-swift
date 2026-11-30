@@ -1,4 +1,5 @@
 import Foundation
+import Markdown
 
 /// A GFM pipe table as a note writes it, with every cell's place in the text, and the edits the editor's table
 /// makes to it. Each edit is one `TextEdit` over the table's lines, so it undoes in one step, and the rows it
@@ -208,7 +209,7 @@ public struct MarkdownTable: Equatable, Sendable {
             // A backslash right before the pipe would escape it.
             let touchesPipe = NSMaxRange(cell.contentRange) == NSMaxRange(cell.range)
             if !cell.content.isEmpty, !markdown.isEmpty, !(touchesPipe && markdown.hasSuffix("\\")) {
-                return TextEdit(range: cell.contentRange, replacement: markdown, caret: nil)
+                return finished(TextEdit(range: cell.contentRange, replacement: markdown, caret: nil))
             }
         }
         var cells = line.cells.map(\.text)
@@ -216,7 +217,7 @@ public struct MarkdownTable: Equatable, Sendable {
             cells.append(emptyCell(forColumn: cells.count))
         }
         cells[position.column] = markdown.isEmpty ? emptyCell(forColumn: position.column) : padded(markdown)
-        return replacingLines(index...index, with: [rebuilt(line, cells: cells)])
+        return finished(replacingLines(index...index, with: [rebuilt(line, cells: cells)]))
     }
 
     /// Adds an empty row that takes row number `row`, from 1, under the header, to one past the last row.
@@ -230,15 +231,15 @@ public struct MarkdownTable: Equatable, Sendable {
         )
         if row < rowCount {
             let next = lines[lineIndex(ofRow: row)]
-            return TextEdit(range: NSRange(location: next.range.location, length: 0), replacement: newRow + newline, caret: nil)
+            return finished(TextEdit(range: NSRange(location: next.range.location, length: 0), replacement: newRow + newline, caret: nil))
         }
         // Under the last row, and above a `^id` line, which stays the table's last.
         let last = lines[lines.count - 1]
         guard !last.lineBreak.isEmpty else {
-            return TextEdit(range: NSRange(location: NSMaxRange(last.range), length: 0), replacement: newline + newRow, caret: nil)
+            return finished(TextEdit(range: NSRange(location: NSMaxRange(last.range), length: 0), replacement: newline + newRow, caret: nil))
         }
         let location = NSMaxRange(last.range) + (last.lineBreak as NSString).length
-        return TextEdit(range: NSRange(location: location, length: 0), replacement: newRow + newline, caret: nil)
+        return finished(TextEdit(range: NSRange(location: location, length: 0), replacement: newRow + newline, caret: nil))
     }
 
     /// Takes out a row under the header, with its line.
@@ -247,11 +248,11 @@ public struct MarkdownTable: Equatable, Sendable {
         let index = lineIndex(ofRow: row)
         let line = lines[index]
         guard line.lineBreak.isEmpty else {
-            return TextEdit(range: NSRange(location: line.range.location, length: line.range.length + (line.lineBreak as NSString).length), replacement: "", caret: nil)
+            return finished(TextEdit(range: NSRange(location: line.range.location, length: line.range.length + (line.lineBreak as NSString).length), replacement: "", caret: nil))
         }
         // The note's last line: the line break before it goes instead.
         let previousEnd = NSMaxRange(lines[index - 1].range)
-        return TextEdit(range: NSRange(location: previousEnd, length: NSMaxRange(line.range) - previousEnd), replacement: "", caret: nil)
+        return finished(TextEdit(range: NSRange(location: previousEnd, length: NSMaxRange(line.range) - previousEnd), replacement: "", caret: nil))
     }
 
     /// Moves a row under the header to `target`, another row under the header. The line breaks stay in place.
@@ -262,7 +263,7 @@ public struct MarkdownTable: Equatable, Sendable {
         let span = min(from, to)...max(from, to)
         var texts = lines[span].map(\.text)
         texts.insert(texts.remove(at: from - span.lowerBound), at: to - span.lowerBound)
-        return replacingLines(span, with: texts)
+        return finished(replacingLines(span, with: texts))
     }
 
     /// Adds an empty column that takes column number `column`, from 0 to `columnCount`.
@@ -278,7 +279,7 @@ public struct MarkdownTable: Equatable, Sendable {
             cells.insert(index == 1 ? delimiter : empty, at: column)
             return rebuilt(line, cells: cells)
         }
-        return replacingLines(0...(lines.count - 1), with: texts)
+        return finished(replacingLines(0...(lines.count - 1), with: texts))
     }
 
     /// Takes a column out of every row. A table keeps at least one.
@@ -290,7 +291,7 @@ public struct MarkdownTable: Equatable, Sendable {
             cells.remove(at: column)
             return rebuilt(line, cells: cells)
         }
-        return replacingLines(0...(lines.count - 1), with: texts)
+        return finished(replacingLines(0...(lines.count - 1), with: texts))
     }
 
     /// Moves a column to `target` in every row, its alignment included.
@@ -306,7 +307,7 @@ public struct MarkdownTable: Equatable, Sendable {
             cells.insert(cells.remove(at: column), at: target)
             return rebuilt(line, cells: cells)
         }
-        return replacingLines(0...(lines.count - 1), with: texts)
+        return finished(replacingLines(0...(lines.count - 1), with: texts))
     }
 
     /// Puts the rows under the header in the order of a column's text, comparing numbers by value, as Finder does.
@@ -324,7 +325,7 @@ public struct MarkdownTable: Equatable, Sendable {
             case .orderedDescending: return !ascending
             }
         }
-        return replacingLines(2...(lines.count - 1), with: order.map { body[$0].text })
+        return finished(replacingLines(2...(lines.count - 1), with: order.map { body[$0].text }))
     }
 
     /// Aligns a column's text with colons in the delimiter row: `:---` left, `:---:` center, `---:` right.
@@ -342,7 +343,7 @@ public struct MarkdownTable: Equatable, Sendable {
         var cells = delimiter.cells.map(\.text)
         let text = cell.text as NSString
         cells[column] = text.replacingCharacters(in: NSRange(location: cell.contentRange.location - cell.range.location, length: cell.contentRange.length), with: marks)
-        return replacingLines(1...1, with: [rebuilt(delimiter, cells: cells)])
+        return finished(replacingLines(1...1, with: [rebuilt(delimiter, cells: cells)]))
     }
 
     /// Replaces the lines in `span` with `texts`, one each, keeping the line breaks where they are. `nil` when
@@ -361,6 +362,65 @@ public struct MarkdownTable: Equatable, Sendable {
         guard replacement != original else { return nil }
         let start = lines[span.lowerBound].range.location
         return TextEdit(range: NSRange(location: start, length: NSMaxRange(lines[span.upperBound].range) - start), replacement: replacement, caret: nil)
+    }
+
+    // MARK: Keeping it a table
+
+    /// `edit`, or one that writes the whole table with a pipe at both ends of every line, as Obsidian's own table
+    /// editor does, when `edit` would leave lines that cmark or Obsidian's Live Preview no longer reads as the
+    /// table. A table without outer pipes needs them once it's down to one column, which would read as a heading,
+    /// or once a row's first cell starts a list or a quote. Obsidian also stops reading it as a table once a line
+    /// starts with a pipe, as a row with an empty first cell does, or its header ends with one.
+    private func finished(_ edit: TextEdit?) -> TextEdit? {
+        guard let edit else { return nil }
+        let local = NSRange(location: edit.range.location - range.location, length: edit.range.length)
+        let source = self.source as NSString
+        guard local.location >= 0, NSMaxRange(local) <= source.length else { return edit }
+        let text = source.replacingCharacters(in: local, with: edit.replacement) as NSString
+        guard let edited = Self.parse(text, in: NSRange(location: 0, length: text.length)) else { return edit }
+        let breaksTable = readsAsOneTable && !edited.readsAsOneTable
+        let leavesObsidian = isReadByObsidian && !edited.isReadByObsidian
+        guard breaksTable || leavesObsidian else { return edit }
+        let start = lines[0].range.location
+        let end = NSMaxRange(lines[lines.count - 1].range)
+        return TextEdit(range: NSRange(location: start, length: end - start), replacement: edited.withOuterPipes, caret: nil)
+    }
+
+    /// The table's text as the note has it, its `^id` line included.
+    private var source: String {
+        (lines + [blockID].compactMap { $0 }).map { $0.text + $0.lineBreak }.joined()
+    }
+
+    /// Whether cmark reads the lines as one table with all of its rows.
+    private var readsAsOneTable: Bool {
+        let document = Document(parsing: markdown)
+        guard document.childCount == 1, let table = document.child(at: 0) as? Markdown.Table else { return false }
+        return table.head.childCount == columnCount && table.body.childCount == rowCount - 1
+    }
+
+    /// Whether Obsidian's Live Preview reads the lines as a table, by its own patterns. With outer pipes, the
+    /// header and delimiter rows start and end with a pipe and every row starts with one. Without, those two rows
+    /// neither start nor end with a pipe, and every row has a pipe but doesn't start with one.
+    private var isReadByObsidian: Bool {
+        let (header, delimiter) = (lines[0].text, lines[1].text)
+        let rows = lines.dropFirst(2).map(\.text)
+        let bare = /\s*[^|].*?\|.*[^|]\s*/
+        if header.wholeMatch(of: bare) != nil, delimiter.wholeMatch(of: bare) != nil {
+            return rows.allSatisfy { $0.prefixMatch(of: /\s*[^|].*\|/) != nil }
+        }
+        let piped = /\|(?:[^|]+\|)+?\s*/
+        if header.wholeMatch(of: piped) != nil, delimiter.wholeMatch(of: piped) != nil {
+            return rows.allSatisfy { $0.hasPrefix("|") }
+        }
+        return false
+    }
+
+    /// The table's lines with a pipe at both ends of each, and the line breaks between them.
+    private var withOuterPipes: String {
+        lines.indices.map { index in
+            let line = lines[index]
+            return rebuilt(line, cells: line.cells.map(\.text), outerPipes: true) + (index < lines.count - 1 ? line.lineBreak : "")
+        }.joined()
     }
 
     // MARK: Writing rows
@@ -393,11 +453,11 @@ public struct MarkdownTable: Equatable, Sendable {
     /// `line` with `cells` in place of its own, keeping its indentation, its outer pipes and its spaces. A cell moved
     /// next to a pipe gets a space on that side in a table that writes them, and at a side without a pipe it loses
     /// its spaces. A row without an outer pipe gets one where its first or last cell is empty, since `| b` would
-    /// read as a single cell.
-    private func rebuilt(_ line: Row, cells: [String]) -> String {
+    /// read as a single cell. `outerPipes` gives every row both.
+    private func rebuilt(_ line: Row, cells: [String], outerPipes: Bool = false) -> String {
         guard !cells.isEmpty else { return line.text }
-        let leading = line.hasLeadingPipe || cells[0].allSatisfy(Self.isBlank)
-        let trailing = line.hasTrailingPipe || cells[cells.count - 1].allSatisfy(Self.isBlank)
+        let leading = outerPipes || line.hasLeadingPipe || cells[0].allSatisfy(Self.isBlank)
+        let trailing = outerPipes || line.hasTrailingPipe || cells[cells.count - 1].allSatisfy(Self.isBlank)
         let pad = isPadded
         let written = cells.enumerated().map { index, cell -> String in
             guard !cell.allSatisfy(Self.isBlank) else { return cell }
