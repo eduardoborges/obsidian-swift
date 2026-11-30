@@ -154,14 +154,24 @@ extension CanvasFile {
         return frames.dropFirst().reduce(frames.first) { $0?.union($1) }
     }
 
+    /// The nodes bottom first, as Obsidian stacks them: groups under every other node, a larger group under
+    /// a smaller one, and the rest in the file's order. The spec stacks nodes in the file's order, but
+    /// Obsidian sets a group's z-index to minus its area, and older versions list a group after its cards.
+    public var nodesInDrawingOrder: [CanvasNode] {
+        stacked { _ in true }
+    }
+
     /// The nodes that overlap the rectangle, bottom first, so a view can draw only what shows.
     public func nodes(intersecting rect: CGRect) -> [CanvasNode] {
-        nodes.filter { $0.frame.intersects(rect) }
+        stacked { $0.frame.intersects(rect) }
     }
 
     /// The topmost node under the point. Groups count, so a point in a group's empty space finds the group.
     public func node(at point: CGPoint) -> CanvasNode? {
-        nodes.last { $0.frame.contains(point) }
+        nodes.indices
+            .filter { nodes[$0].frame.contains(point) }
+            .max { stackingKey(of: $0) < stackingKey(of: $1) }
+            .map { nodes[$0] }
     }
 
     /// The edge whose line passes closest to the point, if one passes within `tolerance`.
@@ -179,6 +189,20 @@ extension CanvasFile {
             }
         }
         return closest?.edge
+    }
+
+    /// The nodes that pass the test, bottom first.
+    private func stacked(where isIncluded: (CanvasNode) -> Bool) -> [CanvasNode] {
+        nodes.indices
+            .filter { isIncluded(nodes[$0]) }
+            .sorted { stackingKey(of: $0) < stackingKey(of: $1) }
+            .map { nodes[$0] }
+    }
+
+    /// A node with a higher key is drawn on top. Two groups the same size stack in the file's order.
+    private func stackingKey(of index: Int) -> (Int, CGFloat, Int) {
+        let node = nodes[index]
+        return node.isGroup ? (0, -node.frame.area, index) : (1, 0, index)
     }
 
     /// The first node with each id, as `node(withID:)` finds it.

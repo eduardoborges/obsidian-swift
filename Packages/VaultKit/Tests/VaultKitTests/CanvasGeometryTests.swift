@@ -122,6 +122,21 @@ import Testing
         #expect(canvas.nodes(intersecting: CGRect(x: 350, y: 350, width: 10, height: 10)).map(\.id) == ["g", "above"])
     }
 
+    @Test func stacksGroupsUnderCardsAndSmallerGroupsAboveLargerOnes() {
+        // Older versions of Obsidian list a group after the cards inside it.
+        let canvas = CanvasFile(nodes: [
+            card("in", 10, 10, 50, 50), group("inner", 0, 0, 100, 100), card("out", 500, 0),
+            group("outer", -50, -50, 400, 400), group("twin", -50, -50, 400, 400),
+        ])
+        #expect(canvas.nodesInDrawingOrder.map(\.id) == ["outer", "twin", "inner", "in", "out"])
+        #expect(canvas.node(at: CGPoint(x: 35, y: 35))?.id == "in")
+        #expect(canvas.node(at: CGPoint(x: 80, y: 80))?.id == "inner")
+        #expect(canvas.node(at: CGPoint(x: 200, y: 200))?.id == "twin")
+        #expect(canvas.nodes(intersecting: CGRect(x: 0, y: 0, width: 20, height: 20)).map(\.id) == ["outer", "twin", "inner", "in"])
+        // The file's order doesn't change.
+        #expect(canvas.nodes.map(\.id) == ["in", "inner", "out", "outer", "twin"])
+    }
+
     @Test func hitTestsTheClosestEdge() {
         var canvas = CanvasFile(nodes: [card("a", 0, 0), card("b", 300, 0), card("c", 300, 40)])
         canvas.edges = [edge("ab", "a", .right, "b", .left), edge("ac", "a", .right, "c", .left), edge("gone", "a", .right, "x", .left)]

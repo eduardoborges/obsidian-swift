@@ -5,7 +5,8 @@ import Foundation
 /// Each node and edge keeps the JSON it was read from. Writing the canvas back rewrites only the values
 /// that changed, so unknown keys, key order and the spelling of unchanged values stay as they were.
 public struct CanvasFile: Equatable, Sendable {
-    /// In z-order: the first node is drawn at the bottom.
+    /// In the file's order, which the spec calls z-order, first at the bottom. Obsidian draws groups under
+    /// the other nodes whatever their place, so a view stacks them by `nodesInDrawingOrder`.
     public var nodes: [CanvasNode]
     public var edges: [CanvasEdge]
     /// What didn't follow the spec when the file was read. The values stay in the file as written.
