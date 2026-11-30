@@ -109,7 +109,6 @@ struct CanvasBoard: View {
 
         ZStack(alignment: .topLeading) {
             CanvasGrid(viewport: viewport)
-                .contextMenu { boardMenu }
             CanvasNodeLayer(nodes: visible.groups, viewport: viewport, size: size) { group in
                 groupView(group, zoom: viewport.zoom)
             }
@@ -202,6 +201,15 @@ struct CanvasBoard: View {
         .onChange(of: vault.pendingFocus, takePendingFocus)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Canvas \(viewer.item.name)")
+        // The empty canvas's context menu, for VoiceOver. A click opens it where it lands (see `CanvasInputView`).
+        .accessibilityActions {
+            if viewer.isEditable {
+                CanvasAddMenu(viewer: viewer)
+            }
+            Button("Select All") { viewer.selectAll() }
+            Button("Zoom to Fit") { viewer.zoomToFit() }
+            Button("Reset Zoom") { viewer.resetZoom() }
+        }
     }
 
     @ViewBuilder
@@ -225,13 +233,6 @@ struct CanvasBoard: View {
                 }
             }
         }
-    }
-
-    /// For VoiceOver, which opens the menu through the element rather than a click. A click opens the board's
-    /// own context menu, built where it lands (see `CanvasInputView`).
-    @ViewBuilder
-    private var boardMenu: some View {
-        CanvasBoardMenu(viewer: viewer, point: viewer.viewCenter)
     }
 
     /// The edit in place: a text card's editor over the card, or a field for a connection's label or a group's name.
