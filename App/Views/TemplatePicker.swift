@@ -63,6 +63,11 @@ struct TemplatePicker: View {
                 "No Template Folder", systemImage: "doc.on.doc",
                 description: Text("Pick a template folder in Obsidian’s Templates settings, then put notes in it.")
             )
+        } else if vault.tree.item(atPath: folder)?.kind != .folder {
+            ContentUnavailableView(
+                "Template Folder Not Found", systemImage: "folder.badge.questionmark",
+                description: Text("“\(folder)” isn’t a folder in this vault. Check the template folder in Obsidian’s Templates settings.")
+            )
         } else if vault.templates.isEmpty {
             ContentUnavailableView(
                 "No Templates", systemImage: "doc.on.doc",
