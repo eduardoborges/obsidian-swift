@@ -209,6 +209,9 @@ protocol EditorWidgetContent: NSView {
     func contextMenu(at point: NSPoint) -> NSMenu?
     /// Files the view shows inside it, as a table does in its cells, for File › Embedded Files.
     var embeds: [Embed] { get }
+    /// The note's text changed some other way than through the view, as by Undo or a reload, before the restyle
+    /// that hands the view its new text. A table closes the cell it edits, which may hold another cell's text now.
+    func textDidChangeElsewhere()
 }
 
 extension EditorWidgetContent {
@@ -217,6 +220,7 @@ extension EditorWidgetContent {
     var failure: String? { nil }
     func contextMenu(at point: NSPoint) -> NSMenu? { nil }
     var embeds: [Embed] { [] }
+    func textDidChangeElsewhere() {}
 }
 
 /// A SwiftUI view in an editor widget. It handles its own clicks, and tells the host when its height changes, as
@@ -303,6 +307,9 @@ final class EditorWidgetHost {
     /// `nil` until the first list goes out, so a new editor always sends one, even an empty one, in place of the
     /// list the last note's editor sent.
     private var publishedEmbeds: [Embed]?
+    /// Set while a widget writes its own change into the note, which the restyle after it doesn't tell the widgets
+    /// about as a change made elsewhere.
+    var isApplyingWidgetEdit = false
 
     final class Widget {
         let id: Int
@@ -383,6 +390,12 @@ final class EditorWidgetHost {
     /// move along with it. Runs inside the restyle's `beginEditing`, right after the styles, which cleared the
     /// anchors in `range`.
     func restyle(_ preview: LivePreview, in range: NSRange, after edit: LivePreviewTracker.Edit?, storage: NSTextStorage) {
+        // Before any view is handed to another embed or taken off, which would end a cell's editing and write it.
+        if edit != nil, !isApplyingWidgetEdit {
+            for widget in widgets {
+                widget.view.content.textDidChangeElsewhere()
+            }
+        }
         var reusable: [Widget] = []
         var kept: [Widget] = []
         let replacedEnd = edit.map { NSMaxRange($0.range) - $0.changeInLength }

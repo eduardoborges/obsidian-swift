@@ -149,6 +149,8 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     let field = TableCellField()
     /// The cell the field edits.
     private(set) var editing: MarkdownTable.Position?
+    /// What the field held when it last matched the note, so a cell left without typing writes nothing.
+    private var shownText = ""
     /// The field takes the keyboard once its cell is on screen.
     private var needsFocus = false
     /// Set while the field moves from one cell to another, which ends its editing without leaving the table.
@@ -197,6 +199,21 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
             endEditing()
         }
         render()
+    }
+
+    /// Undo, a reload or another edit changed the table under the field, so the cell it edits may now be another
+    /// one. The field closes without writing what it holds, which would land in that other cell.
+    func textDidChangeElsewhere() {
+        guard editing != nil else { return }
+        editing = nil
+        // Not during the restyle, which runs inside the text storage's editing.
+        DispatchQueue.main.async { [weak self] in self?.host?.focusText() }
+        endEditing()
+    }
+
+    /// Text typed in the cell that the note doesn't have yet.
+    var hasUncommittedText: Bool {
+        editing != nil && field.stringValue != shownText
     }
 
     /// A file in the vault changed, which can light up or dim a link in a cell, or change an image in one.
@@ -331,6 +348,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         }
         editing = cell
         field.stringValue = table.text(at: cell)
+        shownText = field.stringValue
         field.font = cell.row == 0 ? TableCells.headerFont : TableCells.bodyFont
         field.alignment = TableCells.textAlignment(table.alignments[cell.column])
         field.setAccessibilityLabel(cell.row == 0 ? "Header, column \(cell.column + 1)" : "Row \(cell.row), column \(cell.column + 1)")
@@ -339,11 +357,13 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         publishSelection()
     }
 
-    /// Writes the field's text into the cell, if it changed.
-    private func commit() {
-        guard let cell = editing else { return }
+    /// Writes the field's text into the cell, if it changed. The field stays open.
+    func commit() {
+        guard let cell = editing, field.stringValue != shownText else { return }
         let text = field.stringValue
-        host?.editTable(self, actionName: "Edit Cell") { $0.settingText(text, at: cell) }
+        if host?.editTable(self, actionName: "Edit Cell", { $0.settingText(text, at: cell) }) == true {
+            shownText = text
+        }
     }
 
     /// Takes the field away. The caller moves the keyboard first, because hiding the field would otherwise hand the
@@ -770,6 +790,8 @@ extension EditorWidgetHost {
         if selection.location >= NSMaxRange(span.range) {
             selection.location += (edit.replacement as NSString).length - edit.range.length
         }
+        isApplyingWidgetEdit = true
+        defer { isApplyingWidgetEdit = false }
         return replaceText(edit, selection: selection, actionName: actionName)
     }
 
