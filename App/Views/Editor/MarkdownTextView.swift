@@ -163,7 +163,11 @@ class MarkdownTextView: NSTextView {
             super.copy(sender)
             return
         }
-        writeToPasteboard(MarkdownFormatting.lineRange(at: selectedRange().location, in: string))
+        guard let line = caretLine else {
+            NSSound.beep()
+            return
+        }
+        writeToPasteboard(line)
     }
 
     /// With nothing selected, Cut takes the caret's line, as in Obsidian.
@@ -172,11 +176,21 @@ class MarkdownTextView: NSTextView {
             super.cut(sender)
             return
         }
-        let line = MarkdownFormatting.lineRange(at: selectedRange().location, in: string)
+        guard let line = caretLine else {
+            NSSound.beep()
+            return
+        }
         writeToPasteboard(line)
         if applyCommandEdits([TextEdit(range: line, replacement: "")], actionName: "Cut") {
             setSelectedRange(NSRange(location: line.location, length: 0))
         }
+    }
+
+    /// The caret's line with its break, or nil on the empty line after the note's last break, where Copy would
+    /// empty the pasteboard.
+    private var caretLine: NSRange? {
+        let line = MarkdownFormatting.lineRange(at: selectedRange().location, in: string)
+        return line.length > 0 ? line : nil
     }
 
     private func writeToPasteboard(_ range: NSRange) {
@@ -197,8 +211,8 @@ class MarkdownTextView: NSTextView {
     private func lineCommandIsEnabled(_ action: Selector?) -> Bool? {
         guard selectedRange().length == 0 else { return nil }
         switch action {
-        case #selector(copy(_:)): return !string.isEmpty
-        case #selector(cut(_:)): return !string.isEmpty && isEditable
+        case #selector(copy(_:)): return caretLine != nil
+        case #selector(cut(_:)): return caretLine != nil && isEditable
         default: return nil
         }
     }
