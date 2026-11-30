@@ -439,7 +439,8 @@ private struct Parser {
         return next == text.endIndex || text[next] == " " || text[next] == "\t"
     }
 
-    private static func closingQuoteOnLine(_ text: Substring) -> Substring.Index? {
+    /// The quote that closes the one `text` starts with, within `text`.
+    static func closingQuoteOnLine(_ text: Substring) -> Substring.Index? {
         let quote = text[text.startIndex]
         var index = text.index(after: text.startIndex)
         while index < text.endIndex {
@@ -569,5 +570,69 @@ extension YAMLLines {
     /// `key: value` at `column`, or `key:` alone for a key whose value goes on the lines below.
     func entryLine(_ key: String, _ value: String? = nil, column: Int) -> String {
         String(repeating: " ", count: column) + key + ":" + (value.map { " " + $0 } ?? "")
+    }
+
+    /// `- value` with its dash at `column`.
+    func itemLine(_ value: String, column: Int) -> String {
+        String(repeating: " ", count: column) + "- " + value
+    }
+
+    // MARK: Flow lists
+
+    /// The text of each item of a flow list written on one line, like `[a, 'b, c']`, without the spaces
+    /// around it. Nested lists, mappings and comments throw.
+    func flowItems(of list: Inline) throws(Unsupported) -> [Range<String.Index>] {
+        guard list.kind == .flowSequence, list.line == list.lastLine else {
+            throw Unsupported(reason: "The list on line \(list.line + 1) isn't a flow list on one line.")
+        }
+        let inner = text.index(after: list.range.lowerBound)..<text.index(before: list.range.upperBound)
+        var items: [Range<String.Index>] = []
+        var start = inner.lowerBound
+        var index = inner.lowerBound
+        while index < inner.upperBound {
+            switch text[index] {
+            case "'", "\"":
+                // A quote opens a quoted item only at the item's start, so `it's` stays plain.
+                guard text[start..<index].allSatisfy(\.isWhitespace) else { break }
+                guard let close = Parser.closingQuoteOnLine(text[index..<inner.upperBound]) else {
+                    throw Unsupported(reason: "A quote in the list on line \(list.line + 1) isn't closed.")
+                }
+                index = close
+            case "[", "{", "#":
+                throw Unsupported(reason: "The list on line \(list.line + 1) holds more than plain items.")
+            case ",":
+                items.append(trimmed(start..<index))
+                start = text.index(after: index)
+            default:
+                break
+            }
+            index = text.index(after: index)
+        }
+        // A comma may end the list, but no item can be empty.
+        let last = trimmed(start..<inner.upperBound)
+        if !last.isEmpty { items.append(last) }
+        guard !items.contains(where: \.isEmpty) else {
+            throw Unsupported(reason: "The list on line \(list.line + 1) has an empty item.")
+        }
+        return items
+    }
+
+    /// Adds items to the end of a one-line flow list, with the separator its items already use.
+    func appending(_ newItems: [String], toFlowList list: Inline) throws(Unsupported) -> Edit {
+        let items = try flowItems(of: list)
+        guard let last = items.last else {
+            let inner = text.index(after: list.range.lowerBound)..<text.index(before: list.range.upperBound)
+            return Edit(range: inner, replacement: newItems.joined(separator: ", "))
+        }
+        let separator = items.count > 1 ? String(text[items[0].upperBound..<items[1].lowerBound]) : ", "
+        return Edit(range: last.upperBound..<last.upperBound, replacement: newItems.map { separator + $0 }.joined())
+    }
+
+    private func trimmed(_ range: Range<String.Index>) -> Range<String.Index> {
+        var lower = range.lowerBound
+        var upper = range.upperBound
+        while lower < upper, text[lower] == " " || text[lower] == "\t" { lower = text.index(after: lower) }
+        while upper > lower, text[text.index(before: upper)] == " " || text[text.index(before: upper)] == "\t" { upper = text.index(before: upper) }
+        return lower..<upper
     }
 }

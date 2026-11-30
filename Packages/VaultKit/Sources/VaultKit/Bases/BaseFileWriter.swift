@@ -20,6 +20,12 @@ public enum BaseFileWriter {
         try write(original) { root throws(BaseError) in try FormulaChange(name, expression: expression, in: root) }.text
     }
 
+    /// Adds a column at the end of a view's `order`. A view without an `order` shows only the name column,
+    /// so its new `order` starts with `file.name` and the name column stays.
+    public static func addingColumn(_ key: String, toView index: Int, of original: String) throws(BaseError) -> String {
+        try write(original) { root throws(BaseError) in try ColumnChange(key, view: index, in: root) }.text
+    }
+
     /// Sets the name a column's header shows, or removes it when `displayName` is `nil`. `key` is the
     /// column's key, like `autor` or `formula.restantes`.
     public static func settingDisplayName(_ displayName: String?, forColumn key: String, in original: String) throws(BaseError) -> String {
@@ -194,6 +200,64 @@ struct FormulaChange: BaseChange {
             return [yaml.inserting([line(formulas.column + yaml.indentUnit)], after: formulas.line)]
         case .inline, .sequence:
             throw YAMLLines.Unsupported(reason: "The base's formulas aren't a block mapping.")
+        }
+    }
+}
+
+// MARK: - Columns
+
+/// Adds a column at the end of a view's `order`, starting the `order` with `file.name` when it's new.
+struct ColumnChange: BaseChange {
+    let view: Int
+    /// The keys to add as block items, `- key`, and as items of a flow list like `[a, b]`.
+    let items: [ScalarText]
+    let flowItems: [ScalarText]
+
+    init(_ column: String, view: Int, in root: Node.Mapping) throws(BaseError) {
+        let order = try root.view(view)["order"]?.sequence ?? []
+        let keys: [String] = if order.contains(where: { $0.string.map(BaseFile.columnKey) == BaseFile.columnKey(column) }) {
+            []
+        } else if order.isEmpty, column != "file.name" {
+            ["file.name", column]
+        } else {
+            [column]
+        }
+        self.view = view
+        var items: [ScalarText] = []
+        var flowItems: [ScalarText] = []
+        for key in keys {
+            items.append(try ScalarText(key, as: .value))
+            flowItems.append(try ScalarText(key, as: .flowItem))
+        }
+        self.items = items
+        self.flowItems = flowItems
+    }
+
+    func apply(to root: inout Node.Mapping) throws(BaseError) {
+        guard !items.isEmpty else { return }
+        try root.updateView(view) { view in
+            var order = view["order"]?.sequence ?? []
+            order.append(contentsOf: items.map(\.node))
+            view["order"] = .sequence(order)
+        }
+    }
+
+    func edits(in yaml: YAMLLines) throws(YAMLLines.Unsupported) -> [YAMLLines.Edit] {
+        let view = try yaml.view(self.view)
+        func lines(dashesAt column: Int) -> [String] { items.map { yaml.itemLine($0.text, column: column) } }
+        guard let order = view["order"] else {
+            let newLines = [yaml.entryLine("order", column: view.column)] + lines(dashesAt: view.column + yaml.listIndent)
+            return [yaml.inserting(newLines, key: "order", into: view, order: YAMLLines.viewKeys)]
+        }
+        switch order.value {
+        case .sequence(let sequence):
+            return [yaml.inserting(lines(dashesAt: sequence.column), after: sequence.lastLine)]
+        case .inline(let list) where list.kind == .flowSequence:
+            return [try yaml.appending(flowItems.map(\.text), toFlowList: list)]
+        case .empty:
+            return [yaml.inserting(lines(dashesAt: order.column + yaml.listIndent), after: order.line)]
+        case .inline, .mapping:
+            throw YAMLLines.Unsupported(reason: "The view's order isn't a list.")
         }
     }
 }

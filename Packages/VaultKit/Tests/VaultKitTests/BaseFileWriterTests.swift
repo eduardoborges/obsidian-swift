@@ -26,6 +26,10 @@ func displayName(_ name: String?, _ column: String, in base: String, sourceLocat
     try edited(base, sourceLocation: sourceLocation) { root throws(BaseError) in try DisplayNameChange(name, column: column, in: root) }
 }
 
+func column(_ key: String, view: Int = 0, in base: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> String {
+    try edited(base, sourceLocation: sourceLocation) { root throws(BaseError) in try ColumnChange(key, view: view, in: root) }
+}
+
 /// Strings YAML would read as something else if they were written plain, or that break a line's layout.
 let trickyScalars = [
     "123", "-1", "1.50", "1e5", "0x1F", ".5", "true", "yes", "NO", "null", "~", "<<", "=", "2026-01-01",
@@ -320,5 +324,53 @@ let trickyScalars = [
         #expect(try BaseFile.parse(displayName(name, "autor", in: source)).displayNames["autor"] == name)
         #expect(try BaseFile.parse(displayName(name, "editora", in: source)).displayNames["editora"] == name)
         #expect(try BaseFile.parse(summary(name, "paginas", in: source)).views[0].summaries["paginas"] == name)
+    }
+}
+
+@Suite struct BaseColumnLineTests {
+    let source = try! String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+
+    @Test func appendsToABlockList() throws {
+        #expect(try column("nota", view: 1, in: source)
+            == source.replacingOccurrences(of: "      - paginas\n    summaries:\n      paginas: Average", with: "      - paginas\n      - nota\n    summaries:\n      paginas: Average"))
+        let indentless = "views:\n- type: table\n  order:\n  - autor # primeiro\n  # - nota\n"
+        #expect(try column("paginas", in: indentless) == "views:\n- type: table\n  order:\n  - autor # primeiro\n  - paginas\n  # - nota\n")
+    }
+
+    @Test func appendsInsideAFlowList() throws {
+        let base = "views:\n  - type: table\n    order: [file.name, note.autor] # colunas\n"
+        #expect(try column("formula.dobro", in: base) == base.replacingOccurrences(of: "note.autor]", with: "note.autor, formula.dobro]"))
+        let tight = "views:\r\n  - type: table\r\n    order: [ a,'b' ]\r\n"
+        #expect(try column("c, d", in: tight) == "views:\r\n  - type: table\r\n    order: [ a,'b','c, d' ]\r\n")
+        #expect(try column("autor", in: "views:\n  - type: table\n    order: []\n") == "views:\n  - type: table\n    order: [file.name, autor]\n")
+    }
+
+    @Test func startsANewOrderWithTheName() throws {
+        let base = "views:\n  - type: table\n    name: T\n    groupBy:\n      property: autor\n    sort:\n      - property: nota\n"
+        #expect(try column("autor", in: base)
+            == base.replacingOccurrences(of: "      property: autor\n", with: "      property: autor\n    order:\n      - file.name\n      - autor\n"))
+        let flat = "views:\n- type: table\n  order:\n"
+        #expect(try column("autor", in: flat + "  sort:\n  - property: nota\n") == flat + "  - file.name\n  - autor\n  sort:\n  - property: nota\n")
+        #expect(try column("file.name", in: "views:\n  - type: table\n") == "views:\n  - type: table\n    order:\n      - file.name\n")
+    }
+
+    @Test func leavesAColumnThatsThere() throws {
+        #expect(try BaseFileWriter.addingColumn("autor", toView: 0, of: source) == source)
+        let prefixed = "views:\n  - type: table\n    order: [note.autor]\n"
+        #expect(try BaseFileWriter.addingColumn("autor", toView: 0, of: prefixed) == prefixed)
+    }
+
+    @Test func rewritesAListOverSeveralLines() throws {
+        let base = "views:\n  - type: table\n    order: [file.name,\n      autor]\n"
+        let written = try BaseFileWriter.write(base) { root throws(BaseError) in try ColumnChange("nota", view: 0, in: root) }
+        #expect(written.rewritten)
+        #expect(try BaseFile.parse(written.text).views[0].order == ["file.name", "autor", "nota"])
+    }
+
+    @Test(arguments: trickyScalars)
+    func readsBackTheSameKey(_ key: String) throws {
+        #expect(try BaseFile.parse(column(key, view: 1, in: source)).views[1].order.last == key)
+        let flow = "views:\n  - type: table\n    order: [file.name]\n"
+        #expect(try BaseFile.parse(column(key, in: flow)).views[0].order == ["file.name", key])
     }
 }
