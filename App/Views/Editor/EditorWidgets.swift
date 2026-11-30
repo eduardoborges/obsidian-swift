@@ -169,14 +169,19 @@ extension EditorWidgetContent {
     func reload() {}
 }
 
-/// A SwiftUI view in an editor widget. It handles its own clicks.
+/// A SwiftUI view in an editor widget. It handles its own clicks, and tells the host when its height changes, as
+/// when it finishes loading.
 final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
-    var sizeDidChange: (() -> Void)?
+    var sizeDidChange: (() -> Void)? {
+        get { relay.action }
+        set { relay.action = newValue }
+    }
     var handlesClicks: Bool { true }
-    private let controller: NSHostingController<Content>
+    private let controller: NSHostingController<SizeReporting<Content>>
+    private let relay = SizeRelay()
 
     init(rootView: Content) {
-        controller = NSHostingController(rootView: rootView)
+        controller = NSHostingController(rootView: SizeReporting(content: rootView, relay: relay))
         // The host sets the frame, so the view shouldn't push constraints of its own.
         controller.sizingOptions = []
         super.init(frame: .zero)
@@ -193,6 +198,24 @@ final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
     func preferredSize(maxWidth: CGFloat) -> CGSize {
         let size = controller.sizeThatFits(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
         return CGSize(width: min(ceil(size.width), maxWidth), height: ceil(size.height))
+    }
+}
+
+/// Holds the host's callback for the hosted view, which exists before the host can set one.
+final class SizeRelay {
+    var action: (() -> Void)?
+}
+
+/// Lays the view out at the height it wants rather than the one the host last gave it, so a change shows up as a
+/// new geometry. The controller's `preferredContentSize` changes too, but it isn't observable.
+struct SizeReporting<Content: View>: View {
+    let content: Content
+    let relay: SizeRelay
+
+    var body: some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in relay.action?() }
     }
 }
 
