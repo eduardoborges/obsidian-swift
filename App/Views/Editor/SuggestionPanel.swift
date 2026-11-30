@@ -35,7 +35,8 @@ final class SuggestionListModel {
     static let rowHeight: CGFloat = 40
     static let footerHeight: CGFloat = 28
     static let padding: CGFloat = 5
-    static let width: CGFloat = 380
+    /// Wide enough for the three hints under file suggestions on one line.
+    static let width: CGFloat = 440
 
     /// The panel's height for what it shows now.
     var height: CGFloat {
