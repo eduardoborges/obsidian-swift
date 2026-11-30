@@ -66,10 +66,8 @@ struct ParsedNote {
             return Document(parsing: String(repeating: "\n", count: frontmatter.lineCount) + source[body...])
         }
         var document = parse(text)
-        math = readsMath ? MathScanner.spans(in: text, from: frontmatter?.blockRange.upperBound ?? text.startIndex, document: document, map: map) : []
-        if !math.isEmpty {
-            document = parse(MathScanner.masking(math, in: text))
-        }
+        let bodyStart = frontmatter?.blockRange.upperBound ?? text.startIndex
+        math = readsMath ? MathScanner.spans(in: text, from: bodyStart, document: &document, map: map, parse: parse) : []
         self.document = document
     }
 }

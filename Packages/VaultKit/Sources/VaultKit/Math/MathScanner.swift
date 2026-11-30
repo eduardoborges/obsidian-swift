@@ -34,12 +34,32 @@ public struct MathSpan: Equatable, Sendable {
 /// before them, or to the end of the note. A `$` in code, HTML, a comment or a link's address is text.
 enum MathScanner {
     /// The formulas in `text` from `start`, which has to be where a line starts, in the order they come.
-    /// `document` is `text` parsed as it is.
-    static func spans(in text: String, from start: String.Index, document: Document, map: SourceMap) -> [MathSpan] {
+    /// `document` is `text` parsed as it is, and it comes back as `parse` reads `text` with the formulas masked.
+    static func spans(in text: String, from start: String.Index, document: inout Document, map: SourceMap,
+                      parse: (String) -> Document) -> [MathSpan] {
         guard text.utf8[start...].contains(UInt8(ascii: "$")) else { return [] }
-        var skipped = Comments.codeRanges(in: document, map: map) + htmlRanges(in: document, map: map)
+        // Obsidian reads a `$$` block before fences, comments and HTML, and a formula before a `%%` that starts in
+        // it. cmark doesn't, so a fence inside a block runs to the end of the note, past later formulas. Each round
+        // reads the parse of the text with the last round's formulas masked, until two rounds agree. The second
+        // round usually does, and its parse is the one the note needs anyway.
+        var spans: [MathSpan] = []
+        for _ in 0..<4 {
+            let found = find(in: text, from: start, document: document, map: map, formulas: spans)
+            guard found != spans else { break }
+            spans = found
+            document = parse(spans.isEmpty ? text : masking(spans, in: text))
+        }
+        return spans
+    }
+
+    /// The formulas in `text`, with `document` its parse and `formulas` what that parse has masked.
+    private static func find(in text: String, from start: String.Index, document: Document, map: SourceMap,
+                             formulas: [MathSpan]) -> [MathSpan] {
+        let code = Comments.codeRanges(in: document, map: map)
+        var skipped = code + htmlRanges(in: document, map: map)
         if text.utf8[start...].contains(UInt8(ascii: "%")) {
-            skipped += Comments.ranges(in: text, from: start, code: Comments.codeRanges(in: document, map: map))
+            let literal = (code + formulas.map(\.range)).sorted { $0.lowerBound < $1.lowerBound }
+            skipped += Comments.ranges(in: text, from: start, code: literal)
         }
         skipped.sort { $0.lowerBound < $1.lowerBound }
 

@@ -110,4 +110,20 @@ import Testing
         #expect(tracker.preview == LivePreview.analyze(text as String))
         #expect(tracker.preview.links.isEmpty)
     }
+
+    /// The tracker reanalyzes from the edit, which may start after a block whose fence or comment lines a full
+    /// analysis also has to read as TeX.
+    @Test(arguments: [
+        ("1. $$%\n   $$\n> a $b\n- [ ] $$x$$\n", 7, "~~~\n"),
+        ("$$ a\n---\n%%\n\t$$\ny$ b\n1. $$\n---\n$$ a\n", 31, "\n"),
+        ("# H $x$\n$x$ and $y$\n- $$\n- [ ] $$x$$\n\\$$x$$\n   $$\nx$$ x $$\n\nx = 1 $$\n", 18, " "),
+    ])
+    func theTrackerAgreesNearBlocks(start: String, location: Int, insertion: String) {
+        let text = NSMutableString(string: start)
+        let tracker = LivePreviewTracker(text)
+        text.insert(insertion, at: location)
+        let length = (insertion as NSString).length
+        tracker.update(text, after: .init(range: NSRange(location: location, length: length), changeInLength: length))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+    }
 }

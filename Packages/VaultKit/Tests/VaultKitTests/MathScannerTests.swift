@@ -92,6 +92,32 @@ import Testing
         #expect(note.comments().isEmpty)
     }
 
+    /// As in Obsidian, the comment goes from the first `%%` outside a formula, and a formula inside it is text.
+    @Test func commentsAndFormulasNeverOverlap() {
+        let text = "$a %%b$ c %% $d$ e %%"
+        let note = ParsedNote(text, readsMath: true)
+        #expect(note.math.map(\.source) == ["a %%b"])
+        #expect(note.comments().map { String(text[$0]) } == ["%% $d$ e %%"])
+        #expect(ReadingModel.blocks(for: text) == [.paragraph([
+            InlineRun(text: "a %%b", kind: .math(isDisplay: false)),
+            InlineRun(text: " c"),
+        ])])
+        #expect(formulas("$x %% y$ $z$ %%") == ["x %% y", "z"])
+    }
+
+    /// Obsidian reads a `$$` block before fences, comments and HTML, so a line in it that would open one hides
+    /// nothing after the block.
+    @Test func markdownInABlockEndsWithIt() {
+        for opener in ["%% alt form", "```", "~~~ a", "<!--"] {
+            let text = "$$\n\(opener)\nx = y\n$$\nAfter $z$ here\n"
+            #expect(formulas(text) == ["\(opener)\nx = y", "z"], "\(opener)")
+            #expect(ReadingModel.blocks(for: text) == [
+                .math("\(opener)\nx = y"),
+                .paragraph([InlineRun(text: "After "), InlineRun(text: "z", kind: .math(isDisplay: false)), InlineRun(text: " here")]),
+            ], "\(opener)")
+        }
+    }
+
     @Test func doubleDollarsDisplayAFormula() {
         #expect(formulas("$$x^2$$") == ["x^2"])
         #expect(kinds("$$x^2$$") == [.display])
