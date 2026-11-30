@@ -77,30 +77,33 @@ public struct NoteMetadata: Equatable, Sendable {
         }
         self.links = links
 
-        let frontmatterTags = Self.strings(in: properties, keys: ["tags", "tag"]) { $0.split(whereSeparator: { $0 == "," || $0.isWhitespace }) }
-            .map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 }
+        let frontmatterTags = Self.strings(in: properties, keys: ["tags", "tag"])
+            // A tag can't hold a space or a comma, so either one separates two tags, in a list item too.
+            .flatMap { $0.split(whereSeparator: { $0 == "," || $0.isWhitespace }) }
+            .map { $0.hasPrefix("#") ? String($0.dropFirst()) : String($0) }
             .filter { $0.contains(where: { !$0.isNumber }) }
         var seenTags: Set<String> = []
         tags = (frontmatterTags + scan.tags).filter { seenTags.insert($0.lowercased()).inserted }
 
         headings = scan.headings
         blockIDs = scan.blockIDs
-        aliases = Self.strings(in: properties, keys: ["aliases", "alias"]) { $0.split(separator: ",") }
+        aliases = Self.strings(in: properties, keys: ["aliases", "alias"], splittingTextOn: ",")
     }
 
-    /// Obsidian also reads the singular key, in any case. A text value holds several entries, split by
-    /// `separate`, the way older vaults wrote them.
-    private static func strings(in properties: [String: BaseValue], keys: Set<String>, separate: (String) -> [Substring]) -> [String] {
+    /// The entries under `keys`, as text. Obsidian also reads the singular key, in any case. A list holds one
+    /// entry per item. A text value can hold several, split on `separator`, the way older vaults wrote them.
+    private static func strings(in properties: [String: BaseValue], keys: Set<String>, splittingTextOn separator: Character? = nil) -> [String] {
         properties
             .filter { keys.contains($0.key.lowercased()) }
             .sorted { $0.key < $1.key }
-            .flatMap { values(of: $0.value) }
-            .flatMap { value -> [String] in
-                if case .string(let text) = value {
-                    return separate(text).map { $0.trimmingCharacters(in: .whitespaces) }
+            .flatMap { property -> [String] in
+                switch property.value {
+                case .list(let items): items.map(\.text)
+                case .string(let text): separator.map { text.split(separator: $0).map(String.init) } ?? [text]
+                case let value: [value.text]
                 }
-                return [value.text]
             }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
     }
 

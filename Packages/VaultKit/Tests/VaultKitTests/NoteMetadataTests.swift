@@ -66,4 +66,10 @@ import Testing
         #expect(try metadata("Áreas/Saúde/Treino.md").aliases == ["Academia"])
         #expect(try metadata("Projetos/Referências.md").aliases == ["Fontes", "Bibliografia"])
     }
+
+    @Test func keepsACommaInsideAnAliasListItem() {
+        #expect(NoteMetadata(text: "---\naliases:\n  - \"Doe, John\"\n  - JD\n---\n").aliases == ["Doe, John", "JD"])
+        #expect(NoteMetadata(text: "---\naliases: [\"Doe, John\"]\n---\n").aliases == ["Doe, John"])
+        #expect(NoteMetadata(text: "---\nalias: Doe, John\n---\n").aliases == ["Doe", "John"])
+    }
 }
