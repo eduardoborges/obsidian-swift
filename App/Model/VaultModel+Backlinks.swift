@@ -4,12 +4,15 @@ import VaultKit
 extension VaultModel {
     /// Turns a plain mention of `note` in `source` into a link and saves `source`. The file is read again
     /// first, and nothing is written if the mention moved or the file changes before the save.
-    func link(_ mention: Mention, in source: VaultItem, to note: VaultItem) {
+    /// Returns whether it saved.
+    @discardableResult
+    func link(_ mention: Mention, in source: VaultItem, to note: VaultItem) -> Bool {
         do {
             let snapshot = try NoteStore.load(source.url)
             let text = try mention.linking(to: note, in: snapshot.text, resolver: resolver)
             _ = try NoteStore.save(text, to: source.url, replacing: snapshot)
             didWriteFile()
+            return true
         } catch LinkingError.textChanged {
             errorMessage = "“\(source.name)” changed since the mention was found, so the link wasn't added. The list now shows the note as it is."
             didWriteFile()
@@ -23,5 +26,6 @@ extension VaultModel {
         } catch {
             errorMessage = "Couldn't save “\(source.name)”: \(error.localizedDescription)"
         }
+        return false
     }
 }

@@ -11,6 +11,9 @@ struct BacklinksInspector: View {
     @State private var showsUnlinked = false
     @State private var showsOutgoing = true
     @State private var collapsedGroups: Set<String> = []
+    /// Notes linked from here since `found` was found. Their other mentions' ranges are out of date until
+    /// it is found again, so they can't be linked in the meantime.
+    @State private var linkedSources: Set<String> = []
 
     /// Backlinks and the file they were found for, so a result for the file selected before isn't shown.
     private struct Found {
@@ -72,7 +75,12 @@ struct BacklinksInspector: View {
                     ForEach(group.mentions, id: \.range.location) { mention in
                         MentionRow(
                             mention: mention, source: group.source, linkTarget: target,
-                            onLink: { target.map { vault.link(mention, in: group.source, to: $0) } }
+                            canLink: !linkedSources.contains(group.source.path),
+                            onLink: {
+                                if let target, vault.link(mention, in: group.source, to: target) {
+                                    linkedSources.insert(group.source.path)
+                                }
+                            }
                         ) {
                             vault.reveal(group.source, selecting: mention.range, line: mention.line)
                         }
@@ -114,6 +122,7 @@ struct BacklinksInspector: View {
         let backlinks = await vault.index.backlinks(to: file, resolver: vault.resolver)
         guard !Task.isCancelled else { return }
         found = Found(file: file, backlinks: backlinks)
+        linkedSources = []
     }
 }
 
@@ -202,6 +211,7 @@ private struct MentionRow: View {
     let mention: Mention
     let source: VaultItem
     let linkTarget: VaultItem?
+    let canLink: Bool
     let onLink: () -> Void
     let action: () -> Void
 
@@ -222,6 +232,7 @@ private struct MentionRow: View {
                 Button("Link", action: onLink)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(!canLink)
                     .help("Turn “\(mention.text)” into a link to “\(linkTarget.name)”")
             }
         }
@@ -229,6 +240,7 @@ private struct MentionRow: View {
             Button("Show in “\(source.name)”", action: action)
             if linkTarget != nil {
                 Button("Link Mention", action: onLink)
+                    .disabled(!canLink)
             }
         }
     }
