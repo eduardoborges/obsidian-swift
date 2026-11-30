@@ -49,6 +49,8 @@ struct PropertiesPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Properties")
         .onChange(of: focus) { model.focusedKey = focus?.key }
+        // The Edit menu's property commands would act on a row nobody can see.
+        .onDisappear { model.focusedKey = nil }
         .onChange(of: model.focusRequest, initial: true) { takeFocusRequest() }
         .onChange(of: model.properties) { takeFocusRequest() }
     }
