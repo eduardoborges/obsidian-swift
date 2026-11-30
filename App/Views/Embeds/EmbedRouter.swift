@@ -32,7 +32,9 @@ struct EmbedRouter: View {
     let context: BlockContext
 
     var body: some View {
-        if let file = context.file(for: embed) {
+        if let url = embed.remoteURL {
+            EmbedImageView(webImage: url, embed: embed, context: context)
+        } else if let file = context.file(for: embed) {
             let request = EmbedRequest(embed: embed, file: file, context: context)
             if let view = EmbedViews.registered[request.kind] {
                 view(request)

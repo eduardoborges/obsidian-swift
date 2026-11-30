@@ -1,10 +1,25 @@
 import SwiftUI
 import VaultKit
 
-/// An image on its own line: as wide as its size or its file says, up to the readable width. A click opens it.
+/// An image on its own line: as wide as its size or its file says, up to the readable width. A click opens it,
+/// in the app for a vault file and in the browser for a web image.
 struct EmbedImageView: View {
-    let request: EmbedRequest
+    enum Source {
+        case file(EmbedRequest)
+        case web(URL, embed: Embed, context: BlockContext)
+    }
+
+    let source: Source
+    @Environment(\.openURL) private var openURL
     @State private var phase = Phase.loading
+
+    init(request: EmbedRequest) {
+        source = .file(request)
+    }
+
+    init(webImage url: URL, embed: Embed, context: BlockContext) {
+        source = .web(url, embed: embed, context: context)
+    }
 
     private enum Phase {
         case loading
@@ -14,41 +29,74 @@ struct EmbedImageView: View {
 
     /// The index's generation goes up when a file in the vault changes, so an edited image loads again.
     private struct Reload: Hashable {
-        let url: URL
+        let location: ImageLocation
         let generation: Int
     }
 
     var body: some View {
         content
-            .task(id: Reload(url: request.file.url, generation: request.context.vault?.indexGeneration ?? 0)) {
-                let image = await EmbedImageLoader.shared.image(at: request.file.url)
+            .task(id: reload) {
+                let image = await EmbedImageLoader.shared.image(at: reload.location)
                 phase = image.map(Phase.loaded) ?? .failed
             }
     }
 
+    private var reload: Reload {
+        switch source {
+        case .file(let request): Reload(location: .file(request.file.url), generation: request.context.vault?.indexGeneration ?? 0)
+        case .web(let url, _, _): Reload(location: .web(url), generation: 0)
+        }
+    }
+
+    private var embed: Embed {
+        switch source {
+        case .file(let request): request.embed
+        case .web(_, let embed, _): embed
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
-        switch phase {
-        case .loading:
+        switch (phase, source) {
+        case (.loading, _):
             ProgressView()
                 .controlSize(.small)
                 .frame(height: 32)
-        case .loaded(let image):
-            let size = EmbedSize.displaySize(natural: image.naturalSize, requested: request.embed.size, maxWidth: Typography.readableWidth)
-            Button(action: request.open) {
-                EmbedPicture(image: image)
-                    .aspectRatio(size.width / size.height, contentMode: .fit)
-                    .frame(maxWidth: size.width)
-                    .clipShape(.rect(cornerRadius: size.width > 96 ? 8 : 2))
-            }
-            .buttonStyle(.plain)
-            .pointerStyle(.link)
-            .help("Open “\(request.file.url.lastPathComponent)”")
-            .accessibilityLabel(request.embed.displayText)
-            .accessibilityAddTraits(.isImage)
-            .contextMenu { EmbedFileMenu(request: request) }
-        case .failed:
+        case (.loaded(let image), .file(let request)):
+            picture(image)
+                .help("Open “\(request.file.url.lastPathComponent)”")
+                .contextMenu { EmbedFileMenu(request: request) }
+        case (.loaded(let image), .web(let url, _, _)):
+            picture(image)
+                .help("Open \(url.host() ?? "the image") in the browser")
+                .contextMenu { Button("Open in Browser") { openURL(url) } }
+        case (.failed, .file(let request)):
             EmbedFileChip(request: request, systemImage: "photo.badge.exclamationmark", help: "This image can't be shown. Click to open the file.")
+        case (.failed, .web(let url, let embed, let context)):
+            // A link, since there's no file to show in a chip.
+            Text(InlineText.attributed([InlineRun(text: embed.displayText, kind: .embed(embed))], context: context))
+                .help("Couldn't load the image from \(url.host() ?? "the web"). Click to open it in the browser.")
+        }
+    }
+
+    private func picture(_ image: LoadedImage) -> some View {
+        let size = EmbedSize.displaySize(natural: image.naturalSize, requested: embed.size, maxWidth: Typography.readableWidth)
+        return Button(action: open) {
+            EmbedPicture(image: image)
+                .aspectRatio(size.width / size.height, contentMode: .fit)
+                .frame(maxWidth: size.width)
+                .clipShape(.rect(cornerRadius: size.width > 96 ? 8 : 2))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .accessibilityLabel(embed.displayText)
+        .accessibilityAddTraits(.isImage)
+    }
+
+    private func open() {
+        switch source {
+        case .file(let request): request.open()
+        case .web(let url, _, _): openURL(url)
         }
     }
 }

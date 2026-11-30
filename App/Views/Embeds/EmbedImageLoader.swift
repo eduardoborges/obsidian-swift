@@ -11,9 +11,17 @@ struct LoadedImage {
     let isAnimated: Bool
 }
 
-/// Loads the images that embeds show. Files decode off the main thread, at no more pixels than the readable
-/// width can show, and stay in memory until their modification date changes. Reading view and the editor
-/// share one loader, so an image shown in both decodes once.
+/// Where an embedded image comes from.
+enum ImageLocation: Hashable {
+    /// A file in the vault.
+    case file(URL)
+    /// A Markdown image's web address.
+    case web(URL)
+}
+
+/// Loads the images that embeds show. They decode off the main thread, at no more pixels than the readable
+/// width can show. A file stays in memory until its modification date changes, and a web image until the app
+/// quits or needs the memory. Reading view and the editor share one loader, so an image shown in both decodes once.
 final class EmbedImageLoader {
     static let shared = EmbedImageLoader()
 
@@ -32,6 +40,13 @@ final class EmbedImageLoader {
     private init() {
         // A few dozen screenshots at the readable width.
         cache.totalCostLimit = 256 << 20
+    }
+
+    func image(at location: ImageLocation) async -> LoadedImage? {
+        switch location {
+        case .file(let url): await image(at: url)
+        case .web(let url): await image(from: url)
+        }
     }
 
     /// `nil` when the file is gone or isn't an image.
@@ -54,6 +69,27 @@ final class EmbedImageLoader {
         }
         guard let decoded, let image = LoadedImage(decoded) else { return nil }
         cache.setObject(Entry(modified: modified, image: image), forKey: url as NSURL, cost: decoded.cost)
+        return image
+    }
+
+    /// `nil` when the address can't be reached or doesn't send an image.
+    func image(from url: URL) async -> LoadedImage? {
+        if let entry = cache.object(forKey: url as NSURL) {
+            return entry.image
+        }
+        let task = loading[url] ?? Task.detached(priority: .userInitiated) {
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else { return nil }
+            return DecodedImage(data)
+        }
+        loading[url] = task
+        let decoded = await task.value
+        loading[url] = nil
+        if let entry = cache.object(forKey: url as NSURL) {
+            return entry.image
+        }
+        guard let decoded, let image = LoadedImage(decoded) else { return nil }
+        cache.setObject(Entry(modified: nil, image: image), forKey: url as NSURL, cost: decoded.cost)
         return image
     }
 }

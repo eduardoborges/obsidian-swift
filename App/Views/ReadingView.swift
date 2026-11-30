@@ -162,7 +162,7 @@ struct InlineText: View {
     let context: BlockContext
 
     var body: some View {
-        if runs.contains(where: { context.imageFile(for: $0) != nil }) {
+        if runs.contains(where: { context.imageLocation(for: $0) != nil }) {
             InlineImageText(runs: runs, context: context)
         } else {
             Text(Self.attributed(runs, context: context))
