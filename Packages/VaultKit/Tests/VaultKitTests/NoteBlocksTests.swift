@@ -111,4 +111,30 @@ import Testing
         #expect(moved.range.location == 20)
         #expect(NoteBlocks.locate(block, in: "Gone") == nil)
     }
+
+    @Test func writesTheIdIntoAnotherNote() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Plano.md")
+        let text = "# Plano\n\nComprar pão\n\n- ligar para o banco\n"
+        try Data(text.utf8).write(to: url)
+
+        let block = try #require(NoteBlocks.blocks(in: text).first { $0.text == "ligar para o banco" })
+        // Lines added above the block since it was listed don't lose it.
+        try Data(("Nova linha\n" + text).utf8).write(to: url)
+        var generator = SeededRandom(seed: 3)
+        let id = try NoteBlocks.addID(to: block, inNoteAt: url, using: &generator)
+        let written = try String(contentsOf: url, encoding: .utf8)
+        #expect(written == "Nova linha\n# Plano\n\nComprar pão\n\n- ligar para o banco ^\(id)\n")
+        let anchor = try #require(AnchorLocator.locate(.block(id), in: written))
+        #expect(written[anchor.range].contains("banco"))
+
+        // Picked again, the block keeps the id it has.
+        #expect(try NoteBlocks.addID(to: block, inNoteAt: url) == id)
+        #expect(try String(contentsOf: url, encoding: .utf8) == written)
+
+        try Data("Outra coisa".utf8).write(to: url)
+        #expect(throws: NoteBlockError.notFound) { try NoteBlocks.addID(to: block, inNoteAt: url) }
+    }
 }

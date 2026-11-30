@@ -149,3 +149,27 @@ public enum NoteBlocks {
         Set(text.matches(of: BodyScan.blockIDPattern).map { String($0.output.id) })
     }
 }
+
+public enum NoteBlockError: Error, Equatable {
+    /// The note no longer holds the block, as after an edit in Obsidian.
+    case notFound
+}
+
+extension NoteBlocks {
+    /// Gives `block` a new id in the note at `url` and returns it, or returns the id the block already has. The note
+    /// is read again first, since the index's copy can lag behind, and written only if nothing changed it since.
+    public static func addID(to block: NoteBlock, inNoteAt url: URL, using generator: inout some RandomNumberGenerator) throws -> String {
+        let snapshot = try NoteStore.load(url)
+        guard let found = locate(block, in: snapshot.text) else { throw NoteBlockError.notFound }
+        if let id = found.id { return id }
+        let id = newID(avoiding: ids(in: snapshot.text), using: &generator)
+        let text = TextEdit.applying([edit(adding: id, to: found, in: snapshot.text)], to: snapshot.text)
+        _ = try NoteStore.save(text, to: url, replacing: snapshot)
+        return id
+    }
+
+    public static func addID(to block: NoteBlock, inNoteAt url: URL) throws -> String {
+        var generator = SystemRandomNumberGenerator()
+        return try addID(to: block, inNoteAt: url, using: &generator)
+    }
+}
