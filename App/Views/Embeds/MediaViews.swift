@@ -98,9 +98,13 @@ struct MediaPane: View {
                 ProgressView()
                     .controlSize(.small)
             case .video:
-                PlayerView(player: model.player, controls: .floating, takesFocus: vault.pendingFocus == item.path)
-                    .background(.black)
-                    .accessibilityLabel("Video \(item.name)")
+                PlayerView(player: model.player, controls: .floating, takesFocus: vault.pendingFocus == item.path) {
+                    if vault.pendingFocus == item.path {
+                        vault.pendingFocus = nil
+                    }
+                }
+                .background(.black)
+                .accessibilityLabel("Video \(item.name)")
             case .audio:
                 VStack(spacing: 16) {
                     Image(systemName: "waveform")
@@ -125,7 +129,8 @@ struct MediaPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: vault.indexGeneration) {
             await model.load()
-            if vault.pendingFocus == item.path, model.playback != .loading {
+            // The video player takes the keyboard once it's in the window. Nothing else here does.
+            if vault.pendingFocus == item.path, !model.playback.isVideo, model.playback != .loading {
                 vault.pendingFocus = nil
             }
         }
@@ -134,11 +139,13 @@ struct MediaPane: View {
 }
 
 /// AVKit's player view, which never starts on its own and pauses when it hides, as when the editor shows the
-/// embed's Markdown or scrolls it out of sight.
+/// embed's Markdown or scrolls it out of sight. With `takesFocus`, it takes the keyboard once it's in a window,
+/// so Space plays the video, and calls `onFocus`.
 struct PlayerView: NSViewRepresentable {
     let player: AVPlayer?
     let controls: AVPlayerViewControlsStyle
     var takesFocus = false
+    var onFocus: () -> Void = {}
 
     func makeNSView(context: Context) -> PausingPlayerView {
         let view = PausingPlayerView()
@@ -154,7 +161,12 @@ struct PlayerView: NSViewRepresentable {
             view.player = player
         }
         if takesFocus {
-            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+            let onFocus = onFocus
+            DispatchQueue.main.async {
+                if view.window?.makeFirstResponder(view) == true {
+                    onFocus()
+                }
+            }
         }
     }
 

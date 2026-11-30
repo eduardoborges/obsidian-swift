@@ -10,6 +10,10 @@ enum MediaPlayback: Equatable {
     case audio
     /// AVFoundation can't open the file, as with MKV, Ogg and most WebM.
     case unplayable
+
+    var isVideo: Bool {
+        if case .video = self { true } else { false }
+    }
 }
 
 /// One video or audio file on screen, in its own pane or embedded in a note. Nothing plays until asked, and
