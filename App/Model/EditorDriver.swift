@@ -10,7 +10,8 @@ import VaultKit
 /// checkbox on the line holding `TEXT`, `link=TEXT` prints the link and color on `TEXT` without clicking
 /// (a bare URL would open the browser), `compose=´é` types `é`
 /// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
-/// typing (as a click does), `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
+/// typing (as a click does), `mark=´` starts a composition and leaves it open until `unmark` ends it, so other
+/// steps can look at the editor in the middle of one, `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
@@ -27,8 +28,8 @@ import VaultKit
 /// window's stack, where the base's changes go.
 ///
 /// `quickopen=PATH` picks that file in the open quick switcher, the way Return does, `focus` prints which
-/// view has the keyboard, `key=NAME` (`up`, `down`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`)
-/// sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
+/// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
+/// `return`, `escape`, `delete`) sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
 ///
 /// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
@@ -36,7 +37,11 @@ import VaultKit
 /// `driveNavigation`).
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
-/// `embeds` prints File › Embedded Files (see `driveEmbeds`).
+/// `embeds` prints File › Embedded Files. `embedsmenu` prints that menu as the menu bar shows it, in the editor
+/// too, and `menuitem=TITLE` whether a menu bar item is enabled (see `driveEmbeds`).
+///
+/// In the editor, `widgets` prints where each embed's widget is and whether it shows, and `pick=NAME` and
+/// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -68,6 +73,10 @@ enum EditorDriver {
                     "home": (115, String(UnicodeScalar(NSHomeFunctionKey)!)),
                     "end": (119, String(UnicodeScalar(NSEndFunctionKey)!)),
                     "space": (49, " "),
+                    "return": (36, "\r"),
+                    "left": (123, String(UnicodeScalar(NSLeftArrowFunctionKey)!)),
+                    "escape": (53, "\u{1b}"),
+                    "delete": (51, "\u{7f}"),
                 ]
                 guard let key = keys[argument], let window = NSApp.windows.first(where: \.isVisible) else {
                     print("drive=error no key: \(argument)")
@@ -142,8 +151,14 @@ enum EditorDriver {
                 guard await driveNavigation(command, argument) else { return }
                 continue
             }
-            if ["embed", "replace", "embeds"].contains(command) {
+            if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {
                 guard driveEmbeds(command, argument) else { return }
+                continue
+            }
+            if ["widgets", "pick", "pickopen", "wtype", "target", "axwidgets"].contains(command) {
+                // Widgets move once layout is done, a turn after an edit or a caret move.
+                try? await Task.sleep(for: .milliseconds(150))
+                guard driveWidgets(command, argument) else { return }
                 continue
             }
             guard let textView else {
@@ -179,6 +194,10 @@ enum EditorDriver {
                 textView.setMarkedText(String(marked), selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 try? await Task.sleep(for: .milliseconds(80))
                 textView.insertText(String(final), replacementRange: NSRange(location: NSNotFound, length: 0))
+            case "mark":
+                textView.setMarkedText(argument, selectedRange: NSRange(location: (argument as NSString).length, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            case "unmark":
+                textView.unmarkText()
             case "abandon":
                 textView.setMarkedText(argument, selectedRange: NSRange(location: (argument as NSString).length, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 try? await Task.sleep(for: .milliseconds(80))

@@ -67,6 +67,7 @@ public struct LivePreview: Equatable, Sendable {
     public let hidden: [HiddenSyntax]
     public let blocks: [Block]
     public let links: [Link]
+    public let embeds: [EmbedSpan]
 
     public static func analyze(_ text: String) -> LivePreview {
         let note = ParsedNote(text)
@@ -78,7 +79,8 @@ public struct LivePreview: Equatable, Sendable {
             styles: SyntaxHighlighter.spans(in: note, inline: inline, comments: comments),
             hidden: analyzer.hidden,
             blocks: analyzer.blocks,
-            links: analyzer.links
+            links: analyzer.links,
+            embeds: analyzer.embeds
         )
     }
 
@@ -129,6 +131,9 @@ struct Analyzer {
     var hidden: [LivePreview.HiddenSyntax] = []
     var blocks: [LivePreview.Block] = []
     var links: [LivePreview.Link] = []
+    var embeds: [LivePreview.EmbedSpan] = []
+    /// The list items visited, which tell how deep a wikilink embed sits in a list.
+    var listItems = ListNesting()
     /// Code, comments and frontmatter, where wikilinks don't apply.
     var excluded: [NSRange] = []
     /// Markdown links and images, whose destinations and labels hold no bare URL of their own.
@@ -168,7 +173,7 @@ struct Analyzer {
         if let range = markup.range.flatMap(map.range(of:)) {
             let nsRange = NSRange(range, in: text)
             guard !comments.contains(nsRange.location..<NSMaxRange(nsRange)) else { return }
-            let before = (hidden: hidden.count, blocks: blocks.count, links: links.count)
+            let before = (hidden: hidden.count, blocks: blocks.count, links: links.count, embeds: embeds.count)
             defer { dropWhatStartsInComments(since: before) }
             switch markup {
             case let heading as Heading:
@@ -185,8 +190,11 @@ struct Analyzer {
             case let link as Markdown.Link:
                 linkRanges.append(nsRange)
                 addLink(link, nsRange)
-            case is Markdown.Image:
+            case let image as Markdown.Image:
                 linkRanges.append(nsRange)
+                if let source = image.source, !source.isEmpty {
+                    addEmbed(Embed(markdownDestination: source, alt: image.plainText), nsRange, listDepth: listDepth > 0 ? listDepth - 1 : nil)
+                }
             case let code as CodeBlock:
                 addCodeBlock(language: code.language, nsRange)
             case is HTMLBlock, is InlineHTML:
@@ -203,13 +211,15 @@ struct Analyzer {
                 childInsideQuote = true
             case let item as Markdown.ListItem:
                 addListItem(item, nsRange, depth: listDepth)
+                listItems.add(nsRange, depth: listDepth)
                 childDepth = listDepth + 1
             default:
                 break
             }
         }
 
-        guard markup.childrenHaveSourceRanges else { return }
+        // An image hides whole, alt text included.
+        guard markup.childrenHaveSourceRanges, !(markup is Markdown.Image) else { return }
         for child in markup.children {
             visit(child, listDepth: childDepth, insideQuote: childInsideQuote)
         }
@@ -217,11 +227,12 @@ struct Analyzer {
 
     /// A block can start inside a comment and run past it, as when the line after the comment carries on its
     /// list item or quote. What it adds inside the comment stays text.
-    private mutating func dropWhatStartsInComments(since counts: (hidden: Int, blocks: Int, links: Int)) {
+    private mutating func dropWhatStartsInComments(since counts: (hidden: Int, blocks: Int, links: Int, embeds: Int)) {
         guard !comments.ranges.isEmpty else { return }
         hidden.removeAll(from: counts.hidden) { comments.holds($0.range.location) }
         blocks.removeAll(from: counts.blocks) { comments.holds($0.range.location) }
         links.removeAll(from: counts.links) { comments.holds($0.range.location) }
+        embeds.removeAll(from: counts.embeds) { comments.holds($0.range.location) }
     }
 
     // MARK: Blocks
@@ -351,7 +362,10 @@ struct Analyzer {
                 continue
             }
             guard !excluded.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }
-            if case .wikiLink(let link) = match.kind {
+            guard case .wikiLink(let link) = match.kind else { continue }
+            if link.isEmbed {
+                addEmbed(Embed(link), range, listDepth: listItems.depth(at: range.location))
+            } else {
                 addWikiLink(link, range)
             }
         }
@@ -367,20 +381,11 @@ struct Analyzer {
         links.append(.init(range: NSRange(linked, in: text), target: .markdown(url.destination)))
     }
 
+    /// A link, not an embed: those go through `addEmbed`.
     private mutating func addWikiLink(_ link: WikiLink, _ range: NSRange) {
-        let opening = link.isEmbed ? 3 : 2
-        let inner = NSRange(location: range.location + opening, length: range.length - opening - 2)
+        let inner = NSRange(location: range.location + 2, length: range.length - 4)
         let pipe = nsText.range(of: "|", range: inner)
-        let visible: NSRange
-        if pipe.location == NSNotFound {
-            visible = inner
-        } else if link.size != nil {
-            // `![[chart.png|300]]` shows the file's name, not its size. In a table the pipe is escaped.
-            let escaped = pipe.location > inner.location && nsText.character(at: pipe.location - 1) == 0x5C
-            visible = NSRange(location: inner.location, length: pipe.location - inner.location - (escaped ? 1 : 0))
-        } else {
-            visible = NSRange(location: NSMaxRange(pipe), length: NSMaxRange(inner) - NSMaxRange(pipe))
-        }
+        let visible = pipe.location == NSNotFound ? inner : NSRange(location: NSMaxRange(pipe), length: NSMaxRange(inner) - NSMaxRange(pipe))
 
         hidden.append(.init(range: NSRange(location: range.location, length: visible.location - range.location), revealRange: range, revealsAtStart: false))
         hidden.append(.init(range: NSRange(location: NSMaxRange(visible), length: NSMaxRange(range) - NSMaxRange(visible)), revealRange: range, revealsAtStart: false))

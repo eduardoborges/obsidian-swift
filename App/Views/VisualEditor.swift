@@ -26,6 +26,15 @@ struct VisualEditor: NSViewRepresentable {
     /// True while an accent or IME text is being composed, which `text` doesn't hold yet.
     @Binding var isComposing: Bool
     let resolver: LinkResolver
+    /// The note's path, which its embeds resolve from, and the vault that opens their files.
+    var notePath = ""
+    var vault: VaultModel?
+    /// Goes up when a file in the vault changes, so embedded images can load their new version.
+    var indexGeneration = 0
+    /// Gets the note's embeds whenever they change.
+    var onEmbedsChange: ([Embed]) -> Void = { _ in }
+    /// Gets the embed whose widget is selected whenever that changes.
+    var onEmbedSelection: (SelectedEmbed?) -> Void = { _ in }
     /// Text to select and scroll to, like a mention picked in the backlinks inspector.
     var selection: NSRange?
     /// Runs once `selection` is handled, so it can be cleared.
@@ -78,6 +87,9 @@ struct VisualEditor: NSViewRepresentable {
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = false
 
+        context.coordinator.widgets.context = BlockContext(resolver: resolver, notePath: notePath, vault: vault)
+        context.coordinator.widgets.onEmbedsChange = onEmbedsChange
+        context.coordinator.widgets.onSelectionChange = onEmbedSelection
         context.coordinator.attach(textView, layout: layout, resolver: resolver)
         context.coordinator.load(text)
         #if DEBUG
@@ -92,6 +104,9 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
         coordinator.update(resolver)
+        coordinator.widgets.reload(generation: indexGeneration)
+        coordinator.widgets.onEmbedsChange = onEmbedsChange
+        coordinator.widgets.onSelectionChange = onEmbedSelection
         if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
             coordinator.load(text)
         }
@@ -152,6 +167,8 @@ struct VisualEditor: NSViewRepresentable {
         private var isEditing = false
         /// The vault's files changed since the links got their colors.
         private var linksNeedColor = false
+        /// Images and other embeds, drawn over the text they stand for.
+        let widgets = EditorWidgetHost()
 
         init(text: Binding<String>, isComposing: Binding<Bool>, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
@@ -164,6 +181,8 @@ struct VisualEditor: NSViewRepresentable {
             self.layout = layout
             self.resolver = resolver
             layout.tracker = tracker
+            widgets.attach(textView, layout: layout)
+            widgets.pendingEdit = { [weak self] in self?.pendingEdit }
             textView.textStorage?.delegate = self
             textView.onToggleTask = { [weak self] location in
                 guard let self, let textView = self.textView,
@@ -315,6 +334,7 @@ struct VisualEditor: NSViewRepresentable {
         ) -> [NSAttributedString.Key: Any] {
             var attributes = newTypingAttributes
             attributes[.liveHidden] = nil
+            attributes[.liveWidget] = nil
             attributes[.link] = nil
             return attributes
         }
@@ -347,6 +367,7 @@ struct VisualEditor: NSViewRepresentable {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
             showHiddenSyntax(for: selection, outside: range, in: storage)
+            widgets.restyle(changed, in: range, after: edit, storage: storage)
             storage.endEditing()
             updateHeader()
             colorLinks()
@@ -358,6 +379,7 @@ struct VisualEditor: NSViewRepresentable {
         func update(_ resolver: LinkResolver) {
             guard !resolver.isSame(as: self.resolver) else { return }
             self.resolver = resolver
+            widgets.context = BlockContext(resolver: resolver, notePath: widgets.context.notePath, vault: widgets.context.vault)
             linksNeedColor = true
             colorLinks()
         }
@@ -367,8 +389,11 @@ struct VisualEditor: NSViewRepresentable {
         private func colorLinks() {
             guard linksNeedColor, pendingEdit == nil, let storage = textView?.textStorage else { return }
             linksNeedColor = false
+            let preview = tracker.preview
             storage.beginEditing()
-            LiveStyles.applyLinks(tracker.preview.links, resolver: resolver, to: storage)
+            LiveStyles.applyLinks(preview.links, resolver: resolver, to: storage)
+            // An embed's file can have appeared or gone too.
+            widgets.restyle(preview, in: NSRange(location: 0, length: storage.length), after: nil, storage: storage)
             storage.endEditing()
         }
 
@@ -381,6 +406,7 @@ struct VisualEditor: NSViewRepresentable {
             showHiddenSyntax(for: selection, outside: nil, in: storage)
             storage.endEditing()
             updateHeader()
+            widgets.setNeedsPositioning()
         }
 
         /// Moves the `.liveHidden` attributes from `appliedSelection` to `selection`, outside `restyled`, which
@@ -425,6 +451,7 @@ extension VisualEditor.Coordinator {
         for syntax in preview.hiddenSyntax(for: textView.selectedRange()) {
             copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
         }
+        widgets.addAnchors(for: preview.embeds, to: copy)
         copy.endEditing()
 
         var location = 0
@@ -455,7 +482,7 @@ private extension LinkResolver {
     }
 }
 
-private enum LiveStyles {
+enum LiveStyles {
     static let listIndent: CGFloat = 26
     static let quoteIndent: CGFloat = 20
     static let calloutIndent: CGFloat = 36
@@ -555,6 +582,8 @@ private enum LiveStyles {
 /// stood for: bullets, checkboxes, quote bars, callout and code backgrounds, horizontal rules.
 nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     var tracker: LivePreviewTracker?
+    /// Runs when a pass of layout is done, so the editor's widgets can move with their text.
+    var onLayout: (@MainActor () -> Void)?
 
     override init() {
         super.init()
@@ -615,7 +644,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 stop.pointee = true
             }
         }
-        guard isFolded else { return false }
+        guard isFolded else {
+            return fitWidgets(on: characters, lineFragmentRect: lineFragmentRect, lineFragmentUsedRect: lineFragmentUsedRect, baselineOffset: baselineOffset)
+        }
         lineFragmentRect.pointee.size.height = 0
         lineFragmentUsedRect.pointee.size.height = 0
         baselineOffset.pointee = 0
@@ -629,7 +660,8 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     ) -> NSLayoutManager.ControlCharacterAction {
         guard let storage = textStorage, storage.attribute(.liveHidden, at: charIndex, effectiveRange: nil) != nil,
               !Self.isLineBreak(storage.mutableString.character(at: charIndex)) else { return action }
-        return .zeroAdvancement
+        // An inline widget takes its width at its first character.
+        return widgetAnchor(at: charIndex)?.placement == .inline ? .whitespace : .zeroAdvancement
     }
 
     private func isHiddenGlyph(at glyph: Int) -> Bool {
@@ -724,7 +756,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         // first character that shows.
         var contentStart = min(NSMaxRange(block.markerRange), storage.length - 1)
         let lineEnd = min(NSMaxRange(block.range), storage.length)
-        while contentStart < lineEnd - 1, storage.attribute(.liveHidden, at: contentStart, effectiveRange: nil) != nil {
+        // A widget at the start of the line shows, so the marker goes before it.
+        while contentStart < lineEnd - 1, storage.attribute(.liveHidden, at: contentStart, effectiveRange: nil) != nil,
+              widgetAnchor(at: contentStart) == nil {
             contentStart += 1
         }
         let glyph = glyphIndexForCharacter(at: contentStart)
@@ -734,7 +768,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         let font = storage.attribute(.font, at: contentStart, effectiveRange: nil) as? NSFont ?? NSFont.systemFont(ofSize: Typography.bodySize)
         let side: CGFloat = 16
         let x = line.minX + location(forGlyphAt: glyph).x - side - 8
-        let y = line.minY + (font.ascender - font.descender + font.leading) / 2 - side / 2 + 1
+        let y = line.minY + widgetGrowth(atGlyph: glyph, font: font) + (font.ascender - font.descender + font.leading) / 2 - side / 2 + 1
         return NSRect(x: x, y: y, width: side, height: side)
     }
 
@@ -788,6 +822,10 @@ final class LiveTextView: NSTextView {
     override func unmarkText() {
         super.unmarkText()
         onCompositionEnd?()
+    }
+
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        super.drawInsertionPoint(in: insertionRect(fitting: rect), color: color, turnedOn: flag)
     }
 
     /// Hidden syntax, like a link's target, would show its misspelling mark as a stray dot.

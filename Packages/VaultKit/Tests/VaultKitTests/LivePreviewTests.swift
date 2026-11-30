@@ -44,9 +44,11 @@ import Testing
         #expect(preview.links.first?.target == .wiki(WikiLink(target: "Saúde/Treino", alias: "treino")))
     }
 
-    @Test func showsAnImageEmbedsNameInsteadOfItsSize() {
-        let text = "![[grafico.png|300]] | ![[Nota|300]] | ![[tela.png\\|24]]"
-        #expect(visible(text, caret: text.utf16.count) == "grafico.png | 300 | tela.png")
+    /// The editor draws the file in place of an embed, so none of its text shows, size and alias included.
+    @Test func hidesEmbedsWhole() {
+        let text = "![[grafico.png|300]] | ![[Nota|300]] | ![[tela.png\\|24]] | ![alt|20](a.png)"
+        #expect(visible(text, caret: text.utf16.count) == " |  |  | ")
+        #expect(LivePreview.analyze(text).links.isEmpty)
     }
 
     @Test func hidesMarkdownLinkTargets() {

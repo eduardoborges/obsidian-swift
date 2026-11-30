@@ -19,6 +19,33 @@ import Testing
     /// against catching the tracker up and reading what the editor restyles.
     @Test func typeInALongNote() {
         let text = NSMutableString(string: Self.mixedNote(lines: 5000))
+        let (full, incremental, restyled) = Self.typeKeystrokes(in: text)
+        print("perf: 200 keystrokes in a 5000-line note (\(text.length) characters). Full analysis \(Self.summary(full)). Tracker \(Self.summary(incremental)), restyling \(restyled) characters on average")
+    }
+
+    /// A long log with a screenshot under most list items, the way a real vault's daily notes hold most of its
+    /// embeds, plus images in the middle of lines. Each embed becomes a widget in the editor.
+    @Test func typeInANoteFullOfImages() {
+        var lines: [String] = []
+        var index = 0
+        while lines.count < 5000 {
+            index += 1
+            lines += [
+                "- **Resultado** · passo \(index) com [[Link \(index)]]",
+                "  ![[Pasted image \(index).png]]",
+                "- Ícone no meio ![[icone.png|20]] da frase e ![tela|300](Anexos/tela-\(index).png)",
+                "",
+            ]
+        }
+        let text = NSMutableString(string: lines.joined(separator: "\n"))
+        let embeds = LivePreview.analyze(text as String).embeds.count
+        let (full, incremental, restyled) = Self.typeKeystrokes(in: text)
+        print("perf: 200 keystrokes in a 5000-line note with \(embeds) embeds. Full analysis \(Self.summary(full)). Tracker \(Self.summary(incremental)), restyling \(restyled) characters on average")
+    }
+
+    /// Types a character at 200 places spread over `text` and times a full analysis against catching the tracker
+    /// up and reading what the editor restyles. Returns both and how many characters a restyle covers on average.
+    static func typeKeystrokes(in text: NSMutableString) -> (full: [Duration], tracker: [Duration], restyled: Int) {
         let tracker = LivePreviewTracker(text)
         let clock = ContinuousClock()
         var full: [Duration] = []
@@ -36,7 +63,7 @@ import Testing
             })
         }
         #expect(tracker.preview == LivePreview.analyze(text as String))
-        print("perf: 200 keystrokes in a 5000-line note (\(text.length) characters). Full analysis \(Self.summary(full)). Tracker \(Self.summary(incremental)), restyling \(restyled / 200) characters on average")
+        return (full, incremental, restyled / 200)
     }
 
     /// Headings, paragraphs with inline syntax, lists, tasks, callouts, code fences, tables and quotes under a frontmatter.
