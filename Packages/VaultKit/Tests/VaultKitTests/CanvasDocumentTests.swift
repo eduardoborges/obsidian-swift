@@ -35,6 +35,29 @@ import Testing
         #expect(!document.isDirty)
     }
 
+    @Test func aDragThatEndsWhereItBeganStillSavesTheChangeBeforeIt() async throws {
+        let document = CanvasDocument(item: item, autosaveDelay: .milliseconds(20))
+        let edited = moved(try #require(document.canvas), by: 20)
+        document.update(edited)
+        // The drag's steps, the last one back where it started.
+        document.update(moved(edited, by: 7), saving: false)
+        document.update(edited, saving: false)
+
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try disk() == edited.text)
+        #expect(!document.isDirty)
+    }
+
+    @Test func aDragDoesNotSaveBeforeItEnds() async throws {
+        let document = CanvasDocument(item: item, autosaveDelay: .milliseconds(20))
+        let before = try disk()
+        document.update(moved(try #require(document.canvas), by: 20), saving: false)
+
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try disk() == before)
+        #expect(document.isDirty)
+    }
+
     @Test func flagsAConflictInsteadOfOverwriting() throws {
         let document = CanvasDocument(item: item)
         document.update(moved(try #require(document.canvas), by: 20))

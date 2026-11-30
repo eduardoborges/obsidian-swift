@@ -64,6 +64,7 @@ public final class CanvasDocument {
         if isDirty {
             if let disk = try? CanvasStore.load(item.url), disk != snapshot, !hasConflict {
                 autosave?.cancel()
+                autosave = nil
                 hasConflict = true
             }
             return false
@@ -90,19 +91,19 @@ public final class CanvasDocument {
         }
     }
 
-    /// Takes the canvas as edited, and saves it after a short pause unless `saving` is off, as it is while a
-    /// drag is still moving cards.
+    /// Takes the canvas as edited, and saves it after a short pause. With `saving` off, as while a drag is still
+    /// moving cards, the change starts no save of its own, but a save already due waits for the pause after it.
+    /// So a drag that ends where it began still saves the change made just before it.
     public func update(_ canvas: CanvasFile, saving: Bool = true) {
         self.canvas = canvas
-        if saving {
+        if saving || autosave != nil {
             scheduleSave()
-        } else {
-            autosave?.cancel()
         }
     }
 
     public func saveIfNeeded() {
         autosave?.cancel()
+        autosave = nil
         guard let canvas, let snapshot, isDirty, !hasConflict else { return }
         do {
             self.snapshot = try CanvasStore.save(canvas, to: item.url, replacing: snapshot)
