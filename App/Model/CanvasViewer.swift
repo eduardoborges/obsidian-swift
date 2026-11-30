@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import SwiftUI
 import VaultKit
 
 /// A canvas on screen: its file, the part of the board that shows, the selected card and the link cards that
@@ -257,6 +258,8 @@ final class CanvasViewer {
         let next = index.map { (forward ? $0 + 1 : $0 - 1 + cards.count) % cards.count } ?? (forward ? 0 : cards.count - 1)
         selection = cards[next].id
         animate(to: viewport.revealing(cards[next].frame, in: size, padding: Self.fitPadding))
+        // The VoiceOver cursor stays where it was, so the new card is read out instead.
+        AccessibilityNotification.Announcement(cards[next].accessibilityTitle).post()
         return true
     }
 
