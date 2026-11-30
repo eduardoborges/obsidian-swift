@@ -34,7 +34,7 @@ import Testing
         #expect(NewNoteLocation.currentFolder.folder(currentFile: "Bem-vindo.md", in: tree) == "")
         #expect(NewNoteLocation.currentFolder.folder(currentFile: nil, in: tree) == "")
         #expect(NewNoteLocation.folder("Projetos").folder(currentFile: nil, in: tree) == "Projetos")
-        // Obsidian falls back to the vault folder when the folder is gone, or isn't a folder.
+        // A folder that's gone, or a path that isn't a folder, falls back to the vault folder.
         #expect(NewNoteLocation.folder("Inbox").folder(currentFile: nil, in: tree) == "")
         #expect(NewNoteLocation.folder("Bem-vindo.md").folder(currentFile: nil, in: tree) == "")
     }

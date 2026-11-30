@@ -10,7 +10,7 @@ public enum NewNoteLocation: Equatable, Sendable {
     case folder(String)
 
     /// Reads the vault's settings. A vault without them, or with a setting this doesn't know, puts notes in
-    /// the vault folder, as Obsidian does.
+    /// the vault folder.
     public init(vault: URL) {
         let settings = vault.appending(path: ".obsidian/app.json")
         self = (try? Data(contentsOf: settings)).map(Self.init(settings:)) ?? .vaultFolder
@@ -33,8 +33,8 @@ public enum NewNoteLocation: Equatable, Sendable {
     }
 
     /// The folder for a new note, relative to the vault, or `""` for the vault folder. `currentFile` is the
-    /// path of the open file. Like Obsidian, this falls back to the vault folder when the setting's folder
-    /// doesn't exist or no file is open.
+    /// path of the open file. When the setting's folder doesn't exist, or no file is open, the note goes in
+    /// the vault folder.
     public func folder(currentFile: String?, in tree: [VaultItem]) -> String {
         switch self {
         case .vaultFolder:
