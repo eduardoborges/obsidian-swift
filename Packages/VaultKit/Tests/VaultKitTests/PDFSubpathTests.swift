@@ -100,14 +100,14 @@ import Testing
         #expect(PDFSubpath(PDFSubpath(page: 7, height: 90).text) == PDFSubpath(page: 7, height: 90))
     }
 
+    /// As Obsidian's Copy Link to Page writes it, with the file's name and the page as the text.
     @Test func linksToAPageTheWayTheVaultLinks() throws {
         let files = vaultFiles(["Anexos/Manual do app.pdf", "Notas/Leitura.md"])
         let pdf = try #require(files.first { $0.path == "Anexos/Manual do app.pdf" })
-        let subpath = PDFSubpath(page: 4).text
         let wiki = LinkFormatter(resolver: LinkResolver(tree: files))
-        #expect(wiki.link(to: pdf, from: "", subpath: subpath) == "[[Manual do app.pdf#page=4]]")
+        #expect(wiki.link(toPage: 4, of: pdf, from: "") == "[[Manual do app.pdf#page=4|Manual do app, page 4]]")
         let markdown = LinkFormatter(resolver: LinkResolver(tree: files), format: .absolute, usesMarkdownLinks: true)
-        #expect(markdown.link(to: pdf, from: "", subpath: subpath) == "[Manual do app.pdf](Anexos/Manual%20do%20app.pdf#page=4)")
+        #expect(markdown.link(toPage: 4, of: pdf, from: "") == "[Manual do app, page 4](Anexos/Manual%20do%20app.pdf#page=4)")
     }
 }
 

@@ -53,6 +53,15 @@ public struct PDFSubpath: Hashable, Sendable {
     }
 }
 
+extension LinkFormatter {
+    /// The link Obsidian's Copy Link to Page writes, shown as the file's name and the page:
+    /// `[[Manual.pdf#page=3|Manual, page 3]]`, or `[Manual, page 3](Manual.pdf#page=3)` with Markdown links.
+    public func link(toPage page: Int, of file: VaultItem, from sourcePath: String) -> String {
+        let name = file.url.deletingPathExtension().lastPathComponent
+        return link(to: file, from: sourcePath, subpath: PDFSubpath(page: page).text, alias: "\(name), page \(page)")
+    }
+}
+
 /// The Match Case, Whole Words and Match Diacritics choices of a PDF's find bar. All three start off, as in
 /// Obsidian's PDF viewer, so `cafe` finds `Café`.
 public struct PDFFindOptions: Hashable, Sendable {

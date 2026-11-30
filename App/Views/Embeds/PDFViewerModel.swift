@@ -426,12 +426,12 @@ final class PDFViewerModel {
 
     // MARK: Links and files
 
-    /// `[[Manual.pdf#page=3]]`, written the way the vault's Files and links settings ask.
+    /// `[[Manual.pdf#page=3|Manual, page 3]]`, written the way the vault's Files and links settings ask.
     func linkToPage() -> String? {
         guard let vault, let root = vault.root else { return nil }
         let settings = VaultConfig(vault: root).app
         let formatter = LinkFormatter(resolver: vault.resolver, settings: settings)
-        return formatter.link(to: file, from: linkSource, subpath: PDFSubpath(page: pageNumber).text)
+        return formatter.link(toPage: pageNumber, of: file, from: linkSource)
     }
 
     func copyLinkToPage() {
