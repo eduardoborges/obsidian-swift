@@ -59,6 +59,22 @@ import Testing
         }
     }
 
+    @Test func tellsItsOwnSaveFromAChangeMadeElsewhere() throws {
+        let url = try file(#"{"nodes":[{"id":"a","type":"text","text":"Hi","x":0,"y":0,"width":250,"height":60}],"edges":[]}"#)
+        let snapshot = try CanvasStore.load(url)
+        var canvas = snapshot.canvas
+        canvas.nodes[0].x = 40
+        let saved = try CanvasStore.save(canvas, to: url, replacing: snapshot)
+        let reloaded = try CanvasStore.load(url)
+        #expect(reloaded == saved)
+
+        // The same bytes aren't written again, which would touch the file for sync and Obsidian.
+        let fileNumber = { try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? Int }
+        let before = try fileNumber()
+        #expect(try CanvasStore.save(reloaded.canvas, to: url, replacing: saved) == saved)
+        #expect(try fileNumber() == before)
+    }
+
     @Test func neverOverwritesAChangeMadeElsewhere() throws {
         let url = try file(specSample)
         let snapshot = try CanvasStore.load(url)
