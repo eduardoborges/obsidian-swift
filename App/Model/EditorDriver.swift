@@ -42,7 +42,8 @@ import VaultKit
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files. `embedsmenu` prints that menu as the menu bar shows it, in the editor
-/// too, and `menuitem=TITLE` whether a menu bar item is enabled (see `driveEmbeds`).
+/// too, and `menuitem=TITLE` whether a menu bar item is enabled (see `driveEmbeds`). `transclusions` prints each
+/// embedded note on screen, in either view (see `driveTransclusions`).
 ///
 /// In the editor, `widgets` prints where each embed's widget is and whether it shows, and `pick=NAME` and
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
@@ -249,6 +250,10 @@ enum EditorDriver {
             }
             if command == "pdf" || command == "media" {
                 guard await driveMedia(command, argument) else { return }
+                continue
+            }
+            if command == "transclusions" {
+                guard await driveTransclusions(command) else { return }
                 continue
             }
             if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {

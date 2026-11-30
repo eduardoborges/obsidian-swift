@@ -293,6 +293,7 @@ enum EditorEmbedWidgets {
         .video: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
         .audio: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
         .canvas: { HostedWidgetContent(rootView: CanvasEmbedView(request: $0)) },
+        .note: { HostedWidgetContent(rootView: NoteEmbedView(request: $0)) },
     ]
 }
 

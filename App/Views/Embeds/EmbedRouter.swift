@@ -36,6 +36,7 @@ enum EmbedViews {
         .video: { AnyView(MediaEmbedView(request: $0)) },
         .audio: { AnyView(MediaEmbedView(request: $0)) },
         .canvas: { AnyView(CanvasEmbedView(request: $0)) },
+        .note: { AnyView(NoteEmbedView(request: $0)) },
     ]
 }
 
