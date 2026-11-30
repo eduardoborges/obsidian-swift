@@ -1,0 +1,279 @@
+import SwiftUI
+import VaultKit
+
+/// The base's filters, which every view applies, and the view's own: groups of conditions that need all, any
+/// or none of their items. A condition is a property, an operator and a value, or, for anything else, its
+/// expression, checked as you type.
+struct BaseFilterPanel: View {
+    let document: BaseDocument
+    @State private var scope = Scope.thisView
+
+    private enum Scope: Hashable {
+        case allViews, thisView
+    }
+
+    var body: some View {
+        let scope = self.scope == .allViews ? BaseFilterScope.allViews : .view(document.viewIndex)
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Filters for", selection: $scope) {
+                Text("All Views").tag(Scope.allViews)
+                Text("This View").tag(Scope.thisView)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            ScrollView {
+                FilterGroupEditor(
+                    conjunction: conjunction(of: document.filters(scope)), items: items(of: document.filters(scope)),
+                    path: [], scope: scope, document: document
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 420)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(width: 560, alignment: .leading)
+    }
+
+    /// A filter written as one expression shows as the only condition of an All group.
+    private func conjunction(of filters: BaseFilterItem?) -> BaseFilterConjunction {
+        if case .group(let conjunction, _)? = filters { return conjunction }
+        return .and
+    }
+
+    private func items(of filters: BaseFilterItem?) -> [BaseFilterItem] {
+        switch filters {
+        case .group(_, let items)?: items
+        case let item?: [item]
+        case nil: []
+        }
+    }
+}
+
+private struct FilterGroupEditor: View {
+    let conjunction: BaseFilterConjunction
+    let items: [BaseFilterItem]
+    /// Item indexes from the top group to this one.
+    let path: [Int]
+    let scope: BaseFilterScope
+    let document: BaseDocument
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("Conjunction", selection: Binding(
+                    get: { conjunction },
+                    set: { document.setConjunction($0, ofGroup: path, scope: scope) }
+                )) {
+                    Text("All of the following are true").tag(BaseFilterConjunction.and)
+                    Text("Any of the following are true").tag(BaseFilterConjunction.or)
+                    Text("None of the following are true").tag(BaseFilterConjunction.not)
+                }
+                .labelsHidden()
+                .fixedSize()
+                .disabled(items.isEmpty && path.isEmpty)
+                Spacer()
+                if !path.isEmpty {
+                    Button("Remove Group", systemImage: "trash") { document.removeFilter(at: path, scope: scope) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Remove this filter group")
+                }
+            }
+            if items.isEmpty {
+                Text(path.isEmpty ? "No filters. Every note shows." : "This group is empty.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                switch item {
+                case .condition(let expression):
+                    FilterConditionRow(expression: expression, path: path + [index], scope: scope, document: document)
+                        .id(expression)
+                case .group(let conjunction, let items):
+                    FilterGroupEditor(conjunction: conjunction, items: items, path: path + [index], scope: scope, document: document)
+                        .padding(10)
+                        .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
+                case .unreadable(let text):
+                    HStack {
+                        Label(text, systemImage: "exclamationmark.triangle")
+                            .font(.body.monospaced())
+                            .foregroundStyle(.secondary)
+                            .help("This filter isn't a condition or a group. Edit it in the source (⇧⌘E).")
+                        Spacer()
+                        RemoveFilterButton(path: path + [index], scope: scope, document: document)
+                    }
+                }
+            }
+            HStack {
+                Button("Add Filter", systemImage: "plus") {
+                    document.addFilter(BaseFilterCondition(property: "file.name", op: .contains, value: .text("")).expression, toGroup: path, scope: scope)
+                }
+                Button("Add Filter Group", systemImage: "plus.rectangle.on.rectangle") {
+                    document.addFilterGroup(toGroup: path, scope: scope)
+                }
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+}
+
+/// One condition as a property, an operator and a value, or as its expression when it isn't that simple or
+/// when the code button asks for it.
+private struct FilterConditionRow: View {
+    let expression: String
+    let path: [Int]
+    let scope: BaseFilterScope
+    let document: BaseDocument
+
+    @State private var showsExpression = false
+    @State private var draft = ""
+    @State private var value = ""
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable {
+        case value, expression
+    }
+
+    var body: some View {
+        let condition = BaseFilterCondition(parsing: expression)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let condition, !showsExpression {
+                fields(condition)
+            } else {
+                expressionField
+            }
+            Spacer(minLength: 0)
+            Button("Edit as Formula", systemImage: "chevron.left.forwardslash.chevron.right") {
+                showsExpression.toggle()
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(showsExpression || condition == nil ? Color.accentColor : .secondary)
+            .disabled(condition == nil)
+            .help(condition == nil ? "This filter only fits a formula" : "Edit the filter as a formula")
+            RemoveFilterButton(path: path, scope: scope, document: document)
+        }
+        .onAppear {
+            draft = expression
+            value = condition?.value?.editingText ?? ""
+        }
+    }
+
+    @ViewBuilder
+    private func fields(_ condition: BaseFilterCondition) -> some View {
+        let type = document.propertyType(of: condition.property)
+        Menu(document.base?.title(for: condition.property) ?? condition.property) {
+            ForEach(document.columnChoices, id: \.self) { key in
+                Button(document.base?.title(for: key) ?? key) {
+                    var changed = condition
+                    changed.property = key
+                    let operators = BaseFilterCondition.Operator.choices(for: key, type: document.propertyType(of: key))
+                    if !operators.contains(changed.op) { changed.op = operators[0] }
+                    save(changed)
+                }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .frame(maxWidth: 150, alignment: .leading)
+        .accessibilityLabel("Property")
+        Picker("Operator", selection: Binding(
+            get: { condition.op },
+            set: { op in
+                var changed = condition
+                changed.op = op
+                changed.value = op.takesValue ? (condition.value ?? .text("")) : nil
+                save(changed)
+            }
+        )) {
+            ForEach(operators(for: condition, type: type), id: \.self) { op in
+                Text(Self.label(op, type: type)).tag(op)
+            }
+        }
+        .labelsHidden()
+        .fixedSize()
+        if condition.op.takesValue {
+            TextField("Value", text: $value, prompt: Text(type == .date || type == .dateTime ? "YYYY-MM-DD" : "Value"))
+                .focused($focus, equals: .value)
+                .frame(minWidth: 100)
+                .onSubmit { saveValue(condition, type: type) }
+                .onChange(of: focus) { previous, _ in
+                    if previous == .value { saveValue(condition, type: type) }
+                }
+        }
+    }
+
+    private var expressionField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FormulaExpressionField(
+                text: $draft, prompt: "status == \"done\"", focus: $focus, focusValue: .expression,
+                suggestions: { document.expressionSuggestions(for: $0) },
+                onSubmit: saveExpression
+            )
+            if let problem = FormulaPreview.problem(in: draft) {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+        }
+        .onChange(of: focus) { previous, _ in
+            if previous == .expression { saveExpression() }
+        }
+    }
+
+    /// The operators for the property, with the one written kept even when its type has others.
+    private func operators(for condition: BaseFilterCondition, type: PropertyType?) -> [BaseFilterCondition.Operator] {
+        let choices = BaseFilterCondition.Operator.choices(for: condition.property, type: type)
+        return choices.contains(condition.op) ? choices : choices + [condition.op]
+    }
+
+    private func saveValue(_ condition: BaseFilterCondition, type: PropertyType?) {
+        var changed = condition
+        changed.value = BaseFilterCondition.Value(typed: value, for: type)
+        save(changed)
+    }
+
+    private func save(_ condition: BaseFilterCondition) {
+        guard condition.expression != expression else { return }
+        document.setFilter(condition.expression, at: path, scope: scope)
+    }
+
+    private func saveExpression() {
+        let source = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !source.isEmpty, source != expression, FormulaPreview.problem(in: source) == nil else { return }
+        document.setFilter(source, at: path, scope: scope)
+    }
+
+    static func label(_ op: BaseFilterCondition.Operator, type: PropertyType?) -> String {
+        let isDate = type == .date || type == .dateTime
+        switch op {
+        case .equals: return isDate ? "is on" : "is"
+        case .notEquals: return isDate ? "is not on" : "is not"
+        case .contains: return "contains"
+        case .notContains: return "does not contain"
+        case .startsWith: return "starts with"
+        case .endsWith: return "ends with"
+        case .lessThan: return isDate ? "is before" : "<"
+        case .lessThanOrEqual: return isDate ? "is on or before" : "≤"
+        case .greaterThan: return isDate ? "is after" : ">"
+        case .greaterThanOrEqual: return isDate ? "is on or after" : "≥"
+        case .isEmpty: return "is empty"
+        case .isNotEmpty: return "is not empty"
+        case .inFolder: return "is in folder"
+        case .hasTag: return "has tag"
+        case .hasLink: return "links to"
+        }
+    }
+}
+
+private struct RemoveFilterButton: View {
+    let path: [Int]
+    let scope: BaseFilterScope
+    let document: BaseDocument
+
+    var body: some View {
+        Button("Remove Filter", systemImage: "xmark") { document.removeFilter(at: path, scope: scope) }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .help("Remove this filter")
+    }
+}

@@ -1,0 +1,245 @@
+import SwiftUI
+import VaultKit
+
+/// The bar over a base's table, as in Obsidian: the view menu on the left, then the result count, Sort, Group,
+/// Filter, Properties, a search field and New. Each button opens a popover that changes the view, and every
+/// change goes into the `.base` file.
+struct BaseToolbar: View {
+    let document: BaseDocument
+    let vault: VaultModel
+    @FocusState private var isSearchFocused: Bool
+    /// The name typed in the Rename View alert.
+    @State private var viewName = ""
+
+    var body: some View {
+        @Bindable var document = document
+        HStack(spacing: 6) {
+            panelButton(.views) {
+                Label(document.shownViewName ?? "View", systemImage: BaseViewKind.symbol(for: document.currentView?.type ?? "table"))
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .help("Views")
+            .accessibilityLabel("View: \(document.shownViewName ?? "none")")
+            .contextMenu { ViewActions(document: document) }
+            .popover(isPresented: isOpen(.views), arrowEdge: .bottom) { BaseViewsPanel(document: document) }
+
+            Spacer(minLength: 8)
+
+            panelButton(.results) {
+                Text(resultCount).monospacedDigit()
+            }
+            .help("Results: limit, copy and export")
+            .popover(isPresented: isOpen(.results), arrowEdge: .bottom) { BaseResultsPanel(document: document) }
+
+            panelButton(.sort) { Label("Sort", systemImage: "arrow.up.arrow.down") }
+                .help("Sort rows")
+                .tint(document.currentView?.sort.isEmpty == false ? .accentColor : nil)
+                .popover(isPresented: isOpen(.sort), arrowEdge: .bottom) { BaseSortPanel(document: document) }
+
+            panelButton(.group) { Label("Group", systemImage: "square.stack.3d.up") }
+                .help("Group rows")
+                .popover(isPresented: isOpen(.group), arrowEdge: .bottom) { BaseGroupPanel(document: document) }
+
+            panelButton(.filter) { Label("Filter", systemImage: "line.3.horizontal.decrease") }
+                .help("Filter rows")
+                .popover(isPresented: isOpen(.filter), arrowEdge: .bottom) { BaseFilterPanel(document: document) }
+
+            panelButton(.properties) { Label("Properties", systemImage: "list.bullet.rectangle") }
+                .help("Choose the columns and add formulas")
+                .popover(isPresented: isOpen(.properties), arrowEdge: .bottom) { BasePropertiesPanel(document: document) }
+
+            searchField
+                .frame(minWidth: 90, maxWidth: 180)
+
+            Button("New", systemImage: "plus") { vault.createNote(inViewOf: document) }
+                .labelStyle(.titleAndIcon)
+                .help("New note in this view")
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .disabled(!document.canChangeBase || document.table == nil)
+        .alert("Rename View", isPresented: $document.isRenamingView) {
+            TextField("Name", text: $viewName)
+            Button("Rename") { document.renameView(to: viewName) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: document.isRenamingView) { _, isRenaming in
+            if isRenaming { viewName = document.shownViewName ?? "" }
+        }
+        .onChange(of: document.searchFocusRequest) { isSearchFocused = true }
+    }
+
+    private var resultCount: String {
+        let count = document.table?.rows.count ?? 0
+        return count == 1 ? "1 result" : "\(count) results"
+    }
+
+    private var searchField: some View {
+        @Bindable var document = document
+        return HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search", text: $document.searchText, prompt: Text("Search"))
+                .textFieldStyle(.plain)
+                .focused($isSearchFocused)
+                .onExitCommand { document.searchText = "" }
+                .help("Show the rows whose shown values contain the words typed. Not saved.")
+            if !document.searchText.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") { document.searchText = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
+    }
+
+    private func panelButton<Content: View>(_ panel: BasePanel, @ViewBuilder label: () -> Content) -> some View {
+        Button {
+            document.openPanel = document.openPanel == panel ? nil : panel
+        } label: {
+            HStack(spacing: 4) { label() }
+        }
+    }
+
+    private func isOpen(_ panel: BasePanel) -> Binding<Bool> {
+        Binding(
+            get: { document.openPanel == panel },
+            set: { isOpen in
+                if !isOpen, document.openPanel == panel { document.openPanel = nil }
+            }
+        )
+    }
+}
+
+/// The actions on the view on screen, in the view menu's context menu, the Views popover and the Base menu.
+struct ViewActions: View {
+    let document: BaseDocument
+
+    var body: some View {
+        Menu("Add View") {
+            ForEach(BaseViewKind.allCases) { kind in
+                Button(kind.title, systemImage: kind.symbol) { document.addView(kind) }
+            }
+        }
+        Button("Duplicate View") { document.duplicateView() }
+        Button("Rename View…") { document.isRenamingView = true }
+        Picker("View Type", selection: Binding(
+            get: { BaseViewKind(rawValue: document.currentView?.type ?? "") },
+            set: { if let kind = $0 { document.setViewType(kind) } }
+        )) {
+            ForEach(BaseViewKind.allCases) { kind in
+                Label(kind.title, systemImage: kind.symbol).tag(Optional(kind))
+            }
+        }
+        Divider()
+        Button("Move View Up") { document.moveView(from: document.viewIndex, to: document.viewIndex - 1) }
+            .disabled(document.viewIndex == 0)
+        Button("Move View Down") { document.moveView(from: document.viewIndex, to: document.viewIndex + 1) }
+            .disabled(document.viewIndex >= (document.base?.views.count ?? 0) - 1)
+        Divider()
+        Button("Delete View", role: .destructive) { document.deleteView() }
+            .disabled(!document.canDeleteView)
+    }
+}
+
+/// The base's views. A click shows one, dragging reorders them, and the first one is where the base opens.
+private struct BaseViewsPanel: View {
+    let document: BaseDocument
+
+    var body: some View {
+        let views = document.base?.views ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Views").font(.headline)
+            List {
+                ForEach(Array(views.enumerated()), id: \.offset) { index, view in
+                    Button {
+                        document.viewIndex = index
+                        document.openPanel = nil
+                    } label: {
+                        HStack {
+                            Label(view.name, systemImage: BaseViewKind.symbol(for: view.type))
+                            Spacer()
+                            if index == document.viewIndex {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                                    .accessibilityLabel("Shown")
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Move Up") { document.moveView(from: index, to: index - 1) }.disabled(index == 0)
+                        Button("Move Down") { document.moveView(from: index, to: index + 1) }.disabled(index == views.count - 1)
+                    }
+                }
+                .onMove { source, destination in
+                    guard let from = source.first else { return }
+                    document.moveView(from: from, to: destination > from ? destination - 1 : destination)
+                }
+            }
+            .listStyle(.plain)
+            .frame(height: min(CGFloat(views.count) * 28 + 8, 280))
+            Divider()
+            ViewActions(document: document)
+                .buttonStyle(.borderless)
+        }
+        .padding(14)
+        .frame(width: 280)
+    }
+}
+
+/// The result count, the row limit, and copying or exporting the rows.
+private struct BaseResultsPanel: View {
+    let document: BaseDocument
+    @State private var limit = 10
+    @State private var isLimited = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(document.table.map { $0.rows.count == 1 ? "1 result" : "\($0.rows.count) results" } ?? "")
+                .font(.headline)
+                .monospacedDigit()
+            HStack {
+                Toggle("Limit to", isOn: $isLimited)
+                    .onChange(of: isLimited) { _, isOn in document.setLimit(isOn ? limit : nil) }
+                TextField("Limit", value: $limit, format: .number)
+                    .labelsHidden()
+                    .frame(width: 60)
+                    .onSubmit { if isLimited { document.setLimit(max(limit, 1)) } }
+                    .disabled(!isLimited)
+                Stepper("Limit", value: $limit, in: 1...100_000)
+                    .labelsHidden()
+                    .onChange(of: limit) { _, limit in if isLimited { document.setLimit(max(limit, 1)) } }
+                    .disabled(!isLimited)
+                Text("results")
+            }
+            Divider()
+            Button("Copy to Clipboard", systemImage: "doc.on.doc") {
+                document.copyResults()
+                document.openPanel = nil
+            }
+            .help("Copy the rows as a table, for a note or a spreadsheet")
+            Button("Export CSV…", systemImage: "square.and.arrow.up") {
+                document.openPanel = nil
+                document.exportCSV()
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(14)
+        .frame(width: 280, alignment: .leading)
+        .onAppear {
+            limit = document.currentView?.limit ?? 10
+            isLimited = document.currentView?.limit != nil
+        }
+    }
+}

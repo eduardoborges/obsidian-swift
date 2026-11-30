@@ -1,0 +1,81 @@
+import SwiftUI
+import VaultKit
+
+/// The view's columns: checked ones show, in the order dragged, each under the name typed for it. Add Formula
+/// opens the formula editor on a new column.
+struct BasePropertiesPanel: View {
+    let document: BaseDocument
+
+    var body: some View {
+        let order = document.currentView?.order ?? []
+        // A view without `order` shows only the name column.
+        let shown = order.isEmpty ? ["file.name"] : order
+        let hidden = document.columnChoices.filter { !shown.contains($0) }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Properties").font(.headline)
+            List {
+                Section("Shown") {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { position, key in
+                        PropertyRow(key: key, isShown: true, document: document, canHide: !order.isEmpty)
+                            .contextMenu {
+                                Button("Move Up") { document.moveColumn(from: position, to: position - 1) }
+                                    .disabled(position == 0 || order.isEmpty)
+                                Button("Move Down") { document.moveColumn(from: position, to: position + 1) }
+                                    .disabled(position == shown.count - 1 || order.isEmpty)
+                            }
+                    }
+                    .onMove { source, destination in
+                        guard !order.isEmpty, let from = source.first else { return }
+                        document.moveColumn(from: from, to: destination > from ? destination - 1 : destination)
+                    }
+                }
+                Section("Hidden") {
+                    ForEach(hidden, id: \.self) { key in
+                        PropertyRow(key: key, isShown: false, document: document, canHide: true)
+                    }
+                }
+            }
+            .frame(height: 320)
+            Button("Add Formula", systemImage: "function") {
+                document.openPanel = nil
+                // The formula editor's popover hangs off the table, so it waits for this one to close.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    document.openFormulaEditor(.new)
+                }
+            }
+            .buttonStyle(.borderless)
+            .disabled(!document.canEditFormulas)
+        }
+        .padding(14)
+        .frame(width: 340, alignment: .leading)
+    }
+}
+
+/// A column's checkbox and the name its header shows, which can be typed over.
+private struct PropertyRow: View {
+    let key: String
+    let isShown: Bool
+    let document: BaseDocument
+    let canHide: Bool
+
+    @State private var name = ""
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Toggle("Show \(key)", isOn: Binding(get: { isShown }, set: { document.setColumn(key, shown: $0) }))
+                .labelsHidden()
+                .disabled(isShown && !canHide)
+            TextField(key, text: $name, prompt: Text(key))
+                .textFieldStyle(.plain)
+                .onSubmit { document.renameColumn(key, to: name) }
+                .help("The name the column's header shows. Clear it for the default.")
+                .accessibilityLabel("Name of \(key)")
+            Text(key)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+        .onAppear { name = document.base?.title(for: key) ?? key }
+    }
+}

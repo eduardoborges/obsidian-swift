@@ -57,7 +57,21 @@ final class BaseDocument {
     private(set) var editing: Cell?
     var draft = ""
     /// Why the last edit didn't reach the note. Shown above the table until the next edit.
-    private(set) var editError: String?
+    var editError: String?
+    /// The toolbar's search. It narrows the rows on screen and isn't saved, as in Obsidian.
+    var searchText = "" {
+        didSet { if searchText != oldValue { updateTable() } }
+    }
+    /// The toolbar popover that's open, which the Base menu can open too.
+    var openPanel: BasePanel? {
+        didSet { if openPanel != nil, openPanel != oldValue { columnChoices = availableColumns() } }
+    }
+    /// The columns the toolbar's pickers offer, read when a popover opens.
+    private(set) var columnChoices: [String] = []
+    /// Shows the alert that renames the view on screen.
+    var isRenamingView = false
+    /// Goes up each time Base › Search Rows asks the toolbar's search field for the keyboard.
+    var searchFocusRequest = 0
     /// Worked out once per table, since every cell in a column asks for it.
     private(set) var columnTypes: [String: PropertyType] = [:]
 
@@ -184,11 +198,40 @@ final class BaseDocument {
             table = nil
             return
         }
-        let table = query.table(for: base.views[viewIndex])
+        let table = query.table(for: base.views[viewIndex], search: searchText)
         columnTypes = Dictionary(uniqueKeysWithValues: table.columns.enumerated().map { index, column in
             (column.key, declaredTypes[column.key] ?? .inferred(forKey: column.key, from: table.rows.map { $0.cells[index] }))
         })
         self.table = table
+    }
+
+    /// Every column a view can show: the notes' properties, the base's formulas, then the file fields.
+    private func availableColumns() -> [String] {
+        let formulas = (base?.formulas.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending } ?? []).map { "formula." + $0 }
+        return (query?.propertyKeys() ?? []) + formulas + Self.fileColumns
+    }
+
+    /// The groups of the view on screen, as they'd show without the search.
+    var unsearchedGroups: [BaseTable.Group]? {
+        guard let query, base?.views.indices.contains(viewIndex) == true, let view = base?.views[viewIndex] else { return nil }
+        return query.table(for: view).groups
+    }
+
+    static let fileColumns = ["file.name", "file.path", "file.folder", "file.ext", "file.size", "file.ctime", "file.mtime", "file.tags", "file.links"]
+
+    /// The type of the values in a column, for the toolbar's sort labels and filter operators: as the table
+    /// worked it out, as the vault declares it, or as most notes have it.
+    func propertyType(of key: String) -> PropertyType? {
+        if let type = columnTypes[key] ?? declaredTypes[key] { return type }
+        switch key {
+        case "file.size": return .number
+        case "file.ctime", "file.mtime": return .dateTime
+        case "file.tags": return .tags
+        case "file.links": return .list
+        default: break
+        }
+        guard !key.hasPrefix("file."), !key.hasPrefix("formula."), let query else { return nil }
+        return query.inferredType(of: key)
     }
 
     // MARK: Editing
@@ -379,6 +422,14 @@ final class BaseDocument {
         return query.preview(draft.expression, key: draft.key ?? base.newFormulaKey(for: draft.name), rows: paths)
     }
 
+    /// Completions for the end of an expression typed outside the formula editor, as in a filter.
+    func expressionSuggestions(for text: String) -> [FormulaCompletion] {
+        if formulaPropertyKeys.isEmpty, let query {
+            formulaPropertyKeys = query.propertyKeys()
+        }
+        return formulaSuggestions(for: text, editing: .new)
+    }
+
     /// Completions for the end of `text`. The formula being edited isn't offered, since it can't use itself.
     func formulaSuggestions(for text: String, editing target: FormulaTarget) -> [FormulaCompletion] {
         guard let base else { return [] }
@@ -442,8 +493,9 @@ final class BaseDocument {
     /// Reads the `.base` file, writes `change` into it and shows the base as written. When the file
     /// changes, Undo can put it back, under `actionName`. Gives back the new base, or `nil` with
     /// `editError` saying why; `unsaved` ends the message for a file that changed on disk meanwhile.
+    /// `view` is the view to show afterwards, when the change decides it, as adding a view does.
     @discardableResult
-    private func changeBase(_ actionName: String, unsaved: String, _ change: (String) throws -> String) -> BaseFile? {
+    func changeBase(_ actionName: String, unsaved: String, showing view: Int? = nil, _ change: (String) throws -> String) -> BaseFile? {
         // For a code block, `item` is the note around it, which this must never write.
         guard query != nil, !isEmbedded else { return nil }
         do {
@@ -457,7 +509,7 @@ final class BaseDocument {
             let base = try BaseFile.parse(text)
             // A formula deleted from the Base menu may show only in another view. Nothing scrolls, since an edit
             // made from the table is already in sight, and scrolling could pull another editor's column away.
-            show(base, in: (try? BaseFile.parse(snapshot.text))?.location(ofChangeTo: base, preferring: viewIndex)?.view)
+            show(base, in: view ?? (try? BaseFile.parse(snapshot.text))?.location(ofChangeTo: base, preferring: viewIndex)?.view)
             editError = nil
             return base
         } catch NoteStoreError.changedOnDisk {
@@ -522,8 +574,15 @@ final class BaseDocument {
         }
         self.base = base
         query = query?.with(base)
-        // A new view index builds the table at once, so it comes after the base.
-        if let view { viewIndex = view } else { updateTable() }
+        // A new view index builds the table at once, so it comes after the base. A view that's gone, deleted
+        // here or by an undo, leaves the last one on screen.
+        if let view {
+            viewIndex = view
+        } else if !base.views.indices.contains(viewIndex), !base.views.isEmpty {
+            viewIndex = base.views.count - 1
+        } else {
+            updateTable()
+        }
     }
 
     private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {

@@ -30,9 +30,42 @@ struct BaseCommands: Commands {
             }
             .disabled(formulas.isEmpty && otherFormulas.isEmpty)
             Divider()
+            if let document = toolbarDocument {
+                Menu("Show View") {
+                    ForEach(Array((document.base?.views ?? []).enumerated()), id: \.offset) { index, view in
+                        Toggle(view.name, isOn: Binding(get: { document.viewIndex == index }, set: { _ in document.viewIndex = index }))
+                    }
+                }
+                ViewActions(document: document)
+                Divider()
+                Button("Results…") { document.openPanel = .results }
+                Button("Sort…") { document.openPanel = .sort }
+                Button("Group…") { document.openPanel = .group }
+                Button("Filter…") { document.openPanel = .filter }
+                Button("Properties…") { document.openPanel = .properties }
+                Button("Search Rows") { document.searchFocusRequest += 1 }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                Divider()
+                Button("New Note in View") { vault.createNote(inViewOf: document) }
+                    .keyboardShortcut("n", modifiers: [.command, .control])
+                Button("Copy Results") { document.copyResults() }
+                Button("Export Results as CSV…") { document.exportCSV() }
+            } else {
+                Menu("Show View") {}.disabled(true)
+                Menu("Add View") {}.disabled(true)
+                Button("Results…") {}.disabled(true)
+                Button("New Note in View") {}.disabled(true)
+            }
+            Divider()
             Button("Insert New Base") { vault.insertNewBase() }
                 .disabled(vault.openNote == nil || vault.mode != .editing)
         }
+    }
+
+    /// The base open on its own, whose view the toolbar commands change. Its table is on screen, not its source.
+    private var toolbarDocument: BaseDocument? {
+        guard let document = vault.openBase, document.canChangeBase, document.table != nil, !vault.showsMarkdownSource else { return nil }
+        return document
     }
 
     /// The formula columns of the view on screen. Edit Formula lists only these, since its popover points at

@@ -10,13 +10,19 @@ struct BaseView: View {
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
-        @Bindable var document = document
         Group {
             if let loadError = document.loadError {
                 ContentUnavailableView("Can't Open This Base", systemImage: "tablecells.badge.ellipsis", description: Text(loadError))
             } else if let base = document.base, let table = document.table {
                 VStack(alignment: .leading, spacing: 0) {
-                    BaseHeader(views: base.views.map(\.name), viewIndex: $document.viewIndex, rowCount: table.rows.count)
+                    BaseToolbar(document: document, vault: vault)
+                    if let note = document.viewTypeNote {
+                        Label(note, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 6)
+                    }
                     if let editError = document.editError {
                         Label(editError, systemImage: "exclamationmark.circle.fill")
                             .font(.callout)
@@ -46,7 +52,18 @@ struct BaseView: View {
                     }
                 }
             } else if document.base?.views.isEmpty == true {
-                ContentUnavailableView("No Views", systemImage: "tablecells", description: Text("This base has no views yet."))
+                ContentUnavailableView {
+                    Label("No Views", systemImage: "tablecells")
+                } description: {
+                    Text("This base has no views yet.")
+                } actions: {
+                    Menu("Add View") {
+                        ForEach(BaseViewKind.allCases) { kind in
+                            Button(kind.title, systemImage: kind.symbol) { document.addView(kind) }
+                        }
+                    }
+                    .fixedSize()
+                }
             } else {
                 ProgressView()
             }
@@ -77,35 +94,6 @@ struct BaseView: View {
         .onChange(of: vault.indexGeneration) {
             Task { await document.load() }
         }
-    }
-}
-
-private struct BaseHeader: View {
-    let views: [String]
-    @Binding var viewIndex: Int
-    let rowCount: Int
-
-    var body: some View {
-        HStack {
-            if views.count > 1 {
-                Picker("View", selection: $viewIndex) {
-                    ForEach(views.indices, id: \.self) { index in
-                        Text(views[index]).tag(index)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            } else if let name = views.first {
-                Text(name).font(.headline)
-            }
-            Spacer()
-            Text(rowCount == 1 ? "1 result" : "\(rowCount) results")
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
     }
 }
 
