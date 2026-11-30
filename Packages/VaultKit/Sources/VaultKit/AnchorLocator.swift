@@ -129,7 +129,9 @@ public enum AnchorLocator {
         let match = note.text.matches(of: BodyScan.blockIDPattern).first { match in
             match.output.id.lowercased() == id && !code.contains { $0.overlaps(match.range) }
         }
-        guard let location = match?.range.lowerBound else { return nil }
+        // The `^`, not the space the match starts with, which on an indented line of its own lies outside any block.
+        guard let found = match?.output.id else { return nil }
+        let location = note.text.index(before: found.startIndex)
 
         // Down to the innermost block that holds the id.
         var parent: Markup = note.document

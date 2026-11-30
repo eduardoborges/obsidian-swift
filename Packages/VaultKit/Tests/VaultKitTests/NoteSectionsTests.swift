@@ -155,6 +155,21 @@ import Testing
         #expect(section("^lista", in: text) == "- Um\n- Dois")
     }
 
+    @Test func theLineWithOnlyTheIDCanBeIndented() {
+        let text = "# Nota\n\nIntro.\n\n- Um\n- Dois\n\n ^lista\n\nDepois.\n"
+        #expect(section("^lista", in: text) == "- Um\n- Dois")
+        #expect(AnchorLocator.locate(.block("lista"), in: text)?.line == 4)
+        #expect(section("^d", in: "Antes.\n\n> [!tip] Dica\n> corpo\n\n ^d\n\nDepois.\n") == "> [!tip] Dica\n> corpo")
+        #expect(section("^p", in: "Antes.\n\nTexto.\n\n   ^p\n\nDepois.\n") == "Texto.")
+    }
+
+    /// In a list item, the id's own line has to be indented to stay in the item.
+    @Test func anIDLineInAListItemNamesTheBlockAboveIt() {
+        let table = "- Pai\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n\n  ^t\n"
+        #expect(section("^t", in: table) == "| a | b |\n| - | - |\n| 1 | 2 |")
+        #expect(section("^z", in: "- Pai\n  - filho\n\n  ^z\n") == "- filho")
+    }
+
     @Test func aLineWithOnlyTheIDNamesTheCalloutAboveIt() {
         let text = "> [!tip] Dica\n> Beba água.\n\n^dica\n"
         #expect(section("^dica", in: text) == "> [!tip] Dica\n> Beba água.")
