@@ -1,0 +1,49 @@
+#if DEBUG
+import AppKit
+import VaultKit
+
+extension EditorDriver {
+    /// Steps for the editor's widgets. `widgets` prints one `drive=widget` line per embed in the note, in order:
+    /// its text, whether it's a block or inline, whether it shows (or its text does, with `source`, or it's out of
+    /// sight, with `offscreen`), its frame in the text view and its kind of view. `pick=NAME` clicks the widget of the
+    /// first embed whose text holds `NAME`, which selects it, and `pickopen=NAME` double-clicks it, which opens its
+    /// file. With a widget selected, `key=return`, `key=left`, `key=escape` and `key=delete` reach it.
+    static func driveWidgets(_ command: String, _ argument: String) -> Bool {
+        guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
+            print("drive=error no editor")
+            return false
+        }
+        let text = textView.string as NSString
+        let widgets = host.widgets.sorted { $0.range.location < $1.range.location }
+        switch command {
+        case "widgets":
+            for widget in widgets {
+                let frame = widget.view.frame
+                let state = if !widget.view.isHidden {
+                    "shown"
+                } else if textView.textStorage?.attribute(.liveHidden, at: widget.range.location, effectiveRange: nil) == nil {
+                    "source"
+                } else {
+                    "offscreen"
+                }
+                print("drive=widget \(text.substring(with: widget.range)) \(widget.placement) \(state) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height)) \(type(of: widget.view.content))")
+            }
+            let selected = widgets.first { textView.window?.firstResponder === $0.view }
+            print("drive=widgets \(widgets.count), selected \(selected.map { text.substring(with: $0.range) } ?? "none")")
+        case "pick", "pickopen":
+            guard let widget = widgets.first(where: { text.substring(with: $0.range).contains(argument) }) else {
+                print("drive=error no widget: \(argument)")
+                return false
+            }
+            textView.window?.makeFirstResponder(widget.view)
+            if command == "pickopen" {
+                host.open(widget.id)
+            }
+            print("drive=picked \(text.substring(with: widget.range))")
+        default:
+            return false
+        }
+        return true
+    }
+}
+#endif

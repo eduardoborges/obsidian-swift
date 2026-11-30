@@ -26,12 +26,15 @@ import VaultKit
 /// window's stack, where the base's changes go.
 ///
 /// `quickopen=PATH` picks that file in the open quick switcher, the way Return does, `focus` prints which
-/// view has the keyboard, `key=NAME` (`up`, `down`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`)
-/// sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
+/// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
+/// `return`, `escape`, `delete`) sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files (see `driveEmbeds`).
+///
+/// In the editor, `widgets` prints where each embed's widget is and whether it shows, and `pick=NAME` and
+/// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -63,6 +66,10 @@ enum EditorDriver {
                     "home": (115, String(UnicodeScalar(NSHomeFunctionKey)!)),
                     "end": (119, String(UnicodeScalar(NSEndFunctionKey)!)),
                     "space": (49, " "),
+                    "return": (36, "\r"),
+                    "left": (123, String(UnicodeScalar(NSLeftArrowFunctionKey)!)),
+                    "escape": (53, "\u{1b}"),
+                    "delete": (51, "\u{7f}"),
                 ]
                 guard let key = keys[argument], let window = NSApp.windows.first(where: \.isVisible) else {
                     print("drive=error no key: \(argument)")
@@ -135,6 +142,12 @@ enum EditorDriver {
             }
             if ["embed", "replace", "embeds"].contains(command) {
                 guard driveEmbeds(command, argument) else { return }
+                continue
+            }
+            if ["widgets", "pick", "pickopen"].contains(command) {
+                // Widgets move once layout is done, a turn after an edit or a caret move.
+                try? await Task.sleep(for: .milliseconds(150))
+                guard driveWidgets(command, argument) else { return }
                 continue
             }
             guard let textView else {
