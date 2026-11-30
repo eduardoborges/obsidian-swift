@@ -274,7 +274,7 @@ struct PDFSidebar: View {
             Divider()
             switch model.sidebarContent {
             case .thumbnails:
-                PDFThumbnails(model: model, viewGeneration: model.viewGeneration, style: style)
+                PDFThumbnails(model: model, viewGeneration: model.viewGeneration, adaptsToTheme: model.adaptsToTheme, style: style)
                     .accessibilityLabel("Page thumbnails")
             case .outline where model.outline.isEmpty:
                 ContentUnavailableView("No Outline", systemImage: "list.bullet.indent", description: Text("This PDF has no table of contents."))
@@ -310,6 +310,7 @@ struct PDFThumbnails: NSViewRepresentable {
     let model: PDFViewerModel
     /// Changes when a new view shows the document, which the strip has to follow.
     let viewGeneration: Int
+    let adaptsToTheme: Bool
     let style: PDFViewer.Style
 
     func makeNSView(context: Context) -> PDFThumbnailView {
@@ -328,7 +329,7 @@ struct PDFThumbnails: NSViewRepresentable {
         if view.pdfView !== model.view {
             view.pdfView = model.view
         }
-        let filters = PDFViewerModel.themeFilters(isDark: context.environment.colorScheme == .dark, adaptsToTheme: model.adaptsToTheme)
+        let filters = PDFViewerModel.themeFilters(isDark: context.environment.colorScheme == .dark, adaptsToTheme: adaptsToTheme)
         if view.contentFilters.count != filters.count {
             view.contentFilters = filters
         }

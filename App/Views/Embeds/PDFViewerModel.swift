@@ -249,6 +249,8 @@ final class PDFViewerModel {
             pendingPage = number
             return
         }
+        // A document set a moment ago isn't laid out for the view's size yet.
+        view.layoutDocumentView()
         view.go(to: page)
         pageIndex = index
     }
