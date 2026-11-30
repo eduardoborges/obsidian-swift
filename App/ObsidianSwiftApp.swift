@@ -19,6 +19,7 @@ struct ObsidianSwiftApp: App {
             SearchCommands()
             EmbedCommands()
             CanvasCommands()
+            PropertyCommands()
         }
     }
 }

@@ -106,6 +106,142 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
     }
 }
 
+/// The edits the properties panel makes, one property at a time.
+@Suite struct PropertyPanelWriterTests {
+    let note = "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido: false # ainda não\n---\n# Duna\n"
+
+    @Test func writesEachTypeAsObsidianDoes() throws {
+        let edited = [
+            PropertyWriter.setting("title", to: .string("Duna Messias"), in: note),
+            PropertyWriter.setting("tags", to: .list([.string("ficcao")]), in: note),
+            PropertyWriter.setting("lido", to: .bool(true), in: note),
+            PropertyWriter.setting("paginas", to: try PropertyType.number.value(from: "412"), in: note),
+            PropertyWriter.setting("inicio", to: PropertyType.date.value(for: BaseDates.parse("2026-11-30 15:20")!), in: note),
+            PropertyWriter.setting("hora", to: PropertyType.dateTime.value(for: BaseDates.parse("2026-11-30 14:30")!), in: note),
+            PropertyWriter.setting("meia", to: PropertyType.dateTime.value(for: BaseDates.parse("2026-11-30")!), in: note),
+            PropertyWriter.setting("serie", to: .string("[[Duna]]"), in: note),
+        ]
+        let head = "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido: false # ainda não\n"
+        #expect(edited == [
+            "---\ntitle: Duna Messias\ntags:\n  - ficcao\n  - classico\nlido: false # ainda não\n---\n# Duna\n",
+            "---\ntitle: Duna\ntags:\n  - ficcao\nlido: false # ainda não\n---\n# Duna\n",
+            "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido: true # ainda não\n---\n# Duna\n",
+            head + "paginas: 412\n---\n# Duna\n",
+            head + "inicio: 2026-11-30\n---\n# Duna\n",
+            head + "hora: 2026-11-30T14:30:00\n---\n# Duna\n",
+            head + "meia: 2026-11-30T00:00:00\n---\n# Duna\n",
+            head + "serie: \"[[Duna]]\"\n---\n# Duna\n",
+        ])
+        // A date and time at midnight still reads as one with a time.
+        let midnight = NoteProperties.read(edited[6])["meia"]!
+        #expect(PropertyField(midnight, type: .dateTime) == .dateTime(BaseDates.parse("2026-11-30")!))
+    }
+
+    @Test func removesAPropertyWithItsLines() {
+        #expect(PropertyWriter.removing("tags", in: note) == "---\ntitle: Duna\nlido: false # ainda não\n---\n# Duna\n")
+        #expect(PropertyWriter.removing("lido", in: note) == "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\n---\n# Duna\n")
+        #expect(PropertyWriter.removing("outra", in: note) == note)
+        // The fences stay around nothing, and a comment stays where it was.
+        #expect(PropertyWriter.removing("a", in: "---\na: 1\n---\nTexto") == "---\n---\nTexto")
+        #expect(PropertyWriter.removing("a", in: "---\n# fonte: livro\na: 1\nb: 2\n---\n") == "---\n# fonte: livro\nb: 2\n---\n")
+        #expect(PropertyWriter.removing("n", in: "---\r\nn: 1\r\nm: 2\r\n---\r\n") == "---\r\nm: 2\r\n---\r\n")
+        // A comment between a key and its items is part of the value, so no item is left behind.
+        let commented = "---\ntags:\n# my tags\n- a\n- b\n# about the title\ntitle: T\n---\n"
+        #expect(PropertyWriter.removing("tags", in: commented) == "---\n# about the title\ntitle: T\n---\n")
+        #expect(PropertyWriter.setting("tags", to: .list([.string("x")]), in: commented) == "---\ntags:\n  - x\n# about the title\ntitle: T\n---\n")
+    }
+
+    /// A pill's x and the add field change one item. The others stay as written, with their quotes and comments,
+    /// even ones YAML 1.1 and 1.2 read differently.
+    @Test func removesOneListItemAndLeavesTheOthersAsWritten() {
+        let list = "---\nitems:\n  - yes\n  - on\n  - 10:30\n  - 0755\n  - 1_000\n  - 19.99\n  - ~\n  - drop\nfim: 1\n---\nTexto"
+        #expect(PropertyWriter.applying(.removeItem("items", at: 7), to: list)
+            == "---\nitems:\n  - yes\n  - on\n  - 10:30\n  - 0755\n  - 1_000\n  - 19.99\n  - ~\nfim: 1\n---\nTexto")
+        #expect(PropertyWriter.applying(.removeItem("links", at: 1), to: "---\nlinks:\n  - \"[[A]]\" # first\n  - \"[[B]]\"\n---\n")
+            == "---\nlinks:\n  - \"[[A]]\" # first\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("p", at: 1), to: "---\np: [\"[[A]]\", '[[B]]', yes]\n---\n")
+            == "---\np: [\"[[A]]\", yes]\n---\n")
+        // The last item out leaves the property empty, and a single value counts as one item.
+        #expect(PropertyWriter.applying(.removeItem("tags", at: 0), to: "---\ntags:\n  - a\nb: 1\n---\n") == "---\ntags:\nb: 1\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("tags", at: 0), to: "---\ntags: a # só um\n---\n") == "---\ntags: # só um\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("tags", at: 3), to: "---\ntags: [a]\n---\n") == "---\ntags: [a]\n---\n")
+        #expect(PropertyWriter.applying(.removeItem("x", at: 0), to: "---\ntags: [a]\n---\n") == "---\ntags: [a]\n---\n")
+    }
+
+    @Test func addsOneListItemAndLeavesTheOthersAsWritten() {
+        #expect(PropertyWriter.applying(.addItem("tags", .string("b")), to: "---\ntags:\n  - yes # sim\n  - 0755\nfim: 1\n---\n")
+            == "---\ntags:\n  - yes # sim\n  - 0755\n  - b\nfim: 1\n---\n")
+        #expect(PropertyWriter.applying(.addItem("tags", .string("b")), to: "---\ntags:\n- a\n---\n") == "---\ntags:\n- a\n- b\n---\n")
+        // A flow list stays one, with the new item quoted when a comma or bracket would split it.
+        #expect(PropertyWriter.applying(.addItem("p", .string("[[B]]")), to: "---\np: ['[[A]]']\n---\n") == "---\np: ['[[A]]', \"[[B]]\"]\n---\n")
+        #expect(PropertyWriter.applying(.addItem("p", .string("a, b")), to: "---\np: []\n---\n") == "---\np: [\"a, b\"]\n---\n")
+        // An empty property, a single value, a missing key and a missing block become block lists.
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("Duna")), to: "---\naliases:\nb: 1\n---\n") == "---\naliases:\n  - Duna\nb: 1\n---\n")
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("B")), to: "---\naliases: 'A' # um\n---\n")
+            == "---\naliases: # um\n  - 'A'\n  - B\n---\n")
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("B")), to: "---\nt: 1\n---\nTexto") == "---\nt: 1\naliases:\n  - B\n---\nTexto")
+        #expect(PropertyWriter.applying(.addItem("aliases", .string("B")), to: "Texto") == "---\naliases:\n  - B\n---\nTexto")
+        #expect(PropertyWriter.applying(.addItem("n", .string("x")), to: "---\r\nn:\r\n  - a\r\n---\r\n") == "---\r\nn:\r\n  - a\r\n  - x\r\n---\r\n")
+    }
+
+    @Test func renamesOnlyTheKey() {
+        #expect(PropertyWriter.renaming("lido", to: "lido em 2026", in: note)
+            == "---\ntitle: Duna\ntags:\n  - ficcao\n  - classico\nlido em 2026: false # ainda não\n---\n# Duna\n")
+        #expect(PropertyWriter.renaming("title", to: "a: b", in: note).hasPrefix("---\n\"a: b\": Duna\n"))
+        // A name another property has, or no name, leaves the note alone.
+        #expect(PropertyWriter.renaming("title", to: "lido", in: note) == note)
+        #expect(PropertyWriter.renaming("title", to: "", in: note) == note)
+    }
+
+    @Test func createsTheBlockForTheFirstProperty() {
+        #expect(PropertyWriter.applying(.add("status"), to: "") == "---\nstatus:\n---\n")
+        #expect(PropertyWriter.applying(.add("status"), to: "# Nota\n") == "---\nstatus:\n---\n# Nota\n")
+        #expect(PropertyWriter.applying(.add("status"), to: "---\n---\n# Nota\n") == "---\nstatus:\n---\n# Nota\n")
+        // Adding a property the note has leaves its value alone.
+        #expect(PropertyWriter.applying(.add("lido"), to: note) == note)
+    }
+
+    @Test func writesJSONFrontmatterAsYAMLOnTheFirstEdit() throws {
+        let json = "---\n{\"titulo\": \"Duna\", \"tags\": [\"a\", \"b\"], \"ano\": 1965, \"meta\": {\"isbn\": \"978\", \"lido\": true}, \"codigo\": \"0561\"}\n---\n# Duna\n"
+        let edited = PropertyWriter.setting("ano", to: .number(1966), in: json)
+        #expect(edited == "---\ntitulo: Duna\ntags:\n  - a\n  - b\nano: 1966\nmeta: {\"isbn\": \"978\", \"lido\": true}\ncodigo: \"0561\"\n---\n# Duna\n")
+        var expected = BaseRecord.properties(in: json).values
+        expected["ano"] = .number(1966)
+        #expect(BaseRecord.properties(in: edited).values == expected)
+        #expect(!NoteProperties.read(edited).isJSON)
+        #expect(PropertyWriter.applying(.add("ano"), to: json) == json)
+        #expect(PropertyWriter.removing("tags", in: json) == "---\ntitulo: Duna\nano: 1965\nmeta: {\"isbn\": \"978\", \"lido\": true}\ncodigo: \"0561\"\n---\n# Duna\n")
+    }
+
+    @Test func makesOneTextEditForTheBlock() {
+        let caret = (note as NSString).length - 2
+        let edit = PropertyWriter.textEdit(for: .set("lido", .bool(true)), in: note, caret: caret)
+        #expect(edit?.range == NSRange(location: 0, length: (note as NSString).range(of: "# Duna").location))
+        // `false` became `true`, one letter shorter.
+        #expect(edit?.caret == caret - 1)
+        #expect(edit.map { (note as NSString).replacingCharacters(in: $0.range, with: $0.replacement) }
+            == PropertyWriter.setting("lido", to: .bool(true), in: note))
+
+        let added = PropertyWriter.textEdit(for: .add("status"), in: "Texto", caret: 5)
+        #expect(added == TextEdit(range: NSRange(location: 0, length: 0), replacement: "---\nstatus:\n---\n", caret: 21))
+        #expect(PropertyWriter.textEdit(for: .set("lido", .bool(false)), in: note) == nil)
+    }
+
+    /// Every property of a note written back as it reads leaves the note unchanged, so a panel that commits a
+    /// field nobody changed can't rewrite the file.
+    @Test func writesBackEveryValueOfTheSampleVaultUnchanged() throws {
+        for item in try VaultScanner.scan(sampleVault).allFiles where item.kind == .note {
+            let text = try String(contentsOf: item.url, encoding: .utf8)
+            let properties = NoteProperties.read(text)
+            guard !properties.isJSON else { continue }
+            for property in properties.properties where property.isEditable {
+                let edited = PropertyWriter.setting(property.key, to: property.value, in: text)
+                #expect(NoteProperties.read(edited).properties == properties.properties, "\(item.path) \(property.key)")
+            }
+        }
+    }
+}
+
 @Suite struct PropertyTypeTests {
     @Test func readsTypedText() throws {
         #expect(try PropertyType.number.value(from: " 4,5 ") == .number(4.5))

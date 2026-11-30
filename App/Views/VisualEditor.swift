@@ -49,10 +49,14 @@ struct VisualEditor: NSViewRepresentable {
     var onAnchor: () -> Void = {}
     /// The note shown, which sends changes made elsewhere through the editor so they can be undone.
     var session: NoteSession?
+    /// The properties panel above the text, which this editor fills from the frontmatter and writes edits from.
+    let properties: PropertiesPanelModel
+    /// The vault's Properties in document setting, passed so a change to it updates the editor.
+    var propertiesDisplay = AppSettings.PropertiesInDocument.visible
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text, isComposing: $isComposing, onFollow: onFollow)
+        Coordinator(text: $text, isComposing: $isComposing, panel: properties, onFollow: onFollow)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -107,6 +111,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
         coordinator.update(resolver)
+        coordinator.updateDisplay()
         coordinator.widgets.reload(generation: indexGeneration)
         coordinator.widgets.onEmbedsChange = onEmbedsChange
         coordinator.widgets.onSelectionChange = onEmbedSelection
@@ -165,18 +170,32 @@ struct VisualEditor: NSViewRepresentable {
         /// The selection the hidden syntax shows for. A restyle rewrites only the blocks around an edit, so
         /// everywhere else the `.liveHidden` attributes still match this selection, moved along with the edits.
         private var appliedSelection = NSRange(location: 0, length: 0)
-        private var shownProperties: [FrontmatterProperty] = []
+        let panel: PropertiesPanelModel
+        /// Shows `panel` above the first line, created once so a field keeps the keyboard while its edit lands.
+        private var header: PropertiesHeaderHost?
+        /// The frontmatter `panel` last read, so a keystroke in the body doesn't parse it again.
+        private var readFrontmatter: String?
+        /// The display setting the frontmatter's folding was last worked out for.
+        private var shownDisplay: AppSettings.PropertiesInDocument?
         /// Between a keystroke and the restyle after it, the analysis describes the old text.
         private var isEditing = false
+        /// Set while the panel's own edit replaces the folded frontmatter. Edits from the body may not cut into it.
+        private var isApplyingProperty = false
         /// The vault's files changed since the links got their colors.
         private var linksNeedColor = false
         /// Images and other embeds, drawn over the text they stand for.
         let widgets = EditorWidgetHost()
 
-        init(text: Binding<String>, isComposing: Binding<Bool>, onFollow: @escaping (NoteLink) -> Void) {
+        init(text: Binding<String>, isComposing: Binding<Bool>, panel: PropertiesPanelModel, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
             self.isComposing = isComposing
+            self.panel = panel
             self.onFollow = onFollow
+            super.init()
+            panel.write = { [weak self] edit in self?.applyProperty(edit) }
+            panel.follow = { [weak self] link in self?.onFollow(link) }
+            panel.leave = { [weak self] in self?.focusBody() }
+            panel.onRowsChange = { [weak self] in self?.updateHeader() }
         }
 
         func attach(_ textView: LiveTextView, layout: LiveLayoutManager, resolver: LinkResolver) {
@@ -213,31 +232,112 @@ struct VisualEditor: NSViewRepresentable {
             textView?.show(anchor)
         }
 
-        /// Puts the caret in the YAML, which reveals it in place of the properties header.
-        private func editProperties() {
-            guard let textView, let frontmatter = Frontmatter.find(in: textView.string) else { return }
-            let yamlStart = NSRange(frontmatter.yamlRange, in: textView.string).location
-            textView.window?.makeFirstResponder(textView)
-            textView.setSelectedRange(NSRange(location: yamlStart, length: 0))
+        // MARK: Properties
+
+        /// Reads the frontmatter into the panel when it changed, so the panel and the folding go by the current text.
+        private func readProperties() {
+            guard let storage = textView?.textStorage else { return }
+            let range = tracker.frontmatter?.range
+            let source = range.flatMap { NSMaxRange($0) <= storage.length ? storage.mutableString.substring(with: $0) : nil } ?? ""
+            guard source != readFrontmatter else { return }
+            readFrontmatter = source
+            panel.properties = NoteProperties.read(source)
         }
 
-        /// Shows the properties above the text while the YAML is folded away.
+        /// Shows the panel above the text while there is something in it to show. Frontmatter that doesn't read
+        /// as properties shows as YAML in the text instead, where it can be fixed, and so does a selection inside it.
         private func updateHeader() {
-            guard let textView, let storage = textView.textStorage else { return }
-            var properties: [FrontmatterProperty] = []
-            if let frontmatter = tracker.frontmatter, frontmatter.isHidden(for: appliedSelection) {
-                properties = Frontmatter.properties(in: storage.mutableString.substring(with: frontmatter.range))
+            guard let textView else { return }
+            let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection) } ?? false
+            let shows = panel.isVisible && panel.properties.problem == nil && !showsYAML
+            if shows, header == nil {
+                let host = PropertiesHeaderHost(model: panel)
+                host.onResize = { [weak textView] in
+                    // After the layout pass that changed the size, which this can't start again.
+                    DispatchQueue.main.async { textView?.layoutHeader() }
+                }
+                header = host
             }
-            guard properties != shownProperties else { return }
-            shownProperties = properties
+            let wanted = shows ? header : nil
+            // Putting the same view back would take it out of the window first, and its field would lose the keyboard.
+            if textView.header !== wanted {
+                textView.header = wanted
+            }
+        }
 
-            if properties.isEmpty {
-                textView.header = nil
-            } else {
-                textView.header = NSHostingView(rootView: PropertiesHeader(properties: properties) { [weak self] in
-                    self?.editProperties()
-                })
+        /// Whether `syntax` hides now. The frontmatter follows the vault's display setting instead of the caret: the
+        /// panel stands for it unless the setting shows it as YAML or it can't be read, and it shows while a
+        /// selection lies inside it, as after a search result there.
+        private func isHidden(_ syntax: LivePreview.HiddenSyntax, for selection: NSRange) -> Bool {
+            guard syntax.range.location == 0, syntax.foldsLines, syntax == tracker.frontmatter else {
+                return syntax.isHidden(for: selection)
             }
+            guard panel.settings.display != .source, panel.properties.problem == nil else { return false }
+            let end = NSMaxRange(syntax.range)
+            return !(selection.location < end && NSMaxRange(selection) <= end)
+        }
+
+        /// Folds or shows the frontmatter again after the display setting changed, which no edit touched.
+        func updateDisplay() {
+            let display = panel.settings.display
+            guard display != shownDisplay else { return }
+            shownDisplay = display
+            guard !isEditing, pendingEdit == nil, let textView, let storage = textView.textStorage,
+                  let frontmatter = tracker.frontmatter, NSMaxRange(frontmatter.range) <= storage.length else {
+                updateHeader()
+                return
+            }
+            storage.beginEditing()
+            storage.removeAttribute(.liveHidden, range: frontmatter.range)
+            if isHidden(frontmatter, for: textView.selectedRange()) {
+                storage.addAttribute(.liveHidden, value: LiveHidden.folded.rawValue, range: frontmatter.range)
+            }
+            storage.endEditing()
+            updateHeader()
+        }
+
+        /// One undo step that rewrites the frontmatter block, keeping the caret where it was in the text.
+        private func applyProperty(_ edit: PropertyEdit) {
+            guard let textView else { return }
+            let caret = textView.selectedRange().location
+            guard let change = PropertyWriter.textEdit(for: edit, in: textView.string, caret: caret) else { return }
+            isApplyingProperty = true
+            apply(change)
+            isApplyingProperty = false
+            textView.undoManager?.setActionName(edit.undoName)
+        }
+
+        /// Edit › Add Property, and `---` typed at the start of the note.
+        func addProperty() {
+            panel.addProperty()
+            updateHeader()
+        }
+
+        /// Gives the keyboard to the text, at the start of the note's body.
+        private func focusBody() {
+            guard let textView else { return }
+            textView.window?.makeFirstResponder(textView)
+            let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
+            textView.setSelectedRange(NSRange(location: tracker.snappedCaret(start, movingBackward: false), length: 0))
+        }
+
+        /// Up on the first line of the body goes to the last property you can type in, as in Obsidian. The first
+        /// line as it shows, so Up on the second line of a long first paragraph still moves the caret.
+        private func moveUpIntoPanel(from caret: Int) -> Bool {
+            guard let textView, textView.header != nil, let layout = textView.layoutManager,
+                  let target = panel.lastKeyboardFocus else { return false }
+            let length = (textView.string as NSString).length
+            func lineTop(_ location: Int) -> CGFloat {
+                if location >= length, layout.extraLineFragmentTextContainer != nil {
+                    return layout.extraLineFragmentRect.minY
+                }
+                let glyph = layout.glyphIndexForCharacter(at: min(location, max(length - 1, 0)))
+                return layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+            }
+            let bodyStart = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
+            guard lineTop(caret) <= lineTop(bodyStart) else { return false }
+            panel.focusRequest = target
+            return true
         }
 
         /// Shows `text` with the caret on the first line of content, past the frontmatter and any heading mark.
@@ -255,6 +355,22 @@ struct VisualEditor: NSViewRepresentable {
         // MARK: Text changes
 
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+            if !isApplyingProperty, let frontmatter = tracker.frontmatter,
+               isHidden(frontmatter, for: textView.selectedRange()),
+               EditingRules.cutsIntoFrontmatter(range, blockEnd: NSMaxRange(frontmatter.range)),
+               textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true {
+                // The panel stands for the folded block, and only its own edits replace it whole.
+                NSSound.beep()
+                return false
+            }
+            if range.length == 0, let typed = replacementString, panel.settings.display == .visible,
+               let edit = EditingRules.startsProperties(in: textView.string, at: range.location, typing: typed) {
+                DispatchQueue.main.async { [weak self] in
+                    self?.apply(edit)
+                    self?.addProperty()
+                }
+                return false
+            }
             if range.length == 0, let typed = replacementString,
                let edit = EditingRules.shortcut(in: textView.string, at: range.location, typing: typed) {
                 // Applying another edit from inside this callback would re-enter the text system.
@@ -289,6 +405,9 @@ struct VisualEditor: NSViewRepresentable {
             let selection = textView.selectedRange()
             guard selection.length == 0 else { return false }
             let caret = selection.location
+            if selector == #selector(NSResponder.moveUp(_:)), moveUpIntoPanel(from: caret) {
+                return true
+            }
 
             let edit: TextEdit? = switch selector {
             case #selector(NSResponder.insertNewline(_:)): EditingRules.newline(in: textView.string, at: caret)
@@ -324,10 +443,21 @@ struct VisualEditor: NSViewRepresentable {
         // MARK: Selection
 
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
+            if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter {
+                // A selection from the body that reaches into folded frontmatter would let typing break its fence
+                // unseen. One that starts at the very top, like Select All, takes the whole note.
+                let end = NSMaxRange(frontmatter.range)
+                guard new.location > 0, new.location < end, isHidden(frontmatter, for: new) else { return new }
+                return NSRange(location: end, length: max(NSMaxRange(new) - end, 0))
+            }
             guard new.length == 0, !isEditing, pendingEdit == nil else { return new }
             // Only a step left goes back to the line above. Clicks and up or down arrows land on the content.
             let isStepBack = old.length == 0 && new.location == old.location - 1
-            let snapped = tracker.snappedCaret(new.location, movingBackward: isStepBack)
+            var snapped = tracker.snappedCaret(new.location, movingBackward: isStepBack)
+            // Typing into folded frontmatter would change properties nobody sees.
+            if let frontmatter = tracker.frontmatter, snapped < NSMaxRange(frontmatter.range), isHidden(frontmatter, for: old) {
+                snapped = tracker.snappedCaret(NSMaxRange(frontmatter.range), movingBackward: false)
+            }
             return NSRange(location: snapped, length: 0)
         }
 
@@ -368,10 +498,12 @@ struct VisualEditor: NSViewRepresentable {
             let range = tracker.update(storage.mutableString, after: edit)
             let changed = tracker.preview(in: range)
             let selection = textView.selectedRange()
+            // Whether the frontmatter reads as properties decides whether it folds.
+            readProperties()
 
             storage.beginEditing()
             LiveStyles.apply(changed, resolver: resolver, to: storage, in: range)
-            for syntax in changed.hiddenSyntax(for: selection) {
+            for syntax in changed.hidden where isHidden(syntax, for: selection) {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
             showHiddenSyntax(for: selection, outside: range, in: storage)
@@ -387,6 +519,7 @@ struct VisualEditor: NSViewRepresentable {
         func update(_ resolver: LinkResolver) {
             guard !resolver.isSame(as: self.resolver) else { return }
             self.resolver = resolver
+            panel.resolver = resolver
             widgets.context = BlockContext(resolver: resolver, notePath: widgets.context.notePath, vault: widgets.context.vault)
             linksNeedColor = true
             colorLinks()
@@ -425,7 +558,7 @@ struct VisualEditor: NSViewRepresentable {
                 restyled.map { !NSLocationInRange(syntax.range.location, $0) } ?? true
             }
             let changed = candidates
-                .filter { $0.isHidden(for: appliedSelection) != $0.isHidden(for: selection) }
+                .filter { isHidden($0, for: appliedSelection) != isHidden($0, for: selection) }
                 .map(\.range)
             guard !changed.isEmpty else { return }
 
@@ -434,7 +567,7 @@ struct VisualEditor: NSViewRepresentable {
             }
             // Hidden syntax can overlap, like a quote's `>` and the fence line it starts, so whatever stays hidden
             // over the cleared characters goes back on in order and the last one wins, as in a full restyle.
-            for syntax in candidates where syntax.isHidden(for: selection) {
+            for syntax in candidates where isHidden(syntax, for: selection) {
                 for range in changed {
                     let overlap = NSIntersectionRange(syntax.range, range)
                     if overlap.length > 0 {
@@ -456,7 +589,7 @@ extension VisualEditor.Coordinator {
         let preview = LivePreview.analyze(storage.string)
         copy.beginEditing()
         LiveStyles.apply(preview, resolver: resolver, to: copy, in: NSRange(location: 0, length: copy.length))
-        for syntax in preview.hiddenSyntax(for: textView.selectedRange()) {
+        for syntax in preview.hidden where isHidden(syntax, for: textView.selectedRange()) {
             copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
         }
         widgets.addAnchors(for: preview.embeds, to: copy)
@@ -863,14 +996,14 @@ final class LiveTextView: NSTextView {
 
     /// The inset is the same at the top and the bottom, so the header's room also shows up as extra space
     /// after the last line. Harmless, and simpler than moving the text container by hand.
-    private func layoutHeader() {
+    func layoutHeader() {
         let side = max(Typography.horizontalMargin, (bounds.width - Typography.readableWidth) / 2)
         let padding = textContainer?.lineFragmentPadding ?? 0
         var headerHeight: CGFloat = 0
         if let header {
             let width = max(bounds.width - 2 * (side + padding), 100)
             header.frame.size.width = width
-            headerHeight = header.fittingSize.height
+            headerHeight = (header as? PropertiesHeaderHost)?.height(forWidth: width) ?? header.fittingSize.height
             header.frame = NSRect(x: side + padding, y: Self.topMargin, width: width, height: headerHeight)
             headerHeight += 20
         }

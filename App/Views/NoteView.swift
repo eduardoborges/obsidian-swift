@@ -8,6 +8,17 @@ struct NoteView: View {
     @State private var editorEmbeds: [Embed] = []
     /// The embed selected in the editor, for Edit › Edit Embed Link.
     @State private var selectedEmbed: SelectedEmbed?
+    @State private var propertySettings: PropertySettings
+    /// The properties panel, shared by the editor and reading view so a row being added survives switching.
+    @State private var properties: PropertiesPanelModel
+
+    init(note: NoteSession, vault: VaultModel) {
+        _note = Bindable(note)
+        self.vault = vault
+        let settings = PropertySettings(root: vault.root)
+        _propertySettings = State(initialValue: settings)
+        _properties = State(initialValue: PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver))
+    }
 
     var body: some View {
         Group {
@@ -27,7 +38,8 @@ struct NoteView: View {
                     notePath: note.item.path, vault: vault, indexGeneration: vault.indexGeneration,
                     onEmbedsChange: { editorEmbeds = $0 }, onEmbedSelection: { selectedEmbed = $0 },
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
-                    anchor: anchor, onAnchor: clearAnchor, session: note
+                    anchor: anchor, onAnchor: clearAnchor, session: note, properties: properties,
+                    propertiesDisplay: propertySettings.display
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }
@@ -39,8 +51,19 @@ struct NoteView: View {
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:
-                ReadingView(note: note, vault: vault)
+                ReadingView(note: note, vault: vault, properties: properties)
             }
+        }
+        .focusedSceneValue(\.propertiesPanel, canAddProperty ? properties : nil)
+        .onAppear {
+            propertySettings.readFiles()
+            #if DEBUG
+            EditorDriver.properties = properties
+            #endif
+        }
+        // A change anywhere in the vault can bring a property name to suggest, or change a property's type.
+        .task(id: vault.indexGeneration) {
+            await propertySettings.reload(from: vault)
         }
         .background(Color(nsColor: .textBackgroundColor))
         .safeAreaInset(edge: .top) {
@@ -54,6 +77,12 @@ struct NoteView: View {
             }
         }
         .id(note.item.path)
+    }
+
+    /// Edit › Add Property works where the panel shows: in reading view and the visual editor, when the vault
+    /// shows properties.
+    private var canAddProperty: Bool {
+        propertySettings.display == .visible && (vault.mode == .reading || !vault.showsMarkdownSource)
     }
 
     private var hasBanner: Bool {

@@ -1,63 +1,44 @@
+import AppKit
 import SwiftUI
-import VaultKit
 
-/// The note's frontmatter as Obsidian shows it: one row per property. Clicking it opens the YAML for editing.
-struct PropertiesHeader: View {
-    let properties: [FrontmatterProperty]
-    let onEdit: () -> Void
+/// Hosts the properties panel above the editor's first line. The panel grows and shrinks as rows come and go
+/// and list items wrap, and the text below has to move with it.
+final class PropertiesHeaderHost: NSHostingView<PropertiesHeaderContent> {
+    var onResize: (() -> Void)?
 
-    var body: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
-            ForEach(Array(properties.enumerated()), id: \.offset) { _, property in
-                GridRow {
-                    Label(property.key, systemImage: Self.symbol(for: property.key))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .gridColumnAlignment(.leading)
-                    PropertyValues(key: property.key, values: property.values)
-                }
-            }
-        }
-        .font(.system(size: 13))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
-        .onTapGesture(perform: onEdit)
-        .help("Click to edit the properties as YAML")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Properties")
-        .accessibilityAddTraits(.isButton)
+    init(model: PropertiesPanelModel) {
+        super.init(rootView: PropertiesHeaderContent(model: model, width: nil))
     }
 
-    static func symbol(for key: String) -> String {
-        switch key.lowercased() {
-        case "tags", "tag": "tag"
-        case "aliases", "alias": "arrow.turn.up.right"
-        case "date", "created", "updated", "modified", "due": "calendar"
-        case "status": "circle.dashed"
-        default: "text.alignleft"
+    @MainActor required init(rootView: PropertiesHeaderContent) {
+        super.init(rootView: rootView)
+    }
+
+    @MainActor @preconcurrency required dynamic init?(coder: NSCoder) {
+        fatalError("init(coder:) isn't used")
+    }
+
+    /// The panel's height at `width`, where pills wrap onto more lines when the window is narrow.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        if rootView.width != width {
+            rootView = PropertiesHeaderContent(model: rootView.model, width: width)
         }
+        return fittingSize.height
+    }
+
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        onResize?()
     }
 }
 
-private struct PropertyValues: View {
-    let key: String
-    let values: [String]
+/// The panel at the width the editor gives it, so its height accounts for wrapping.
+struct PropertiesHeaderContent: View {
+    let model: PropertiesPanelModel
+    let width: CGFloat?
 
     var body: some View {
-        if values.isEmpty {
-            Text("Empty").foregroundStyle(.tertiary)
-        } else if ["tags", "tag"].contains(key.lowercased()) {
-            HStack(spacing: 4) {
-                ForEach(values, id: \.self) { tag in
-                    Text("#" + tag)
-                        .foregroundStyle(.purple)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(.purple.opacity(0.12), in: .capsule)
-                }
-            }
-        } else {
-            Text(values.joined(separator: ", "))
-        }
+        PropertiesPanel(model: model)
+            .frame(width: width, alignment: .leading)
     }
 }

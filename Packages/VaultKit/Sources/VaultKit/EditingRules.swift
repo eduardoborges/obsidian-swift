@@ -101,6 +101,27 @@ public enum EditingRules {
         return TextEdit(range: NSRange(location: start, length: caret - start), replacement: "- [ ] ", caret: start + 6)
     }
 
+    /// Typing the third `-` of `---` at the very beginning of a note, on a line of its own, starts its properties, as
+    /// Obsidian's help describes: the dashes go, and the editor opens a new property in the panel instead. The note
+    /// gets its frontmatter once the property has a name. An empty note is left empty, and text below stays.
+    public static func startsProperties(in text: String, at caret: Int, typing typed: String) -> TextEdit? {
+        let nsText = text as NSString
+        guard typed == "-", caret == 2, nsText.length >= 2, nsText.substring(to: 2) == "--" else { return nil }
+        let rest = nsText.substring(from: 2)
+        if rest.allSatisfy(\.isWhitespace) {
+            return TextEdit(range: NSRange(location: 0, length: nsText.length), replacement: "", caret: 0)
+        }
+        guard rest.first?.isLineBreak == true else { return nil }
+        return TextEdit(range: NSRange(location: 0, length: 2), replacement: "", caret: 0)
+    }
+
+    /// Whether a change to `range` cuts into the frontmatter block that ends at `blockEnd`, the closing fence's line
+    /// break included. Deleting back from the body, or typing in front of the opening fence, would join a fence to
+    /// a line of text, and the properties would become text. Replacing the whole block, as Select All does, is fine.
+    public static func cutsIntoFrontmatter(_ range: NSRange, blockEnd: Int) -> Bool {
+        range.location < blockEnd && !(range.location == 0 && NSMaxRange(range) >= blockEnd)
+    }
+
     /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else.
     private static let markerOnly = try! NSRegularExpression(
         pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*(?:[-*+][ \t]+(?:\\[[ xX]\\][ \t]+)?|\\d{1,9}[.)][ \t]+|#{1,6}[ \t]+)|\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*)?"

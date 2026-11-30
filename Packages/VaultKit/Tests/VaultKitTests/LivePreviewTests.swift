@@ -302,6 +302,34 @@ import Testing
         #expect(EditingRules.indent(in: "- b\n\t- c", at: 8, outdent: false) == nil)
     }
 
+    @Test func threeDashesAtTheStartOfANoteStartProperties() {
+        #expect(EditingRules.startsProperties(in: "--", at: 2, typing: "-") == TextEdit(range: NSRange(location: 0, length: 2), replacement: "", caret: 0))
+        #expect(EditingRules.startsProperties(in: "--\n", at: 2, typing: "-")?.range == NSRange(location: 0, length: 3))
+        // At the start of a note with text, only the dashes go, and the text stays below the new frontmatter.
+        #expect(EditingRules.startsProperties(in: "--\nTexto", at: 2, typing: "-") == TextEdit(range: NSRange(location: 0, length: 2), replacement: "", caret: 0))
+        // Anywhere else, `---` is a rule or a fence.
+        #expect(EditingRules.startsProperties(in: "--Texto", at: 2, typing: "-") == nil)
+        #expect(EditingRules.startsProperties(in: "Texto\n--", at: 8, typing: "-") == nil)
+        #expect(EditingRules.startsProperties(in: "-", at: 1, typing: "-") == nil)
+        #expect(EditingRules.startsProperties(in: "--", at: 2, typing: " ") == nil)
+    }
+
+    /// Backspace at the start of the body would delete the closing fence's line break: the fence joins the
+    /// first line and the properties become text.
+    @Test func editsFromTheBodyDoNotCutIntoFoldedFrontmatter() {
+        let note = "---\nstatus: done\n---\nBody"
+        let blockEnd = 21
+        #expect(Frontmatter.find(in: (note as NSString).replacingCharacters(in: NSRange(location: 20, length: 1), with: "")) == nil)
+        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 20, length: 1), blockEnd: blockEnd))
+        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 17, length: 4), blockEnd: blockEnd))
+        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 0), blockEnd: blockEnd))
+        // Typing in the body, replacing the whole block, or replacing the whole note is fine.
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 21, length: 0), blockEnd: blockEnd))
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 21, length: 4), blockEnd: blockEnd))
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 21), blockEnd: blockEnd))
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 25), blockEnd: blockEnd))
+    }
+
     @Test func turnsBracketsIntoATask() {
         let edit = EditingRules.shortcut(in: "[]", at: 2, typing: " ")
         #expect(apply(edit, to: "[]") == "- [ ] ")
@@ -324,10 +352,10 @@ import Testing
         # Body
         """
         #expect(Frontmatter.properties(in: text) == [
-            FrontmatterProperty(key: "tags", values: ["inicio", "guia"]),
-            FrontmatterProperty(key: "aliases", values: ["Home", "Início"]),
-            FrontmatterProperty(key: "status", values: ["em andamento"]),
-            FrontmatterProperty(key: "empty", values: []),
+            FrontmatterProperty(key: "tags", value: .list([.string("inicio"), .string("guia")]), values: ["inicio", "guia"]),
+            FrontmatterProperty(key: "aliases", value: .list([.string("Home"), .string("Início")]), values: ["Home", "Início"]),
+            FrontmatterProperty(key: "status", value: .string("em andamento"), values: ["em andamento"]),
+            FrontmatterProperty(key: "empty", value: .null, values: []),
         ])
     }
 

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension View {
@@ -27,6 +28,8 @@ private struct KeyboardScrolling: ViewModifier {
             .focusEffectDisabled()
             .focused($isFocused)
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .pageUp, .pageDown, .space, .home, .end]) { press in
+                // A text field inside, like a property's value, keeps its keys.
+                if (NSApp.keyWindow?.firstResponder as? NSTextView)?.isFieldEditor == true { return .ignored }
                 guard let target = target(for: press), let insets = geometry?.contentInsets else { return .ignored }
                 // `scrollTo(point:)` counts from below the insets, where `contentOffset` counts from above them.
                 let point = CGPoint(x: target.x + insets.leading, y: target.y + insets.top)
