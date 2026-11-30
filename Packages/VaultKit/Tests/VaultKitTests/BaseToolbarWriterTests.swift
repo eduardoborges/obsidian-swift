@@ -229,7 +229,7 @@ import Yams
         #expect(text == replacing("    groupOrder:\n      - Planned\n      - In progress\n      - Done\n", with: "    groupOrder: []\n"))
         #expect(try BaseFile.parse(text).views[1].groupOrder == [])
         #expect(try BaseFileWriter.addingGroup(.null, inView: 1, of: text)
-            == replacing("    groupOrder:\n      - Planned\n      - In progress\n      - Done\n", with: "    groupOrder: [null]\n"))
+            == replacing("    groupOrder:\n      - Planned\n      - In progress\n      - Done\n", with: "    groupOrder:\n      - null\n"))
     }
 
     // MARK: Columns

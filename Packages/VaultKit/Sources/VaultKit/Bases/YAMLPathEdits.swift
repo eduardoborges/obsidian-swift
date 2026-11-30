@@ -121,7 +121,9 @@ struct InsertItemChange: BaseChange {
                 return [yaml.inserting(lines, before: yaml.firstLine(of: sequence.items[index], in: sequence))]
             }
             return [yaml.inserting(lines, after: sequence.lastLine)]
-        case .inline(let inline) where inline.kind == .flowSequence && value.scalar != nil:
+        // A list written like `[a, b]` stays that way. An empty `[]` becomes a block list, as the rest of the
+        // file's lists are.
+        case .inline(let inline) where inline.kind == .flowSequence && value.scalar != nil && (try? yaml.flowItems(of: inline))?.isEmpty == false:
             let text = try yaml.scalarText(value, as: .flowItem)
             let items = try yaml.flowItems(of: inline)
             guard let index, index < items.count else { return [try yaml.appending([text], toFlowList: inline)] }
