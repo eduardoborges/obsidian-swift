@@ -9,16 +9,27 @@ public struct LinkResolver: Sendable {
         let fullPath: String
     }
 
-    /// Shortest paths first, so the first match is the one Obsidian picks.
-    private let entries: [Entry]
+    /// Keyed by the file name in `linkPath` and in `fullPath`, since a link that matches a file ends with
+    /// one of them. Backlinks resolve every link in the vault, and checking every file for each link would
+    /// take about 60 ms on an 800-file vault. Shortest paths first, so the first match is the one Obsidian picks.
+    private let entriesByName: [String: [Entry]]
+    private let entriesByPath: [String: Entry]
 
     public init(tree: [VaultItem]) {
-        entries = tree.allFiles
+        let entries = tree.allFiles
             .sorted { $0.path.count < $1.path.count }
             .map { file in
                 let linkPath = file.kind == .note ? String(file.path.dropLast(3)) : file.path
                 return Entry(file: file, linkPath: Self.normalized(linkPath), fullPath: Self.normalized(file.path))
             }
+        var entriesByName: [String: [Entry]] = [:]
+        for entry in entries {
+            for name in Set([Self.fileName(in: entry.linkPath), Self.fileName(in: entry.fullPath)]) {
+                entriesByName[name, default: []].append(entry)
+            }
+        }
+        self.entriesByName = entriesByName
+        entriesByPath = Dictionary(entries.map { ($0.fullPath, $0) }) { shorter, _ in shorter }
     }
 
     /// `[[Treino]]`, `[[Saúde/Treino]]` or `[[grafico-cargas.png]]`. With several matches the shortest path wins.
@@ -27,7 +38,7 @@ public struct LinkResolver: Sendable {
         guard !target.isEmpty else { return nil }
 
         let suffix = "/" + target
-        return entries.first { entry in
+        return entriesByName[Self.fileName(in: target)]?.first { entry in
             entry.linkPath == target || entry.fullPath == target
                 || entry.linkPath.hasSuffix(suffix) || entry.fullPath.hasSuffix(suffix)
         }?.file
@@ -41,7 +52,7 @@ public struct LinkResolver: Sendable {
         let noteFolder = notePath.split(separator: "/").dropLast().joined(separator: "/")
         let candidates = noteFolder.isEmpty ? [decoded] : [noteFolder + "/" + decoded, decoded]
         for candidate in candidates.map(Self.normalized) {
-            if let entry = entries.first(where: { $0.fullPath == candidate }) {
+            if let entry = entriesByPath[candidate] {
                 return entry.file
             }
         }
@@ -52,5 +63,10 @@ public struct LinkResolver: Sendable {
     /// names on disk can be decomposed.
     static func normalized(_ name: String) -> String {
         name.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    private static func fileName(in path: String) -> String {
+        guard let slash = path.lastIndex(of: "/") else { return path }
+        return String(path[path.index(after: slash)...])
     }
 }
