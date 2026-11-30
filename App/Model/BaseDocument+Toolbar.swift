@@ -28,8 +28,8 @@ enum BaseViewKind: String, CaseIterable, Identifiable {
     }
 }
 
-/// What the toolbar does. Every change goes into the `.base` file through the line writer and can be undone,
-/// and each one is a method here so the toolbar, the Base menu and `EditorDriver` share it.
+/// What the toolbar does. Every change goes into the `.base` file through the line writer and can be undone.
+/// Each action is a method here, so the toolbar, the Base menu and `EditorDriver` share it.
 extension BaseDocument {
     /// The base opened on its own, loaded and readable, which is what the toolbar can change.
     var canChangeBase: Bool { !isEmbedded && base != nil && loadError == nil }
@@ -91,7 +91,7 @@ extension BaseDocument {
         }
     }
 
-    /// Moves view `source` to `destination`, its place once moved. The view on screen stays on screen.
+    /// Moves view `source` to `destination`, its index after the move. The view on screen stays on screen.
     func moveView(from source: Int, to destination: Int) {
         guard let count = base?.views.count, source != destination, (0..<count).contains(source), (0..<count).contains(destination) else { return }
         var order = Array(0..<count)
