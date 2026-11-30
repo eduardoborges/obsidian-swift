@@ -72,8 +72,8 @@ public struct Backlinks: Equatable, Sendable {
     /// that show other text, like `[[Bem-vindo|Obsidian]]`.
     public let linked: [MentionGroup]
     /// For a note: its name or one of its aliases written as plain text, ignoring case, as a whole word.
-    /// Links, web addresses, tags, code, HTML blocks, inline HTML tags and the frontmatter don't count, but
-    /// text between inline tags does.
+    /// Links and reference definitions, web addresses, tags, block ids, a callout's type, code, HTML blocks,
+    /// inline HTML tags and the frontmatter don't count, but text between inline tags does.
     public let unlinked: [MentionGroup]
 
     public static let none = Backlinks(linked: [], unlinked: [])
