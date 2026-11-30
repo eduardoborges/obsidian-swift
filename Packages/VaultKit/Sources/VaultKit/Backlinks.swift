@@ -215,7 +215,7 @@ struct NoteScan {
     /// Each place where one of `names` is written as plain text, in the order they appear.
     func plainMentions(of names: [String]) -> [Mention] {
         var found: [Range<String.Index>] = []
-        for name in names where Self.bytes(of: foldedText, contain: LinkResolver.normalized(name)) {
+        for name in names where Self.mayHoldWholeWord(LinkResolver.normalized(name), in: foldedText) {
             var searchStart = text.startIndex
             while let range = text.range(of: name, options: .caseInsensitive, range: searchStart..<text.endIndex) {
                 searchStart = range.upperBound
@@ -279,6 +279,31 @@ struct NoteScan {
         }
     }
 
+    /// Whether `needle` appears in `haystack` at least once with no ASCII letter, digit or `_` right next to
+    /// it, on each side where `needle` itself starts or ends with one. This rules a note out before the
+    /// slower case-insensitive search, which would otherwise run on every note when one name begins many
+    /// others (`Nota 1` in `Nota 10`). Any other byte counts as a break, so a note that passes may still
+    /// have no mention. It runs once per note on every backlinks lookup, so it works on raw bytes.
+    static func mayHoldWholeWord(_ needle: String, in haystack: String) -> Bool {
+        var haystack = haystack
+        var needle = needle
+        return haystack.withUTF8 { haystack in
+            needle.withUTF8 { needle in
+                guard let first = needle.first, let last = needle.last, let start = haystack.baseAddress else { return false }
+                var offset = 0
+                while let hit = memmem(start + offset, haystack.count - offset, needle.baseAddress, needle.count) {
+                    let lower = start.distance(to: hit.assumingMemoryBound(to: UInt8.self))
+                    let upper = lower + needle.count
+                    let joinsBefore = lower > 0 && first.isASCIIWordByte && haystack[lower - 1].isASCIIWordByte
+                    let joinsAfter = upper < haystack.count && last.isASCIIWordByte && haystack[upper].isASCIIWordByte
+                    if !joinsBefore && !joinsAfter { return true }
+                    offset = lower + 1
+                }
+                return false
+            }
+        }
+    }
+
     /// A paragraph is a single line in Markdown, so the context around a mention is cut to a few words.
     private static let contextLength = 80
 
@@ -291,6 +316,13 @@ struct NoteScan {
 private extension Character {
     var isWordCharacter: Bool {
         isLetter || isNumber || self == "_"
+    }
+}
+
+private extension UInt8 {
+    var isASCIIWordByte: Bool {
+        (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(self) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(self)
+            || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(self) || self == UInt8(ascii: "_")
     }
 }
 

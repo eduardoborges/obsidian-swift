@@ -139,6 +139,22 @@ import Testing
         #expect(scan.plainMentions(of: ["List"]).map(\.before) == ["> > [!todo-list]+ Info e "])
     }
 
+    @Test func skipsANameThatOnlyBeginsLongerWords() {
+        let scan = NoteScan(text: "Ver [[Nota 10]], Nota 12 e Nota 1x.\n", propertyLinks: [])
+        #expect(scan.plainMentions(of: ["Nota 1"]).isEmpty)
+        #expect(!NoteScan.mayHoldWholeWord("nota 1", in: scan.foldedText))
+    }
+
+    @Test func letsThroughEveryNoteThatMightHoldTheName() {
+        #expect(NoteScan.mayHoldWholeWord("nota 1", in: "ver nota 10 e (nota 1)."))
+        #expect(NoteScan.mayHoldWholeWord("nota 1", in: "nota 1"))
+        #expect(NoteScan.mayHoldWholeWord("treino", in: "ótreino"))
+        #expect(NoteScan.mayHoldWholeWord("🏋️ treino", in: "x🏋️ treinoy") == false)
+        #expect(NoteScan.mayHoldWholeWord("#treino", in: "a#treino"))
+        #expect(!NoteScan.mayHoldWholeWord("treino", in: "treinos e _treino"))
+        #expect(!NoteScan.mayHoldWholeWord("", in: "treino"))
+    }
+
     @Test func skipsABlockID() {
         let scan = NoteScan(text: "Treino de hoje ^treino\n", propertyLinks: [])
         #expect(scan.plainMentions(of: ["Treino"]).map(\.range.location) == [0])
