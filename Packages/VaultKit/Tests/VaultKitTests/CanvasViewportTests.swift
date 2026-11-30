@@ -108,6 +108,17 @@ import Testing
         #expect(CanvasViewport.fitting(card, in: CGSize(width: 50, height: 50), padding: 40).zoom == CanvasViewport.minimumZoom)
     }
 
+    @Test func fitsABoardFifteenTimesWiderThanTheView() {
+        // Obsidian zooms out to 6.25%, which fits a board this wide with room to spare.
+        let board = CGRect(x: 0, y: 0, width: 15_000, height: 6_000)
+        let view = CGSize(width: 1200, height: 800)
+        let viewport = CanvasViewport.fitting(board, in: view, padding: 48)
+        #expect(abs(viewport.zoom - 1104 / 15_000) < 1e-12)
+        #expect(viewport.visibleRect(in: view).contains(board))
+        #expect(CanvasViewport.minimumZoom == 0.0625)
+        #expect(CanvasViewport.zoomLevels.first == CanvasViewport.minimumZoom)
+    }
+
     @Test func revealsARectangleByMovingAsLittleAsPossible() {
         let viewport = CanvasViewport(center: .zero, zoom: 1)
         // Already in view: nothing moves.

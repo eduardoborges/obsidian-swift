@@ -6,10 +6,11 @@ import Foundation
 /// View coordinates start at the view's top-left corner, in points, with `y` growing downward as it does on
 /// the canvas. A zoom of 1 draws one canvas unit as one point.
 public struct CanvasViewport: Equatable, Sendable {
-    public static let minimumZoom: CGFloat = 0.1
+    /// Obsidian's limit, which fits a board about 14 times wider than the view.
+    public static let minimumZoom: CGFloat = 0.0625
     public static let maximumZoom: CGFloat = 4
     /// The levels that Zoom In and Zoom Out step through.
-    public static let zoomLevels: [CGFloat] = [0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4]
+    public static let zoomLevels: [CGFloat] = [0.0625, 0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4]
     /// Below this zoom a card's text is too small to read, so cards draw as plain shapes.
     public static let contentZoomThreshold: CGFloat = 0.3
     /// With more cards than this on screen, cards draw as plain shapes too, so a large board stays fast. Laying
