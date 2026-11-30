@@ -107,6 +107,42 @@ public enum EditingRules {
         return TextEdit(range: NSRange(location: insertAt, length: removed), replacement: "", caret: max(caret - removed, insertAt))
     }
 
+    /// Tab and Shift-Tab over a selection nest or unnest every list item on the selected lines by one level, as one
+    /// change. The items keep their nesting under each other, so only the first one needs an item above it to nest
+    /// under, as `indent(in:at:outdent:)` asks of a single item. A line the selection only reaches the start of
+    /// stays. Nil when no selected line is a list item, and no edits when the items can't move.
+    public static func indentLines(in text: String, selection: NSRange, outdent: Bool) -> [TextEdit]? {
+        let nsText = text as NSString
+        var lines: [(range: NSRange, prefix: LinePrefix)] = []
+        var location = selection.location
+        repeat {
+            let line = contentRange(ofLineAt: location, in: nsText)
+            if let prefix = LinePrefix(nsText.substring(with: line)), prefix.list != nil {
+                lines.append((line, prefix))
+            }
+            let next = NSMaxRange(nsText.lineRange(for: NSRange(location: line.location, length: 0)))
+            guard next > line.location else { break }
+            location = next
+        } while location < NSMaxRange(selection)
+
+        guard let first = lines.first, !isInsideFencedCode(nsText, at: first.range.location) else { return nil }
+        if outdent {
+            return lines.compactMap { line in
+                let indentation = line.prefix.indentation as NSString
+                guard indentation.length > 0 else { return nil }
+                let removed = indentation.hasPrefix("\t") ? 1 : min(indentation.length, 4)
+                return TextEdit(range: NSRange(location: line.range.location + (line.prefix.quote as NSString).length, length: removed), replacement: "", caret: nil)
+            }
+        }
+        guard first.range.location > 0 else { return [] }
+        let previousLine = contentRange(ofLineAt: first.range.location - 1, in: nsText)
+        guard let previous = LinePrefix(nsText.substring(with: previousLine)), previous.list != nil,
+              previous.quote == first.prefix.quote, previous.indentWidth >= first.prefix.indentWidth else { return [] }
+        return lines.map { line in
+            TextEdit(range: NSRange(location: line.range.location + (line.prefix.quote as NSString).length, length: 0), replacement: "\t", caret: nil)
+        }
+    }
+
     public static func isListItem(in text: String, at location: Int) -> Bool {
         let nsText = text as NSString
         return LinePrefix(nsText.substring(with: contentRange(ofLineAt: location, in: nsText)))?.list != nil

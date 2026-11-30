@@ -445,6 +445,10 @@ struct VisualEditor: NSViewRepresentable {
                 return true
             }
             let selection = textView.selectedRange()
+            let isTab = selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:))
+            if isTab, selection.length > 0 {
+                return indentLines(in: selection, outdent: selector == #selector(NSResponder.insertBacktab(_:)))
+            }
             guard selection.length == 0 else { return false }
             let caret = selection.location
             if selector == #selector(NSResponder.moveUp(_:)), moveUpIntoPanel(from: caret) {
@@ -460,10 +464,19 @@ struct VisualEditor: NSViewRepresentable {
             }
             guard let edit else {
                 // A list item that can't nest swallows Tab instead of getting a tab character mid-line.
-                let isTab = selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:))
                 return isTab && EditingRules.isListItem(in: textView.string, at: caret)
             }
             apply(edit)
+            return true
+        }
+
+        /// Tab and Shift-Tab over selected list items move them all as one Undo step. Items that can't move swallow
+        /// the key, which would otherwise replace the selection with a tab.
+        private func indentLines(in selection: NSRange, outdent: Bool) -> Bool {
+            guard let textView, let edits = EditingRules.indentLines(in: textView.string, selection: selection, outdent: outdent) else { return false }
+            if !edits.isEmpty {
+                _ = textView.applyEdits(edits, to: textView.string, actionName: outdent ? "Outdent" : "Indent")
+            }
             return true
         }
 
