@@ -78,7 +78,7 @@ extension LivePreview {
             )
         }
 
-        private static func isClosingFence(_ line: String) -> Bool {
+        static func isClosingFence(_ line: String) -> Bool {
             let fence = line.drop { $0 == " " }
             guard line.count - fence.count <= 3, let mark = fence.first, mark == "`" || mark == "~" else { return false }
             let marks = fence.prefix { $0 == mark }
@@ -95,10 +95,24 @@ extension Analyzer {
     /// A code block the editor draws hides whole until the caret goes into it, as a block embed does. Its opening
     /// line stays, at the height of the drawing, and the lines under it fold away.
     mutating func hideRenderedCodeBlock(_ block: NSRange, opening: NSRange) {
-        hidden.append(.init(range: opening, revealRange: block, revealsAtStart: true))
+        let revealsAtEnd = caretAtEndIsInside(block, opening: opening)
+        hidden.append(.init(range: opening, revealRange: block, revealsAtStart: true, revealsAtEnd: revealsAtEnd))
         let rest = NSRange(location: NSMaxRange(opening), length: NSMaxRange(block) - NSMaxRange(opening))
         if rest.length > 0 {
-            hidden.append(.init(range: rest, revealRange: block, revealsAtStart: true, foldsLines: true))
+            hidden.append(.init(range: rest, revealRange: block, revealsAtStart: true, revealsAtEnd: revealsAtEnd, foldsLines: true))
         }
+    }
+
+    /// A caret right after the block is still in it when the block's last line has no line break, as at the end of
+    /// the note, or when nothing closes the block, so what's typed there joins its code. Only the block's own text
+    /// counts, so the tracker, which reads blocks one at a time, gets the same answer.
+    private func caretAtEndIsInside(_ block: NSRange, opening: NSRange) -> Bool {
+        let lastLine = nsText.lineRange(for: NSRange(location: NSMaxRange(block) - 1, length: 0))
+        var contentsEnd = 0
+        nsText.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: lastLine)
+        guard contentsEnd < NSMaxRange(block) else { return true }
+        let isClosed = lastLine.location > opening.location
+            && LivePreview.CodeBlockSpan.isClosingFence(nsText.substring(with: NSRange(location: lastLine.location, length: contentsEnd - lastLine.location)))
+        return !isClosed
     }
 }

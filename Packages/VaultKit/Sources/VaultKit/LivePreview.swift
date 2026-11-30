@@ -11,21 +11,25 @@ public struct LivePreview: Equatable, Sendable {
         public let revealRange: NSRange?
         /// Also reveal with the caret at the very start of `revealRange` (line-level syntax).
         public let revealsAtStart: Bool
+        /// Also reveal with the caret at the very end of `revealRange`, where the caret is still in a drawn code
+        /// block: on its last line, or where typing goes on in a block nothing closes.
+        public let revealsAtEnd: Bool
         /// Whole lines that take no height while hidden: code fences and the frontmatter.
         /// Other syntax can fill a line too (`- ` on an empty item), but that line has to stay.
         public let foldsLines: Bool
 
-        init(range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, foldsLines: Bool = false) {
+        init(range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, revealsAtEnd: Bool = false, foldsLines: Bool = false) {
             self.range = range
             self.revealRange = revealRange
             self.revealsAtStart = revealsAtStart
+            self.revealsAtEnd = revealsAtEnd
             self.foldsLines = foldsLines
         }
 
         /// False while `selection` is the caret or selection and touches `revealRange`.
         public func isHidden(for selection: NSRange) -> Bool {
             guard let revealRange else { return true }
-            return !LivePreview.selection(selection, touches: revealRange, includingStart: revealsAtStart)
+            return !LivePreview.selection(selection, touches: revealRange, includingStart: revealsAtStart, includingEnd: revealsAtEnd)
         }
     }
 
@@ -117,11 +121,12 @@ public struct LivePreview: Equatable, Sendable {
         }
     }
 
-    static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool) -> Bool {
+    static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool, includingEnd: Bool = false) -> Bool {
         let start = selection.location
         let end = NSMaxRange(selection)
         let lowerOK = includingStart ? end >= range.location : end > range.location
-        return lowerOK && start < NSMaxRange(range)
+        let upperOK = includingEnd ? start <= NSMaxRange(range) : start < NSMaxRange(range)
+        return lowerOK && upperOK
     }
 }
 

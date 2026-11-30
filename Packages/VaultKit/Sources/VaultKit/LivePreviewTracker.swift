@@ -233,6 +233,10 @@ public final class LivePreviewTracker {
         // A selection touches syntax that starts right at its end, so it counts one character more.
         let indices = selections.reduce(into: IndexSet()) { indices, selection in
             indices.insert(integersIn: regionIndices(overlapping: NSRange(location: selection.location, length: selection.length + 1)))
+            // A caret at the very end of the note is still on its last block.
+            if selection.location >= length, !regions.isEmpty {
+                indices.insert(regions.count - 1)
+            }
         }
         return preview(ofRegions: indices)
     }
@@ -338,7 +342,10 @@ public final class LivePreviewTracker {
                 spans.map { SyntaxSpan(range: transform($0.range), role: $0.role) }
             }
             func hidden(_ hidden: [LivePreview.HiddenSyntax]) -> [LivePreview.HiddenSyntax] {
-                hidden.map { .init(range: transform($0.range), revealRange: $0.revealRange.map(transform), revealsAtStart: $0.revealsAtStart, foldsLines: $0.foldsLines) }
+                hidden.map {
+                    .init(range: transform($0.range), revealRange: $0.revealRange.map(transform), revealsAtStart: $0.revealsAtStart,
+                          revealsAtEnd: $0.revealsAtEnd, foldsLines: $0.foldsLines)
+                }
             }
             func links(_ links: [LivePreview.Link]) -> [LivePreview.Link] {
                 links.map { .init(range: transform($0.range), target: $0.target) }
@@ -800,7 +807,8 @@ private extension SyntaxSpan {
 
 private extension LivePreview.HiddenSyntax {
     func offset(by delta: Int) -> Self {
-        Self(range: range.offset(by: delta), revealRange: revealRange?.offset(by: delta), revealsAtStart: revealsAtStart, foldsLines: foldsLines)
+        Self(range: range.offset(by: delta), revealRange: revealRange?.offset(by: delta), revealsAtStart: revealsAtStart,
+             revealsAtEnd: revealsAtEnd, foldsLines: foldsLines)
     }
 }
 

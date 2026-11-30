@@ -70,6 +70,43 @@ import Testing
         #expect(underFrontmatter.exit(forward: false, in: afterFrontmatter as NSString) == .none)
     }
 
+    /// A block typed at the end of the note keeps the caret at its very end, where its text has to stay in sight.
+    @Test func showsABlockWithTheCaretAtTheEndOfTheNote() throws {
+        func shown(_ note: String, caret: Int) -> Bool {
+            let preview = LivePreview.analyze(note)
+            guard let block = preview.renderedCodeBlocks.first?.range else { return false }
+            return preview.hidden.filter { $0.revealRange == block }.allSatisfy { !$0.isHidden(for: NSRange(location: caret, length: 0)) }
+        }
+        // Nothing closes the block, so what's typed next goes into it.
+        let open = "Antes\n```base\nviews:"
+        #expect(shown(open, caret: (open as NSString).length))
+        #expect(shown("Antes\n```base\n", caret: 14))
+        #expect(shown("Antes\n```base", caret: 13))
+        // The caret is on the closing fence's line.
+        let closed = "Antes\n```base\nviews: []\n```"
+        #expect(shown(closed, caret: (closed as NSString).length))
+        // Past the closing fence's line break the caret is under the block, which shows its drawing.
+        #expect(!shown(closed + "\n", caret: (closed as NSString).length + 1))
+        #expect(!shown(note, caret: (note as NSString).range(of: "Depois").location))
+
+        // Typing with the widget of an open block selected lands in the block, which shows its text.
+        let span = try #require(LivePreview.analyze(open).renderedCodeBlocks.first)
+        let edit = span.insertion(in: open as NSString)
+        let typed = (open as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+        #expect(shown(typed, caret: try #require(edit.caret)))
+    }
+
+    /// The editor reveals syntax from the blocks the caret touches, and a caret at the very end of the note touches
+    /// the last one.
+    @Test func trackerFindsTheLastBlockForACaretAtTheEnd() {
+        let text = "Antes\n\n```base\nviews:" as NSString
+        let tracker = LivePreviewTracker(text)
+        let caret = NSRange(location: text.length, length: 0)
+        let revealed = LivePreview.analyze(text as String).hidden.filter { !$0.isHidden(for: caret) }
+        #expect(!revealed.isEmpty)
+        #expect(revealed.allSatisfy(tracker.preview(touching: [caret]).hidden.contains))
+    }
+
     /// Typing in a base block, or opening and closing one, keeps the tracker in step with a full analysis.
     @Test(arguments: 0..<6)
     func trackerAgreesAroundBaseBlocks(seed: UInt64) throws {
