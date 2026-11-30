@@ -156,6 +156,7 @@ public final class LivePreviewTracker {
         let region = regions[index]
         guard region.blocks.count == 1, case .codeBlock = region.blocks[0].kind, region.links.isEmpty,
               region.inlineHidden.isEmpty, region.inlineLinks.isEmpty, region.embeds.isEmpty, region.inlineEmbeds.isEmpty,
+              region.math.isEmpty,
               let opening = region.hidden.first, opening.foldsLines, region.hidden.count <= 2 else { return nil }
 
         // In the region's own coordinates, before the edit.
@@ -288,6 +289,7 @@ public final class LivePreviewTracker {
         var blocks: [LivePreview.Block] = []
         var links: [LivePreview.Link] = [], inlineLinks: [LivePreview.Link] = []
         var embeds: [LivePreview.EmbedSpan] = [], inlineEmbeds: [LivePreview.EmbedSpan] = []
+        var math: [LivePreview.MathSpan] = [], mathHidden: [LivePreview.HiddenSyntax] = []
         for index in indices {
             let region = regions[index]
             let start = region.start
@@ -302,13 +304,16 @@ public final class LivePreviewTracker {
             inlineLinks += region.inlineLinks.map { $0.offset(by: start) }
             embeds += region.embeds.map { $0.mapRanges { $0.offset(by: start) } }
             inlineEmbeds += region.inlineEmbeds.map { $0.mapRanges { $0.offset(by: start) } }
+            math += region.math.map { $0.offset(by: start) }
+            mathHidden += region.mathHidden.map { $0.offset(by: start) }
         }
         return LivePreview(
             styles: styles + inlineStyles + markers + inlineMarkers,
-            hidden: hidden + inlineHidden,
+            hidden: hidden + inlineHidden + mathHidden,
             blocks: blocks,
             links: links + inlineLinks,
-            embeds: embeds + inlineEmbeds
+            embeds: embeds + inlineEmbeds,
+            math: math
         )
     }
 
@@ -335,6 +340,9 @@ public final class LivePreviewTracker {
         var inlineEmbeds: [LivePreview.EmbedSpan] = []
         /// The labels of what may be link reference definitions, by `labelKey`.
         var definitions: [String] = []
+        /// The formulas, and the syntax they hide, which `LivePreview.analyze` lists after everything else.
+        var math: [LivePreview.MathSpan] = []
+        var mathHidden: [LivePreview.HiddenSyntax] = []
 
         /// The region with `transform` applied to every range in its results.
         func mapRanges(_ transform: (NSRange) -> NSRange) -> Region {
@@ -362,6 +370,8 @@ public final class LivePreviewTracker {
             region.inlineLinks = links(inlineLinks)
             region.embeds = embeds.map { $0.mapRanges(transform) }
             region.inlineEmbeds = inlineEmbeds.map { $0.mapRanges(transform) }
+            region.math = math.map { $0.mapRanges(transform) }
+            region.mathHidden = hidden(mathHidden)
             return region
         }
     }
@@ -430,12 +440,14 @@ public final class LivePreviewTracker {
         string.makeContiguousUTF8()
         let nsString = string as NSString
         let atNoteStart = range.location == 0
-        let note = ParsedNote(string, detectsFrontmatter: atNoteStart)
+        let note = ParsedNote(string, detectsFrontmatter: atNoteStart, readsMath: true)
         // A comment depends on the lines before it, so none may cross into another region: a region then starts
         // outside every comment, and its analysis holds on its own.
         let comments = note.comments()
         let commentRanges = comments.map { NSRange($0, in: string) }
         let commentLookup = CommentRanges(ranges: commentRanges.map { $0.location..<NSMaxRange($0) })
+        // The same goes for a formula, which a `$$` block can stretch over blank lines.
+        let mathLookup = CommentRanges(ranges: note.math.map { NSRange($0.range, in: string) }.map { $0.location..<NSMaxRange($0) })
 
         struct Segment {
             var start: Int
@@ -456,7 +468,7 @@ public final class LivePreviewTracker {
                 let lineStart = note.map.lineStart(of: ownRange.lowerBound)
                 let offset = string.utf16.distance(from: string.startIndex, to: lineStart)
                 if previousHasRange, reach <= lineStart, (extent?.lowerBound ?? lineStart) >= lineStart,
-                   offset > segments[segments.count - 1].start, !commentLookup.isInside(offset) {
+                   offset > segments[segments.count - 1].start, !commentLookup.isInside(offset), !mathLookup.isInside(offset) {
                     blockStarts.insert(offset)
                     segments.append(Segment(start: offset))
                 }
@@ -496,6 +508,7 @@ public final class LivePreviewTracker {
         var regions: [Region] = []
         var matchIndex = 0
         var commentIndex = 0
+        var mathIndex = 0
         for (index, segment) in merged.enumerated() {
             let end = index + 1 < merged.count ? merged[index + 1].start : nsString.length
             var matches: [InlineMatch] = []
@@ -508,9 +521,14 @@ public final class LivePreviewTracker {
                 regionComments.append(comments[commentIndex])
                 commentIndex += 1
             }
+            var regionMath: [MathSpan] = []
+            while mathIndex < note.math.count, NSRange(note.math[mathIndex].range, in: string).location < end {
+                regionMath.append(note.math[mathIndex])
+                mathIndex += 1
+            }
 
             var analyzer = Analyzer(note: note, comments: commentRanges)
-            var collector = SpanCollector(text: string, map: note.map, comments: comments)
+            var collector = SpanCollector(text: string, map: note.map, comments: comments, math: note.math)
             if index == 0, let frontmatter = note.frontmatter {
                 analyzer.addFrontmatter(frontmatter)
                 collector.addFrontmatter(frontmatter)
@@ -524,6 +542,7 @@ public final class LivePreviewTracker {
                 spans: collector.spans.count, markers: collector.markers.count
             )
             analyzer.addInlineLinks(matches)
+            analyzer.addMath(regionMath)
             collector.addObsidianSyntax(matches, comments: regionComments)
 
             let offset = -segment.start
@@ -539,6 +558,8 @@ public final class LivePreviewTracker {
             region.inlineLinks = analyzer.links[parsed.links...].map { $0.offset(by: offset) }
             region.embeds = analyzer.embeds[..<parsed.embeds].map { $0.mapRanges { $0.offset(by: offset) } }
             region.inlineEmbeds = analyzer.embeds[parsed.embeds...].map { $0.mapRanges { $0.offset(by: offset) } }
+            region.math = analyzer.math.map { $0.offset(by: offset) }
+            region.mathHidden = analyzer.mathHidden.map { $0.offset(by: offset) }
             // Where nothing defines a link. Only whole blocks: cmark places what's inside a paragraph that opens with
             // a definition as if the definition were still there, so inline code can land on it.
             var excluded: [NSRange] = []

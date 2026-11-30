@@ -56,6 +56,7 @@ import Testing
     @Test func setextHeadingsDontOverlap() {
         let text = "a: 1\nb: 2\n---\nlink $$ x $$\n---\nlast\n---\n"
         #expect(formulas(text) == [" x "])
+        #expect(!LivePreview.analyze(text).math.isEmpty)
     }
 
     @Test func aFormulaCanRunOverTheLinesOfAParagraph() {

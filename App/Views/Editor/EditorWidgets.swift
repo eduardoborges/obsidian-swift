@@ -294,7 +294,7 @@ enum EditorEmbedWidgets {
 }
 
 /// Shows rendered blocks in the visual editor over the text they stand for, which stays in the note and hides:
-/// images and other embeds, tables, and later math. Each widget is an `NSView` on top of the text view,
+/// images and other embeds, tables and formulas. Each widget is an `NSView` on top of the text view,
 /// anchored to the first character of its text with a `.liveWidget` attribute, which tells the layout manager how
 /// much room to make. Widgets keep their view across restyles, so an image doesn't load again on every
 /// keystroke, and only widgets near the visible part of the note get placed.
@@ -427,12 +427,13 @@ final class EditorWidgetHost {
         var pool = Dictionary(grouping: reusable.sorted { $0.range.location < $1.range.location }, by: \.identity)
         let text = storage.mutableString
         let spans = preview.embeds.map(WidgetSpan.embed) + preview.renderedCodeBlocks.map(WidgetSpan.codeBlock)
-            + preview.renderedTables.map(WidgetSpan.table)
+            + preview.renderedTables.map(WidgetSpan.table) + preview.math.map(WidgetSpan.math)
         for span in spans.sorted(by: { $0.range.location < $1.range.location }) {
             let plan = switch span {
             case .embed(let embed): plan(for: embed, in: storage)
             case .codeBlock(let block): plan(for: block, in: storage)
             case .table(let table): plan(for: table, in: storage)
+            case .math(let math): plan(for: math, in: storage)
             }
             let widget: Widget
             if let reused = pool[plan.identity]?.first {

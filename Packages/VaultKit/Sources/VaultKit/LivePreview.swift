@@ -73,19 +73,21 @@ public struct LivePreview: Equatable, Sendable {
     public let blocks: [Block]
     public let links: [Link]
     public let embeds: [EmbedSpan]
+    public let math: [MathSpan]
 
     public static func analyze(_ text: String) -> LivePreview {
-        let note = ParsedNote(text)
+        let note = ParsedNote(text, readsMath: true)
         let inline = InlineScanner.matches(in: text)
         let comments = note.comments()
         var analyzer = Analyzer(note: note, comments: comments.map { NSRange($0, in: text) })
         analyzer.run(note, inline: inline)
         return LivePreview(
             styles: SyntaxHighlighter.spans(in: note, inline: inline, comments: comments),
-            hidden: analyzer.hidden,
+            hidden: analyzer.hidden + analyzer.mathHidden,
             blocks: analyzer.blocks,
             links: analyzer.links,
-            embeds: analyzer.embeds
+            embeds: analyzer.embeds,
+            math: analyzer.math
         )
     }
 
@@ -148,13 +150,19 @@ struct Analyzer {
     var tables: [NSRange] = []
     /// Markdown inside a comment is just text: nothing there hides, links or draws.
     let comments: CommentRanges<Int>
+    /// The formulas, which hold no Markdown either, and what the editor draws for them, kept apart from the rest.
+    let formulas: CommentRanges<Int>
+    var math: [LivePreview.MathSpan] = []
+    var mathHidden: [LivePreview.HiddenSyntax] = []
 
     init(note: ParsedNote, comments: [NSRange]) {
         text = note.text
         nsText = text as NSString
         map = note.map
         self.comments = CommentRanges(ranges: comments.map { $0.location..<NSMaxRange($0) })
-        excluded = comments
+        let formulas = note.math.map { NSRange($0.range, in: note.text) }
+        self.formulas = CommentRanges(ranges: formulas.map { $0.location..<NSMaxRange($0) })
+        excluded = comments + formulas
     }
 
     mutating func run(_ note: ParsedNote, inline: [InlineMatch]) {
@@ -163,6 +171,7 @@ struct Analyzer {
         }
         visit(note.document, listDepth: 0, insideQuote: false)
         addInlineLinks(inline)
+        addMath(note.math)
     }
 
     mutating func addFrontmatter(_ frontmatter: Frontmatter) {
@@ -178,7 +187,7 @@ struct Analyzer {
 
         if let range = markup.range.flatMap(map.range(of:)) {
             let nsRange = NSRange(range, in: text)
-            guard !comments.contains(nsRange.location..<NSMaxRange(nsRange)) else { return }
+            guard !comments.contains(nsRange.location..<NSMaxRange(nsRange)), !formulas.contains(nsRange.location..<NSMaxRange(nsRange)) else { return }
             let before = (hidden: hidden.count, blocks: blocks.count, links: links.count, embeds: embeds.count)
             defer { dropWhatStartsInComments(since: before) }
             switch markup {
@@ -235,12 +244,14 @@ struct Analyzer {
 
     /// A block can start inside a comment and run past it, as when the line after the comment carries on its
     /// list item or quote. What it adds inside the comment stays text.
+    /// The same goes for a formula, as when cmark reads a `---` under one as a setext underline.
     private mutating func dropWhatStartsInComments(since counts: (hidden: Int, blocks: Int, links: Int, embeds: Int)) {
-        guard !comments.ranges.isEmpty else { return }
-        hidden.removeAll(from: counts.hidden) { comments.holds($0.range.location) }
-        blocks.removeAll(from: counts.blocks) { comments.holds($0.range.location) }
-        links.removeAll(from: counts.links) { comments.holds($0.range.location) }
-        embeds.removeAll(from: counts.embeds) { comments.holds($0.range.location) }
+        guard !comments.ranges.isEmpty || !formulas.ranges.isEmpty else { return }
+        let holds = { [comments, formulas] (location: Int) in comments.holds(location) || formulas.holds(location) }
+        hidden.removeAll(from: counts.hidden) { holds($0.range.location) }
+        blocks.removeAll(from: counts.blocks) { holds($0.range.location) }
+        links.removeAll(from: counts.links) { holds($0.range.location) }
+        embeds.removeAll(from: counts.embeds) { holds($0.range.location) }
     }
 
     // MARK: Blocks
