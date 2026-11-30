@@ -10,13 +10,22 @@ struct BaseView: View {
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
-        @Bindable var document = document
         Group {
             if let loadError = document.loadError {
-                ContentUnavailableView("Can't Open This Base", systemImage: "tablecells.badge.ellipsis", description: Text(loadError))
+                ContentUnavailableView {
+                    Label("Can't Open This Base", systemImage: "tablecells.badge.ellipsis")
+                } description: {
+                    Text(loadError)
+                } actions: {
+                    Button("Show Source") { vault.showsBaseSource = true }
+                        .help("Edit the base's YAML (⇧⌘E)")
+                }
             } else if let base = document.base, let table = document.table {
                 VStack(alignment: .leading, spacing: 0) {
-                    BaseHeader(views: base.views.map(\.name), viewIndex: $document.viewIndex, rowCount: table.rows.count)
+                    BaseToolbar(document: document, vault: vault)
+                    if let note = document.viewTypeNote {
+                        WarningLine(text: note)
+                    }
                     if let editError = document.editError {
                         Label(editError, systemImage: "exclamationmark.circle.fill")
                             .font(.callout)
@@ -25,11 +34,7 @@ struct BaseView: View {
                             .padding(.bottom, 6)
                     }
                     ForEach(base.problems + table.problems, id: \.self) { problem in
-                        Label(problem, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout)
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 6)
+                        WarningLine(text: problem)
                     }
                     Divider()
                     ScrollViewReader { proxy in
@@ -44,9 +49,34 @@ struct BaseView: View {
                                 if let anchor = revealed?.location.anchor { Task { proxy.scrollTo(anchor) } }
                             }
                     }
+                    // Over the table rather than in its place, so the headers stay, and so does a formula editor hung off one.
+                    .overlay {
+                        if table.rows.isEmpty, !document.searchText.isEmpty {
+                            ContentUnavailableView.search(text: document.searchText)
+                        } else if table.rows.isEmpty, document.currentView?.groupOrder != nil, document.allGroups?.isEmpty == false {
+                            ContentUnavailableView {
+                                Label("No Groups Shown", systemImage: "square.stack.3d.up.slash")
+                            } description: {
+                                Text("The view's manual group order hides every group.")
+                            } actions: {
+                                Button("Choose Groups…") { document.openPanel = .group }
+                            }
+                        }
+                    }
                 }
             } else if document.base?.views.isEmpty == true {
-                ContentUnavailableView("No Views", systemImage: "tablecells", description: Text("This base has no views yet."))
+                ContentUnavailableView {
+                    Label("No Views", systemImage: "tablecells")
+                } description: {
+                    Text("This base has no views yet.")
+                } actions: {
+                    Menu("Add View") {
+                        ForEach(BaseViewKind.allCases) { kind in
+                            Button(kind.title, systemImage: kind.symbol) { document.addView(kind) }
+                        }
+                    }
+                    .fixedSize()
+                }
             } else {
                 ProgressView()
             }
@@ -80,32 +110,19 @@ struct BaseView: View {
     }
 }
 
-private struct BaseHeader: View {
-    let views: [String]
-    @Binding var viewIndex: Int
-    let rowCount: Int
+/// A warning over the table. Only the symbol is orange: orange text on a light background is too faint to read.
+private struct WarningLine: View {
+    let text: String
 
     var body: some View {
-        HStack {
-            if views.count > 1 {
-                Picker("View", selection: $viewIndex) {
-                    ForEach(views.indices, id: \.self) { index in
-                        Text(views[index]).tag(index)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            } else if let name = views.first {
-                Text(name).font(.headline)
-            }
-            Spacer()
-            Text(rowCount == 1 ? "1 result" : "\(rowCount) results")
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }
+        .font(.callout)
         .padding(.horizontal, 20)
-        .padding(.vertical, 10)
+        .padding(.bottom, 6)
     }
 }
 
@@ -336,11 +353,11 @@ struct BaseValueView: View {
             Image(systemName: isOn ? "checkmark.square.fill" : "square")
                 .foregroundStyle(isOn ? Color.accentColor : .secondary)
                 .accessibilityLabel(isOn ? "Yes" : "No")
-        case .number(let number):
-            Text(number.formatted(.number.precision(.fractionLength(0...2))))
+        case .number:
+            Text(value.shownText())
                 .monospacedDigit()
-        case .date(let date):
-            Text(date.formatted(Self.dateStyle))
+        case .date:
+            Text(value.shownText())
         case .list(let items):
             Text(items.map(\.text).joined(separator: ", "))
                 .lineLimit(1)
@@ -348,9 +365,9 @@ struct BaseValueView: View {
             Button(link.label) { vault.follow(link.wikiLink) }
                 .buttonStyle(.link)
                 .help("Open \(link.target)")
-        case .url(let address, let display):
+        case .url(let address, _):
             if let url = URL(string: address) {
-                Link(Self.text(of: display) ?? address, destination: url)
+                Link(value.shownText(), destination: url)
                     .lineLimit(1)
                     .help(address)
             } else {
@@ -376,17 +393,6 @@ struct BaseValueView: View {
                 .lineLimit(1)
         }
     }
-
-    private static func text(of display: BaseLink.Display?) -> String? {
-        switch display {
-        case .text(let text): text
-        case .icon(let name): name
-        case nil: nil
-        }
-    }
-
-    /// In local time, where the base reads its dates. A date property is local midnight.
-    static let dateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
 }
 
 /// `html()` output: a colored label when a span with a background wraps it, as bases made in Obsidian do,
@@ -547,8 +553,7 @@ private struct SummaryCell: View {
 
     static func text(for value: BaseValue) -> String {
         switch value {
-        case .number(let number): number.formatted(.number.precision(.fractionLength(0...2)))
-        case .date(let date): date.formatted(BaseValueView.dateStyle)
+        case .number, .date: value.shownText()
         default: value.text
         }
     }

@@ -34,7 +34,8 @@ enum Snapshot {
         }
         switch environment["OS_MODE"] {
         case "reading": vault.mode = .reading
-        case "source": vault.showsMarkdownSource = true
+        case "source":
+            if vault.openBase != nil { vault.showsBaseSource = true } else { vault.showsMarkdownSource = true }
         default: break
         }
         if environment["OS_QUICK_OPEN"] != nil {

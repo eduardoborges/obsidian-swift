@@ -27,6 +27,58 @@ extension VaultModel {
         NSApp.sendAction(#selector(NSResponder.insertText(_:)), to: nil, from: text)
     }
 
+    /// The base toolbar's New: creates `Untitled.md` with the folder and properties the view's filters ask for,
+    /// so it shows in the view, and opens it for editing. Without a folder filter, the note goes where
+    /// Obsidian's settings put new notes.
+    func createNote(inViewOf document: BaseDocument) {
+        guard let root, let base = document.base else { return }
+        let template = base.newNote(forView: document.viewIndex)
+        let folder = template.folder ?? NewNoteLocation(vault: root).folder(currentFile: document.item.path, in: tree)
+        let folderURL = folder.isEmpty ? root : root.appending(path: folder)
+        let rootPath = root.standardizedFileURL.path(percentEncoded: false)
+        let folderPath = folderURL.standardizedFileURL.path(percentEncoded: false)
+        guard folderPath == rootPath || folderPath.hasPrefix(rootPath.hasSuffix("/") ? rootPath : rootPath + "/") else {
+            errorMessage = "Couldn't create the note: “\(folder)” isn't a folder in this vault."
+            return
+        }
+        let url: URL
+        do {
+            // A folder a filter names may not exist yet.
+            try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+            url = try NoteStore.createUntitledNote(in: folderURL)
+            let text = template.properties.reduce("") { PropertyWriter.setting($1.key, to: $1.value, in: $0) }
+            if !text.isEmpty {
+                try Data(text.utf8).write(to: url)
+            }
+        } catch {
+            errorMessage = "Couldn't create the note: \(error.localizedDescription)"
+            return
+        }
+        reloadTree()
+        mode = .editing
+        let path = folder.isEmpty ? url.lastPathComponent : "\(folder)/\(url.lastPathComponent)"
+        if let item = tree.item(atPath: path) {
+            pendingFocus = item.path
+            reveal(item)
+        }
+    }
+
+    /// Saves what's typed in the base source. False when it couldn't be saved, after a conflict or a failed write.
+    @discardableResult
+    func saveBaseSource() -> Bool {
+        guard let session = openBase?.sourceSession else { return true }
+        session.saveIfNeeded()
+        return !session.isDirty
+    }
+
+    /// Closes the base source, as leaving a note does: what was typed is saved, or kept in a conflicted copy, and
+    /// the alert says where.
+    func closeBaseSource() {
+        guard let base = openBase, let copy = base.closeSource() else { return }
+        reloadTree()
+        errorMessage = "Your edits to “\(base.item.name)” couldn't be saved to the file, so they were kept in “\(copy.lastPathComponent)”."
+    }
+
     /// Opens a base on the view named `view`, as `![[Guias.base#Pagos]]` names it, or on its first view.
     func open(_ base: VaultItem, onView view: String?) {
         open(base, at: nil)

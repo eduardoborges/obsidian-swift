@@ -9,7 +9,7 @@ struct BaseCommands: Commands {
         CommandMenu("Base") {
             Button("New Formula…") { vault.openBase?.openFormulaEditor(.new) }
                 .keyboardShortcut("n", modifiers: [.command, .option])
-                .disabled(vault.openBase?.canEditFormulas != true)
+                .disabled(vault.openBase?.canEditFormulas != true || vault.showsBaseSource)
             Menu("Edit Formula") {
                 ForEach(formulas, id: \.key) { formula in
                     Button("\(formula.title)…") { vault.openBase?.openFormulaEditor(.formula(formula.key)) }
@@ -30,22 +30,92 @@ struct BaseCommands: Commands {
             }
             .disabled(formulas.isEmpty && otherFormulas.isEmpty)
             Divider()
+            if let document = toolbarDocument {
+                Menu("Show View") {
+                    ForEach(Array((document.base?.views ?? []).enumerated()), id: \.offset) { index, view in
+                        Toggle(view.name, isOn: Binding(get: { document.viewIndex == index }, set: { _ in document.viewIndex = index }))
+                    }
+                }
+                ViewActions(document: document)
+                Divider()
+                Button("Results…") { document.openPanel = .results }
+                Button("Sort…") { document.openPanel = .sort }
+                Button("Group…") { document.openPanel = .group }
+                Button("Filter…") { document.openPanel = .filter }
+                Button("Properties…") { document.openPanel = .properties }
+                Button("Search Rows") { document.searchFocusRequest += 1 }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                Divider()
+                Button("New Note in View") { vault.createNote(inViewOf: document) }
+                    .keyboardShortcut("n", modifiers: [.command, .control])
+                Button("Copy Results") { document.copyResults() }
+                Button("Export Results as CSV…") { document.exportCSV() }
+            } else {
+                // The same items, disabled, so the menu keeps its shape. A base with no views can still add one.
+                Menu("Show View") {}.disabled(true)
+                Menu("Add View") {
+                    if let document = baseWithoutViews {
+                        ForEach(BaseViewKind.allCases) { kind in
+                            Button(kind.title, systemImage: kind.symbol) { document.addView(kind) }
+                        }
+                    }
+                }
+                .disabled(baseWithoutViews == nil)
+                Group {
+                    Button("Duplicate View") {}
+                    Button("Rename View…") {}
+                    Menu("View Type") {}
+                    Divider()
+                    Button("Move View Up") {}
+                    Button("Move View Down") {}
+                    Divider()
+                    Button("Delete View") {}
+                    Divider()
+                    Button("Results…") {}
+                    Button("Sort…") {}
+                    Button("Group…") {}
+                    Button("Filter…") {}
+                    Button("Properties…") {}
+                    Button("Search Rows") {}
+                        .keyboardShortcut("f", modifiers: [.command, .option])
+                    Divider()
+                    Button("New Note in View") {}
+                        .keyboardShortcut("n", modifiers: [.command, .control])
+                    Button("Copy Results") {}
+                    Button("Export Results as CSV…") {}
+                }
+                .disabled(true)
+            }
+            Divider()
             Button("Insert New Base") { vault.insertNewBase() }
                 .disabled(vault.openNote == nil || vault.mode != .editing)
         }
     }
 
+    /// The base open on its own, whose view the toolbar commands change. Its table is on screen, not its source.
+    private var toolbarDocument: BaseDocument? {
+        guard let document = vault.openBase, document.canChangeBase, document.table != nil, !vault.showsBaseSource else { return nil }
+        return document
+    }
+
+    /// The base open on its own when it has no views yet, so the only thing to do with it is add one.
+    private var baseWithoutViews: BaseDocument? {
+        guard let document = vault.openBase, document.canChangeBase, document.base?.views.isEmpty == true, !vault.showsBaseSource else { return nil }
+        return document
+    }
+
     /// The formula columns of the view on screen. Edit Formula lists only these, since its popover points at
     /// the column's header.
     private var formulas: [(key: String, title: String)] {
-        guard let document = vault.openBase, document.canEditFormulas else { return [] }
+        // The source editor holds the file while it shows, so the menu leaves it alone.
+        guard let document = vault.openBase, document.canEditFormulas, !vault.showsBaseSource else { return [] }
         return document.table?.columns.compactMap { column in column.formulaKey.map { ($0, column.title) } } ?? []
     }
 
     /// The base's other formulas, by title. One that only groups or filters rows has no header, so this is
     /// the only place to delete it.
     private var otherFormulas: [(key: String, title: String)] {
-        guard let document = vault.openBase, document.canEditFormulas, let base = document.base else { return [] }
+        guard let document = vault.openBase, document.canEditFormulas, !vault.showsBaseSource, let base = document.base else { return [] }
         let shown = Set(formulas.map(\.key))
         return base.formulas.keys.filter { !shown.contains($0) }
             .map { ($0, base.title(for: "formula." + $0)) }

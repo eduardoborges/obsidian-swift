@@ -30,6 +30,7 @@ let realVault: URL? = {
             try run.displayNames()
             try run.columns()
             try run.removingFormulas()
+            try run.toolbar()
             changes += run.changes
         }
         print("dry run: \(files.count) bases, \(changes) changes")
@@ -137,6 +138,67 @@ private struct DryRun {
                 }
             }
         }
+    }
+
+    /// The toolbar's changes: views, sorting, grouping, columns and the limit.
+    mutating func toolbar() throws {
+        let yaml = try YAMLLines(text)
+        guard case .sequence(let items)? = yaml.root["views"]?.value else { return }
+        for (index, view) in base.views.enumerated() {
+            let viewPath: YAMLPath = ["views", .index(index)]
+            try check("rename view \(index)", removed: 1, inserted: 1) { root throws(BaseError) in
+                SetChange(viewPath + ["name"], to: .text(view.name + " 2"), in: root)
+            } then: { $0.views[index].name = view.name + " 2" }
+            try check("type of view \(index)", removed: 1, inserted: 1) { root throws(BaseError) in
+                SetChange(viewPath + ["type"], to: .text("cards"), in: root)
+            } then: { $0.views[index].type = "cards" }
+            try check("limit of view \(index)", removed: view.limit == nil ? 0 : 1, inserted: 1) { root throws(BaseError) in
+                SetChange(viewPath + ["limit"], to: .integer(7), in: root)
+            } then: { $0.views[index].limit = 7 }
+            try check("sort view \(index)", removed: 0, inserted: view.sort.isEmpty ? 3 : 2) { _ throws(BaseError) in
+                InsertItemChange(path: viewPath + ["sort"], index: nil, value: .mapping([("property", .text("file.name")), ("direction", .text("DESC"))]))
+            } then: { $0.views[index].sort.append(.init(property: "file.name", ascending: false)) }
+            if let groupBy = view.groupBy {
+                try check("group direction in view \(index)", removed: 1, inserted: 1) { root throws(BaseError) in
+                    SetChange(viewPath + ["groupBy", "direction"], to: .text(groupBy.ascending ? "DESC" : "ASC"), in: root)
+                } then: { $0.views[index].groupBy?.ascending.toggle() }
+                try check("ungroup view \(index)", removed: 3, inserted: 0) { _ throws(BaseError) in
+                    RemoveKeyChange(path: viewPath + ["groupBy"])
+                } then: { $0.views[index].groupBy = nil }
+            } else {
+                try check("group view \(index)", removed: 0, inserted: 3) { root throws(BaseError) in
+                    SetChange(viewPath + ["groupBy"], to: .mapping([("property", .text("file.folder")), ("direction", .text("ASC"))]), in: root)
+                } then: { $0.views[index].groupBy = .init(property: "file.folder", ascending: true) }
+            }
+            if view.order.count > 1 {
+                try check("move a column in view \(index)", removed: 1, inserted: 1) { _ throws(BaseError) in
+                    MoveItemChange(path: viewPath + ["order"], source: view.order.count - 1, destination: 0)
+                } then: { $0.views[index].order.insert($0.views[index].order.removeLast(), at: 0) }
+                try check("hide a column in view \(index)", removed: 1, inserted: 0) { _ throws(BaseError) in
+                    RemoveItemChange(path: viewPath + ["order"], index: 0, whenEmpty: .removeKey)
+                } then: { $0.views[index].order.removeFirst() }
+            }
+            let viewLines = items.items[index].lastLine - items.items[index].line + 1
+            try check("duplicate view \(index)", removed: 0, inserted: viewLines) { _ throws(BaseError) in
+                try DuplicateViewChange(index, named: "Cópia")
+            } then: { base in
+                var copy = base.views[index]
+                copy.name = "Cópia"
+                base.views.insert(copy, at: index + 1)
+            }
+            try check("remove view \(index)", removed: viewLines, inserted: 0) { _ throws(BaseError) in
+                RemoveItemChange(path: ["views"], index: index, whenEmpty: .keepEmptyList)
+            } then: { $0.views.remove(at: index) }
+            if index > 0 {
+                // The line diff may find it shorter to move the views above down, so only the meaning is checked.
+                try check("move view \(index) to the top") { _ throws(BaseError) in
+                    MoveItemChange(path: ["views"], source: index, destination: 0)
+                } then: { $0.views.insert($0.views.remove(at: index), at: 0) }
+            }
+        }
+        try check("new view", removed: 0, inserted: 2) { _ throws(BaseError) in
+            InsertItemChange(path: ["views"], index: nil, value: .mapping([("type", .text("table")), ("name", .text("Nova"))]))
+        } then: { $0.views.append(.init(type: "table", name: "Nova", filters: nil, order: [], limit: nil, summaries: [:])) }
     }
 
     /// Writes the change in memory and checks how many lines it removed and added, that each of them is one

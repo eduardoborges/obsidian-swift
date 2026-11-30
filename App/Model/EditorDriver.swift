@@ -27,7 +27,8 @@ import VaultKit
 /// one), `fname=TEXT` and `fexpr=TEXT` type its name and formula and print the preview, and `fsave`,
 /// `fcancel` and `fclose` press Save, press Cancel and click outside the popover, and `fdelete=KEY`
 /// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
-/// window's stack, where the base's changes go.
+/// window's stack, where the base's changes go. The toolbar's views, sort, group, filter, properties, limit,
+/// search, copy, CSV and New have their own steps (see `driveBaseToolbar`).
 ///
 /// `quickopen=PATH` picks that file in the open quick switcher, the way Return does, `focus` prints which
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
@@ -162,6 +163,10 @@ enum EditorDriver {
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
+                continue
+            }
+            if baseToolbarSteps.contains(command) {
+                guard await driveBaseToolbar(command, argument) else { return }
                 continue
             }
             if ["bembeds", "bembed", "insertbase"].contains(command) {
@@ -397,7 +402,7 @@ enum EditorDriver {
                 return false
             }
             if command == "bundo" { undoManager.undo() } else { undoManager.redo() }
-            print("drive=undo next undo=\(undoManager.canUndo ? undoManager.undoActionName : "none") redo=\(undoManager.canRedo ? undoManager.redoActionName : "none")")
+            print("drive=undo view=\(document.viewIndex) next undo=\(undoManager.canUndo ? undoManager.undoActionName : "none") redo=\(undoManager.canRedo ? undoManager.redoActionName : "none")")
             if let error = document.editError {
                 print("drive=edit-error \(error)")
             }

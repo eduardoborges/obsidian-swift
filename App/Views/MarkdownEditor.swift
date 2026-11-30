@@ -17,6 +17,9 @@ struct MarkdownEditor: NSViewRepresentable {
     var onFocus: () -> Void = {}
     /// The note shown, which sends changes made elsewhere through the editor so they can be undone.
     var session: NoteSession?
+    /// The text is a `.base` file's YAML: no spell checking, and Tab types spaces, since YAML doesn't allow tabs
+    /// in indentation.
+    var editsYAML = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -38,7 +41,7 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.allowsUndo = true
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
-        textView.isContinuousSpellCheckingEnabled = true
+        textView.isContinuousSpellCheckingEnabled = !editsYAML
         // Markdown is plain text: curly quotes or "--" turned into a dash would change the source.
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -65,6 +68,7 @@ struct MarkdownEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.text = $text
         context.coordinator.isComposing = $isComposing
+        context.coordinator.tabInsertsSpaces = editsYAML
         session?.editor = context.coordinator
         guard let textView = scrollView.documentView as? NSTextView else { return }
         // The binding lags behind while an accent is being composed, so don't push it back mid-composition.
@@ -104,6 +108,7 @@ struct MarkdownEditor: NSViewRepresentable {
         private let tracker = LivePreviewTracker("")
         /// Edits not styled yet, because an accent was being composed.
         private var pendingEdit: LivePreviewTracker.Edit?
+        var tabInsertsSpaces = false
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
@@ -119,6 +124,12 @@ struct MarkdownEditor: NSViewRepresentable {
             if let storage = textView.textStorage {
                 restyle(storage)
             }
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard tabInsertsSpaces, commandSelector == #selector(NSResponder.insertTab(_:)) else { return false }
+            textView.insertText("  ", replacementRange: textView.selectedRange())
+            return true
         }
 
         /// A composition can end without inserting anything new, as when a click lands mid-accent.
