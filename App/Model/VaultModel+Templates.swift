@@ -42,7 +42,8 @@ extension VaultModel {
         if let edit = TextEdit.change(from: original, to: merged) {
             note.replace([edit], actionName: "Insert Template")
         }
-        // Properties the merge put at the top of the note would otherwise push the caret below them.
+        // Otherwise a caret at the start of the note stays in front of the properties the merge put there, or a
+        // caret inside the properties stays there, and the body lands above or inside the YAML.
         if let textView, let selection {
             textView.setSelectedRange(selection)
         }
