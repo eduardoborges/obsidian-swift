@@ -93,6 +93,19 @@ private struct DetailView: View {
             }
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
+            .toolbarTitleMenu {
+                if let item = vault.selectedItem {
+                    Button("Rename…") { vault.isRenamingTitle = true }
+                    Button("Move To…") { vault.movingItem = item }
+                    Divider()
+                    Button("Delete", role: .destructive) { vault.requestDelete(item) }
+                }
+            }
+            .popover(isPresented: $vault.isRenamingTitle, attachmentAnchor: .point(.top), arrowEdge: .top) {
+                if let item = vault.selectedItem {
+                    RenamePopover(item: item, vault: vault)
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
                     Button("Back", systemImage: "chevron.backward") { vault.goBack() }
