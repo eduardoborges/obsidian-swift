@@ -1,0 +1,153 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct AnchorLocatorTests {
+    /// The anchor's lines and its first line number, or nil.
+    private func locate(_ subpath: String, in text: String) -> (text: String, line: Int)? {
+        guard let subpath = LinkSubpath(subpath), let anchor = AnchorLocator.locate(subpath, in: text) else { return nil }
+        return (String(text[anchor.range]), anchor.line)
+    }
+
+    private let plan = """
+    # Note
+    ## Plan
+    ### Week 1
+    Run.
+    ## Other plan
+    ### Week 1
+    Rest.
+    ### Week 2
+    """
+
+    @Test func findsAHeadingByItsText() throws {
+        let found = try #require(locate("Other plan", in: plan))
+        #expect(found.text == "## Other plan")
+        #expect(found.line == 4)
+    }
+
+    @Test func followsAHeadingPathIntoItsSection() {
+        #expect(locate("Plan#Week 1", in: plan)?.line == 2)
+        #expect(locate("Other plan#Week 1", in: plan)?.line == 5)
+        // A heading further down the section counts too, not only a direct child.
+        #expect(locate("Note#Week 2", in: plan)?.line == 7)
+        // On its own, the first heading with the name wins.
+        #expect(locate("Week 1", in: plan)?.line == 2)
+    }
+
+    @Test func fallsBackToTheLastHeadingWhenThePathDoesntMatch() {
+        // Week 2 isn't under Plan, and nothing is called Renamed.
+        #expect(locate("Plan#Week 2", in: plan)?.line == 7)
+        #expect(locate("Renamed#Week 1", in: plan)?.line == 2)
+    }
+
+    @Test func missesAHeadingTheNoteDoesntHave() {
+        #expect(locate("Week 3", in: plan) == nil)
+        #expect(locate("Plan#Week 3", in: plan) == nil)
+    }
+
+    @Test func comparesHeadingsTheWayObsidianLinksThem() {
+        let text = "## Q&A: Plans\n\n## Fase **2**\n\n## Fechada ##\n\n## Café\n"
+        #expect(locate("q&a plans", in: text)?.line == 0)
+        #expect(locate("Q&A: Plans", in: text)?.line == 0)
+        #expect(locate("Fase 2", in: text)?.line == 2)
+        #expect(locate("Fase **2**", in: text)?.line == 2)
+        #expect(locate("Fechada", in: text)?.line == 4)
+        // Typed with a decomposed accent, as a file name from Finder can be.
+        #expect(locate("Cafe\u{301}", in: text)?.line == 6)
+    }
+
+    @Test func skipsHeadingsInCode() {
+        let text = "```\n# Fake\n```\n\n# Real\n"
+        #expect(locate("Fake", in: text) == nil)
+        #expect(locate("Real", in: text)?.line == 4)
+    }
+
+    @Test func findsAHeadingInsideACallout() {
+        #expect(locate("Inside", in: "Text\n\n> [!note]\n> ## Inside\n> More\n")?.text == "> ## Inside")
+    }
+
+    @Test func countsTheFrontmatterLines() throws {
+        let text = "---\ntitle: Plan\n---\n# Plan\n"
+        let found = try #require(locate("Plan", in: text))
+        #expect(found.text == "# Plan")
+        #expect(found.line == 3)
+    }
+
+    @Test func leavesCRLFLineBreaksOutOfTheRange() throws {
+        let text = "# A\r\n\r\n## B\r\nText ^id\r\n"
+        let heading = try #require(locate("B", in: text))
+        #expect(heading.text == "## B")
+        #expect(heading.line == 2)
+        #expect(locate("^id", in: text)?.text == "Text ^id")
+    }
+
+    @Test func coversBothLinesOfASetextHeading() throws {
+        let found = try #require(locate("Plan", in: "Plan\n====\n\nText\n"))
+        #expect(found.text == "Plan\n====")
+        #expect(found.line == 0)
+    }
+
+    // MARK: Blocks
+
+    private let references = """
+    ---
+    aliases: Fontes
+    ---
+    # Referências
+
+    Material de apoio
+    para o roteiro. ^apoio
+
+    ## Leituras
+    - [Clean Code](Leituras/Clean%20Code.md) para revisar ^clean-code
+      - Capítulo 2 ^cap-2
+    - Outro livro
+
+    > Uma citação para guardar.
+
+    ^citacao
+
+    | Livro | Nota |
+    | --- | --- |
+    | Duna | 10 |
+
+    ^tabela
+
+    ```
+    exemplo ^nao-e-bloco
+    ```
+    """
+
+    @Test func findsTheParagraphABlockIDEnds() throws {
+        let found = try #require(locate("^apoio", in: references))
+        #expect(found.text == "Material de apoio\npara o roteiro. ^apoio")
+        #expect(found.line == 5)
+    }
+
+    @Test func findsAListItemFromItsMarker() {
+        #expect(locate("^clean-code", in: references)?.text == "- [Clean Code](Leituras/Clean%20Code.md) para revisar ^clean-code")
+        #expect(locate("^cap-2", in: references)?.text == "  - Capítulo 2 ^cap-2")
+    }
+
+    @Test func aBlockIDOnItsOwnLineNamesTheBlockBefore() {
+        #expect(locate("^citacao", in: references)?.text == "> Uma citação para guardar.")
+        #expect(locate("^tabela", in: references)?.text == "| Livro | Nota |\n| --- | --- |\n| Duna | 10 |")
+    }
+
+    @Test func ignoresCaseInBlockIDs() {
+        #expect(locate("^Apoio", in: references)?.line == 5)
+    }
+
+    @Test func missesBlockIDsInCodeAndOnesThatArentThere() {
+        #expect(locate("^nao-e-bloco", in: references) == nil)
+        #expect(locate("^sumiu", in: references) == nil)
+    }
+
+    @Test func findsTheFixtureNotesBlocks() throws {
+        let text = try String(contentsOf: sampleVault.appending(path: "Projetos/Referências.md"), encoding: .utf8)
+        #expect(locate("^apoio", in: text)?.text.hasPrefix("Material de apoio") == true)
+        #expect(locate("^citacao", in: text)?.text == "> Uma citação para guardar.")
+        #expect(locate("Leituras", in: text)?.text == "## Leituras")
+    }
+}
