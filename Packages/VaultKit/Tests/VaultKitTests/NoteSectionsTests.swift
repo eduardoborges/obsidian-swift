@@ -184,6 +184,18 @@ import Testing
         #expect(section("^codigo", in: "```\nlinha ^codigo\n```\n") == nil)
     }
 
+    @Test func findsWhatTheSampleVaultEmbeds() throws {
+        let plan = try NoteStore.load(sampleVault.appending(path: "Plano de estudos.md")).text
+        #expect(section("Fase 1#Semana 2", in: plan) == "### Semana 2\n\nProva curta na sexta.")
+        #expect(section("^tarefa", in: plan) == "- Fazer os exercícios ^tarefa\n    - Os pares primeiro\n    - Depois os ímpares")
+        #expect(section("^lista", in: plan) == "- Livro-texto\n- Lista de exercícios\n- Vídeos da disciplina")
+        #expect(section("^aviso", in: plan) == "> [!warning] Atenção\n> A biblioteca fecha mais cedo em dezembro.")
+        #expect(section("^tabela", in: plan)?.hasPrefix("| Dia | Matéria |") == true)
+        #expect(section("Leitura", in: plan)?.hasSuffix("![[Duna]]") == true)
+        #expect(section("Fase 9", in: plan) == nil)
+        #expect(section("^sumiu", in: plan) == nil)
+    }
+
     // MARK: Chains
 
     @Test func anEmbedShowsUntilItRepeats() throws {
