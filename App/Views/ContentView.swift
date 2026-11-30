@@ -174,7 +174,11 @@ private struct DetailView: View {
                 // Each note gets its own properties panel and settings.
                 .id(note.item.path)
         } else if let base = vault.openBase {
-            BaseView(document: base, vault: vault)
+            if vault.showsMarkdownSource {
+                BaseSourceView(document: base, vault: vault)
+            } else {
+                BaseView(document: base, vault: vault)
+            }
         } else if let item = vault.selectedItem, item.kind == .canvas {
             CanvasView(item: item, vault: vault)
                 .id(item.path)
