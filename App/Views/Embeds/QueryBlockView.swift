@@ -66,7 +66,7 @@ struct QueryBlockView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 8)
-            if let results = model.results {
+            if let results = model.results, !model.isEmptyQuery {
                 Text(results.count == 1 ? "1 result" : "\(results.count) results")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -89,7 +89,8 @@ struct QueryBlockView: View {
     @ViewBuilder
     private func content(_ vault: VaultModel) -> some View {
         if model.isEmptyQuery {
-            message("Type a search in the block to see what it finds.")
+            // As after a lone quote or `tag:`, which the search reads as nothing to look for.
+            message("The search starts once there's something to look for.")
         } else if let results = model.results {
             if results.isEmpty {
                 message("No results")
