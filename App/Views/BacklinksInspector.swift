@@ -1,8 +1,7 @@
 import SwiftUI
 import VaultKit
 
-/// Obsidian's backlinks and outgoing links panes in one inspector: the notes that link to the selected
-/// file, the notes that name it without a link, and the links in the open note.
+/// Obsidian's backlinks pane: the notes that link to the selected file, and the notes that name it without a link.
 struct BacklinksInspector: View {
     let vault: VaultModel
     @State private var found: Found?
@@ -10,7 +9,6 @@ struct BacklinksInspector: View {
     @State private var showsLinked = true
     // Collapsed at first, as in Obsidian.
     @State private var showsUnlinked = false
-    @State private var showsOutgoing = true
     @State private var collapsedGroups: Set<String> = []
     /// Notes linked from here since `found` was found. Their other mentions' ranges are out of date until
     /// it is found again, so they can't be linked in the meantime.
@@ -51,9 +49,6 @@ struct BacklinksInspector: View {
                     ProgressView()
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)
-                }
-                if let note = vault.openNote, note.item.path == file.path {
-                    OutgoingLinksSection(note: note, vault: vault, isExpanded: $showsOutgoing)
                 }
             }
             .listStyle(.sidebar)
@@ -181,13 +176,11 @@ private enum InspectorRow: Hashable {
     /// A note in Linked or Unlinked Mentions.
     case source(VaultItem, Kind)
     case mention(Mention, in: VaultItem, Kind)
-    case outgoing(OutgoingLink)
 
     var openTitle: String {
         switch self {
         case .source(let source, _): "Open “\(source.name)”"
         case .mention(_, let source, _): "Show in “\(source.name)”"
-        case .outgoing(let link): link.file.map { "Open “\($0.name)”" } ?? "Show Link in Note"
         }
     }
 }
@@ -200,13 +193,6 @@ private extension VaultModel {
             reveal(source)
         case .mention(let mention, let source, _):
             reveal(source, selecting: mention.range, line: mention.line)
-        case .outgoing(let link):
-            if let file = link.file {
-                reveal(file)
-            } else if let note = openNote, let mention = link.mentions.first {
-                // Nothing to open, so show where the link is.
-                reveal(note.item, selecting: mention.range, line: mention.line)
-            }
         }
     }
 }
@@ -253,58 +239,8 @@ struct BacklinksCommands: Commands {
     }
 }
 
-/// The open note's links, one row per file. They follow the text as you type, before it is saved.
-private struct OutgoingLinksSection: View {
-    let note: NoteSession
-    let vault: VaultModel
-    @Binding var isExpanded: Bool
-    @State private var links: [OutgoingLink] = []
-    @State private var linksPath: String?
-
-    private struct Refresh: Hashable {
-        let text: String
-        let generation: Int
-    }
-
-    var body: some View {
-        Section(isExpanded: $isExpanded) {
-            if links.isEmpty, linksPath == note.item.path {
-                Text("This note has no links.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(links) { link in
-                OutgoingLinkRow(link: link) {
-                    vault.open(.outgoing(link))
-                }
-                .tag(InspectorRow.outgoing(link))
-            }
-        } header: {
-            SectionHeader(title: "Outgoing Links", count: links.count)
-                // The header shows even while the section is folded, so the links stay current.
-                .task(id: Refresh(text: note.text, generation: vault.indexGeneration)) {
-                    await findLinks()
-                }
-        }
-    }
-
-    private func findLinks() async {
-        let path = note.item.path
-        if linksPath == path {
-            // Waits for a pause in typing.
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-        }
-        let (text, resolver) = (note.text, vault.resolver)
-        let found = await Task.detached(priority: .userInitiated) {
-            OutgoingLink.links(in: text, at: path, resolver: resolver)
-        }.value
-        guard !Task.isCancelled else { return }
-        links = found
-        linksPath = path
-    }
-}
-
-private struct OutgoingLinkRow: View {
+/// A file the open note links to, or a target no file matches, dimmed.
+struct OutgoingLinkRow: View {
     let link: OutgoingLink
     let action: () -> Void
 
@@ -317,7 +253,7 @@ private struct OutgoingLinkRow: View {
             .foregroundStyle(link.file == nil ? .secondary : .primary)
         }
         .buttonStyle(.plain)
-        .help(link.file.map { "Open “\($0.name)”" } ?? "No file matches “\(link.target)”. Click to show the link in this note.")
+        .help(link.file.map { "Open “\($0.name)”" } ?? "No file matches “\(link.target)”. Click to create the note.")
     }
 
     private var symbol: String {
@@ -334,7 +270,7 @@ private struct OutgoingLinkRow: View {
 
 /// A mention with the rest of its line, the mention itself in bold. An unlinked mention also gets a
 /// Link button.
-private struct MentionRow: View {
+struct MentionRow: View {
     let mention: Mention
     let source: VaultItem
     let linkTarget: VaultItem?
@@ -373,7 +309,7 @@ private struct MentionRow: View {
     }
 }
 
-private struct CountedLabel: View {
+struct CountedLabel: View {
     let title: String
     let systemImage: String
     let count: Int
@@ -398,7 +334,7 @@ private struct CountedLabel: View {
     }
 }
 
-private struct SectionHeader: View {
+struct SectionHeader: View {
     let title: String
     let count: Int
 

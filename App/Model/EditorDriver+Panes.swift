@@ -3,13 +3,15 @@ import AppKit
 import VaultKit
 
 extension EditorDriver {
-    static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep"]
+    static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep", "outgoing", "outgoinglink"]
 
     /// Steps for the inspector's panes. `pane=NAME` opens the inspector on an `InspectorPane` (`outline`, `tags`…).
     /// `outline` prints the open note's headings, indented two spaces a level, with `*` on the one the editor's caret
     /// is under. `outlinego=TEXT` scrolls to the first heading with that text, as picking it does (follow with `top`).
     /// `outlinemove=FROM>TO` drags heading FROM before heading TO, both counted from 0, and `outlinestep=TEXT>up` (or
     /// `>down`) runs Move Section Up or Down on a heading. The moves print the outline and the next Undo.
+    /// `outgoing` prints the Outgoing links pane's sections, and `outgoinglink=NAME` presses Link on the first unlinked
+    /// mention of the note called NAME, then prints the line and the next Undo.
     static func drivePanes(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -67,6 +69,25 @@ extension EditorDriver {
             try? await Task.sleep(for: .milliseconds(300))
             printOutline(of: note)
             print("drive=undo \(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none")")
+        case "outgoing":
+            let links = OutgoingLink.links(in: note.text, at: note.item.path, resolver: vault.resolver)
+            let unlinked = UnlinkedMentions.find(in: note.text, at: note.item.path, candidates: await vault.unlinkedMentionCandidates())
+            let resolved = links.compactMap { $0.file?.name }
+            let unresolved = links.filter { $0.file == nil }.map(\.target)
+            print("drive=outgoing links=\(resolved.joined(separator: ", ")) unresolved=\(unresolved.joined(separator: ", "))")
+            print("drive=outgoing unlinked=\(unlinked.map { "\($0.note.path): \($0.mentions.map(\.text).joined(separator: ", "))" }.joined(separator: " | "))")
+        case "outgoinglink":
+            let unlinked = UnlinkedMentions.find(in: note.text, at: note.item.path, candidates: await vault.unlinkedMentionCandidates())
+            guard let group = unlinked.first(where: { $0.note.name == argument }), let mention = group.mentions.first else {
+                print("drive=error no unlinked mention of: \(argument)")
+                return false
+            }
+            let undoManager = textView?.window != nil ? textView?.undoManager : NSApp.windows.first(where: \.isVisible)?.undoManager
+            vault.link(mention, in: note, to: group.note, undoManager: undoManager)
+            try? await Task.sleep(for: .milliseconds(300))
+            let text = note.text as NSString
+            let line = text.substring(with: text.lineRange(for: NSRange(location: mention.range.location, length: 0)))
+            print("drive=outgoinglink \(line.trimmingCharacters(in: .newlines)) undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none")")
         default:
             return false
         }

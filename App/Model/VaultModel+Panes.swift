@@ -33,6 +33,36 @@ extension VaultModel {
     }
 }
 
+extension VaultModel {
+    // MARK: Outgoing links
+
+    /// The notes whose names and aliases the Outgoing links pane looks for, leaving out Excluded files, as Obsidian does.
+    func unlinkedMentionCandidates() async -> [UnlinkedMentions.Candidate] {
+        let aliases = await index.aliases
+        return tree.allFiles
+            .filter { $0.kind == .note && !config.isExcluded($0.path) }
+            .map { UnlinkedMentions.Candidate(note: $0, aliases: aliases[$0.path] ?? []) }
+    }
+
+    /// Turns a plain mention of `target` in the open `note` into a link, as one step for Edit › Undo. Beeps when the
+    /// note changed since the mention was found.
+    func link(_ mention: Mention, in note: NoteSession, to target: VaultItem, undoManager: UndoManager?) {
+        do throws(LinkingError) {
+            let edit = try mention.linkingEdit(to: target, in: note.text, resolver: resolver)
+            note.edit([edit], actionName: "Link Mention", undoManager: undoManager)
+        } catch {
+            switch error {
+            case .textChanged:
+                NSSound.beep()
+            case .unlinkableName:
+                errorMessage = "“\(mention.text)” can't become a link to “\(target.name)”, because a wikilink can't hold [, ], |, # or ^."
+            case .wouldEmbed:
+                errorMessage = "“\(mention.text)” comes right after a “!”, so a link there would embed “\(target.name)” instead."
+            }
+        }
+    }
+}
+
 /// A note's headings and the text they were found in.
 struct OutlineSnapshot: Equatable {
     var text = ""
