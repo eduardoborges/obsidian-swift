@@ -324,10 +324,10 @@ import Testing
         # Body
         """
         #expect(Frontmatter.properties(in: text) == [
-            FrontmatterProperty(key: "tags", values: ["inicio", "guia"]),
-            FrontmatterProperty(key: "aliases", values: ["Home", "Início"]),
-            FrontmatterProperty(key: "status", values: ["em andamento"]),
-            FrontmatterProperty(key: "empty", values: []),
+            FrontmatterProperty(key: "tags", value: .list([.string("inicio"), .string("guia")]), values: ["inicio", "guia"]),
+            FrontmatterProperty(key: "aliases", value: .list([.string("Home"), .string("Início")]), values: ["Home", "Início"]),
+            FrontmatterProperty(key: "status", value: .string("em andamento"), values: ["em andamento"]),
+            FrontmatterProperty(key: "empty", value: .null, values: []),
         ])
     }
 

@@ -9,7 +9,46 @@ enum YAMLLoader {
         try Yams.compose(yaml: yaml).map(value)
     }
 
-    private static func value(of node: Node) -> Any {
+    /// One key of a map, with its value as `load` reads it and the node it came from.
+    struct Entry {
+        let key: String
+        let value: Any
+        let node: Node
+    }
+
+    /// A map's keys in the order the YAML lists them, which `load` loses. Nil for empty YAML. Throws `notAMapping`
+    /// when the YAML holds something other than a map, and Yams' error when it can't read it, as for a key listed
+    /// twice.
+    static func loadMapping(_ yaml: String) throws -> [Entry]? {
+        guard let node = try Yams.compose(yaml: yaml) else { return nil }
+        guard case .mapping(let mapping) = node else { throw LoadError.notAMapping }
+        var entries: [Entry] = []
+        var seen: Set<String> = []
+        for (key, value) in mapping {
+            if key.tag.rawValue == Tag.Name.merge.rawValue {
+                // A merged map's keys go where `<<` sits, unless the map sets them itself or an earlier source did.
+                for source in value.sequence.map(Array.init) ?? [value] {
+                    guard case .mapping(let merged) = source else { continue }
+                    for (mergedKey, mergedValue) in merged {
+                        guard case .scalar(let scalar) = mergedKey, !seen.contains(scalar.string),
+                              !mapping.keys.contains(where: { $0.scalar?.string == scalar.string }) else { continue }
+                        seen.insert(scalar.string)
+                        entries.append(Entry(key: scalar.string, value: self.value(of: mergedValue), node: mergedValue))
+                    }
+                }
+                continue
+            }
+            guard case .scalar(let scalar) = key, seen.insert(scalar.string).inserted else { continue }
+            entries.append(Entry(key: scalar.string, value: self.value(of: value), node: value))
+        }
+        return entries
+    }
+
+    enum LoadError: Error {
+        case notAMapping
+    }
+
+    static func value(of node: Node) -> Any {
         switch node {
         case .scalar(let scalar):
             // Yams reads a date and time written without a zone as UTC. Obsidian reads it as local time, and
