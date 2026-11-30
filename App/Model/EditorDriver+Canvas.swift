@@ -29,6 +29,8 @@ extension EditorDriver {
     /// every edge's ends, as the canvas holds them now. `conflict` moves the first card and, before the move
     /// saves, changes the file on disk, so the conflict banner shows. `quit` posts the notification the app gets
     /// as it quits, without quitting, and prints each conflicted copy next to the canvas; run it last.
+    /// `drop:PATH` drops a file or folder in the middle of the board as Finder would, by its path in the vault or
+    /// an absolute one.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
     /// in a card, `KeyViewProxy` for the board).
@@ -256,6 +258,11 @@ extension EditorDriver {
             // A line break at the end reads the same but makes other bytes, as an edit elsewhere would.
             guard (try? Data((text + "\n").utf8).write(to: viewer.item.url)) != nil else { return false }
             viewer.reload()
+        case "drop":
+            guard let root = vault?.root else { return false }
+            let url = value.hasPrefix("/") ? URL(filePath: value) : root.appending(path: value)
+            let board = CGPoint(x: viewer.size.width / 2, y: viewer.size.height / 2)
+            guard viewer.drop([url], atViewPoint: board) else { return false }
         case "quit":
             NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
             let folder = viewer.item.url.deletingLastPathComponent().path(percentEncoded: false)

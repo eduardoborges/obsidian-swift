@@ -678,41 +678,52 @@ extension CanvasViewer {
     // MARK: Dropping files
 
     /// Adds cards for files and web pages dropped on the board at a point of it. Files from outside the vault
-    /// are copied into the folder Obsidian's settings give attachments, and a folder adds the files in it.
+    /// are copied into the folder Obsidian's settings give attachments, and a vault folder adds the files in
+    /// it. A folder from outside the vault isn't copied, since it could hold any number of files.
     func drop(_ urls: [URL], atViewPoint point: CGPoint) -> Bool {
         guard isEditable, let vault, let root = vault.root else { return false }
         let canvasPoint = canvasPoint(point)
         // Vault paths, since a file copied in is in the tree only after it's scanned again.
         var paths: [String] = []
         var pages: [String] = []
+        var outsideFolders: [String] = []
         var copied = false
-        let rootPath = root.standardizedFileURL.path(percentEncoded: false)
-        for url in urls {
-            if !url.isFileURL {
-                if let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
-                    pages.append(url.absoluteString)
+        for dropped in CanvasDrop.sort(urls, vaultRoot: root, isFolder: Self.isFolder) {
+            switch dropped {
+            case .vaultFile(let path):
+                paths.append(path)
+            case .vaultFolder(let path):
+                if let folder = vault.tree.item(atPath: path) {
+                    paths += (folder.children ?? []).allFiles.map(\.path)
                 }
-                continue
-            }
-            let path = url.standardizedFileURL.path(percentEncoded: false)
-            if path.hasPrefix(rootPath + "/") {
-                let relative = String(path.dropFirst(rootPath.count + 1))
-                if let item = vault.tree.item(atPath: relative) {
-                    paths += (item.kind == .folder ? (item.children ?? []).allFiles : [item]).map(\.path)
+            case .outsideFile(let url):
+                if let imported = importAttachment(url, into: root) {
+                    copied = true
+                    paths.append(imported)
                 }
-            } else if let imported = importAttachment(url, into: root) {
-                copied = true
-                paths.append(imported)
+            case .outsideFolder(let url):
+                outsideFolders.append(url.lastPathComponent)
+            case .webPage(let address):
+                pages.append(address)
             }
         }
         if copied { vault.reloadTree() }
-        let files = paths.compactMap { vault.tree.item(atPath: $0) }
+        if !outsideFolders.isEmpty {
+            let names = outsideFolders.map { "“\($0)”" }.formatted(.list(type: .and))
+            vault.errorMessage = "\(names) \(outsideFolders.count == 1 ? "is a folder" : "are folders") from outside the vault, so nothing was copied. Drag the files you want instead."
+        }
+        // A card names a file, never a folder.
+        let files = paths.compactMap { vault.tree.item(atPath: $0) }.filter { $0.kind != .folder }
         guard !files.isEmpty || !pages.isEmpty else { return false }
         if !files.isEmpty { addFileCards(files, at: canvasPoint) }
         for (index, page) in pages.enumerated() {
             addWebPage(page, at: CGPoint(x: canvasPoint.x + CGFloat(index) * 40, y: canvasPoint.y + CGFloat(index) * 40))
         }
         return true
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
     }
 
     /// Copies a file from outside the vault into the attachment folder, under a name no file has there yet.
