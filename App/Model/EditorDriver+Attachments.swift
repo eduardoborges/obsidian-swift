@@ -60,11 +60,15 @@ extension EditorDriver {
             pasteboard.clearContents()
             pasteboard.writeObjects([url as NSURL])
             let drag = StandInDrag(pasteboard: pasteboard, location: point, window: window)
-            print("drive=attachment operation=\(textView.dragOperation(for: drag, type: .fileURL).rawValue)")
-            guard textView.performDragOperation(drag) else {
+            // Entering, as AppKit does, picks the drag's type among the registered ones.
+            let operation = textView.draggingEntered(drag)
+            print("drive=attachment operation=\(operation.rawValue)")
+            guard !operation.isEmpty, textView.performDragOperation(drag) else {
+                textView.draggingExited(drag)
                 print("drive=attachment drop refused")
                 return true
             }
+            textView.concludeDragOperation(drag)
         default:
             return false
         }
