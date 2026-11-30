@@ -34,8 +34,10 @@ import Yams
                   note.area: 139.6
                   formula.brl: 0
                   topic: wide
+                  valor: 300
             """)
-        // `note.` goes, as in `order`; a width that isn't a number above zero doesn't count.
+        // `note.` goes, as in `order`; a width that isn't a number above zero doesn't count, and Obsidian doesn't
+        // read a bare key like `valor`.
         #expect(base.views[0].columnSize == ["file.name": 505, "area": 140])
     }
 
@@ -64,10 +66,13 @@ import Yams
         #expect(both.contains("name: Todas # a vista principal\n"))
     }
 
-    @Test func keepsTheSpellingAKeyHas() throws {
-        let spelled = source + "    columnSize:\n      valor: 120 # estreita\n"
-        let written = try BaseFileWriter.settingColumnWidth(180, forColumn: "note.valor", inView: 0, of: spelled)
-        #expect(written == source + "    columnSize:\n      valor: 180 # estreita\n")
+    @Test func writesTheKeyObsidianReadsBesideABareOne() throws {
+        let bare = source + "    columnSize:\n      valor: 120 # estreita\n"
+        let written = try BaseFileWriter.settingColumnWidth(180, forColumn: "valor", inView: 0, of: bare)
+        #expect(written == bare + "      note.valor: 180\n")
+        #expect(try BaseFile.parse(written).views[0].columnSize == ["valor": 180])
+        #expect(try BaseFileWriter.settingColumnWidth(nil, forColumn: "valor", inView: 0, of: written) == bare)
+        #expect(try BaseFileWriter.settingColumnWidth(nil, forColumn: "valor", inView: 0, of: bare) == bare)
     }
 
     @Test func resetsAWidth() throws {

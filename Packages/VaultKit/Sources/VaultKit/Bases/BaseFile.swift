@@ -115,14 +115,20 @@ public struct BaseFile: Equatable, Sendable {
         return View.Order(property: columnKey(String(describing: property)), ascending: direction != "DESC")
     }
 
-    /// `columnSize` as Obsidian reads it: a width above zero for each column, by key. Anything else is left out.
+    /// `columnSize` as Obsidian reads it: a width above zero for each column, by key. Obsidian looks a column up by
+    /// its full id, like `note.area`, so a bare `area` counts for nothing, and neither does anything else.
     private static func columnSizes(_ value: Any?) -> [String: Int] {
         var sizes: [String: Int] = [:]
-        for (key, width) in value as? [String: Any] ?? [:] {
+        for (key, width) in value as? [String: Any] ?? [:] where columnSizeKey(for: columnKey(key)) == key {
             let width = (width as? Int) ?? (width as? Double).flatMap { $0.isFinite ? Int($0.rounded()) : nil }
             if let width, width > 0 { sizes[columnKey(key)] = width }
         }
         return sizes
+    }
+
+    /// The key `columnSize` gives a column: its full id, as `note.area`, `file.name` or `formula.total`.
+    static func columnSizeKey(for column: String) -> String {
+        column.hasPrefix("file.") || column.hasPrefix("formula.") ? column : "note." + column
     }
 
     /// A `groupOrder` item as the text of the group it names. `null` names the files without a value.
