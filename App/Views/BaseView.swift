@@ -187,7 +187,7 @@ struct BaseTableView: View {
                             .contextMenu {
                                 // An embed can't change its base.
                                 if !document.isEmbedded {
-                                    BaseColumnMenuItems(column: column, document: document)
+                                    ColumnHeaderMenu(column: column, document: document)
                                 }
                             }
                             .summaryEditor(for: column, document: document, vault: vault)

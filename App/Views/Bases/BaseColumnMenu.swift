@@ -1,6 +1,23 @@
 import SwiftUI
 import VaultKit
 
+/// A column header's context menu, the same wherever the header is clicked: a formula's own items, then the
+/// column's.
+struct ColumnHeaderMenu: View {
+    let column: BaseTable.Column
+    let document: BaseDocument
+
+    var body: some View {
+        if let key = column.formulaKey {
+            Button("Edit Formula…") { document.openFormulaEditor(.formula(key)) }
+            Divider()
+            Button("Delete Formula", role: .destructive) { document.deleteFormula(key) }
+            Divider()
+        }
+        BaseColumnMenuItems(column: column, document: document)
+    }
+}
+
 /// What a column header's context menu holds, below a formula's own items: the column's summary, its place, its
 /// width and hiding it. The Base menu leaves the summary out, since its own Summarize menu has it.
 struct BaseColumnMenuItems: View {
