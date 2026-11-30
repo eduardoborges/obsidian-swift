@@ -186,9 +186,11 @@ final class EditorWidgetView: NSView {
     }
 
     override func doCommand(by selector: Selector) {
+        // Page Up, Page Down, Home and End scroll the note, which leaves the text's selection alone.
+        let scrolls = NSStringFromSelector(selector).hasPrefix("scroll")
         if responds(to: selector) {
             super.doCommand(by: selector)
-        } else {
+        } else if !(scrolls && nextResponder?.tryToPerform(selector, with: nil) == true) {
             NSSound.beep()
         }
     }
