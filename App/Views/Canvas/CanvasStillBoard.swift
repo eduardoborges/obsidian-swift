@@ -30,7 +30,9 @@ struct CanvasStillContent {
     /// board already loaded, or the page's address, since a picture shouldn't wait on the network.
     static func load(_ nodes: [CanvasNode], viewer: CanvasViewer) async -> CanvasStillContent {
         var content = CanvasStillContent()
-        for node in nodes {
+        // The first node with an id is the one drawn, as on the board.
+        var seen: Set<String> = []
+        for node in nodes where seen.insert(node.id).inserted {
             switch node.content {
             case .text(let text):
                 content.cards[node.id] = .markdown(viewer.blocks(forMarkdown: text), notePath: viewer.item.path)
