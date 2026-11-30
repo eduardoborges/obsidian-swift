@@ -35,7 +35,7 @@ extension EditorDriver {
                 print("drive=error the caret isn't in a table's Markdown")
                 return false
             }
-            host.editCell(caret.cell, ofTable: caret.widgetID)
+            host.editCellAtCaret()
             print("drive=tedit \(caret.cell.row),\(caret.cell.column)")
             return true
         }

@@ -876,7 +876,7 @@ extension EditorWidgetHost {
         let selected = caret.map { caret in
             var selected = SelectedEmbed(host: ObjectIdentifier(self), widgetID: caret.widgetID, editLink: {})
             selected.isWidgetSelected = false
-            selected.editCell = { [weak self] in self?.editCell(caret.cell, ofTable: caret.widgetID) }
+            selected.editCell = { [weak self] in self?.editCellAtCaret() }
             return selected
         }
         DispatchQueue.main.async { [weak self] in
@@ -890,6 +890,13 @@ extension EditorWidgetHost {
         let end = NSMaxRange(span.range)
         if NSLocationInRange(location, span.range) { return true }
         return location == end && end == text.length && end > 0 && !CharacterSet.newlines.contains(UnicodeScalar(text.character(at: end - 1)) ?? " ")
+    }
+
+    /// Format › Table › Edit Cell with the caret in a table's Markdown. The menu keeps a value equal to the last one
+    /// while the caret moves between cells of the table, so the cell is looked up as the item runs.
+    func editCellAtCaret() {
+        guard let caret = tableCaret else { return }
+        editCell(caret.cell, ofTable: caret.widgetID)
     }
 
     /// Moves the caret out of the table's lines, so the grid shows, and edits `cell` there.
