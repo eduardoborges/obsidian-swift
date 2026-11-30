@@ -216,7 +216,7 @@ struct BaseTableView: View {
                             .gridCellColumns(table.columns.count)
                         }
                         // A group's totals sit at its top, as in Obsidian, so they show while it's folded too.
-                        if group.summaries.contains(where: { $0 != nil }) {
+                        if table.showsGroupSummaries {
                             GridRow {
                                 ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
                                     GroupSummaryCell(summary: group.summaries[index])

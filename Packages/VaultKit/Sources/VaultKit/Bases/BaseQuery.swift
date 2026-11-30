@@ -136,6 +136,12 @@ public struct BaseTable: Sendable {
     public let summaries: [Summary?]
     /// Filters that failed. Each one hid its rows, so the table says why.
     public let problems: [String]
+
+    /// Whether each group shows its own summaries. As in Obsidian, a single group doesn't, since the summary bar
+    /// under the table already gives the same totals.
+    public var showsGroupSummaries: Bool {
+        (groups?.count ?? 0) > 1 && summaries.contains { $0 != nil }
+    }
 }
 
 /// Runs a base's filters, formulas and summaries over the vault.
