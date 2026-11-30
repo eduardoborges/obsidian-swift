@@ -12,7 +12,7 @@ struct ReadingFolds {
     /// The kind of fold that starts on each line that can fold.
     let foldable: [Int: FoldRanges.Fold.Kind]
     let folded: Set<Int>
-    /// Where the chevrons note whether they're on screen.
+    /// Where the chevrons record whether they're on screen.
     let onScreen: FoldLinesOnScreen
     let toggle: (Int) -> Void
 
@@ -110,7 +110,7 @@ struct FoldChevron: View {
             folds?.onScreen.update(old, isOnScreen: false)
             folds?.onScreen.update(new, isOnScreen: true)
         }
-        // As when a fold around it hides it.
+        // A fold around it can hide it.
         .onDisappear {
             folds?.onScreen.update(line, isOnScreen: false)
         }

@@ -109,8 +109,8 @@ import Testing
         #expect(folds("## A\r\nx\r\n\r\n## B\r\n") == [#"## A → "x\r\n""#])
     }
 
-    /// While an accent is being composed the editor's analysis still has the text from before, whose blocks can
-    /// reach past the end of the shorter text now there.
+    /// While an accent is being composed, the editor's analysis still describes the earlier text, and its blocks
+    /// can reach past the end of the shorter text.
     @Test func blocksPastTheEndOfTheTextAreLeftOut() {
         let before = "# Dia\nabertura\n## Notas\n- a\n  - b\n> [!tip]- Dica\n> corpo\n" as NSString
         let tracker = LivePreviewTracker(before)

@@ -12,11 +12,11 @@ extension EditorDriver {
     /// Steps for folding, callouts and the gutter. `fold=TEXT` folds or unfolds the heading, list item or callout on
     /// the line holding `TEXT`, as its chevron does, in the editor or in reading view. `foldcmd=toggle`, `all` and
     /// `unfold` run View › Toggle Fold, Fold All Headings and Lists and Unfold All. Each prints what `folds` does: the
-    /// folded lines and callouts the note keeps, and in the editor its folds as `line:kind`, the fold controls that
-    /// show, how many line fragments folded away and the caret, or in reading view the lines whose chevrons are on
-    /// screen, the first of which Toggle Fold acts on. `callouttype=NAME>TEXT` makes the callout on the line
-    /// holding `TEXT` one of type `NAME`: in the editor through Format › Callout Type with the caret on that line, in
-    /// reading view as its context menu does. `gutter=numbers`, `guides`, `both` or `none` turns the editor's line
+    /// folded lines and callouts the note keeps, and in the editor its folds as `line:kind`, the fold controls
+    /// VoiceOver reaches, how many line fragments folded away and the caret, or in reading view the lines whose
+    /// chevrons are on screen, the first of which Toggle Fold acts on. `callouttype=NAME>TEXT` makes the callout on the
+    /// line holding `TEXT` one of type `NAME`: in the editor through Format › Callout Type with the caret on that line,
+    /// in reading view as its context menu does. `gutter=numbers`, `guides`, `both` or `none` turns the editor's line
     /// numbers and indentation guides on or off, without touching the vault's settings, and prints the text's left
     /// inset.
     static func driveFolding(_ command: String, _ argument: String) async -> Bool {

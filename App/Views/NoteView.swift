@@ -37,7 +37,7 @@ struct NoteView: View {
                     pairing: EditingRules.Pairing(vault.config.app)
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
-                    // Where typing here moved the folds' lines is stored once, rather than on every keystroke.
+                    // Stores the folds' lines, which typing here moved, once rather than on every keystroke.
                     .onDisappear { folding.keep(note.text) }
             case .editing:
                 VisualEditor(
