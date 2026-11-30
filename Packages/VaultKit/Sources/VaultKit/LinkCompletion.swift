@@ -64,8 +64,9 @@ public enum LinkCompletion {
         nsText.getLineStart(&lineStart, end: nil, contentsEnd: &lineEnd, for: NSRange(location: caret, length: 0))
         let before = nsText.substring(with: NSRange(location: lineStart, length: caret - lineStart))
         let after = nsText.substring(with: NSRange(location: caret, length: lineEnd - caret))
+        // A table in a callout or quote has its rows after the quote marks.
         let inTable = nsText.substring(with: NSRange(location: lineStart, length: lineEnd - lineStart))
-            .drop { $0 == " " || $0 == "\t" }.first == "|"
+            .drop { $0 == " " || $0 == "\t" || $0 == ">" }.first == "|"
 
         if let link = linkContext(before: before, after: after, lineStart: lineStart, inTable: inTable) {
             return isInCode(link.range.location) || isInInlineCode(before, at: link.range.location - lineStart) ? nil : link

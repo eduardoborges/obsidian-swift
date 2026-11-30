@@ -94,6 +94,8 @@ private func context(_ text: String) -> LinkCompletionContext? {
     @Test func notesATableRow() {
         #expect(context("| a | [[Tre")?.inTable == true)
         #expect(context("a [[Tre")?.inTable == false)
+        #expect(context("> [!note]\n> | a | [[Tre")?.inTable == true)
+        #expect(context("> a [[Tre")?.inTable == false)
     }
 
     @Test func findsATagAtTheStartOfAWord() throws {
@@ -172,6 +174,7 @@ private func context(_ text: String) -> LinkCompletionContext? {
     @Test func writesAnAliasAsTheDisplayText() throws {
         #expect(try pick(LinkSuggestion(kind: .alias("Academia", file: treino)), in: "[[acad") == "[[Treino|Academia]]")
         #expect(try pick(LinkSuggestion(kind: .alias("Academia", file: treino)), in: "| x | [[acad") == "| x | [[Treino\\|Academia]]")
+        #expect(try pick(LinkSuggestion(kind: .alias("Academia", file: treino)), in: "> | x | [[acad") == "> | x | [[Treino\\|Academia]]")
     }
 
     @Test func appendsTheHeading() throws {
