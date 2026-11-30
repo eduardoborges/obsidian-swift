@@ -127,6 +127,14 @@ import Testing
         #expect(parse("line:(") == .within(.line, .and([])))
     }
 
+    @Test func aQueryWithNothingToSearchForIsEmpty() {
+        for text in ["", " ", "tag:", "file:", "\"", "(", "[", "-", "OR", "-tag:"] {
+            #expect(parse(text).isEmpty, "\(text)")
+        }
+        #expect(!parse("task-todo:").isEmpty)
+        #expect(!parse("a").isEmpty)
+    }
+
     @Test func monotoneQueriesHaveNoExclusions() {
         #expect(parse("a (b OR c) tag:x [p:v]").isMonotone)
         #expect(!parse("a -b").isMonotone)

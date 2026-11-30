@@ -78,6 +78,12 @@ extension SearchQuery {
         self = parser.parseAll(in: .init())
     }
 
+    /// Nothing to search for yet, as while an operator, a quote or a group is still being typed. Such a
+    /// query matches every file.
+    public var isEmpty: Bool {
+        self == .and([])
+    }
+
     /// Whether adding text to a file can only turn a miss into a match, never the other way around.
     /// The search skips a file's lines and blocks when such a query can't match the whole file.
     var isMonotone: Bool {

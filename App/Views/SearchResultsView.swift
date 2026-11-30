@@ -143,6 +143,8 @@ struct SearchResultsView: View {
         try? await Task.sleep(for: .milliseconds(200))
         guard !Task.isCancelled else { return }
         let query = SearchQuery(parsing: text)
+        // An empty query would match every file. The previous results stay until there's something to search for.
+        guard !query.isEmpty else { return }
         // The index searches on its own actor, off the main thread, and stops early when this task is cancelled.
         guard let results = try? await vault.index.search(query), !Task.isCancelled else { return }
         found = Found(text: text, results: results)
