@@ -1,6 +1,7 @@
 import Foundation
 
-/// The files whose links a move broke, each read and rewritten, ready to save.
+/// The notes whose links a move broke, and the canvases whose cards point into it, each read and rewritten,
+/// ready to save.
 ///
 /// It's planned once the move happened on disk, and can wait for the user to say whether to update the links.
 /// Saving then writes each file only if it still holds what the plan read, and lists the ones that changed in
@@ -52,6 +53,12 @@ public struct LinkUpdate: Sendable {
             guard !skipping.contains(path), let file = files[path],
                   let snapshot = try? NoteStore.load(file.url),
                   let rewrite = rewriter.rewrite(snapshot.text, notePath: oldPath) else { continue }
+            changes.append(Change(oldPath: oldPath, file: file, snapshot: snapshot, text: rewrite.text, linkCount: rewrite.linkCount))
+        }
+        // A vault holds few canvases, and the index keeps no links for them, so each one is read.
+        for file in files.values where file.kind == .canvas && !skipping.contains(file.path) {
+            guard let snapshot = try? NoteStore.load(file.url), let rewrite = rewriter.rewriteCanvas(snapshot.text) else { continue }
+            let oldPath = move.reversed.movedPath(file.path) ?? file.path
             changes.append(Change(oldPath: oldPath, file: file, snapshot: snapshot, text: rewrite.text, linkCount: rewrite.linkCount))
         }
         self.changes = changes.sorted { $0.file.path < $1.file.path }
