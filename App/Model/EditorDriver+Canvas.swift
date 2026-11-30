@@ -13,7 +13,8 @@ extension EditorDriver {
     /// counted from its top left, and `click:X,Y,2` double-clicks, both through the board's own event handling.
     /// `wheel:X,Y,DY` scrolls a trackpad's DY points there, and `wheel:X,Y,DY,cmd` holds ⌘ to zoom.
     /// `stress:COUNT` writes `Stress.canvas` with that many cards and edges at the vault's root and opens it.
-    /// Every step prints `drive=canvas` with the zoom, the center, the cards on screen and the selection.
+    /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
+    /// size, the center, the cards on screen and the selection.
     static func driveCanvas(_ argument: String) async -> Bool {
         let (action, value) = split(argument, separator: ":")
         if action == "stress" {
@@ -83,8 +84,12 @@ extension EditorDriver {
         let visible = viewer.visible
         let viewport = viewer.viewport
         let live = viewer.liveLinks.sorted().joined(separator: ",")
+        let window = CanvasInputView.current?.window
+        let windowSize = window.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "none"
+        let minimum = window.map { "\(Int($0.contentMinSize.width))x\(Int($0.contentMinSize.height))" } ?? "none"
         print(
             "drive=canvas file=\(viewer.item.path) zoom=\(Int((viewport.zoom * 100).rounded()))%"
+                + " size=\(Int(viewer.size.width))x\(Int(viewer.size.height)) window=\(windowSize) window-min=\(minimum)"
                 + " center=\(Int(viewport.center.x)),\(Int(viewport.center.y))"
                 + " cards=\(visible.cards.count) groups=\(visible.groups.count) edges=\(visible.edges.count)"
                 + " content=\(visible.showsContent) selection=\(viewer.selection ?? "none") live=\(live.isEmpty ? "none" : live)"

@@ -148,6 +148,9 @@ struct CanvasNodeLayer<Content: View>: View {
                     .offset(x: CGFloat(node.x), y: CGFloat(node.y))
             }
         }
+        // Neither the offsets nor the scale change layout, so without this the layer would be as big as its
+        // largest card in canvas units, and a big group would stretch the board and the window past the screen.
+        .frame(width: 0, height: 0, alignment: .topLeading)
         .scaleEffect(viewport.zoom, anchor: .topLeading)
         .offset(x: origin.x, y: origin.y)
     }
