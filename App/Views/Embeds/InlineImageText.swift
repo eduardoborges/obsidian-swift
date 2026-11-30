@@ -50,6 +50,7 @@ struct InlineImageText: View {
             .task(id: Reload(locations: locations, generation: context.vault?.indexGeneration ?? 0)) {
                 for location in locations {
                     let image = await EmbedImageLoader.shared.image(at: location)
+                    guard !Task.isCancelled else { return }
                     images[location] = image.map(Phase.loaded) ?? .failed
                 }
             }
