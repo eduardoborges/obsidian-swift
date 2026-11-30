@@ -63,7 +63,8 @@ import Testing
         #expect(blocks == [.callout(Callout(
             kind: "note",
             title: [InlineRun(text: "Fotos")],
-            blocks: [.embed(image), .paragraph([InlineRun(text: "Legenda")])]
+            blocks: [.embed(image), .paragraph([InlineRun(text: "Legenda")])],
+            line: 0
         ))])
     }
 

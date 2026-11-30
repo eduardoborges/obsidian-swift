@@ -19,7 +19,7 @@ import Testing
     @Test func readingViewKeepsTheFoldSign() {
         let blocks = ReadingModel.blocks(for: "> [!question]- Como?\n> Assim.")
         #expect(blocks == [.callout(Callout(
-            kind: "question", title: [InlineRun(text: "Como?")], blocks: [.paragraph([InlineRun(text: "Assim.")])], fold: .folded
+            kind: "question", title: [InlineRun(text: "Como?")], blocks: [.paragraph([InlineRun(text: "Assim.")])], fold: .folded, line: 0
         ))])
         guard case .callout(let open) = ReadingModel.blocks(for: "> [!note]+\n> Texto").first else {
             Issue.record("expected a callout")

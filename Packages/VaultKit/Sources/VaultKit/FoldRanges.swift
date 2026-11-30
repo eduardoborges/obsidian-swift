@@ -13,6 +13,10 @@ public struct FoldRanges: Equatable, Sendable {
             case listItem
             /// A callout whose type ends in `+` or `-`, which `startsFolded`.
             case callout(startsFolded: Bool)
+
+            public var isCallout: Bool {
+                if case .callout = self { true } else { false }
+            }
         }
 
         public let kind: Kind
@@ -27,9 +31,7 @@ public struct FoldRanges: Equatable, Sendable {
             self.body = body
         }
 
-        public var isCallout: Bool {
-            if case .callout = kind { true } else { false }
-        }
+        public var isCallout: Bool { kind.isCallout }
     }
 
     /// Which kinds of folds to find, after Obsidian's Fold heading and Fold indent settings.

@@ -84,6 +84,8 @@ public struct Callout: Equatable, Sendable {
     public var blocks: [Block]
     /// The sign after the type, `+` or `-`, which makes the callout foldable.
     public var fold: CalloutFold? = nil
+    /// The zero-based line the callout starts on in the note, frontmatter included, which its fold goes by.
+    public var line: Int? = nil
 }
 
 public struct TableBlock: Equatable, Sendable {
@@ -100,12 +102,25 @@ public struct TableBlock: Equatable, Sendable {
 public enum ReadingModel {
     /// With `strictLineBreaks`, Obsidian's Strict line breaks setting, a single line break shows as a space.
     public static func blocks(for note: String, strictLineBreaks: Bool = false) -> [Block] {
-        let blocks = $softBreaksAreSpaces.withValue(strictLineBreaks) {
-            document(for: note).children.flatMap(blocks(from:))
-        }
-        // The parser reads the body, so list items count their lines from its first one.
+        blocksWithLines(for: note, strictLineBreaks: strictLineBreaks).blocks
+    }
+
+    /// `blocks(for:)`, with the zero-based line of the note, frontmatter included, that each block starts on, which
+    /// tells reading view which heading a fold is on.
+    public static func blocksWithLines(for note: String, strictLineBreaks: Bool = false) -> (blocks: [Block], lines: [Int]) {
+        // The parser reads the body, so its lines count from the body's first one.
         let frontmatterLines = Frontmatter.find(in: note)?.lineCount ?? 0
-        return frontmatterLines == 0 ? blocks : blocks.map { $0.movingLines(by: frontmatterLines) }
+        var found: [Block] = []
+        var lines: [Int] = []
+        $softBreaksAreSpaces.withValue(strictLineBreaks) {
+            for child in document(for: note).children {
+                let own = blocks(from: child)
+                found += own
+                let line = (child.range?.lowerBound.line ?? 1) - 1 + frontmatterLines
+                lines += repeatElement(line, count: own.count)
+            }
+        }
+        return (frontmatterLines == 0 ? found : found.map { $0.movingLines(by: frontmatterLines) }, lines)
     }
 
     /// The index in `blocks(for:)` of the top-level block that holds a zero-based line of `note`, counting
@@ -237,7 +252,8 @@ public enum ReadingModel {
         }
         body += quote.children.dropFirst().flatMap(blocks(from:))
         let fold = CalloutFold(rawValue: String(match.output.sign))
-        return (Callout(kind: match.output.kind.lowercased(), title: title, blocks: body, fold: fold), titleID)
+        let line = quote.range.map { $0.lowerBound.line - 1 }
+        return (Callout(kind: match.output.kind.lowercased(), title: title, blocks: body, fold: fold, line: line), titleID)
     }
 
     private static func tableBlock(from table: Markdown.Table) -> TableBlock {
@@ -395,6 +411,7 @@ extension Block {
         case .callout(let callout):
             var moved = callout
             moved.blocks = callout.blocks.map { $0.movingLines(by: offset) }
+            moved.line = callout.line.map { $0 + offset }
             return .callout(moved)
         case .anchored(let id, let block):
             return .anchored(id: id, block: block.movingLines(by: offset))

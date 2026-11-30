@@ -75,7 +75,8 @@ import Testing
                 InlineRun(text: "Use "),
                 InlineRun(text: "Cmd+O", style: .bold),
                 InlineRun(text: " para trocar."),
-            ])]
+            ])],
+            line: 0
         ))])
     }
 
@@ -173,7 +174,8 @@ import Testing
         #expect(ReadingModel.blocks(for: note) == [.callout(Callout(
             kind: "info",
             title: [InlineRun(text: "Instruções")],
-            blocks: [.paragraph([InlineRun(text: "Preencha os campos.")]), .paragraph([InlineRun(text: "Depois salve.")])]
+            blocks: [.paragraph([InlineRun(text: "Preencha os campos.")]), .paragraph([InlineRun(text: "Depois salve.")])],
+            line: 0
         ))])
         #expect(ReadingModel.blocks(for: "> citação\n> %%\n> oculto\n> %%\n> mais citação") == [.quote([
             .paragraph([InlineRun(text: "citação")]), .paragraph([InlineRun(text: "mais citação")]),
@@ -250,9 +252,9 @@ import Testing
     }
 
     @Test func anchorsACalloutByTheIDThatEndsItsOnlyLine() {
-        let callout = Block.callout(Callout(kind: "note", title: [InlineRun(text: "Título")], blocks: []))
+        let callout = Block.callout(Callout(kind: "note", title: [InlineRun(text: "Título")], blocks: [], line: 0))
         #expect(ReadingModel.blocks(for: "> [!note] Título ^cid") == [.anchored(id: "cid", block: callout)])
-        let withBody = Block.callout(Callout(kind: "note", title: [InlineRun(text: "Título")], blocks: [.paragraph([InlineRun(text: "corpo")])]))
+        let withBody = Block.callout(Callout(kind: "note", title: [InlineRun(text: "Título")], blocks: [.paragraph([InlineRun(text: "corpo")])], line: 0))
         #expect(ReadingModel.blocks(for: "> [!note] Título ^cid\n>\n> corpo") == [.anchored(id: "cid", block: withBody)])
     }
 

@@ -27,7 +27,7 @@ import Testing
         let blocks = ReadingModel.blocks(for: "> [!note] Título\n> corpo\n> segue", strictLineBreaks: true)
         #expect(blocks == [.callout(Callout(kind: "note", title: [InlineRun(text: "Título")], blocks: [
             .paragraph([InlineRun(text: "corpo"), softBreak, InlineRun(text: "segue")]),
-        ]))])
+        ], line: 0))])
     }
 
     @Test func keepsTheBlockIDOfTheLastLine() {
