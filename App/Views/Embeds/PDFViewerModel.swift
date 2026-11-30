@@ -89,7 +89,24 @@ final class PDFViewerModel {
         didSet { UserDefaults.standard.set(adaptsToTheme, forKey: "pdfAdaptsToTheme") }
     }
 
+    /// The find bar under the toolbar.
+    var isFinding = false
+    var findText = "" {
+        didSet { if findText != oldValue { find(after: .milliseconds(200)) } }
+    }
+    var findOptions = PDFFindOptions() {
+        didSet { if findOptions != oldValue { find() } }
+    }
+    /// Every match, in page order, highlighted on the pages.
+    private(set) var matches: [PDFSelection] = []
+    /// The match selected and scrolled to.
+    private(set) var currentMatch: Int?
+    private(set) var isSearching = false
+    /// Goes up when ⌘F asks the find field for the keyboard.
+    private(set) var findFieldRequests = 0
+
     @ObservationIgnored private(set) weak var view: VaultPDFView?
+    @ObservationIgnored private var finding: Task<Void, Never>?
     @ObservationIgnored private var modified: Date?
     /// A page asked for before the view could show it, one-based.
     @ObservationIgnored private var pendingPage: Int?
@@ -134,6 +151,10 @@ final class PDFViewerModel {
         state = document.isLocked ? .locked : .loaded
         if state == .loaded {
             show(document)
+        }
+        // The old matches point into the pages that were replaced.
+        if isFinding {
+            find()
         }
     }
 
@@ -301,6 +322,101 @@ final class PDFViewerModel {
               let invert = CIFilter(name: "CIColorInvert"),
               let hue = CIFilter(name: "CIHueAdjust", parameters: [kCIInputAngleKey: Double.pi]) else { return [] }
         return [invert, hue]
+    }
+
+    // MARK: Find
+
+    /// Shows the find bar with the caret in its field.
+    func showFind() {
+        isFinding = true
+        findFieldRequests += 1
+    }
+
+    func closeFind() {
+        finding?.cancel()
+        isFinding = false
+        isSearching = false
+        matches = []
+        currentMatch = nil
+        view?.highlightedSelections = nil
+        view?.clearSelection()
+        if let view {
+            view.window?.makeFirstResponder(view)
+        }
+    }
+
+    /// Find Next and Find Previous, which wrap around at either end.
+    func showMatch(forward: Bool) {
+        guard !matches.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let count = matches.count
+        let next = currentMatch.map { ($0 + (forward ? 1 : count - 1)) % count } ?? (forward ? 0 : count - 1)
+        selectMatch(next)
+    }
+
+    /// `3 of 12`, or why there's nothing to step through.
+    var findStatus: String {
+        if findText.isEmpty { return "" }
+        if matches.isEmpty { return isSearching ? "Searching…" : "No matches" }
+        let position = currentMatch.map { "\($0 + 1) of " } ?? ""
+        return position + (matches.count == 1 ? "1 match" : "\(matches.count) matches")
+    }
+
+    /// Starts over after a pause, so typing a word doesn't search for each letter of it.
+    private func find(after delay: Duration = .zero) {
+        finding?.cancel()
+        finding = Task { [weak self] in
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            guard !Task.isCancelled else { return }
+            await self?.findMatches()
+        }
+    }
+
+    /// Looks through one page at a time and yields between pages, so a long PDF doesn't hold up typing. The
+    /// first match on or after the page on screen is selected as soon as it's found.
+    private func findMatches() async {
+        matches = []
+        currentMatch = nil
+        view?.highlightedSelections = nil
+        guard let document, state == .loaded, !findText.isEmpty else {
+            isSearching = false
+            return
+        }
+        isSearching = true
+        let query = findText
+        let options = findOptions
+        let startPage = pageIndex
+        for index in 0..<document.pageCount {
+            guard !Task.isCancelled else { return }
+            if let page = document.page(at: index), let text = page.string {
+                let found = options.ranges(of: query, in: text as NSString).compactMap { page.selection(for: $0) }
+                if !found.isEmpty {
+                    found.forEach { $0.color = .findHighlightColor }
+                    matches += found
+                    view?.highlightedSelections = matches
+                    if currentMatch == nil, index >= startPage {
+                        selectMatch(matches.count - found.count)
+                    }
+                }
+            }
+            await Task.yield()
+        }
+        guard !Task.isCancelled else { return }
+        isSearching = false
+        if currentMatch == nil, !matches.isEmpty {
+            selectMatch(0)
+        }
+    }
+
+    private func selectMatch(_ index: Int) {
+        guard matches.indices.contains(index), let view else { return }
+        currentMatch = index
+        view.setCurrentSelection(matches[index], animate: false)
+        view.go(to: matches[index])
     }
 
     // MARK: Links and files

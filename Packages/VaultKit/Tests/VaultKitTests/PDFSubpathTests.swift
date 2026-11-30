@@ -79,15 +79,7 @@ import Testing
 
     private func matches(_ query: String, in text: String, _ options: PDFFindOptions) -> [String] {
         let page = text as NSString
-        var ranges: [NSRange] = []
-        var searched = NSRange(location: 0, length: page.length)
-        while true {
-            let found = page.range(of: query, options: options.compareOptions, range: searched)
-            guard found.location != NSNotFound else { break }
-            ranges.append(found)
-            searched = NSRange(location: NSMaxRange(found), length: page.length - NSMaxRange(found))
-        }
-        return ranges.filter { options.keeps($0, in: page) }.map(page.substring)
+        return options.ranges(of: query, in: page).map(page.substring)
     }
 
     @Test func keepsOnlyWholeWordsWhenAsked() {
@@ -101,6 +93,13 @@ import Testing
         #expect(matches("-x", in: "a-x b", PDFFindOptions(matchesWholeWords: true)) == ["-x"])
         #expect(matches("café,", in: "o café, e", PDFFindOptions(matchesWholeWords: true)) == ["café,"])
         #expect(matches("ab", in: "ab_ ab1 ab", PDFFindOptions(matchesWholeWords: true)) == ["ab", "ab"])
+    }
+
+    @Test func findsEveryMatchInOrderWithoutOverlaps() {
+        #expect(matches("aa", in: "aaaa a", PDFFindOptions()) == ["aa", "aa"])
+        #expect(PDFFindOptions().ranges(of: "", in: "texto") == [])
+        #expect(PDFFindOptions().ranges(of: "x", in: "") == [])
+        #expect(PDFFindOptions().ranges(of: "café", in: "Um CAFE e um café") == [NSRange(location: 3, length: 4), NSRange(location: 13, length: 4)])
     }
 
     @Test func countsDigitsAndLettersPastTheBasicPlane() {

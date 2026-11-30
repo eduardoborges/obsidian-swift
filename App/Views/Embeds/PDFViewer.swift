@@ -25,6 +25,9 @@ struct PDFViewer: View {
         case .loaded:
             VStack(spacing: 0) {
                 PDFToolbar(model: model, style: style)
+                if model.isFinding {
+                    PDFFindBar(model: model)
+                }
                 Divider()
                 HStack(spacing: 0) {
                     if model.showsSidebar {
@@ -124,6 +127,8 @@ struct PDFToolbar: View {
                     .help(model.adaptsToTheme ? "Show the pages' own colors in dark mode" : "Invert the pages' colors in dark mode")
                     Button("Copy Link to Page", systemImage: "link") { model.copyLinkToPage() }
                         .help("Copy a link to page \(model.pageNumber)")
+                    Button("Find", systemImage: "magnifyingglass") { model.showFind() }
+                        .help("Find text in the PDF")
                     if style == .embed {
                         Divider().frame(height: 16)
                         Button("Open", systemImage: "arrow.up.forward.square") { model.openInPane() }
@@ -141,6 +146,64 @@ struct PDFToolbar: View {
         .padding(.horizontal, style == .embed ? 12 : 8)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Finds text in the PDF and steps through the matches. Return goes to the next one, Shift-Return to the one
+/// before, and Esc closes the bar.
+struct PDFFindBar: View {
+    @Bindable var model: PDFViewerModel
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("Find in PDF", text: $model.findText, prompt: Text("Find in PDF"))
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 120, maxWidth: 260)
+                .focused($isFocused)
+                .onSubmit { model.showMatch(forward: true) }
+                .onKeyPress(.return, phases: .down) { press in
+                    guard press.modifiers.contains(.shift) else { return .ignored }
+                    model.showMatch(forward: false)
+                    return .handled
+                }
+                .onExitCommand { model.closeFind() }
+                .help("Type to find text in the PDF")
+            Text(model.findStatus)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityAddTraits(.updatesFrequently)
+            ControlGroup {
+                Button("Previous Match", systemImage: "chevron.up") { model.showMatch(forward: false) }
+                    .help("Previous match (⇧⌘G)")
+                Button("Next Match", systemImage: "chevron.down") { model.showMatch(forward: true) }
+                    .help("Next match (⌘G)")
+            }
+            .labelStyle(.iconOnly)
+            .fixedSize()
+            .disabled(model.matches.isEmpty)
+            Menu {
+                Toggle("Match Case", isOn: $model.findOptions.matchesCase)
+                Toggle("Whole Words", isOn: $model.findOptions.matchesWholeWords)
+                Toggle("Match Diacritics", isOn: $model.findOptions.matchesDiacritics)
+            } label: {
+                Label("Find Options", systemImage: "line.3.horizontal.decrease.circle")
+            }
+            .labelStyle(.iconOnly)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Match case, whole words or diacritics")
+            Spacer(minLength: 0)
+            Button("Done") { model.closeFind() }
+                .help("Close the find bar (Esc)")
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .onAppear { isFocused = true }
+        .onChange(of: model.findFieldRequests) { isFocused = true }
     }
 }
 

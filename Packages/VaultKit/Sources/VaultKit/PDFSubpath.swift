@@ -65,6 +65,22 @@ public struct PDFFindOptions: Hashable, Sendable {
         return options
     }
 
+    /// Every match of `query` in a page's `text`, in order, without overlaps. Empty for an empty query.
+    public func ranges(of query: String, in text: NSString) -> [NSRange] {
+        guard !query.isEmpty else { return [] }
+        var ranges: [NSRange] = []
+        var searched = NSRange(location: 0, length: text.length)
+        while searched.length > 0 {
+            let found = text.range(of: query, options: compareOptions, range: searched)
+            guard found.location != NSNotFound, found.length > 0 else { break }
+            if keeps(found, in: text) {
+                ranges.append(found)
+            }
+            searched = NSRange(location: NSMaxRange(found), length: text.length - NSMaxRange(found))
+        }
+        return ranges
+    }
+
     /// Whether a match at `range` of a page's `text` counts. With Whole Words on, a match that starts or ends
     /// with a letter or digit can't have another one right next to it, so `café` doesn't match inside
     /// `cafeteria`. A match that starts or ends with punctuation needs no boundary there.
