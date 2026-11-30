@@ -22,6 +22,10 @@ final class LinkSuggester {
     private var search: Task<Void, Never>?
     /// Set while a pick changes the text, so the edits it makes don't open the list again.
     private var isPicking = false
+    /// Tells VoiceOver about the rows once typing pauses.
+    private var announcement: Task<Void, Never>?
+    /// What VoiceOver was last told, so the same rows found again aren't read twice.
+    private var lastAnnouncement = ""
     private var observers: [NSObjectProtocol] = []
 
     /// The vault's files, aliases, headings and tags, built again after the index changes.
@@ -240,8 +244,25 @@ final class LinkSuggester {
         let wasShowing = panel.isVisible
         panel.show(below: anchor, attachedTo: window)
         startObserving(window)
-        if !wasShowing {
-            announce(found.isEmpty ? (list.message ?? "") : "\(found.count) suggestions. \(found.first.map(spokenLabel) ?? "")")
+        announceRows(waiting: wasShowing)
+    }
+
+    /// Tells VoiceOver how many rows there are and which one Return picks: right away when the list opens, and
+    /// after a pause in typing while it filters, as Quick Open does.
+    private func announceRows(waiting: Bool) {
+        let message = suggestions.indices.contains(list.selection)
+            ? "\(suggestions.count) suggestions. \(spokenLabel(suggestions[list.selection]))"
+            : list.message ?? ""
+        announcement?.cancel()
+        guard message != lastAnnouncement else { return }
+        guard waiting else {
+            announce(message)
+            return
+        }
+        announcement = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.announce(message)
         }
     }
 
@@ -293,6 +314,9 @@ final class LinkSuggester {
         shownContext = nil
         suggestions = []
         noteItems = nil
+        announcement?.cancel()
+        announcement = nil
+        lastAnnouncement = ""
         hidePanel()
     }
 
@@ -325,6 +349,7 @@ final class LinkSuggester {
     private func moveSelection(by offset: Int) {
         guard !list.rows.isEmpty else { return }
         list.selection = (list.selection + offset + list.rows.count) % list.rows.count
+        announcement?.cancel()
         announce(spokenLabel(suggestions[list.selection]))
     }
 
@@ -499,6 +524,7 @@ final class LinkSuggester {
     /// The editor keeps the keyboard, so VoiceOver wouldn't read the list on its own.
     private func announce(_ message: String) {
         guard !message.isEmpty else { return }
+        lastAnnouncement = message
         AccessibilityNotification.Announcement(message).post()
     }
 }
@@ -524,6 +550,7 @@ extension LinkSuggester {
         let frame = panel.frame
         return "\(context.kind) shown=\(panel.isVisible) selected=\(list.selection) rows=\(rows.joined(separator: " | "))"
             + " hints=\(list.hints.map(\.key).joined()) message=\(rows.isEmpty ? list.message ?? "" : "")"
+            + " spoken=\(lastAnnouncement)"
             + " frame=\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))"
     }
 }
