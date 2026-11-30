@@ -46,11 +46,11 @@ import Testing
 
     /// Opens every base in a copy of a real vault twice: reading every file, as bases did before the index,
     /// and through an index that is already built. Only reads the vault.
-    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: perfVault.path(percentEncoded: false))))
     func openRealBasesThroughTheIndex() async throws {
         let clock = ContinuousClock()
         var tree: [VaultItem] = []
-        let scan = try clock.measure { tree = try VaultScanner.scan(realVault) }
+        let scan = try clock.measure { tree = try VaultScanner.scan(perfVault) }
         let files = tree.allFiles
         let resolver = LinkResolver(tree: tree)
 
@@ -85,15 +85,15 @@ import Testing
 }
 
 /// A copy of a real vault, kept in the app's container. `OS_PERF_VAULT` points to another one.
-let realVault = ProcessInfo.processInfo.environment["OS_PERF_VAULT"].map { URL(filePath: $0) }
+let perfVault = ProcessInfo.processInfo.environment["OS_PERF_VAULT"].map { URL(filePath: $0) }
     ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Containers/dev.obsidianswift.app/Data/Notas-copia")
 
 extension PerformanceTests {
     /// Finds the backlinks of the notes in a copy of a real vault through a built index, the work the backlinks
     /// inspector does each time a note opens or the vault changes. Only reads the vault.
-    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: perfVault.path(percentEncoded: false))))
     func findRealBacklinks() async throws {
-        let tree = try VaultScanner.scan(realVault)
+        let tree = try VaultScanner.scan(perfVault)
         let files = tree.allFiles
         let resolver = LinkResolver(tree: tree)
         let index = VaultIndex()
@@ -121,10 +121,10 @@ extension PerformanceTests {
 extension PerformanceTests {
     /// Runs searches over a copy of a real vault through a built index, the work the sidebar does after each
     /// pause in typing. Only reads the vault.
-    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: perfVault.path(percentEncoded: false))))
     func searchRealVault() async throws {
         let index = VaultIndex()
-        await index.update(files: try VaultScanner.scan(realVault).allFiles)
+        await index.update(files: try VaultScanner.scan(perfVault).allFiles)
 
         let clock = ContinuousClock()
         let queries = [
@@ -143,9 +143,9 @@ extension PerformanceTests {
 extension PerformanceTests {
     /// Builds the quick switcher's catalog for a copy of a real vault and ranks its files for a few queries,
     /// as each keystroke in the switcher does. Only reads the vault.
-    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: perfVault.path(percentEncoded: false))))
     func quickOpenRealVault() async throws {
-        let files = try VaultScanner.scan(realVault).allFiles
+        let files = try VaultScanner.scan(perfVault).allFiles
         let index = VaultIndex()
         await index.update(files: files)
         let aliases = await index.aliases
