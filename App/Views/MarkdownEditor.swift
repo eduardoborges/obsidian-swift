@@ -5,14 +5,19 @@ import VaultKit
 /// Source editor: an `NSTextView` with Markdown highlighting, find bar and undo.
 struct MarkdownEditor: NSViewRepresentable {
     @Binding var text: String
+    /// True while an accent or IME text is being composed, which `text` doesn't hold yet.
+    @Binding var isComposing: Bool
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text)
+        Coordinator(text: $text, isComposing: $isComposing)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
         let textView = ReadableTextView(usingTextLayoutManager: true)
         context.coordinator.textView = textView
+        textView.onCompositionStart = { [weak coordinator = context.coordinator] in
+            coordinator?.isComposing.wrappedValue = true
+        }
         textView.onCompositionEnd = { [weak coordinator = context.coordinator] in
             DispatchQueue.main.async { coordinator?.compositionEnded() }
         }
@@ -49,25 +54,34 @@ struct MarkdownEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.isComposing = $isComposing
         // The binding lags behind while an accent is being composed, so don't push it back mid-composition.
         guard let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() else { return }
         textView.string = text
         textView.undoManager?.removeAllActions()
     }
 
+    /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        coordinator.isComposing.wrappedValue = false
+    }
+
     final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
         var text: Binding<String>
+        var isComposing: Binding<Bool>
         weak var textView: NSTextView?
         private var skippedRestyle = false
 
-        init(text: Binding<String>) {
+        init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
+            self.isComposing = isComposing
         }
 
         func textDidChange(_ notification: Notification) {
             // Mid-composition text holds a half-typed accent; autosave shouldn't write it.
             guard let textView = notification.object as? NSTextView, !textView.hasMarkedText() else { return }
             text.wrappedValue = textView.string
+            isComposing.wrappedValue = false
             // Composition just ended: style what was skipped while it was in progress.
             if skippedRestyle, !textView.hasMarkedText(), let storage = textView.textStorage {
                 skippedRestyle = false
@@ -82,6 +96,7 @@ struct MarkdownEditor: NSViewRepresentable {
             if textView.string != text.wrappedValue {
                 text.wrappedValue = textView.string
             }
+            isComposing.wrappedValue = false
             if skippedRestyle {
                 skippedRestyle = false
                 MarkdownStyles.apply(SyntaxHighlighter.spans(in: storage.string), to: storage)
@@ -107,7 +122,18 @@ struct MarkdownEditor: NSViewRepresentable {
 
 /// Keeps lines at a readable length by growing the side insets on wide windows.
 private final class ReadableTextView: NSTextView {
+    var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        // Setting empty marked text cancels the composition without `unmarkText`.
+        if hasMarkedText() {
+            onCompositionStart?()
+        } else {
+            onCompositionEnd?()
+        }
+    }
 
     override func unmarkText() {
         super.unmarkText()

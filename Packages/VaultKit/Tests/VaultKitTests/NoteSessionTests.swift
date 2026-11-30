@@ -107,6 +107,35 @@ import Testing
         #expect(session.text == "minha versão")
     }
 
+    @Test func doesNotReloadUnderAComposition() throws {
+        let session = try NoteSession(item: item)
+        let before = session.text
+        session.isComposing = true
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+
+        session.reloadIfUntouched()
+        #expect(session.text == before)
+
+        // The editor passes on the accent it composed over the text it had, then the composition ends.
+        session.text = before + "é"
+        session.isComposing = false
+        session.saveIfNeeded()
+
+        #expect(session.hasConflict)
+        #expect(try disk() == "escrito no Obsidian")
+    }
+
+    @Test func reloadsWhenACompositionEndsWithoutEdits() throws {
+        let session = try NoteSession(item: item)
+        session.isComposing = true
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+        session.reloadIfUntouched()
+
+        session.isComposing = false
+
+        #expect(session.text == "escrito no Obsidian")
+    }
+
     @Test func closingWithAConflictKeepsTheEditsInACopy() throws {
         let session = try NoteSession(item: item)
         session.text = "minha versão"

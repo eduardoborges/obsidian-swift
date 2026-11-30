@@ -9,10 +9,10 @@ struct NoteView: View {
         Group {
             switch vault.mode {
             case .editing where vault.showsMarkdownSource:
-                MarkdownEditor(text: $note.text)
+                MarkdownEditor(text: $note.text, isComposing: $note.isComposing)
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .editing:
-                VisualEditor(text: $note.text, resolver: vault.resolver) { link in
+                VisualEditor(text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver) { link in
                     switch link {
                     case .wiki(let wikiLink): vault.follow(wikiLink)
                     case .path(let path): vault.follow(markdownPath: path)

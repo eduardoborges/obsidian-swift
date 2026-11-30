@@ -23,11 +23,13 @@ nonisolated enum LiveHidden: Int {
 /// and typing Markdown (`# `, `- `, `[] `, `**bold**`) formats it on the spot.
 struct VisualEditor: NSViewRepresentable {
     @Binding var text: String
+    /// True while an accent or IME text is being composed, which `text` doesn't hold yet.
+    @Binding var isComposing: Bool
     let resolver: LinkResolver
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text, onFollow: onFollow)
+        Coordinator(text: $text, isComposing: $isComposing, onFollow: onFollow)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -75,6 +77,7 @@ struct VisualEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         coordinator.text = $text
+        coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
         coordinator.resolver = resolver
         if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
@@ -82,9 +85,15 @@ struct VisualEditor: NSViewRepresentable {
         }
     }
 
+    /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        coordinator.isComposing.wrappedValue = false
+    }
+
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
+        var isComposing: Binding<Bool>
         var onFollow: (NoteLink) -> Void
         var resolver = LinkResolver(tree: [])
 
@@ -102,8 +111,9 @@ struct VisualEditor: NSViewRepresentable {
         /// Past this length that lags typing, so the restyle waits until typing pauses.
         private static let deferredRestyleLength = 10_000
 
-        init(text: Binding<String>, onFollow: @escaping (NoteLink) -> Void) {
+        init(text: Binding<String>, isComposing: Binding<Bool>, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
+            self.isComposing = isComposing
             self.onFollow = onFollow
         }
 
@@ -116,11 +126,15 @@ struct VisualEditor: NSViewRepresentable {
                       let edit = EditingRules.toggleTask(in: textView.string, at: location) else { return }
                 self.apply(edit)
             }
+            textView.onCompositionStart = { [weak self] in
+                self?.isComposing.wrappedValue = true
+            }
             // A composition can end without inserting anything new, as when a click lands mid-accent.
             // `textDidChange` doesn't run then, so catch up here.
             textView.onCompositionEnd = { [weak self] in
                 DispatchQueue.main.async {
                     guard let self, let textView = self.textView, !textView.hasMarkedText() else { return }
+                    defer { self.isComposing.wrappedValue = false }
                     guard textView.string != self.text.wrappedValue || self.isEditing else { return }
                     self.text.wrappedValue = textView.string
                     self.restyle()
@@ -184,6 +198,7 @@ struct VisualEditor: NSViewRepresentable {
             // Mid-composition text holds a half-typed accent; autosave shouldn't write it.
             guard let textView, !textView.hasMarkedText() else { return }
             text.wrappedValue = textView.string
+            isComposing.wrappedValue = false
 
             guard textView.string.utf16.count > Self.deferredRestyleLength else {
                 restyle()
@@ -594,7 +609,18 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 /// Keeps lines at a readable width and turns clicks on a checkbox into a task toggle.
 final class LiveTextView: NSTextView {
     var onToggleTask: ((Int) -> Void)?
+    var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        // Setting empty marked text cancels the composition without `unmarkText`.
+        if hasMarkedText() {
+            onCompositionStart?()
+        } else {
+            onCompositionEnd?()
+        }
+    }
 
     override func unmarkText() {
         super.unmarkText()
