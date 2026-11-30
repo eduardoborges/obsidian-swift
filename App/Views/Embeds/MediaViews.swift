@@ -56,7 +56,8 @@ private struct MediaEmbedContent: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Video \(request.file.name)")
         case .audio where fillsFrame:
-            AudioPlayerBar(model: model, title: request.file.name)
+            // A click on a card leaves the keyboard with the board.
+            AudioPlayerBar(model: model, title: request.file.name, takesKeyboard: false)
                 .padding(8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .audio:
@@ -199,6 +200,8 @@ struct AudioPlayerBar: View {
     let model: MediaPlayerModel
     /// The file's name, shown in an embed. The audio pane shows it above the bar.
     let title: String?
+    /// Whether a click on it gives it the keyboard.
+    var takesKeyboard = true
     /// Takes the keyboard as it shows, and calls `onFocus`.
     var takesFocus = false
     var onFocus: () -> Void = {}
@@ -208,7 +211,7 @@ struct AudioPlayerBar: View {
         HStack(spacing: 10) {
             Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
                 // A borderless button doesn't take the keyboard, so without this Space would go to the note.
-                isFocused = true
+                if takesKeyboard { isFocused = true }
                 model.togglePlayback()
             }
             .labelStyle(.iconOnly)
@@ -247,7 +250,7 @@ struct AudioPlayerBar: View {
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: 14))
         .contentShape(.focusEffect, .rect(cornerRadius: 14))
-        .focusable(interactions: .edit)
+        .focusable(takesKeyboard, interactions: .edit)
         .focused($isFocused)
         .onKeyPress(.space) {
             guard model.player != nil else { return .ignored }
