@@ -36,6 +36,39 @@ import Testing
         #expect(properties["autor"]?.values == ["[[Frank Herbert|Herbert]]"])
     }
 
+    /// Obsidian reads YAML 1.2, where these are text or plain decimals. YAML 1.1, Yams' default, reads `yes` and
+    /// `on` as true, `10:30` as 630 in base 60, `0755` as octal and `1_000` as 1000.
+    @Test func readsScalarsAsYAML12Does() {
+        let properties = NoteProperties.read("""
+        ---
+        hora: 10:30
+        ativo: yes
+        nome: no
+        feito: on
+        cep: 01234
+        modo: 0755
+        mil: 1_000
+        octal: 0o17
+        hex: 0x1F
+        verdade: True
+        nada: ~
+        decimal: -1.5e3
+        ---
+        """)
+        #expect(properties["hora"]?.value == .string("10:30"))
+        #expect(properties["ativo"]?.value == .string("yes"))
+        #expect(properties["nome"]?.value == .string("no"))
+        #expect(properties["feito"]?.value == .string("on"))
+        #expect(properties["cep"]?.value == .number(1234))
+        #expect(properties["modo"]?.value == .number(755))
+        #expect(properties["mil"]?.value == .string("1_000"))
+        #expect(properties["octal"]?.value == .number(15))
+        #expect(properties["hex"]?.value == .number(31))
+        #expect(properties["verdade"]?.value == .bool(true))
+        #expect(properties["nada"]?.value == .null)
+        #expect(properties["decimal"]?.value == .number(-1500))
+    }
+
     @Test func readsJSONFrontmatter() {
         let properties = NoteProperties.read(#"---\n{"tags": ["a", "b"], "nota": 5, "titulo": "Duna"}\n---\n# Duna\n"#
             .replacingOccurrences(of: "\\n", with: "\n"))

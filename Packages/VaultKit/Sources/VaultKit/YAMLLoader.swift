@@ -6,7 +6,38 @@ import Yams
 /// `data: {{date:YYYY-MM-DD}}` is a map whose key is another map.
 enum YAMLLoader {
     static func load(_ yaml: String) throws -> Any? {
-        try Yams.compose(yaml: yaml).map(value)
+        try compose(yaml).map(value)
+    }
+
+    /// Reads with YAML 1.2's core schema, as Obsidian does. Yams follows YAML 1.1 by default, where `yes`, `no`,
+    /// `on` and `off` are booleans, `10:30` is 630 in base 60 and `0755` is octal.
+    static func compose(_ yaml: String) throws -> Node? {
+        try Yams.compose(yaml: yaml, coreSchema, constructor)
+    }
+
+    private static let coreSchema = Resolver.default
+        .replacing(try! Resolver.Rule(.bool, "^(?:true|True|TRUE|false|False|FALSE)$"))
+        .replacing(try! Resolver.Rule(.int, "^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"))
+        .replacing(try! Resolver.Rule(.float, """
+            ^(?:[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?\
+            |[-+]?\\.(?:inf|Inf|INF)\
+            |\\.(?:nan|NaN|NAN))$
+            """))
+
+    /// Yams' own reading of an integer takes a leading zero as octal. In YAML 1.2 `0755` is 755.
+    private static var constructor: Constructor {
+        var scalars = Constructor.defaultScalarMap
+        scalars[.int] = { scalar in
+            let text = scalar.string
+            let (radix, digits): (Int, Substring) = switch text.prefix(2) {
+            case "0o": (8, text.dropFirst(2))
+            case "0x": (16, text.dropFirst(2))
+            default: (10, text[...])
+            }
+            // Past Int's range, the number still reads, as a double.
+            return Int(digits, radix: radix) ?? Double(text)
+        }
+        return Constructor(scalars)
     }
 
     /// One key of a map, with its value as `load` reads it and the node it came from.
@@ -20,7 +51,7 @@ enum YAMLLoader {
     /// when the YAML holds something other than a map, and Yams' error when it can't read it, as for a key listed
     /// twice.
     static func loadMapping(_ yaml: String) throws -> [Entry]? {
-        guard let node = try Yams.compose(yaml: yaml) else { return nil }
+        guard let node = try compose(yaml) else { return nil }
         guard case .mapping(let mapping) = node else { throw LoadError.notAMapping }
         var entries: [Entry] = []
         var seen: Set<String> = []
