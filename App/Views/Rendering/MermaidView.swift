@@ -69,6 +69,7 @@ private struct DiagramImage: View {
                 GeometryReader { proxy in
                     let scale = size.width > 0 ? proxy.size.width / size.width : 1
                     ForEach(diagram.links, id: \.self) { link in
+                        let action = context.diagramLinkExists(link.target) ? "Open" : "Create"
                         Button {
                             context.followDiagramLink(link.target)
                         } label: {
@@ -78,8 +79,8 @@ private struct DiagramImage: View {
                         .frame(width: link.frame.width * scale, height: link.frame.height * scale)
                         .position(x: link.frame.midX * scale, y: link.frame.midY * scale)
                         .pointerStyle(.link)
-                        .help("Open “\(link.target)”")
-                        .accessibilityLabel("Open \(link.target)")
+                        .help("\(action) “\(link.target)”")
+                        .accessibilityLabel("\(action) \(link.target)")
                     }
                 }
             }
@@ -91,5 +92,11 @@ extension BlockContext {
     /// Opens the note a diagram's node names, the way a wikilink with that text would, from the note the diagram is in.
     func followDiagramLink(_ target: String) {
         vault?.follow(.wiki(WikiLink(linkText: target)), from: notePath.isEmpty ? nil : notePath)
+    }
+
+    /// Whether that note exists. Following a node whose note doesn't creates it, as an unresolved wikilink does.
+    func diagramLinkExists(_ target: String) -> Bool {
+        let link = WikiLink(linkText: target)
+        return (notePath.isEmpty ? resolver.resolve(link) : resolver.resolve(link, from: notePath)) != nil
     }
 }
