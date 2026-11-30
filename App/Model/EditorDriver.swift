@@ -160,7 +160,7 @@ enum EditorDriver {
                 guard await driveCanvas(argument) else { return }
                 continue
             }
-            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto"].contains(command) {
+            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop"].contains(command) {
                 guard await driveFiles(command, argument) else { return }
                 continue
             }

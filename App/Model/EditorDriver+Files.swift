@@ -10,7 +10,9 @@ extension EditorDriver {
     /// Don't ask again first. `links=update` or `links=skip` answers Update links in N files?, which a vault
     /// that always updates links only asks when the app runs with `OS_ASK_LINKS=1`. `renamerow=PATH` starts
     /// renaming a sidebar row in place, `renametitle` opens the rename popover under the title and
-    /// `moveto=PATH` opens Move To…. Each prints `drive=files …` with what the window shows and what it asks.
+    /// `moveto=PATH` opens Move To…. `drop=PATH>FOLDER` drops the file's URL on a folder row, as a drag from the
+    /// sidebar does, and `drop=/ABSOLUTE/PATH>FOLDER` drops a file from anywhere, which a folder outside the vault
+    /// can't give. Each prints `drive=files …` with what the window shows and what it asks.
     static func driveFiles(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -31,6 +33,13 @@ extension EditorDriver {
             case "renamerow": vault.renamingPath = item.path
             default: vault.movingItem = item
             }
+        case "drop":
+            let url = path.hasPrefix("/") ? URL(filePath: path) : item?.url
+            guard let url else {
+                print("drive=error no file: \(path)")
+                return false
+            }
+            print("drive=drop accepted=\(vault.moveDropped([url], toFolder: rest))")
         case "newfolder":
             vault.createFolder()
         case "renametitle":
