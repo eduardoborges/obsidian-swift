@@ -146,6 +146,32 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
+    /// A formula can push a date past what a JavaScript date holds, and that gives an error value.
+    @Test func refusesDatesPastWhatJavaScriptHolds() {
+        inZone("UTC") {
+            for formula in [
+                #"(today() + duration("1d") * 1000000000000).format("YYYY")"#,
+                #"(today() + duration("1d") * 1000000000000).toString()"#,
+                #"(today() - duration("1d") * 1000000000000) + "!""#,
+                #"(now() + duration("1s") * 100000000000000000).millisecond"#,
+            ] {
+                #expect(evaluate(formula) == .error("The date is out of range"), "\(formula)")
+            }
+            #expect(evaluate(#"(date("1970-01-01") + duration("1d") * 100000000).format("YYYY-MM-DD")"#) == .string("275760-09-13"))
+        }
+    }
+
+    /// Fields and formats cut a date down to whole milliseconds, so they agree on its day.
+    @Test func keepsTheLastMillisecondOnItsDay() {
+        inZone("America/Sao_Paulo") {
+            let record = note("e: 2026-11-30T23:59:59.9996")
+            #expect(evaluate("e.day", on: record) == .number(30))
+            #expect(evaluate("e.millisecond", on: record) == .number(999))
+            #expect(evaluate(#"e.format("DD HH:mm:ss.SSS")"#, on: record) == .string("30 23:59:59.999"))
+            #expect(evaluate("e.toString()", on: record) == .string("2026-11-30 23:59"))
+        }
+    }
+
     @Test func describesDatesRelativeToTheClock() {
         inZone("America/Sao_Paulo") {
             #expect(evaluate(#"(now() - "2h").relative()"#) == .string("2 hours ago"))

@@ -124,6 +124,7 @@ final class RowEvaluation {
         case .string(let string) where name == "length": return .number(Double(string.count))
         case .list(let list) where name == "length": return .number(Double(list.count))
         case .date(let date):
+            guard let milliseconds = MomentFormat.wholeMilliseconds(of: date) else { return .error(BaseDates.outOfRange) }
             let parts = BaseDates.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
             let field: Int? = switch name {
             case "year": parts.year
@@ -133,7 +134,7 @@ final class RowEvaluation {
             case "minute": parts.minute
             case "second": parts.second
             // From the time stamp, since `nanosecond` reads .123 as .122999.
-            case "millisecond": (Int((date.timeIntervalSince1970 * 1000).rounded()) % 1000 + 1000) % 1000
+            case "millisecond": Int((milliseconds % 1_000 + 1_000) % 1_000)
             default: nil
             }
             return field.map { .number(Double($0)) } ?? .null
@@ -193,12 +194,12 @@ final class RowEvaluation {
         if case .error = right { return right }
 
         switch (operation, left, right) {
-        case ("+", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration, to: date))
-        case ("-", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration.negated, to: date))
+        case ("+", .date(let date), .duration(let duration)): return Self.shifted(date, by: duration)
+        case ("-", .date(let date), .duration(let duration)): return Self.shifted(date, by: duration.negated)
         case ("+", .date(let date), .string(let text)):
-            return BaseDuration(text).map { .date(BaseDates.adding($0, to: date)) } ?? .string(left.text + text)
+            return BaseDuration(text).map { Self.shifted(date, by: $0) } ?? .string(left.text + text)
         case ("-", .date(let date), .string(let text)):
-            return BaseDuration(text).map { .date(BaseDates.adding($0.negated, to: date)) } ?? .error("Can't subtract \"\(text)\" from a date")
+            return BaseDuration(text).map { Self.shifted(date, by: $0.negated) } ?? .error("Can't subtract \"\(text)\" from a date")
         case ("-", .date(let lhs), .date(let rhs)): return .duration(BaseDuration(seconds: lhs.timeIntervalSince(rhs)))
         case ("+", .duration(let lhs), .duration(let rhs)): return Self.checked(lhs + rhs)
         case ("-", .duration(let lhs), .duration(let rhs)): return Self.checked(lhs + rhs.negated)
@@ -224,6 +225,10 @@ final class RowEvaluation {
         default: return .error("Unknown operator \(operation)")
         }
         return result.replacingNaN(with: problem)
+    }
+
+    private static func shifted(_ date: Date, by duration: BaseDuration) -> BaseValue {
+        BaseDates.adding(duration, to: date).map(BaseValue.date) ?? .error(BaseDates.outOfRange)
     }
 
     /// A duration that's too long to measure, like one multiplied by Infinity, is an error here rather than

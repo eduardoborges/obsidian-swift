@@ -318,12 +318,16 @@ enum BaseDates {
     }
 
     /// In Moment's order: months, then days, then seconds. Months and days follow the local calendar, so
-    /// 31 January plus a month is 28 February, and a day later is the same time of day.
-    static func adding(_ duration: BaseDuration, to date: Date) -> Date {
-        var shifted = calendar.date(byAdding: .month, value: duration.months, to: date) ?? date
-        shifted = calendar.date(byAdding: .day, value: duration.days, to: shifted) ?? shifted
-        return shifted.addingTimeInterval(duration.seconds)
+    /// 31 January plus a month is 28 February, and a day later is the same time of day. `nil` when the result
+    /// is a date JavaScript can't hold, which Obsidian would show as an invalid date.
+    static func adding(_ duration: BaseDuration, to date: Date) -> Date? {
+        guard let byMonths = calendar.date(byAdding: .month, value: duration.months, to: date),
+              let byDays = calendar.date(byAdding: .day, value: duration.days, to: byMonths) else { return nil }
+        let shifted = byDays.addingTimeInterval(duration.seconds)
+        return MomentFormat.wholeMilliseconds(of: shifted) == nil ? nil : shifted
     }
+
+    static let outOfRange = "The date is out of range"
 
     /// A Moment.js format string, like `YYYY-MM-DD`. See `MomentFormat`.
     static func format(_ date: Date, _ format: String) -> String {

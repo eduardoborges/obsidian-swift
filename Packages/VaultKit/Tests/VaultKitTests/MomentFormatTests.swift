@@ -66,6 +66,15 @@ import Testing
         #expect(format("YYYY [") == "2026 [")
     }
 
+    /// A JavaScript date holds whole milliseconds and reaches 100 million days either side of 1970.
+    @Test func writesDatesAsJavaScriptHoldsThem() {
+        let lastInstant = evening(in: .gmt).addingTimeInterval(3_290.9576)
+        #expect(format("DD HH:mm:ss.SSS", lastInstant, zone: .gmt) == "30 23:59:59.999")
+        #expect(format("YYYY", Date(timeIntervalSince1970: 8.64e12), zone: .gmt) == "275760")
+        #expect(format("YYYY", Date(timeIntervalSince1970: 8.64e12 + 1), zone: .gmt) == "Invalid date")
+        #expect(format("x", Date(timeIntervalSince1970: -1e20), zone: .gmt) == "Invalid date")
+    }
+
     @Test func padsLikeMoment() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt

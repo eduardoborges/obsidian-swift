@@ -17,7 +17,8 @@ public enum MomentFormat {
 
     /// `calendar` must be Gregorian. Its time zone decides the local time.
     static func string(from date: Date, format: String, calendar: Calendar, locale: Locale) -> String {
-        let parts = Parts(date: date, calendar: calendar)
+        // What Moment writes for a date JavaScript can't hold.
+        guard let parts = Parts(date: date, calendar: calendar) else { return "Invalid date" }
         var output = ""
         for piece in pieces(of: format) {
             switch piece {
@@ -97,9 +98,8 @@ public enum MomentFormat {
         /// 0 for Sunday, as Moment counts.
         let weekday: Int
 
-        init(date: Date, calendar: Calendar) {
-            // JavaScript dates hold whole milliseconds. Rounding to one keeps `.042` from reading as `.041999`.
-            let milliseconds = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        init?(date: Date, calendar: Calendar) {
+            guard let milliseconds = MomentFormat.wholeMilliseconds(of: date) else { return nil }
             let date = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
             self.date = date
             self.calendar = calendar
@@ -121,6 +121,15 @@ public enum MomentFormat {
             let components = iso.dateComponents([.weekOfYear, .yearForWeekOfYear], from: date)
             return (components.weekOfYear ?? 1, components.yearForWeekOfYear ?? year)
         }
+    }
+
+    /// The date as JavaScript holds it: whole milliseconds since 1970, cut down rather than rounded, so 23:59:59.9996
+    /// stays on its day. `nil` past the 100 million days either side of 1970 that a JavaScript date reaches.
+    static func wholeMilliseconds(of date: Date) -> Int64? {
+        // Rounded to the microsecond first, so `.042` read from text doesn't come out as `.041999`.
+        let microseconds = (date.timeIntervalSince1970 * 1_000_000).rounded()
+        guard abs(microseconds) <= 8.64e18 else { return nil }
+        return Int64((microseconds / 1_000).rounded(.down))
     }
 
     private static func value(of token: String, _ parts: Parts, locale: Locale) -> String {
