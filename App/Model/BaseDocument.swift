@@ -217,6 +217,117 @@ final class BaseDocument {
         }
     }
 
+    // MARK: Formulas
+
+    /// The formula column an editor works on, or a new one.
+    enum FormulaTarget: Hashable {
+        case new
+        case formula(String)
+
+        var key: String? {
+            if case .formula(let key) = self { key } else { nil }
+        }
+    }
+
+    /// The formula whose editor is open.
+    private(set) var formulaEditor: FormulaTarget?
+    /// Formulas being edited. A draft stays after its editor closes when it can't be saved yet, so the
+    /// editor shows it again, error and all. Only Cancel throws it away.
+    var formulaDrafts: [FormulaTarget: BaseFormulaEdit] = [:]
+    /// The properties the rows have, for the editor's suggestions. Read when the editor opens.
+    private var formulaPropertyKeys: [String] = []
+
+    var canEditFormulas: Bool { base?.views.isEmpty == false && table != nil }
+
+    func openFormulaEditor(_ target: FormulaTarget) {
+        guard let base, let query, let table, canEditFormulas, formulaEditor != target else { return }
+        if formulaEditor != nil {
+            closeFormulaEditor()
+        }
+        if editing != nil, !commitEdit() {
+            editing = nil
+        }
+        if formulaDrafts[target] == nil {
+            formulaDrafts[target] = BaseFormulaEdit(target.key, in: base)
+        }
+        formulaPropertyKeys = query.propertyKeys(of: table.rows.map(\.item.path))
+        formulaEditor = target
+    }
+
+    /// Save, or Return. The editor stays open when the base can't be written, so nothing typed is lost.
+    func saveFormula() {
+        guard let target = formulaEditor, let draft = formulaDrafts[target], draft.canSave else { return }
+        // Cleared before writing: Return can reach both the field and the default button, and the second
+        // call then finds nothing to save.
+        formulaDrafts[target] = nil
+        if writeFormula(draft) {
+            formulaEditor = nil
+        } else {
+            formulaDrafts[target] = draft
+        }
+    }
+
+    /// Cancel, or Escape: the draft goes and the formula stays as saved.
+    func cancelFormula() {
+        guard let target = formulaEditor else { return }
+        formulaDrafts[target] = nil
+        formulaEditor = nil
+    }
+
+    /// Closes the editor the way a click outside it does: the formula is saved when it can be, and
+    /// otherwise its draft waits for the editor to open again.
+    func closeFormulaEditor() {
+        guard let target = formulaEditor else { return }
+        formulaEditor = nil
+        guard let base, let draft = formulaDrafts[target] else { return }
+        if draft == BaseFormulaEdit(target.key, in: base) {
+            formulaDrafts[target] = nil
+        } else if draft.canSave {
+            formulaDrafts[target] = nil
+            if !writeFormula(draft) {
+                formulaDrafts[target] = draft
+            }
+        }
+    }
+
+    /// What the draft gives for the rows at `paths`, run as the formula it will be saved as.
+    func formulaPreview(_ draft: BaseFormulaEdit, rows paths: [String]) -> FormulaPreview? {
+        guard let base, let query else { return nil }
+        return query.preview(draft.expression, key: draft.key ?? base.newFormulaKey(for: draft.name), rows: paths)
+    }
+
+    /// Completions for the end of `text`. The formula being edited isn't offered, since it can't use itself.
+    func formulaSuggestions(for text: String, editing target: FormulaTarget) -> [FormulaCompletion] {
+        let formulas = (base?.formulas.keys).map { $0.filter { $0 != target.key }.sorted() } ?? []
+        return FormulaCompletion.suggestions(for: text, properties: formulaPropertyKeys, formulas: formulas)
+    }
+
+    /// Writes the formula into the `.base` file and shows it, as `setSummary` does with a summary.
+    private func writeFormula(_ edit: BaseFormulaEdit) -> Bool {
+        guard let base, let query else { return false }
+        if edit == BaseFormulaEdit(edit.key, in: base) { return true }
+        do {
+            let snapshot = try NoteStore.load(item.url)
+            let text = try BaseFileWriter.saving(edit, inView: viewIndex, of: snapshot.text)
+            if text != snapshot.text {
+                _ = try NoteStore.save(text, to: item.url, replacing: snapshot)
+            }
+            let saved = try BaseFile.parse(text)
+            self.base = saved
+            self.query = query.with(saved)
+            editError = nil
+            updateTable()
+            return true
+        } catch NoteStoreError.changedOnDisk {
+            editError = "The base changed on disk while saving, so the formula wasn't saved."
+        } catch let error as BaseError {
+            editError = error.message
+        } catch {
+            editError = "Couldn't save the base: \(error.localizedDescription)"
+        }
+        return false
+    }
+
     private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {
         guard let table, let row = table.rows.first(where: { $0.item.path == cell.path }),
               let column = table.columns.first(where: { $0.key == cell.key }) else { return nil }

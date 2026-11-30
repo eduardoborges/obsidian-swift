@@ -15,6 +15,9 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
 - View › Show Markdown Source (⇧⌘E) switches to a plain source editor with highlighting
 - Reading view (⌘E) with callouts, tables, tasks, embeds and clickable wikilinks
 - Bases (`.base` files) open as a table: one row per note that passes the filters, formula columns, and the view's summaries in a row under the columns. Click a property cell to edit it in place. Enter saves, Esc cancels, and a checkbox toggles with one click. The new value goes into the note's frontmatter and only that property's lines change, so Obsidian sees the same edit. Formula and file columns are read-only. Clicking under a column picks its summary, which is saved in the `.base` file. Only the lines that change are rewritten, so the file's comments, quoting, key order, blank lines and CRLF line breaks stay as they were. Views sort rows by their `sort` properties and split them into groups by `groupBy`. Each group shows its row count and its own totals, and its chevron folds it.
+  - Formula headers have a function icon. Click one to edit the formula in a popover, or click the + after the last column to add a formula at the end of the view.
+  - The editor suggests properties, formulas, file fields, functions and methods as you type, says why a formula doesn't parse, and shows what it gives for the first five rows. Return saves and Esc cancels. Clicking outside saves a formula that parses and keeps one that doesn't until you come back to it.
+  - A new formula gets a key from its name (`Preço médio` becomes `formula.preco_medio`), and the name is kept as the column's display name. The formula, its name and its column are written into the `.base` file line by line.
 - Notes save themselves a second after you stop typing. If the file changed on disk in the meantime, the app asks which version to keep instead of overwriting it
 
 ## Build

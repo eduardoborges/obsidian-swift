@@ -31,7 +31,13 @@ struct BaseView: View {
                             .padding(.bottom, 6)
                     }
                     Divider()
-                    BaseTableView(table: table, document: document, vault: vault)
+                    ScrollViewReader { proxy in
+                        BaseTableView(table: table, document: document, vault: vault)
+                            // The menu can open the formula editor on a column scrolled out of sight.
+                            .onChange(of: document.formulaEditor) { _, target in
+                                if let target { proxy.scrollTo(target.anchor) }
+                            }
+                    }
                 }
             } else if document.base?.views.isEmpty == true {
                 ContentUnavailableView("No Views", systemImage: "tablecells", description: Text("This base has no views yet."))
@@ -103,12 +109,14 @@ private struct BaseTableView: View {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(table.columns) { column in
-                        Text(column.title)
+                        ColumnHeader(column: column, document: document, vault: vault)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .cell(width: width(of: column), alignment: alignment(of: column))
                     }
+                    AddFormulaButton(document: document, vault: vault)
+                        .padding(.horizontal, 8)
                 }
                 Divider()
 
