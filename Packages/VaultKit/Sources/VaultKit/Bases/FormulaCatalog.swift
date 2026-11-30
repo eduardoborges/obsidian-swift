@@ -94,6 +94,8 @@ public struct FormulaCatalog: Sendable {
             Entry("flat()", "The items, with lists inside the list spread out", on: [.list]),
             Entry("sum()", "The total of the numbers in the list", on: [.list]),
             Entry("mean()", "The average of the numbers in the list", on: [.list]),
+            Entry("earliest()", "The earliest date in the list", on: [.list]),
+            Entry("latest()", "The latest date in the list", on: [.list]),
             Entry("map(expression)", "Each item changed by the expression, which reads value and index", on: [.list]),
             Entry("filter(expression)", "The items the expression is true for. It reads value and index", on: [.list]),
             Entry("reduce(expression, initial)", "The items combined into one value, which the expression reads as acc", on: [.list]),

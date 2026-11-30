@@ -337,6 +337,12 @@ public final class BaseQuery {
     // MARK: Summaries
 
     func summary(_ name: String, of values: [BaseValue]) -> BaseValue {
+        // A summary the base defines wins over a built-in one of the same name, so a base can define its own
+        // `Earliest`.
+        if let formula = base.summaries[name] {
+            let evaluation = RowEvaluation(query: self, record: nil)
+            return evaluation.evaluate(formula, locals: ["values": .list(values)])
+        }
         let numbers = values.compactMap { if case .number(let number) = $0 { number } else { nil } }
         let dates = values.compactMap { if case .date(let date) = $0 { date } else { nil } }
         let mean = numbers.isEmpty ? nil : numbers.reduce(0, +) / Double(numbers.count)
@@ -368,10 +374,7 @@ public final class BaseQuery {
         case "Empty": return .number(Double(values.filter(\.isEmpty).count))
         case "Filled": return .number(Double(values.filter { !$0.isEmpty }.count))
         case "Unique": return .number(Double(Set(values.filter { !$0.isEmpty }.map(\.text)).count))
-        default:
-            guard let formula = base.summaries[name] else { return .error("Unknown summary \(name)") }
-            let evaluation = RowEvaluation(query: self, record: nil)
-            return evaluation.evaluate(formula, locals: ["values": .list(values)])
+        default: return .error("Unknown summary \(name)")
         }
     }
 }

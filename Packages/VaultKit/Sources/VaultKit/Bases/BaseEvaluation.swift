@@ -499,6 +499,10 @@ final class RowEvaluation {
             for value in list where !seen.contains(value) { seen.append(value) }
             return .list(seen)
         case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
+        case "earliest", "latest":
+            // Like the summaries of the same name, which custom summaries call as `values.earliest()`.
+            let dates = list.compactMap { if case .date(let date) = $0 { date } else { nil } }
+            return (name == "earliest" ? dates.min() : dates.max()).map(BaseValue.date) ?? .null
         case "sum":
             return BaseValue.number(list.compactMap { if case .number(let number) = $0 { number } else { nil } }.reduce(0, +))
                 .replacingNaN(with: "The sum isn't a number")
