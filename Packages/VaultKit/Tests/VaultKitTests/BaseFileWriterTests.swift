@@ -21,6 +21,28 @@ import Testing
         #expect(added == source.replacingOccurrences(of: "      paginas: Average\n", with: "      paginas: Average\n      autor: Filled\n"))
     }
 
+    /// Vault folders often start with an emoji, and the rewrite keeps them as they were written.
+    @Test func keepsEmojiAsTheyAre() throws {
+        let source = """
+            filters:
+              and:
+                - file.inFolder("🏠 Pessoal/💰 Financas/🧾 Guias")
+            formulas:
+              rotulo: '"👨‍👩‍👧 " + nome'
+            views:
+              - type: table
+                name: 📊 Todas
+                order:
+                  - 📅 data
+                  - valor
+
+            """
+        let added = try BaseFileWriter.settingSummary("Sum", forColumn: "valor", inView: 0, of: source)
+        #expect(added == source + "    summaries:\n      valor: Sum\n")
+        let emojiKey = try BaseFileWriter.settingSummary("Filled", forColumn: "📅 data", inView: 0, of: source)
+        #expect(emojiKey == source + "    summaries:\n      📅 data: Filled\n")
+    }
+
     /// For files laid out in other ways, the rewrite has to mean the same base with only that summary changed.
     @Test(arguments: [
         "filters:\nviews:\n  - type: table\n    name: T\n    order: [file.name, note.autor]\n",

@@ -5,7 +5,11 @@ import Yams
 /// lists are indented under their key like the examples in Obsidian's help, and YAML comments are lost.
 public enum BaseFileWriter {
     /// Sets the summary under one column of a view, or removes it when `name` is `nil`.
-    public static func settingSummary(_ name: String?, forColumn key: String, inView index: Int, of source: String) throws(BaseError) -> String {
+    public static func settingSummary(_ name: String?, forColumn key: String, inView index: Int, of original: String) throws(BaseError) -> String {
+        let emoji = try EmojiPlaceholders([original, key, name ?? ""])
+        let source = emoji.hiding(original)
+        let key = emoji.hiding(key)
+        let name = name.map(emoji.hiding)
         let node: Node?
         do {
             node = try Yams.compose(yaml: source)
@@ -35,7 +39,7 @@ public enum BaseFileWriter {
         } catch {
             throw .invalidFile("Couldn't write the base: \(error)")
         }
-        let indented = indentingLists(yaml)
+        let indented = emoji.restoring(indentingLists(yaml))
         return source.contains("\r\n") ? indented.replacingOccurrences(of: "\n", with: "\r\n") : indented
     }
 
@@ -74,5 +78,38 @@ public enum BaseFileWriter {
 
     private static func isListItem(_ content: Substring) -> Bool {
         content == "-" || content.hasPrefix("- ")
+    }
+}
+
+/// libyaml writes characters past U+FFFF, most emoji among them, as `\U0001F3E0` escapes inside quotes, and
+/// vault folder names are full of them. The writer gets private-use characters in their place, which libyaml
+/// leaves alone, and the emoji go back in afterwards.
+private struct EmojiPlaceholders {
+    private var placeholders: [Unicode.Scalar: Unicode.Scalar] = [:]
+    private var originals: [Unicode.Scalar: Unicode.Scalar] = [:]
+
+    init(_ texts: [String]) throws(BaseError) {
+        let used = Set(texts.flatMap(\.unicodeScalars))
+        var free = (0xE000...0xF8FF).lazy.compactMap(Unicode.Scalar.init).filter { !used.contains($0) }.makeIterator()
+        for scalar in used where scalar.value > 0xFFFF {
+            guard let placeholder = free.next() else { throw .invalidFile("This base has too many different emoji to rewrite.") }
+            placeholders[scalar] = placeholder
+            originals[placeholder] = scalar
+        }
+    }
+
+    func hiding(_ text: String) -> String {
+        Self.replacing(text, placeholders)
+    }
+
+    func restoring(_ text: String) -> String {
+        Self.replacing(text, originals)
+    }
+
+    private static func replacing(_ text: String, _ map: [Unicode.Scalar: Unicode.Scalar]) -> String {
+        guard !map.isEmpty else { return text }
+        var scalars = String.UnicodeScalarView()
+        scalars.append(contentsOf: text.unicodeScalars.map { map[$0] ?? $0 })
+        return String(scalars)
     }
 }
