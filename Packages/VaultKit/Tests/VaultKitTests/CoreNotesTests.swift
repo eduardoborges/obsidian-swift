@@ -103,6 +103,45 @@ import Testing
     }
 }
 
+@Suite struct TemplateSelectionTests {
+    private let template = "---\nstatus: novo\n---\nCorpo do modelo\n"
+
+    private func place(_ caret: Int, length: Int = 0, in note: String) -> (text: String, selection: NSRange) {
+        let (merged, body) = Templates.insertion(of: template, into: note)
+        let selection = Templates.bodySelection(NSRange(location: caret, length: length), in: note, merged: merged)
+        return ((merged as NSString).replacingCharacters(in: selection, with: body), selection)
+    }
+
+    @Test func putsTheBodyUnderPropertiesAddedToAnEmptyNote() {
+        #expect(place(0, in: "").text == "---\nstatus: novo\n---\nCorpo do modelo\n")
+    }
+
+    @Test func putsTheBodyUnderPropertiesAddedAboveTheCaret() {
+        #expect(place(0, in: "Texto").text == "---\nstatus: novo\n---\nCorpo do modelo\nTexto")
+        // A caret in the text moves with it.
+        #expect(place(5, in: "Texto\n").text == "---\nstatus: novo\n---\nTextoCorpo do modelo\n\n")
+    }
+
+    @Test func movesACaretInsideThePropertiesBelowThem() {
+        let note = "---\ntitulo: X\n---\nTexto"
+        #expect(place(5, in: note).text == "---\ntitulo: X\nstatus: novo\n---\nCorpo do modelo\nTexto")
+        #expect(place(0, in: note).selection.location == ("---\ntitulo: X\nstatus: novo\n---\n" as NSString).length)
+    }
+
+    @Test func keepsTheSelectionTheBodyReplaces() {
+        let note = "---\ntitulo: X\n---\nTrocar isto"
+        let placed = place(25, length: 4, in: note)
+        #expect(placed.selection.length == 4)
+        #expect(placed.text == "---\ntitulo: X\nstatus: novo\n---\nTrocar Corpo do modelo\n")
+    }
+
+    @Test func leavesTheCaretWhenNothingMerges() {
+        let note = "---\nstatus: velho\n---\nTexto"
+        let caret = (note as NSString).length
+        #expect(place(caret, in: note).selection == NSRange(location: caret, length: 0))
+    }
+}
+
 @Suite struct TemplateListTests {
     @Test func listsTheNotesInTheFolder() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "templates-\(UUID().uuidString)")

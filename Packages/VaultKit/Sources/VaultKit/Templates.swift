@@ -85,4 +85,23 @@ public enum Templates {
     public static func insertion(of template: String, into note: String) -> (note: String, body: String) {
         (PropertyMerge.merging(template, into: note), String(Frontmatter.body(of: template)))
     }
+
+    /// Where the template's body goes once its properties are in `merged`: the selection the user had in `note`,
+    /// moved with the text, in UTF-16 units. A selection in or before the properties moves to just after them, so
+    /// the body never lands above a block the merge put at the top, or inside the YAML.
+    public static func bodySelection(_ selection: NSRange, in note: String, merged: String) -> NSRange {
+        let oldBodyStart = bodyStart(of: note)
+        let newBodyStart = bodyStart(of: merged)
+        guard selection.location >= oldBodyStart else {
+            return NSRange(location: newBodyStart, length: 0)
+        }
+        let shift = (merged as NSString).length - (note as NSString).length
+        return NSRange(location: max(selection.location + shift, newBodyStart), length: selection.length)
+    }
+
+    /// Where the text after the frontmatter starts, in UTF-16 units.
+    private static func bodyStart(of text: String) -> Int {
+        guard let frontmatter = Frontmatter.find(in: text) else { return 0 }
+        return text.utf16.distance(from: text.startIndex, to: frontmatter.blockRange.upperBound)
+    }
 }

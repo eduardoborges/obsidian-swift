@@ -32,12 +32,19 @@ extension VaultModel {
             return
         }
         let variables = TemplateVariables(title: note.item.name, date: Date(), settings: config.templates)
-        let (merged, body) = Templates.insertion(of: variables.expand(text), into: note.text)
+        let original = note.text
+        let (merged, body) = Templates.insertion(of: variables.expand(text), into: original)
+        let textView = target as? NSTextView
+        let selection = textView.map { Templates.bodySelection($0.selectedRange(), in: original, merged: merged) }
 
         let undo = target.undoManager
         undo?.beginUndoGrouping()
-        if let edit = TextEdit.change(from: note.text, to: merged) {
+        if let edit = TextEdit.change(from: original, to: merged) {
             note.replace([edit], actionName: "Insert Template")
+        }
+        // Properties the merge put at the top of the note would otherwise push the caret below them.
+        if let textView, let selection {
+            textView.setSelectedRange(selection)
         }
         EditorInsertion.insert(body, into: target)
         undo?.setActionName("Insert Template")
