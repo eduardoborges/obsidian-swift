@@ -18,8 +18,10 @@ import VaultKit
 /// - `bcopy` runs Edit › Copy on the table and prints the clipboard's plain text, with tabs as `\t`.
 /// - `bpaste=TEXT` puts `TEXT` on the clipboard, with `\t` and `\n` for tabs and line breaks, runs Edit › Paste
 ///   and prints the selection. `bclear` runs Edit › Delete. Print the cells with `value=`.
+/// - `bsuggest=NOTE/KEY/TEXT` edits that cell with `TEXT` typed and prints its suggestions, each as what the cell
+///   holds once it's picked. It leaves the cell without saving.
 extension EditorDriver {
-    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey", "bcopy", "bpaste", "bclear"]
+    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey", "bcopy", "bpaste", "bclear", "bsuggest"]
 
     static func driveBaseTable(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -84,6 +86,17 @@ extension EditorDriver {
             let sent = NSApp.sendAction(action, to: nil, from: nil)
             try? await Task.sleep(for: .milliseconds(300))
             print("drive=\(command) sent=\(sent) \(selectionSummary(of: document))")
+        case "bsuggest":
+            let parts = argument.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3, let row = document.table?.rows.first(where: { $0.item.name == parts[0] }) else {
+                return unknownTableStep(command, argument)
+            }
+            let cell = BaseDocument.Cell(path: row.item.path, key: parts[1])
+            document.beginEditing(cell)
+            document.draft = parts[2]
+            await document.loadSuggestions()
+            print("drive=bsuggest editing=\(document.editing == cell) \(document.suggestions(for: cell).map(\.completedDraft))")
+            document.cancelEdit()
         default:
             return false
         }

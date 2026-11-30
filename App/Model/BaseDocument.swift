@@ -83,8 +83,12 @@ final class BaseDocument {
     }
     /// Goes up each time something asks for the table to take the keyboard, like the driver.
     var tableFocusRequest = 0
+    /// The vault's notes and tags for the suggestions of the cell being edited, and the index generation they
+    /// were read at. See `BaseDocument+Completion`.
+    var completionCatalog: (generation: Int, catalog: LinkCompletionCatalog)?
 
-    private unowned let vault: VaultModel
+    /// Read by the extensions too, such as the suggestions, which link to notes as the vault resolves them.
+    unowned let vault: VaultModel
     /// Read by the table's extensions, such as a summary's preview.
     private(set) var query: BaseQuery?
     private var declaredTypes: [String: PropertyType] = [:]
@@ -282,17 +286,18 @@ final class BaseDocument {
     }
 
     /// Saves the typed text. When it doesn't fit the column's type, the cell stays open and the error says
-    /// why, so nothing is written as the wrong type.
+    /// why, so nothing is written as the wrong type. `keepingOpen` saves without closing the cell, as a date
+    /// picker does on each change.
     @discardableResult
-    func commitEdit() -> Bool {
+    func commitEdit(keepingOpen: Bool = false) -> Bool {
         guard let cell = editing else { return true }
         guard draft != value(of: cell)?.editingText ?? "" else {
-            editing = nil
+            if !keepingOpen { editing = nil }
             return true
         }
         do {
             let value = try (columnTypes[cell.key] ?? .text).value(from: draft)
-            editing = nil
+            if !keepingOpen { editing = nil }
             write([(cell, value)], actionName: "Edit Cell")
             return true
         } catch {

@@ -352,6 +352,8 @@ private struct BaseCell: View {
             .buttonStyle(.plain)
             .accessibilityLabel(column.title)
             .accessibilityValue(isOn ? "On" : "Off")
+        } else if document.editing == cell, let type = document.columnTypes[column.key], type == .date || type == .dateTime {
+            BaseDateField(cell: cell, title: column.title, type: type, document: document, focus: focus)
         } else if document.editing == cell {
             @Bindable var document = document
             TextField(column.title, text: $document.draft, prompt: Text(prompt))
@@ -362,18 +364,9 @@ private struct BaseCell: View {
                 .onSubmit {
                     if document.commitEdit() { returnToTable() }
                 }
-                .onExitCommand {
-                    document.cancelEdit()
-                    returnToTable()
-                }
-                // Tab saves the cell and moves on to the next one, as in Obsidian.
-                .onKeyPress(keys: [.tab, BaseTableFocus.backtab]) { press in
-                    guard !document.isEmbedded, document.commitEdit() else { return .ignored }
-                    let back = press.key == BaseTableFocus.backtab || press.modifiers.contains(.shift)
-                    document.perform(.move(back ? .previous : .next, extending: false))
-                    returnToTable()
-                    return .handled
-                }
+                .cellEditingKeys(document: document, focus: focus)
+                // Notes after `[[`, and tags in a tags column.
+                .cellSuggestions(for: cell, document: document)
                 .padding(.horizontal, 4)
                 .background(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 1.5))
         } else {
