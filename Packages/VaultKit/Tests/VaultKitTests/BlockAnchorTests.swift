@@ -9,8 +9,12 @@ import Testing
         references = try NoteStore.load(sampleVault.appending(path: "Projetos/Referências.md")).text
     }
 
+    /// The block `^id` names, without the anchor reading view wraps it in.
     private func block(_ id: String, in note: String) -> Block? {
-        ReadingModel.blockIndex(ofBlockID: id, in: note).map { ReadingModel.blocks(for: note)[$0] }
+        guard let index = ReadingModel.blockIndex(ofBlockID: id, in: note) else { return nil }
+        let block = ReadingModel.blocks(for: note)[index]
+        if case .anchored(let anchor, let inner) = block, anchor == id { return inner }
+        return block
     }
 
     @Test func findsABlockWhoseLineEndsInTheID() throws {
