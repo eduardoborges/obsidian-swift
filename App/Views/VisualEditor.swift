@@ -594,9 +594,15 @@ struct VisualEditor: NSViewRepresentable {
             }
         }
 
-        /// Insert Table, as in Obsidian's editor menu.
+        /// Insert Table, as in Obsidian's editor menu, and on a callout's first line its Callout Type.
         func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
             menu.addItem(.separator())
+            if let textView, pendingEdit == nil, let storage = textView.textStorage,
+               let calloutType = CalloutTypeMenu.item(
+                   at: charIndex, blocks: tracker.blocks(in: NSRange(location: charIndex, length: 0)), in: storage.mutableString, for: textView
+               ) {
+                menu.addItem(calloutType)
+            }
             menu.addItem(NSMenuItem(title: "Insert Table", action: #selector(LiveTextView.insertTable(_:)), keyEquivalent: ""))
             return menu
         }

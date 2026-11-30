@@ -116,6 +116,7 @@ struct ReadingView: View {
         var context = BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
         if let propertyWriter {
             context.toggleTask = { line in propertyWriter.toggleTask(atLine: line) }
+            context.setCalloutType = { type, line in propertyWriter.setCalloutType(type, onLine: line) }
         }
         return context
     }
@@ -198,6 +199,9 @@ struct BlockContext {
     /// Checks or unchecks the task on a zero-based line of the note at `notePath`. Set only where the blocks are that
     /// note's own, so a canvas card or a table cell shows its boxes without toggling them.
     var toggleTask: ((Int) -> Void)?
+    /// Makes the callout on a zero-based line of that note one of a type, for its Callout Type menu. Set where
+    /// `toggleTask` is.
+    var setCalloutType: ((String, Int) -> Void)?
 }
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
@@ -512,6 +516,15 @@ private struct CalloutView: View {
             }
             .font(.system(size: Typography.bodySize, weight: .semibold))
             .foregroundStyle(style.color)
+            .contextMenu {
+                if let setType = context.setCalloutType, let line = callout.line {
+                    Menu("Callout Type") {
+                        ForEach(CalloutType.menu, id: \.self) { type in
+                            Toggle(type.capitalized, isOn: Binding(get: { callout.kind == type }, set: { _ in setType(type, line) }))
+                        }
+                    }
+                }
+            }
 
             if !isFolded {
                 BlockStack(blocks: callout.blocks, context: context, spacing: 8)
