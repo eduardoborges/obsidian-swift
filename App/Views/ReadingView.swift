@@ -37,7 +37,7 @@ struct ReadingView: View {
     }
 
     private var context: BlockContext {
-        BlockContext(resolver: vault.resolver)
+        BlockContext(resolver: vault.resolver, notePath: note.item.path)
     }
 
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
@@ -58,6 +58,8 @@ struct ReadingView: View {
 
 struct BlockContext {
     let resolver: LinkResolver
+    /// The note being read, which Markdown image paths are relative to.
+    var notePath = ""
 }
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
@@ -113,8 +115,8 @@ private struct BlockView: View {
         case .paragraph(let runs):
             inline(runs)
 
-        case .embed(let link):
-            EmbedView(link: link, context: context)
+        case .embed(let embed):
+            EmbedView(embed: embed, context: context)
 
         case .list(let list):
             ListView(list: list, context: context)
@@ -187,6 +189,12 @@ struct InlineText: View {
             case .tag:
                 piece.foregroundColor = .purple
                 piece.backgroundColor = Color.purple.opacity(0.12)
+            case .embed(let embed):
+                // An embed the line can't show, as in a table cell, reads as a link to its file.
+                piece.link = embed.linkURL
+                if embed.remoteURL == nil, context.file(for: embed) == nil {
+                    piece.foregroundColor = Color.accentColor.opacity(0.55)
+                }
             }
 
             if !intent.isEmpty {
@@ -350,7 +358,7 @@ private struct TableView: View {
 }
 
 private struct EmbedView: View {
-    let link: WikiLink
+    let embed: Embed
     let context: BlockContext
     @State private var image: NSImage?
 
@@ -362,7 +370,7 @@ private struct EmbedView: View {
                     .scaledToFit()
                     .frame(maxWidth: min(image.size.width, Typography.readableWidth))
                     .clipShape(.rect(cornerRadius: 8))
-            } else if let file = context.resolver.resolve(link) {
+            } else if let file = context.file(for: embed) {
                 Label(file.name, systemImage: "photo.badge.exclamationmark")
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 14)
@@ -370,11 +378,11 @@ private struct EmbedView: View {
                     .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
                     .help("This file can't be shown as an image.")
             } else {
-                InlineText(runs: [InlineRun(text: link.displayText, kind: .wikiLink(link))], context: context)
+                InlineText(runs: [InlineRun(text: embed.displayText, kind: .embed(embed))], context: context)
             }
         }
-        .task(id: link) {
-            image = context.resolver.resolve(link).flatMap { NSImage(contentsOf: $0.url) }
+        .task(id: embed) {
+            image = context.file(for: embed).flatMap { NSImage(contentsOf: $0.url) }
         }
     }
 }

@@ -19,6 +19,8 @@ public struct InlineRun: Equatable, Sendable {
         case wikiLink(WikiLink)
         case tag(String)
         case lineBreak
+        /// An image shown in the line, or another embed where a block can't go, as in a table cell.
+        case embed(Embed)
     }
 
     public var text: String
@@ -41,8 +43,8 @@ extension [InlineRun] {
 public indirect enum Block: Equatable, Sendable {
     case heading(level: Int, runs: [InlineRun])
     case paragraph([InlineRun])
-    /// `![[file]]` alone in its paragraph.
-    case embed(WikiLink)
+    /// `![[file]]` or `![alt](path)` on a line of its own, or any embed but an image in the middle of a line.
+    case embed(Embed)
     case list(ListBlock)
     case quote([Block])
     case callout(Callout)
@@ -113,12 +115,7 @@ public enum ReadingModel {
             return [.heading(level: heading.level, runs: runs(in: heading))]
 
         case let paragraph as Paragraph:
-            let runs = runs(in: paragraph)
-            let visible = runs.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
-            if visible.count == 1, case .wikiLink(let link) = visible[0].kind, link.isEmbed {
-                return [.embed(link)]
-            }
-            return [.paragraph(runs)]
+            return paragraphBlocks(runs(in: paragraph))
 
         case let list as UnorderedList:
             return [.list(ListBlock(isOrdered: false, start: 1, items: list.listItems.map(item(from:))))]
@@ -168,7 +165,7 @@ public enum ReadingModel {
         let title = runs[..<lineEnd].filter { !$0.text.isEmpty }
         let firstLines = lineEnd < runs.endIndex ? Array(runs[runs.index(after: lineEnd)...]) : []
 
-        var body: [Block] = firstLines.isEmpty ? [] : [.paragraph(firstLines)]
+        var body: [Block] = firstLines.isEmpty ? [] : paragraphBlocks(firstLines)
         body += quote.children.dropFirst().flatMap(blocks(from:))
         return Callout(kind: match.output.kind.lowercased(), title: Array(title), blocks: body)
     }
@@ -225,7 +222,12 @@ private struct InlineBuilder {
         case let link as Markdown.Link:
             append(InlineRun(text: link.plainText, kind: .link(destination: link.destination ?? ""), style: style))
         case let image as Markdown.Image:
-            append(InlineRun(text: image.plainText, kind: .link(destination: image.source ?? ""), style: style))
+            if let source = image.source, !source.isEmpty {
+                let embed = Embed(markdownDestination: source, alt: image.plainText)
+                append(InlineRun(text: embed.displayText, kind: .embed(embed), style: style))
+            } else {
+                appendText(image.plainText, style: style)
+            }
         case let html as InlineHTML:
             appendText(html.rawHTML, style: style)
         default:
@@ -239,6 +241,9 @@ private struct InlineBuilder {
             switch piece {
             case .text(let text):
                 runs.append(InlineRun(text: text, style: pendingStyle))
+            case .match(.wikiLink(let link)) where link.isEmbed:
+                let embed = Embed(link)
+                runs.append(InlineRun(text: embed.displayText, kind: .embed(embed), style: pendingStyle))
             case .match(.wikiLink(let link)):
                 runs.append(InlineRun(text: link.displayText, kind: .wikiLink(link), style: pendingStyle))
             case .match(.tag(let name)):
