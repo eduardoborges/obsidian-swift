@@ -65,6 +65,14 @@ private func context(_ text: String) -> LinkCompletionContext? {
         #expect(aliased.ending == .continued)
         #expect(aliased.range == NSRange(location: 0, length: 9))
 
+        // In a table, the backslash before the `|` isn't part of the name.
+        let escaped = try #require(context("| [[Ro‸teiro\\|o app]] |"))
+        #expect(escaped.ending == .continued)
+        #expect(escaped.range == NSRange(location: 2, length: 9))
+        let beforePipe = try #require(context("| [[Roteiro\\‸|o app]] |"))
+        #expect(beforePipe.kind == .file(query: "Roteiro"))
+        #expect(beforePipe.range == NSRange(location: 2, length: 9))
+
         // Words after the caret that no `]]` closes stay.
         let open = try #require(context("[[‸some words"))
         #expect(open.ending == .open)
@@ -141,6 +149,14 @@ private func context(_ text: String) -> LinkCompletionContext? {
         #expect(try pick(LinkSuggestion(kind: .file(treino)), in: "[[Tr‸e#Semana]]") == "[[Treino#Semana]]")
         #expect(try pick(LinkSuggestion(kind: .file(treino)), in: "Reunião [[Tre‸ sobre #saude") == "Reunião [[Treino]] sobre #saude")
         #expect(try pick(LinkSuggestion(kind: .alias("Academia", file: treino)), in: "| a | [[Tre‸ | b |") == "| a | [[Treino\\|Academia]] | b |")
+    }
+
+    @Test func keepsTheBackslashOfAPipeInATable() throws {
+        let file = LinkSuggestion(kind: .file(treino))
+        #expect(try pick(file, in: "| a | [[Treix‸no\\|Academia]] | b |") == "| a | [[Treino\\|Academia]] | b |")
+        #expect(try pick(file, in: "| a | [[Tre\\‸|Academia]] | b |") == "| a | [[Treino\\|Academia]] | b |")
+        let heading = LinkSuggestion(kind: .heading("Semana atual", level: 2, file: treino))
+        #expect(try pick(heading, in: "| a | [[Treino#Sem‸ana\\|x]] | b |") == "| a | [[Treino#Semana atual\\|x]] | b |")
     }
 
     @Test func followsTheLinkSettings() throws {

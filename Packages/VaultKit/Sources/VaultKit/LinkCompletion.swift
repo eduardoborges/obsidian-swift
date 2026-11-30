@@ -85,7 +85,7 @@ public enum LinkCompletion {
     /// `[[`, then the query up to the caret with no `]`, `[` or `|` in it.
     private static func linkContext(before: String, after: String, lineStart: Int, inTable: Bool) -> LinkCompletionContext? {
         guard let open = before.range(of: "[[", options: .backwards) else { return nil }
-        let inner = before[open.upperBound...]
+        var inner = before[open.upperBound...]
         guard !inner.contains(where: { $0 == "[" || $0 == "]" || $0 == "|" }) else { return nil }
         let isEmbed = before[..<open.lowerBound].last == "!"
         let start = (isEmbed ? before.index(before: open.lowerBound) : open.lowerBound).utf16Offset(in: before)
@@ -102,6 +102,13 @@ public enum LinkCompletion {
         } else if rest.first == "|" || rest.first == "#", closesLater(rest.dropFirst()) {
             ending = .continued
             end += tail.utf16.count
+            // A table writes the `|` before the display text as `\|`, and the backslash stays with it.
+            if rest.first == "|", (tail.isEmpty ? inner : tail).last == "\\" {
+                end -= 1
+                if tail.isEmpty {
+                    inner = inner.dropLast()
+                }
+            }
         } else {
             ending = .open
         }
