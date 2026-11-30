@@ -53,6 +53,7 @@ struct NoteView: View {
                 ReadingView(note: note, vault: vault, properties: properties)
             }
         }
+        .focusedSceneValue(\.propertiesPanel, canAddProperty ? properties : nil)
         .onAppear {
             propertySettings.readFiles()
         }
@@ -72,6 +73,12 @@ struct NoteView: View {
             }
         }
         .id(note.item.path)
+    }
+
+    /// Edit › Add Property works where the panel shows: in reading view and the visual editor, when the vault
+    /// shows properties.
+    private var canAddProperty: Bool {
+        propertySettings.display == .visible && (vault.mode == .reading || !vault.showsMarkdownSource)
     }
 
     private var hasBanner: Bool {
