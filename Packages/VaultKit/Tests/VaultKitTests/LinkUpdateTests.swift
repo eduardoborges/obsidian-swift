@@ -71,6 +71,14 @@ import Testing
         #expect(try vault.text("Bem-vindo.md").contains("[[Treino]]"))
     }
 
+    @Test func savesAllButTheFilesTheCallerChanges() async throws {
+        let vault = try TemporaryVault(Self.files)
+        let update = try await plan(vault) { try $0.rename("Áreas/Saúde/Treino.md", to: "Força") }
+        let outcome = update.save(skipping: ["Bem-vindo.md"])
+        #expect(outcome.saved == ["Projetos/Roteiro do app.md", "Áreas/Saúde/Dieta.md"])
+        #expect(try vault.text("Bem-vindo.md").contains("[[Treino]]"))
+    }
+
     @Test func leavesNotesThatLinkNothingTheMoveTook() async throws {
         let vault = try TemporaryVault(LinkRewriterTests.dailyNotes)
         // Both notes' links reach the other folder's daily note afterwards, which comes first now. Neither changes.

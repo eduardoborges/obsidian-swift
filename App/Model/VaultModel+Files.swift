@@ -11,8 +11,8 @@ struct PendingDeletion {
 /// Links that a rename or move broke, planned and waiting for the user's answer.
 struct PendingLinkUpdate {
     let update: LinkUpdate
-    /// The note open in the editor when the update was planned, if its own links need changing, and its path
-    /// before the move. It changes in the editor rather than on disk.
+    /// The note open in the editor when the file moved, if its own links need changing, and its path before the
+    /// move. It changes in the editor rather than on disk.
     let note: NoteSession?
     let noteOldPath: String?
     let fileCount: Int
@@ -85,7 +85,8 @@ extension VaultModel {
 
         let entries = await index.currentEntries(for: tree.allFiles)
         let before = resolver
-        let openNoteOldPath = openNote?.item.path
+        let note = openNote
+        let noteOldPath = note?.item.path
         let destination: String
         do {
             destination = try perform()
@@ -97,30 +98,32 @@ extension VaultModel {
 
         let move = FileMove(source: item.path, destination: destination)
         follow(move)
-        await planLinkUpdate(for: move, from: item, before: before, entries: entries, openNoteOldPath: openNoteOldPath)
+        await planLinkUpdate(for: move, from: item, before: before, entries: entries, note: note, noteOldPath: noteOldPath)
     }
 
+    /// `note` is the note open when the move happened, which the plan leaves to the editor. Another note can open
+    /// while the plan runs in the background.
     private func planLinkUpdate(
-        for move: FileMove, from item: VaultItem, before: LinkResolver, entries: [String: VaultIndex.Entry], openNoteOldPath: String?
+        for move: FileMove, from item: VaultItem, before: LinkResolver, entries: [String: VaultIndex.Entry],
+        note: NoteSession?, noteOldPath: String?
     ) async {
         guard let root else { return }
         let settings = AppSettings(vault: root)
         let rewriter = LinkRewriter(move: move, before: before, after: resolver, settings: settings)
         let after = tree
-        let openPath = openNote?.item.path
+        let notePath = note?.item.path
         let update = await Task.detached {
-            LinkUpdate(rewriter: rewriter, entries: entries, after: after, skipping: openPath.map { [$0] } ?? [])
+            LinkUpdate(rewriter: rewriter, entries: entries, after: after, skipping: notePath.map { [$0] } ?? [])
         }.value
 
-        let note = openNote
-        let noteRewrite = note.flatMap { note in openNoteOldPath.flatMap { rewriter.rewrite(note.text, notePath: $0) } }
+        let noteRewrite = note.flatMap { note in noteOldPath.flatMap { rewriter.rewrite(note.text, notePath: $0) } }
         let fileCount = update.changes.count + (noteRewrite == nil ? 0 : 1)
         guard fileCount > 0 else { return }
 
         let request = PendingLinkUpdate(
             update: update,
             note: noteRewrite == nil ? nil : note,
-            noteOldPath: noteRewrite == nil ? nil : openNoteOldPath,
+            noteOldPath: noteRewrite == nil ? nil : noteOldPath,
             fileCount: fileCount,
             linkCount: update.linkCount + (noteRewrite?.linkCount ?? 0),
             summary: Self.summary(of: move, item: item)
@@ -145,24 +148,37 @@ extension VaultModel {
     /// Writes the planned links. A file that changed since the plan stays as it is, and the alert names it.
     func apply(_ request: PendingLinkUpdate) {
         pendingLinkUpdate = nil
+        let rewriter = request.update.rewriter
         var failed: [String] = []
         if let note = request.note, let oldPath = request.noteOldPath {
             if note === openNote {
-                // An edit in the editor, which keeps its undo steps and caret and saves it as after typing.
-                if let rewrite = request.update.rewriter.rewrite(note.text, notePath: oldPath) {
-                    note.replace(rewrite.edits, actionName: "Update Links")
-                }
-            } else if !rewriteOnDisk(note.item, oldPath: oldPath, rewriter: request.update.rewriter) {
+                rewriteInEditor(note, oldPath: oldPath, rewriter: rewriter)
+            } else if !rewriteOnDisk(note.item, oldPath: oldPath, rewriter: rewriter) {
                 failed.append(note.item.name)
             }
         }
-        let outcome = request.update.save()
+        // A note that opened after the move was planned from its file. Writing that file under the editor would
+        // leave the editor with a conflict at its next save, so it changes in the editor too.
+        var inEditor: Set<String> = []
+        if let note = openNote, note !== request.note,
+           let change = request.update.changes.first(where: { $0.file.path == note.item.path }) {
+            rewriteInEditor(note, oldPath: change.oldPath, rewriter: rewriter)
+            inEditor.insert(change.file.path)
+        }
+        let outcome = request.update.save(skipping: inEditor)
         didWriteFile()
 
         let skipped = failed + (outcome.changedOnDisk + outcome.failed).map { $0.split(separator: "/").last.map(String.init) ?? $0 }
         if !skipped.isEmpty {
             let names = skipped.map { "“\($0)”" }.joined(separator: ", ")
             errorMessage = "Some links weren't updated, because these files changed while the update waited or couldn't be saved: \(names)."
+        }
+    }
+
+    /// An edit in the editor, which keeps its undo steps and caret, and saves as after typing.
+    private func rewriteInEditor(_ note: NoteSession, oldPath: String, rewriter: LinkRewriter) {
+        if let rewrite = rewriter.rewrite(note.text, notePath: oldPath) {
+            note.replace(rewrite.edits, actionName: "Update Links")
         }
     }
 

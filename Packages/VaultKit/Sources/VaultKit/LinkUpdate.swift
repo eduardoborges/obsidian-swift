@@ -64,10 +64,11 @@ public struct LinkUpdate: Sendable {
         self.changes = changes.sorted { $0.file.path < $1.file.path }
     }
 
-    /// Writes every change whose file still holds what the plan read.
-    public func save() -> Outcome {
+    /// Writes every change whose file still holds what the plan read, but for the files at `skipping`, which the
+    /// caller changes another way, as through an editor showing one.
+    public func save(skipping: Set<String> = []) -> Outcome {
         var outcome = Outcome()
-        for change in changes {
+        for change in changes where !skipping.contains(change.file.path) {
             do {
                 _ = try NoteStore.save(change.text, to: change.file.url, replacing: change.snapshot)
                 outcome.saved.append(change.file.path)
