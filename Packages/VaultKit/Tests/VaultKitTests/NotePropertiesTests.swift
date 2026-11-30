@@ -94,6 +94,17 @@ import Testing
         #expect(properties["titulo"]?.value == .string("Guia"))
     }
 
+    /// A template's `{{frontmatter}}` reads as a map whose one key is another map. The panel can't show or write
+    /// such a key, so the block shows as YAML, and an edit can't drop it.
+    @Test func aKeyThatIsntTextIsAProblem() {
+        let template = "---\n{{frontmatter}}\n---\nBody"
+        let properties = NoteProperties.read(template)
+        #expect(properties.problem != nil)
+        #expect(properties.properties.isEmpty)
+        #expect(PropertyWriter.applying(.add("k"), to: template).contains("{{frontmatter}}"))
+        #expect(PropertyWriter.applying(.set("k", .number(1)), to: "---\n{a: 1, [b]: 2}\n---\n").contains("[b]: 2"))
+    }
+
     @Test func mergedKeysGoWhereTheMergeSits() {
         let yaml = "base: &base {a: 1, b: 2}\nc: 3\n<<: *base\nb: 9\n"
         let properties = NoteProperties.read(yaml: yaml)

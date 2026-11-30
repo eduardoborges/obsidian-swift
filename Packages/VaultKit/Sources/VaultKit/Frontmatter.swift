@@ -112,6 +112,8 @@ public struct NoteProperties: Equatable, Sendable {
             entries = try YAMLLoader.loadMapping(yaml)
         } catch YAMLLoader.LoadError.notAMapping {
             return NoteProperties(hasFrontmatter: true, problem: "The frontmatter isn't a list of properties.")
+        } catch YAMLLoader.LoadError.keyNotText {
+            return NoteProperties(hasFrontmatter: true, problem: "A property name in the frontmatter isn't text, as in a template's {{…}}.")
         } catch YamlError.duplicatedKeysInMapping(let keys, _) {
             // Obsidian's YAML reader refuses a repeated key too.
             return NoteProperties(hasFrontmatter: true, problem: "The property “\(keys.first ?? "")” appears more than once.")

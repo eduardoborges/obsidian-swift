@@ -48,8 +48,8 @@ enum YAMLLoader {
     }
 
     /// A map's keys in the order the YAML lists them, which `load` loses. Nil for empty YAML. Throws `notAMapping`
-    /// when the YAML holds something other than a map, and Yams' error when it can't read it, as for a key listed
-    /// twice.
+    /// when the YAML holds something other than a map, `keyNotText` for a key like a template's `{{frontmatter}}`,
+    /// and Yams' error when it can't read it, as for a key listed twice.
     static func loadMapping(_ yaml: String) throws -> [Entry]? {
         guard let node = try compose(yaml) else { return nil }
         guard case .mapping(let mapping) = node else { throw LoadError.notAMapping }
@@ -69,7 +69,8 @@ enum YAMLLoader {
                 }
                 continue
             }
-            guard case .scalar(let scalar) = key, seen.insert(scalar.string).inserted else { continue }
+            guard case .scalar(let scalar) = key else { throw LoadError.keyNotText }
+            guard seen.insert(scalar.string).inserted else { continue }
             entries.append(Entry(key: scalar.string, value: self.value(of: value), node: value))
         }
         return entries
@@ -77,6 +78,7 @@ enum YAMLLoader {
 
     enum LoadError: Error {
         case notAMapping
+        case keyNotText
     }
 
     static func value(of node: Node) -> Any {
