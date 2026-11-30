@@ -312,6 +312,22 @@ import Testing
         #expect(EditingRules.startsProperties(in: "--", at: 2, typing: " ") == nil)
     }
 
+    /// Backspace at the start of the body would delete the closing fence's line break: the fence joins the
+    /// first line and the properties become text.
+    @Test func editsFromTheBodyDoNotCutIntoFoldedFrontmatter() {
+        let note = "---\nstatus: done\n---\nBody"
+        let blockEnd = 21
+        #expect(Frontmatter.find(in: (note as NSString).replacingCharacters(in: NSRange(location: 20, length: 1), with: "")) == nil)
+        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 20, length: 1), blockEnd: blockEnd))
+        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 17, length: 4), blockEnd: blockEnd))
+        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 0), blockEnd: blockEnd))
+        // Typing in the body, replacing the whole block, or replacing the whole note is fine.
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 21, length: 0), blockEnd: blockEnd))
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 21, length: 4), blockEnd: blockEnd))
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 21), blockEnd: blockEnd))
+        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 25), blockEnd: blockEnd))
+    }
+
     @Test func turnsBracketsIntoATask() {
         let edit = EditingRules.shortcut(in: "[]", at: 2, typing: " ")
         #expect(apply(edit, to: "[]") == "- [ ] ")

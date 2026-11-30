@@ -357,6 +357,13 @@ struct VisualEditor: NSViewRepresentable {
         // MARK: Text changes
 
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+            if let frontmatter = tracker.frontmatter, isHidden(frontmatter, for: textView.selectedRange()),
+               EditingRules.cutsIntoFrontmatter(range, blockEnd: NSMaxRange(frontmatter.range)),
+               textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true {
+                // The panel stands for the folded block, and only its own edits replace it whole.
+                NSSound.beep()
+                return false
+            }
             if range.length == 0, let typed = replacementString, panel.settings.display == .visible,
                let edit = EditingRules.startsProperties(in: textView.string, at: range.location, typing: typed) {
                 DispatchQueue.main.async { [weak self] in

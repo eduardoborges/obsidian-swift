@@ -111,6 +111,13 @@ public enum EditingRules {
         return TextEdit(range: NSRange(location: 0, length: nsText.length), replacement: "", caret: 0)
     }
 
+    /// Whether a change to `range` cuts into the frontmatter block that ends at `blockEnd`, the closing fence's line
+    /// break included. Deleting back from the body, or typing in front of the opening fence, would join a fence to
+    /// a line of text, and the properties would become text. Replacing the whole block, as Select All does, is fine.
+    public static func cutsIntoFrontmatter(_ range: NSRange, blockEnd: Int) -> Bool {
+        range.location < blockEnd && !(range.location == 0 && NSMaxRange(range) >= blockEnd)
+    }
+
     /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else.
     private static let markerOnly = try! NSRegularExpression(
         pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*(?:[-*+][ \t]+(?:\\[[ xX]\\][ \t]+)?|\\d{1,9}[.)][ \t]+|#{1,6}[ \t]+)|\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*)?"
