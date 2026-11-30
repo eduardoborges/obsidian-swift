@@ -16,6 +16,56 @@ import Testing
         try String(contentsOf: item.url, encoding: .utf8)
     }
 
+    // MARK: Edits from elsewhere
+
+    private static let firstCharacter = [TextEdit(range: NSRange(location: 0, length: 1), replacement: "X", caret: nil)]
+
+    private func replacingFirstCharacter(of text: String) -> String {
+        (text as NSString).replacingCharacters(in: NSRange(location: 0, length: 1), with: "X")
+    }
+
+    @Test func editsGoThroughTheEditorShowingTheNote() throws {
+        let session = try NoteSession(item: item)
+        let editor = FakeEditor(session: session)
+        session.editor = editor
+        let original = session.text
+
+        session.replace(Self.firstCharacter, actionName: "Update Links")
+        #expect(editor.received == [Self.firstCharacter])
+        #expect(session.text == replacingFirstCharacter(of: original))
+    }
+
+    @Test func editsChangeTheTextWhenNoEditorTakesThem() throws {
+        let session = try NoteSession(item: item)
+        let original = session.text
+        session.replace(Self.firstCharacter, actionName: "Update Links")
+        #expect(session.text == replacingFirstCharacter(of: original))
+
+        // An editor that shows other text turns them down.
+        let editor = FakeEditor(session: session)
+        editor.accepts = false
+        session.editor = editor
+        session.replace(Self.firstCharacter, actionName: "Update Links")
+        #expect(editor.received.isEmpty)
+        #expect(session.text.hasPrefix("X"))
+    }
+
+    @Test func aLocationMovesWithTheTextAroundIt() {
+        // "a [[Treino]] b [[Treino]] c" with both targets renamed to "Força".
+        let edits = [
+            TextEdit(range: NSRange(location: 4, length: 6), replacement: "Força", caret: nil),
+            TextEdit(range: NSRange(location: 17, length: 6), replacement: "Força", caret: nil),
+        ]
+        #expect(TextEdit.location(0, after: edits) == 0)
+        #expect(TextEdit.location(4, after: edits) == 4)
+        // Inside the first target, then just past it.
+        #expect(TextEdit.location(7, after: edits) == 9)
+        #expect(TextEdit.location(10, after: edits) == 9)
+        #expect(TextEdit.location(15, after: edits) == 14)
+        #expect(TextEdit.location(20, after: edits) == 21)
+        #expect(TextEdit.location(27, after: edits) == 25)
+    }
+
     @Test func autosavesAfterTypingStops() async throws {
         let session = try NoteSession(item: item, autosaveDelay: .milliseconds(20))
         session.text += "\nLinha nova"
@@ -166,6 +216,18 @@ import Testing
         #expect(try disk() == session.text)
     }
 
+    @Test func followsItsFileToANewName() throws {
+        let session = try NoteSession(item: item)
+        session.text += "\nAinda não salvo"
+        let path = try FileOperations.rename(item, to: "Plano do app", inVault: vault)
+        session.relocate(to: try #require(try VaultScanner.scan(vault).item(atPath: path)))
+
+        session.saveIfNeeded()
+        #expect(!session.hasConflict)
+        #expect(try String(contentsOf: vault.appending(path: path), encoding: .utf8) == session.text)
+        #expect(!FileManager.default.fileExists(atPath: item.url.path(percentEncoded: false)))
+    }
+
     @Test func numbersConflictedCopies() throws {
         let first = try NoteStore.writeConflictedCopy(of: item.url, text: "a")
         let second = try NoteStore.writeConflictedCopy(of: item.url, text: "b")
@@ -181,5 +243,25 @@ import Testing
         #expect(first.lastPathComponent == "Untitled.md")
         #expect(second.lastPathComponent == "Untitled 1.md")
         #expect(try Data(contentsOf: first).isEmpty)
+    }
+}
+
+/// Stands in for the editor: makes the edits in the text it shows, which passes them on to the note the way
+/// typing does.
+@MainActor
+private final class FakeEditor: NoteTextEditor {
+    let session: NoteSession
+    var accepts = true
+    private(set) var received: [[TextEdit]] = []
+
+    init(session: NoteSession) {
+        self.session = session
+    }
+
+    func apply(_ edits: [TextEdit], to base: String, actionName: String) -> Bool {
+        guard accepts, session.text == base else { return false }
+        received.append(edits)
+        session.text = TextEdit.applying(edits, to: base)
+        return true
     }
 }

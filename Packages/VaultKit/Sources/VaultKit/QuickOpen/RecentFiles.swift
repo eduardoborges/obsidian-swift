@@ -10,6 +10,11 @@ public struct RecentFiles: Equatable, Sendable {
         self.paths = Array(paths.prefix(Self.limit))
     }
 
+    /// Keeps a file on the list under the path a rename or move gave it.
+    public mutating func follow(_ move: FileMove) {
+        paths = paths.map { move.movedPath($0) ?? $0 }
+    }
+
     /// Puts `path` first, and drops the oldest past `limit`.
     public mutating func add(_ path: String) {
         paths.removeAll { $0 == path }

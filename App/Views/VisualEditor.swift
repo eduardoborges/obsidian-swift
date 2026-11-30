@@ -47,6 +47,8 @@ struct VisualEditor: NSViewRepresentable {
     var anchor: EditorAnchor?
     /// Runs once `anchor` is handled, so it can be cleared.
     var onAnchor: () -> Void = {}
+    /// The note shown, which sends changes made elsewhere through the editor so they can be undone.
+    var session: NoteSession?
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -100,6 +102,7 @@ struct VisualEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let coordinator = context.coordinator
+        session?.editor = coordinator
         coordinator.text = $text
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
@@ -301,6 +304,11 @@ struct VisualEditor: NSViewRepresentable {
             }
             apply(edit)
             return true
+        }
+
+        /// Edits from outside the editor, like a link update after a rename (see `NoteTextEditor`).
+        func apply(_ edits: [TextEdit], to base: String, actionName: String) -> Bool {
+            textView?.applyEdits(edits, to: base, actionName: actionName) ?? false
         }
 
         /// Goes through `shouldChangeText` and `didChangeText`, so the edit lands on the undo stack.

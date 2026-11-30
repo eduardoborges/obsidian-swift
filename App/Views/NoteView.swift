@@ -17,7 +17,8 @@ struct NoteView: View {
                 MarkdownEditor(
                     text: $note.text, isComposing: $note.isComposing,
                     selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
-                    onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus
+                    onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus,
+                    session: note
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .editing:
@@ -26,7 +27,7 @@ struct NoteView: View {
                     notePath: note.item.path, vault: vault, indexGeneration: vault.indexGeneration,
                     onEmbedsChange: { editorEmbeds = $0 }, onEmbedSelection: { selectedEmbed = $0 },
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
-                    anchor: anchor, onAnchor: clearAnchor
+                    anchor: anchor, onAnchor: clearAnchor, session: note
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }

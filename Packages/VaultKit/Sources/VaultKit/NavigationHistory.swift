@@ -59,6 +59,17 @@ public struct NavigationHistory: Equatable, Sendable {
         self.current = nil
     }
 
+    /// Points the entries at where their files went after `move`, so Back and Forward still reach a file that was
+    /// renamed or moved, or was in a folder that was.
+    public mutating func follow(_ move: FileMove) {
+        func moved(_ entry: Entry) -> Entry {
+            move.movedPath(entry.path).map { Entry(path: $0, subpath: entry.subpath) } ?? entry
+        }
+        back = back.map(moved)
+        current = current.map(moved)
+        forward = forward.map(moved)
+    }
+
     /// Steps back to the most recent entry `isAvailable` accepts, and drops the ones it passes over, like a file
     /// deleted since. Nil, with nothing changed, when no entry is available.
     public mutating func goBack(where isAvailable: (Entry) -> Bool = { _ in true }) -> Entry? {

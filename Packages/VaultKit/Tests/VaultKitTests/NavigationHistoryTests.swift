@@ -25,6 +25,16 @@ import Testing
         #expect(!history.canGoBack)
     }
 
+    @Test func followsAFileOrFolderThatMoved() {
+        var history = history(visiting: "Áreas/Saúde/Treino.md", "Bem-vindo.md", "Áreas/Saúde/Dieta.md", "Áreas/Saúdeiro.md")
+        _ = history.goBack()
+        history.follow(FileMove(source: "Áreas/Saúde", destination: "Corpo"))
+        #expect(history.back.map(\.path) == ["Corpo/Treino.md", "Bem-vindo.md"])
+        #expect(history.current?.path == "Corpo/Dieta.md")
+        // A file whose name only starts like the folder's stays.
+        #expect(history.forward.map(\.path) == ["Áreas/Saúdeiro.md"])
+    }
+
     @Test func goesBackAndForwardInOrder() {
         var history = history(visiting: "A.md", "B.md", "C.md")
         #expect(history.goBack()?.path == "B.md")

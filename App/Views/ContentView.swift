@@ -39,6 +39,15 @@ struct ContentView: View {
                 vault.openVault(at: url)
             }
         }
+        .fileDialogs(vault)
+        .onChange(of: vault.renamingPath) {
+            // A row is renamed in place, so the sidebar has to show, with the file tree rather than search results.
+            guard vault.renamingPath != nil else { return }
+            if columnVisibility == .detailOnly {
+                columnVisibility = .all
+            }
+            search = ""
+        }
         .alert(
             "Something went wrong",
             isPresented: Binding(get: { vault.errorMessage != nil }, set: { if !$0 { vault.errorMessage = nil } }),
@@ -86,6 +95,22 @@ private struct DetailView: View {
             }
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
+            .toolbarTitleMenu {
+                if let item = vault.selectedItem {
+                    Button("Rename…") { vault.isRenamingTitle = true }
+                    Button("Move To…") { vault.movingItem = item }
+                        .disabled(!vault.canMove(item))
+                    Divider()
+                    Button("Delete", role: .destructive) { vault.requestDelete(item) }
+                }
+            }
+            .popover(isPresented: $vault.isRenamingTitle, attachmentAnchor: .point(.top), arrowEdge: .top) {
+                if let item = vault.selectedItem {
+                    // Another file selected while it's open starts from that file's name.
+                    RenamePopover(item: item, vault: vault)
+                        .id(item.path)
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
                     Button("Back", systemImage: "chevron.backward") { vault.goBack() }

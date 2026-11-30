@@ -15,7 +15,8 @@ import VaultKit
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
-/// `backtab`, `undo` do what they say.
+/// `backtab`, `undo` do what they say. `undostate` prints the editor's next Undo and the caret, as after a
+/// rename updates links in the open note.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does,
 /// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
@@ -44,6 +45,9 @@ import VaultKit
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 ///
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
+///
+/// `rename=PATH>NAME`, `move=PATH>FOLDER`, `delete=PATH` and `newfolder` change files the way the File menu does,
+/// and further steps answer the questions they ask (see `driveFiles`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -157,6 +161,10 @@ enum EditorDriver {
                 guard await driveCanvas(argument) else { return }
                 continue
             }
+            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop"].contains(command) {
+                guard await driveFiles(command, argument) else { return }
+                continue
+            }
             if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {
                 guard driveEmbeds(command, argument) else { return }
                 continue
@@ -248,6 +256,9 @@ enum EditorDriver {
             case "tab": textView.doCommand(by: #selector(NSResponder.insertTab(_:)))
             case "backtab": textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
             case "undo": textView.undoManager?.undo()
+            case "undostate":
+                let undoManager = textView.undoManager
+                print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(textView.selectedRange().location)")
             default:
                 print("drive=error unknown step: \(step)")
                 return

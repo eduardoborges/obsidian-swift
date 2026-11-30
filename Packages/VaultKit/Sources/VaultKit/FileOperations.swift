@@ -1,0 +1,253 @@
+import Foundation
+
+/// Why a name typed for a file or folder can't be used.
+public enum FileNameError: Error, Equatable, LocalizedError {
+    case empty
+    /// The vault hides files and folders whose names start with a dot.
+    case startsWithDot
+    case reservedCharacter(Character)
+    /// A tab or line break, as pasted text can bring.
+    case controlCharacter
+
+    public var errorDescription: String? {
+        switch self {
+        case .empty: "A name can’t be empty."
+        case .startsWithDot: "A name that starts with “.” would hide the item."
+        case .reservedCharacter(let character): "A name can’t contain “\(character)”."
+        case .controlCharacter: "A name can’t contain a tab or a line break."
+        }
+    }
+}
+
+/// Why a rename, move or new folder didn't happen. Nothing changed on disk.
+public enum FileOperationError: Error, Equatable, LocalizedError {
+    case invalidName(FileNameError)
+    /// Another file or folder in the destination has the name, in any case.
+    case nameTaken(String)
+    /// A folder can't go into itself or into a folder inside it.
+    case movesIntoItself
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidName(let problem): problem.errorDescription
+        case .nameTaken(let name): "The name “\(name)” is already taken. Please choose a different name."
+        case .movesIntoItself: "A folder can’t move into itself or into a folder inside it."
+        }
+    }
+}
+
+/// Renames, moves and deletes the vault's files and folders, and creates folders. Each change goes through a
+/// file coordinator, so iCloud and other apps that watch the files hear about it.
+///
+/// Paths are vault paths, as `VaultItem.path` holds them, with `""` for the vault folder. Nothing here
+/// updates links: `LinkRewriter` does that once a file has moved.
+public enum FileOperations {
+    /// What a rename edits: a folder's whole name, and a file's name without its extension, which the rename
+    /// keeps, as in Obsidian.
+    public static func editableName(of item: VaultItem) -> String {
+        item.kind == .folder ? item.url.lastPathComponent : item.url.deletingPathExtension().lastPathComponent
+    }
+
+    /// `typed` without the spaces around it, once it passes the checks Obsidian on macOS makes: no `/`, `\` or
+    /// `:`, no control characters, and no dot at the start, which would hide the file.
+    public static func validatedName(_ typed: String) throws(FileNameError) -> String {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            throw .empty
+        }
+        if name.hasPrefix(".") {
+            throw .startsWithDot
+        }
+        if let character = name.first(where: { $0 == "/" || NewNoteName.reservedCharactersOnMac.contains($0) }) {
+            throw .reservedCharacter(character)
+        }
+        // Only Cc, since emoji join their parts with characters from Cf.
+        if name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+            throw .controlCharacter
+        }
+        return name
+    }
+
+    /// The vault path `item` takes with the name `typed`. A file keeps its extension, and typing that extension
+    /// too doesn't double it: `Treino.md` renames a note to `Treino`.
+    public static func path(of item: VaultItem, renamedTo typed: String) throws(FileOperationError) -> String {
+        var name: String
+        do {
+            name = try validatedName(typed)
+        } catch {
+            throw .invalidName(error)
+        }
+        if item.kind != .folder {
+            let ext = item.url.pathExtension
+            if !ext.isEmpty {
+                let typedExtension = "." + ext
+                if name.lowercased().hasSuffix(typedExtension.lowercased()), name.count > typedExtension.count {
+                    name = String(name.dropLast(typedExtension.count))
+                }
+                name += typedExtension
+            }
+        }
+        let folder = parent(of: item.path)
+        return folder.isEmpty ? name : folder + "/" + name
+    }
+
+    /// Gives `item` the name `typed` and returns its new vault path. The same name returns the path unchanged.
+    @discardableResult
+    public static func rename(_ item: VaultItem, to typed: String, inVault root: URL) throws -> String {
+        let path = try path(of: item, renamedTo: typed)
+        // Swift compares strings ignoring Unicode normalization, so the same name in another form stays put.
+        guard path != item.path else { return item.path }
+        try relocate(item, to: path, inVault: root)
+        return path
+    }
+
+    /// Moves `item` into the folder at `folder` and returns its new vault path. Moving it to the folder it's in
+    /// already changes nothing.
+    @discardableResult
+    public static func move(_ item: VaultItem, toFolder folder: String, inVault root: URL) throws -> String {
+        let folder = folder.split(separator: "/").joined(separator: "/")
+        if item.kind == .folder, folder == item.path || folder.hasPrefix(item.path + "/") {
+            throw FileOperationError.movesIntoItself
+        }
+        guard folder != parent(of: item.path) else { return item.path }
+        let name = item.url.lastPathComponent
+        let path = folder.isEmpty ? name : folder + "/" + name
+        try relocate(item, to: path, inVault: root)
+        return path
+    }
+
+    /// Deletes `item` the way the vault's Deleted files setting asks: to the system trash, to the vault's
+    /// `.trash` folder, or for good. A folder goes with everything in it.
+    public static func delete(_ item: VaultItem, inVault root: URL, option: AppSettings.TrashOption) throws {
+        try delete(item, inVault: root, option: option) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    }
+
+    /// `systemTrash` moves a file to the system trash. Tests make it fail.
+    static func delete(
+        _ item: VaultItem, inVault root: URL, option: AppSettings.TrashOption, systemTrash: (URL) throws -> Void
+    ) throws {
+        switch option {
+        case .system:
+            do {
+                try coordinatedDelete(item.url, systemTrash)
+            } catch {
+                // Obsidian's `Vault.trash` falls back to the vault's trash when the system's can't take the file, as
+                // on a volume without a Trash.
+                try delete(item, inVault: root, option: .local, systemTrash: systemTrash)
+            }
+        case .local:
+            let trash = root.appending(path: ".trash")
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            try coordinatedMove(from: item.url, to: freeURL(for: item.url.lastPathComponent, in: trash))
+        case .none:
+            try coordinatedDelete(item.url) { try FileManager.default.removeItem(at: $0) }
+        }
+    }
+
+    /// Creates `Untitled`, or `Untitled 1` and so on when that's taken, in the folder at `folder`, and returns
+    /// its vault path.
+    @discardableResult
+    public static func createFolder(in folder: String, inVault root: URL) throws -> String {
+        let parentURL = folder.isEmpty ? root : root.appending(path: folder)
+        let url = freeURL(for: "Untitled", in: parentURL)
+        var coordinationError: NSError?
+        var createError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { url in
+            do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) } catch { createError = error }
+        }
+        if let error = coordinationError ?? createError { throw error }
+        let name = url.lastPathComponent
+        return folder.isEmpty ? name : folder + "/" + name
+    }
+
+    // MARK: Moving
+
+    /// Moves `item` to `path`, refusing a name another file has. On a case-insensitive volume a rename that only
+    /// changes case finds the file itself at its new name, so it goes through a temporary name.
+    private static func relocate(_ item: VaultItem, to path: String, inVault root: URL) throws {
+        let source = item.url
+        let destination = root.appending(path: path)
+        guard FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) else {
+            try coordinatedMove(from: source, to: destination)
+            return
+        }
+        guard isSameFile(source, destination) else {
+            throw FileOperationError.nameTaken(destination.lastPathComponent)
+        }
+        let temporary = source.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)-\(source.lastPathComponent)")
+        try coordinatedMove(from: source, to: temporary)
+        do {
+            try coordinatedMove(from: temporary, to: destination)
+        } catch {
+            try? coordinatedMove(from: temporary, to: source)
+            throw error
+        }
+    }
+
+    private static func isSameFile(_ lhs: URL, _ rhs: URL) -> Bool {
+        let key: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+        guard let left = try? URL(filePath: lhs.path(percentEncoded: false)).resourceValues(forKeys: key).fileResourceIdentifier,
+              let right = try? URL(filePath: rhs.path(percentEncoded: false)).resourceValues(forKeys: key).fileResourceIdentifier else {
+            return false
+        }
+        return left.isEqual(right)
+    }
+
+    private static func coordinatedMove(from source: URL, to destination: URL) throws {
+        let coordinator = NSFileCoordinator()
+        var coordinationError: NSError?
+        var moveError: Error?
+        coordinator.coordinate(
+            writingItemAt: source, options: .forMoving,
+            writingItemAt: destination, options: .forReplacing,
+            error: &coordinationError
+        ) { source, destination in
+            do {
+                coordinator.item(at: source, willMoveTo: destination)
+                try FileManager.default.moveItem(at: source, to: destination)
+                coordinator.item(at: source, didMoveTo: destination)
+            } catch {
+                moveError = error
+            }
+        }
+        if let error = coordinationError ?? moveError { throw error }
+    }
+
+    private static func coordinatedDelete(_ url: URL, _ delete: (URL) throws -> Void) throws {
+        var coordinationError: NSError?
+        var deleteError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forDeleting, error: &coordinationError) { url in
+            do { try delete(url) } catch { deleteError = error }
+        }
+        if let error = coordinationError ?? deleteError { throw error }
+    }
+
+    /// `name` in `folder`, or `name 1`, `name 2` and so on before the extension when it's taken.
+    private static func freeURL(for name: String, in folder: URL) -> URL {
+        let base = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        var candidate = folder.appending(path: name)
+        var counter = 1
+        while FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
+            candidate = folder.appending(path: "\(base) \(counter)" + (ext.isEmpty ? "" : ".\(ext)"))
+            counter += 1
+        }
+        return candidate
+    }
+
+    /// The vault path of the file or folder at `url`, as for a file dropped from the Finder. Nil when it isn't
+    /// inside the vault. A folder's URL can end in a slash, as one restored from a bookmark does, so this compares
+    /// path components rather than strings.
+    public static func vaultPath(of url: URL, inVault root: URL) -> String? {
+        let rootComponents = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let components = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        guard components.count > rootComponents.count, components.starts(with: rootComponents) else { return nil }
+        return components.dropFirst(rootComponents.count).joined(separator: "/")
+    }
+
+    /// Everything before the last slash, or `""` for an item in the vault folder.
+    static func parent(of path: String) -> String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<slash])
+    }
+}
