@@ -24,9 +24,9 @@ public struct VaultItem: Identifiable, Hashable, Sendable {
 
 public enum VaultScanner {
     /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`, and files in a format
-    /// Obsidian doesn't accept unless `showsUnsupportedFiles` is on, as Obsidian's Detect all file extensions
-    /// setting asks. Such a file is left out of the vault, so a link to it doesn't resolve either. Throws when the
-    /// vault or one of its folders can't be listed, but not for a folder that goes away mid-scan.
+    /// Obsidian doesn't accept unless `showsUnsupportedFiles` is on, as Obsidian's Show all file types setting
+    /// asks. Such a file is left out of the vault, so a link to it doesn't resolve either. Throws when the vault or
+    /// one of its folders can't be listed, but not for a folder that goes away mid-scan.
     ///
     /// A symbolic link to a folder is followed, and its files get paths through the link, as in Obsidian. Like
     /// Obsidian, the scan leaves out a link whose folder is inside the vault, holds the vault, or overlaps a folder

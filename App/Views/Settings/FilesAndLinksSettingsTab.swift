@@ -53,10 +53,6 @@ struct FilesAndLinksSettingsTab: View {
                         }
                     }
                 }
-                Toggle(isOn: settings[\.showUnsupportedFiles]) {
-                    Text("Detect all file extensions")
-                    Text("Show files of any type in the sidebar and let links reach them, even ones Obsidian can't open.")
-                }
             }
 
             Section("Links") {
@@ -74,6 +70,10 @@ struct FilesAndLinksSettingsTab: View {
                 Toggle(isOn: Binding(get: { !settings.current.useMarkdownLinks }, set: { settings[\.useMarkdownLinks].wrappedValue = !$0 })) {
                     Text("Use [[Wikilinks]]")
                     Text("Off, new links are Markdown links: [Note](Note.md).")
+                }
+                Toggle(isOn: settings[\.showUnsupportedFiles]) {
+                    Text("Show all file types")
+                    Text("Show files of any type in the sidebar and let links reach them, even ones Obsidian can't open.")
                 }
             }
 
