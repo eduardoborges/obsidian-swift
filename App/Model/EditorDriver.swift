@@ -66,6 +66,9 @@ import VaultKit
 /// note and a unique note (see `driveURI`). `templates`, `template=NAME`, `insertdate` and `inserttime` work the
 /// Templates plugin's commands at the caret (see `driveTemplates`).
 ///
+/// `paste=PATH`, `pasteimage=PATH` and `dropin=PATH` paste or drop a file into the note at the caret, as the
+/// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do (see `driveAttachments`).
+///
 /// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
 /// `driveSuggestions`). `key=tab` sends Tab too.
 ///
@@ -231,6 +234,10 @@ enum EditorDriver {
             }
             if command == "suggest" || command == "suggestpick" {
                 guard await driveSuggestions(command, argument) else { return }
+                continue
+            }
+            if ["paste", "pasteimage", "dropin"].contains(command) {
+                guard await driveAttachments(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

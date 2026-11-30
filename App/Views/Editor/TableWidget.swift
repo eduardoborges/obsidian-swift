@@ -849,6 +849,14 @@ extension EditorWidgetHost {
         return nil
     }
 
+    /// The tables drawn as grids. None while an edit waits to be laid out, since their places may be out of date.
+    var drawnTables: [LivePreview.TableSpan] {
+        guard pendingEdit() == nil else { return [] }
+        return widgets.compactMap { widget in
+            if case .table(let span) = widget.span { span } else { nil }
+        }
+    }
+
     /// Whether a cell being edited holds text the note doesn't have yet.
     var hasUncommittedTableText: Bool {
         widgets.contains { ($0.view.content as? TableWidgetContent)?.hasUncommittedText == true }
