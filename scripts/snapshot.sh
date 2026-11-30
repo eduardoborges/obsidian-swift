@@ -4,7 +4,8 @@
 # Usage: scripts/snapshot.sh <out.png> [note path] [editing|source|reading] [light|dark]
 # OS_DRIVE replays edits before the capture (see App/Model/EditorDriver.swift) and prints the diff they left on disk.
 # OS_VAULT opens another vault, which has to sit inside the app's container, or `none` for the empty state.
-# OS_QUICK_OPEN=1 shows the quick switcher.
+# OS_QUICK_OPEN=1 shows the quick switcher, OS_BACKLINKS=1 or 0 shows or hides the backlinks inspector, and
+# OS_SEARCH types a query in the sidebar search.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -56,7 +57,8 @@ vault="${OS_VAULT:-$container/SampleVault}"
 open -g -n --stdout "$log" --stderr "$log" \
   --env OS_VAULT="$vault" --env OS_CONFLICT="${OS_CONFLICT:-}" --env OS_OPEN="$note" --env OS_MODE="$mode" \
   --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_DRIVE="${OS_DRIVE:-}" \
-  --env OS_QUICK_OPEN="${OS_QUICK_OPEN:-}" --env OS_PRINT_WINDOW=1 \
+  --env OS_QUICK_OPEN="${OS_QUICK_OPEN:-}" --env OS_BACKLINKS="${OS_BACKLINKS:-}" --env OS_SEARCH="${OS_SEARCH:-}" \
+  --env OS_PRINT_WINDOW=1 \
   "$app"
 
 for _ in $(seq 1 80); do

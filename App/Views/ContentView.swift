@@ -24,6 +24,15 @@ struct ContentView: View {
             }
         }
         .focusedSceneValue(\.searchInVault, vault.root == nil ? nil : SearchInVaultAction(perform: focusSearch))
+        #if DEBUG
+        .task {
+            // `scripts/snapshot.sh` types a query with OS_SEARCH, once the vault has loaded.
+            if let query = ProcessInfo.processInfo.environment["OS_SEARCH"], !query.isEmpty {
+                try? await Task.sleep(for: .seconds(1))
+                search = query
+            }
+        }
+        #endif
         .fileImporter(isPresented: $vault.isChoosingVault, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 vault.openVault(at: url)
