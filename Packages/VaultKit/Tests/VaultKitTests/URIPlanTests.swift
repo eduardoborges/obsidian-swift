@@ -127,6 +127,15 @@ import Testing
         #expect(try plan("obsidian://new?file=Treino&append=true") == .open(path: "Treino.md", subpath: nil))
     }
 
+    @Test func leavesANoteWithoutTheHeadingAlone() throws {
+        #expect(throws: URIProblem.headingNotFound("Ideias", path: "Treino.md")) {
+            try plan("obsidian://new?file=Treino&heading=Ideias&content=x")
+        }
+        // A note the link creates gets the heading.
+        #expect(try plan("obsidian://new?file=Nova&heading=Ideias&content=x")
+            == .write(NoteWrite(path: "Nova.md", original: nil, text: "## Ideias\nx"), opens: true))
+    }
+
     @Test func takesTheClipboardWhenAsked() throws {
         var plans = self
         plans.clipboard = "colado"

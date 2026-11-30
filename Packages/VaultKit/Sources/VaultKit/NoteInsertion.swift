@@ -29,9 +29,9 @@ public enum NoteInsertion {
             // The note didn't end with a line break, so it doesn't now either.
             return inserted.last?.isNewline == true ? String(inserted.dropLast()) : inserted
         }
-        // Obsidian's help doesn't say what a missing heading does. This adds the section at the end, whether
-        // appending or prepending, so the content still sits under the heading it was sent to, and the note's
-        // own text doesn't end up under it.
+        // Obsidian's help doesn't say what a missing heading does. The URI plan only gets here for a note it
+        // creates, such as today's note from a template without the heading. The section goes at the end, whether
+        // appending or prepending, so the content sits under its heading and the template's text doesn't.
         let section = "## \(heading.trimmingCharacters(in: .whitespaces))\n" + body
         return insert(section, in: text, region: bodyStart..<text.endIndex, at: .end, spacing: .auto)
     }

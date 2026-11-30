@@ -45,6 +45,8 @@ public enum URIProblem: Error, Equatable, LocalizedError {
     case unreadable(String)
     /// `daily` with content but neither `append`, `prepend` nor `overwrite`, for a note that exists.
     case dailyNoteExists(String)
+    /// `heading` names a heading the note doesn't have. The heading, then the note's path.
+    case headingNotFound(String, path: String)
 
     public var errorDescription: String? {
         switch self {
@@ -68,6 +70,8 @@ public enum URIProblem: Error, Equatable, LocalizedError {
             "Couldn't read “\(path)”."
         case .dailyNoteExists(let path):
             "Today's note, “\(path)”, already exists. Add append, prepend or overwrite to the link to change it."
+        case .headingNotFound(let heading, let path):
+            "“\(path)” has no heading “\(heading)”, so nothing was added to it."
         }
     }
 }
@@ -291,6 +295,10 @@ extension ObsidianURI {
             text = content
         case .append, .prepend:
             guard !content.isEmpty else { return .open(path: note.path, subpath: nil) }
+            // Obsidian's help doesn't say what a missing heading does, so a note that exists stays as it is.
+            if let heading = request.heading, AnchorLocator.section(under: [heading], in: original) == nil {
+                throw .headingNotFound(heading, path: note.path)
+            }
             text = NoteInsertion.inserting(
                 content, into: original, at: request.placement == .prepend ? .start : .end,
                 heading: request.heading, spacing: request.spacing
