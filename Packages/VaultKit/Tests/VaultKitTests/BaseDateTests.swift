@@ -113,6 +113,39 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
+    @Test(arguments: testZones) func parsesDatesAndTimes(zone: String) {
+        inZone(zone) {
+            func shown(_ text: String) -> BaseValue {
+                evaluate("date(\"\(text)\").format(\"YYYY-MM-DD HH:mm:ss.SSS\")")
+            }
+            #expect(shown("2025-12-31") == .string("2025-12-31 00:00:00.000"))
+            #expect(shown("2025-12-31 23:59:58") == .string("2025-12-31 23:59:58.000"))
+            #expect(shown("2025-12-31T23:59") == .string("2025-12-31 23:59:00.000"))
+            #expect(shown("2025-12-31T23:59:58") == .string("2025-12-31 23:59:58.000"))
+            #expect(shown("2025-12-31T23:59:58.250") == .string("2025-12-31 23:59:58.250"))
+            #expect(shown("2026-1-5 7:05") == .string("2026-01-05 07:05:00.000"))
+
+            // With a zone the text names one instant, shown in local time.
+            let isUTC = zone == "UTC"
+            #expect(shown("2025-12-31T23:59:58Z") == .string(isUTC ? "2025-12-31 23:59:58.000" : "2025-12-31 20:59:58.000"))
+            #expect(shown("2025-12-31T23:59:58.5+00:00") == .string(isUTC ? "2025-12-31 23:59:58.500" : "2025-12-31 20:59:58.500"))
+            #expect(shown("2025-12-31T20:59-03:00") == .string(isUTC ? "2025-12-31 23:59:00.000" : "2025-12-31 20:59:00.000"))
+            #expect(shown("2025-12-31T23:59+0530") == .string(isUTC ? "2025-12-31 18:29:00.000" : "2025-12-31 15:29:00.000"))
+        }
+    }
+
+    @Test func refusesTextThatIsntADate() {
+        inZone("UTC") {
+            for text in ["", "amanhã", "2025-02-30", "2025-13-01", "2025-12-31 24:00", "2025-12-31T23:60", "31/12/2025", "2025-12-31 23"] {
+                guard case .error = evaluate("date(\"\(text)\")") else {
+                    Issue.record("\(text) should not be a date")
+                    continue
+                }
+            }
+            #expect(evaluate(#"date(" 2025-12-31 ") == date("2025-12-31")"#) == .bool(true))
+        }
+    }
+
     @Test func describesDatesRelativeToTheClock() {
         inZone("America/Sao_Paulo") {
             #expect(evaluate(#"(now() - "2h").relative()"#) == .string("2 hours ago"))

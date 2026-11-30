@@ -198,15 +198,41 @@ enum BaseDates {
         calendar.startOfDay(for: now())
     }
 
-    /// `"2026-11-01"` or `"2026-11-01 14:30:00"`, read as a local date and time.
+    /// What `date()` reads: `2026-11-01`, `2026-11-01 14:30:00`, or ISO 8601 like `2026-11-01T14:30`, with
+    /// seconds, milliseconds and a zone (`Z`, `-03:00`) when it has them. A time without a zone is local, as
+    /// Moment reads it. YAML timestamps fit too, so frontmatter dates come through here.
     static func parse(_ text: String) -> Date? {
-        let pattern = /(?<y>\d{4})-(?<m>\d{1,2})-(?<d>\d{1,2})(?:[ T](?<h>\d{1,2}):(?<min>\d{2})(?::(?<s>\d{2}))?)?/
-        guard let match = text.wholeMatch(of: pattern) else { return nil }
-        let components = DateComponents(
-            year: Int(match.y), month: Int(match.m), day: Int(match.d),
-            hour: match.h.flatMap { Int($0) } ?? 0, minute: match.min.flatMap { Int($0) } ?? 0, second: match.s.flatMap { Int($0) } ?? 0
-        )
-        return calendar.date(from: components)
+        let pattern = /(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})(?:(?:[Tt]|[ \t]+)(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,](?<fraction>[0-9]+))?)?[ \t]*(?<zone>[Zz]|[+-][0-9]{1,2}(?::?[0-9]{2})?)?)?/
+        guard let match = text.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: pattern),
+              let year = Int(match.year), let month = Int(match.month), let day = Int(match.day) else { return nil }
+        let hour = match.hour.flatMap { Int($0) } ?? 0
+        let minute = match.minute.flatMap { Int($0) } ?? 0
+        let second = match.second.flatMap { Int($0) } ?? 0
+        guard (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second) else { return nil }
+
+        var calendar = calendar
+        if let zone = match.zone {
+            guard let offset = offset(String(zone)), let timeZone = TimeZone(secondsFromGMT: offset) else { return nil }
+            calendar.timeZone = timeZone
+        }
+        let components = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        // The calendar rolls 31 November over to 1 December, which Moment calls an invalid date.
+        guard let date = calendar.date(from: components),
+              calendar.dateComponents([.year, .month, .day], from: date) == DateComponents(year: year, month: month, day: day)
+        else { return nil }
+        let fraction = match.fraction.flatMap { Double("0." + $0) } ?? 0
+        return date.addingTimeInterval(fraction)
+    }
+
+    /// `Z`, `-03:00`, `+0530` or `-3` in seconds east of UTC.
+    private static func offset(_ zone: String) -> Int? {
+        guard zone.uppercased() != "Z" else { return 0 }
+        let sign = zone.hasPrefix("-") ? -1 : 1
+        let digits = zone.dropFirst().filter { $0 != ":" }
+        let hours = Int(digits.count > 2 ? digits.dropLast(2) : digits[...]) ?? 0
+        let minutes = digits.count > 2 ? Int(digits.suffix(2)) ?? 0 : 0
+        guard hours <= 18, minutes < 60 else { return nil }
+        return sign * (hours * 3_600 + minutes * 60)
     }
 
     static func adding(_ duration: BaseDuration, to date: Date) -> Date {
