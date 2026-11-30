@@ -176,6 +176,11 @@ import Testing
             == .write(NoteWrite(path: "Nova.md", original: nil, text: "## Ideias\nx"), opens: true))
     }
 
+    @Test func refusesSpacingOnALinkThatOnlyMakesANote() {
+        #expect(throws: URIProblem.spacingWithoutPlacement) { try plan("obsidian://new?name=Sp&spacing=inline&content=x") }
+        #expect(throws: URIProblem.spacingWithoutPlacement) { try plan("obsidian://new?file=Treino&overwrite&spacing=newline&content=x") }
+    }
+
     @Test func takesTheClipboardWhenAsked() throws {
         var plans = self
         plans.clipboard = "colado"

@@ -43,6 +43,8 @@ public enum URIProblem: Error, Equatable, LocalizedError {
     /// The core plugin's name, as Obsidian's settings show it.
     case pluginOff(String)
     case unreadable(String)
+    /// `new` gives `spacing` without `append`, `prepend` or `heading`, which Obsidian refuses.
+    case spacingWithoutPlacement
     /// The Daily notes or Unique note creator settings name a template the vault doesn't have.
     case templateNotFound(String)
     /// No time near now gives the Unique note creator's format a name that's free, as for a format without the
@@ -71,6 +73,8 @@ public enum URIProblem: Error, Equatable, LocalizedError {
             "\(plugin) is turned off in this vault's core plugins."
         case .unreadable(let path):
             "Couldn't read “\(path)”."
+        case .spacingWithoutPlacement:
+            "The link gives spacing without append, prepend or heading, so nothing was done."
         case .templateNotFound(let template):
             "The template “\(template)” isn't in the vault, so no note was made. Check the template in Obsidian's settings."
         case .noUniqueName(let format):
@@ -193,6 +197,9 @@ extension ObsidianURI {
     // MARK: new
 
     private func planNew(_ request: NoteRequest, in context: URIContext) throws(URIProblem) -> URIPlan {
+        if request.spacing != nil, request.placement != .append, request.placement != .prepend {
+            throw .spacingWithoutPlacement
+        }
         let path: String
         switch request.target {
         case .untitled:
@@ -213,7 +220,7 @@ extension ObsidianURI {
         // Like Obsidian, a name that's taken gets the next free one, so the note that's there never changes.
         let free = CoreNotes.freePath(for: context.tree.spelledOnDisk(path)) { context.resolver.file(atPath: $0) != nil }
         let text = request.heading == nil ? content : NoteInsertion.inserting(
-            content, into: "", at: .end, heading: request.heading, spacing: request.spacing
+            content, into: "", at: .end, heading: request.heading, spacing: request.spacing ?? .auto
         )
         return .write(NoteWrite(path: free, original: nil, text: text), opens: !request.isSilent)
     }
@@ -281,7 +288,7 @@ extension ObsidianURI {
         var added = request
         added.placement = .append
         added.heading = nil
-        added.spacing = .auto
+        added.spacing = nil
         let text = try Self.newNote(from: settings.template, variables: variables, adding: content(of: request, in: context), added, in: context)
         return .write(NoteWrite(path: path, original: nil, text: text), opens: !request.isSilent)
     }
@@ -301,7 +308,7 @@ extension ObsidianURI {
         guard !content.isEmpty || request.heading != nil else { return base }
         return NoteInsertion.inserting(
             content, into: base, at: request.placement == .prepend ? .start : .end,
-            heading: request.heading, spacing: request.spacing
+            heading: request.heading, spacing: request.spacing ?? .auto
         )
     }
 
@@ -323,7 +330,7 @@ extension ObsidianURI {
             }
             text = NoteInsertion.inserting(
                 content, into: original, at: request.placement == .prepend ? .start : .end,
-                heading: request.heading, spacing: request.spacing
+                heading: request.heading, spacing: request.spacing ?? .auto
             )
         case .create:
             text = original

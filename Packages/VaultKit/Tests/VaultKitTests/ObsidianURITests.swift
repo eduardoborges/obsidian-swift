@@ -40,7 +40,7 @@ import Testing
         #expect(request.content == "Buy milk")
         #expect(request.isSilent)
         #expect(request.placement == .create)
-        #expect(request.spacing == .auto)
+        #expect(request.spacing == nil)
         #expect(!request.usesClipboard)
     }
 
@@ -66,6 +66,8 @@ import Testing
         #expect(try request("overwrite=true")?.placement == .overwrite)
         // Overwrite only counts without append or prepend.
         #expect(try request("overwrite=true&append=true")?.placement == .append)
+        // Prepend wins over append, as in Obsidian.
+        #expect(try request("append=true&prepend=true")?.placement == .prepend)
         // Since Obsidian 1.15.1 a heading alone appends to it.
         #expect(try request("heading=Tasks")?.placement == .append)
         #expect(try request("heading=Tasks&prepend=true")?.heading == "Tasks")

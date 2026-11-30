@@ -75,7 +75,8 @@ public struct ObsidianURI: Equatable, Sendable {
         public var placement: Placement = .create
         /// `heading`: the content goes in the section under this heading rather than the whole note.
         public var heading: String?
-        public var spacing: Spacing = .auto
+        /// Nil when the link doesn't give one, which works as `auto`.
+        public var spacing: Spacing?
 
         public init() {}
     }
@@ -187,11 +188,13 @@ public struct ObsidianURI: Equatable, Sendable {
         request.usesClipboard = isOn(parameters["clipboard"])
         request.isSilent = isOn(parameters["silent"])
         request.heading = parameters["heading"].flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-        request.spacing = parameters["spacing"].flatMap { Spacing(rawValue: $0.lowercased()) } ?? .auto
-        if isOn(parameters["append"]) {
-            request.placement = .append
-        } else if isOn(parameters["prepend"]) {
+        // Like Obsidian, a value it doesn't know counts as `auto`.
+        request.spacing = parameters["spacing"].flatMap { $0.isEmpty ? nil : Spacing(rawValue: $0.lowercased()) ?? .auto }
+        // Obsidian prepends whenever the link says prepend, even with append.
+        if isOn(parameters["prepend"]) {
             request.placement = .prepend
+        } else if isOn(parameters["append"]) {
+            request.placement = .append
         } else if request.heading != nil {
             // Obsidian 1.15.1: "obsidian://new with a heading but no append or prepend now appends to that heading".
             request.placement = .append
