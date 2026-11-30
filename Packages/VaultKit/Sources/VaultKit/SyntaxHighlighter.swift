@@ -77,6 +77,7 @@ private struct SpanCollector {
         if let range = markup.range.flatMap(map.range(of:)) {
             style(markup, in: range)
         }
+        guard markup.childrenHaveSourceRanges else { return }
         for child in markup.children {
             visit(child)
         }
@@ -149,6 +150,14 @@ private struct SpanCollector {
         guard length > 0 else { return }
         addMarker(prefixOf: range, length: length)
         addMarker(suffixOf: range, length: length)
+    }
+}
+
+extension Markup {
+    /// False for the paragraph cmark-gfm splits off the lines above a table header. It has no source range, and
+    /// the ranges inside it count from the top of the note, so they point at the wrong text.
+    var childrenHaveSourceRanges: Bool {
+        !(self is Paragraph && range == nil)
     }
 }
 

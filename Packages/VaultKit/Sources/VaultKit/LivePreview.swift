@@ -185,6 +185,7 @@ private struct Analyzer {
             }
         }
 
+        guard markup.childrenHaveSourceRanges else { return }
         for child in markup.children {
             visit(child, listDepth: childDepth, insideQuote: childInsideQuote)
         }
