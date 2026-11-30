@@ -80,6 +80,31 @@ import Testing
         #expect(preview.links.last?.target == .markdown("https://f.com"))
     }
 
+    @Test func showsCommentsWhole() {
+        let text = "a %%**b** [[L]] #t https://x.com [c](d)%% e\n\n%%\n# h\n\n- [ ] t\n> q\n%%\nf"
+        #expect(visible(text, caret: 0) == text)
+        let preview = LivePreview.analyze(text)
+        #expect(preview.links.isEmpty)
+        #expect(preview.blocks.isEmpty)
+        let comments = preview.styles.filter { $0.role == .comment }.map { (text as NSString).substring(with: $0.range) }
+        #expect(comments == ["%%**b** [[L]] #t https://x.com [c](d)%%", "%%\n# h\n\n- [ ] t\n> q\n%%"])
+    }
+
+    @Test func anUnclosedCommentRunsToTheEnd() {
+        let text = "a\n\n%% rascunho\n\n# h\n- item"
+        let preview = LivePreview.analyze(text)
+        #expect(preview.blocks.isEmpty)
+        #expect(preview.styles.filter { $0.role == .comment }.map(\.range) == [NSRange(location: 3, length: (text as NSString).length - 3)])
+        #expect(preview.styles.filter { $0.role == .marker }.map(\.range) == [NSRange(location: 3, length: 2)])
+    }
+
+    @Test func leavesPercentSignsInCodeAlone() {
+        let text = "`%%a%%` x\n```\n%%\n```\ny [[L]]"
+        let preview = LivePreview.analyze(text)
+        #expect(!preview.styles.contains { $0.role == .comment })
+        #expect(preview.links.count == 1)
+    }
+
     @Test func collapsesCodeFencesUntilTheCaretIsInside() {
         let text = "antes\n```swift\nlet x = 1\n```\ndepois"
         #expect(visible(text, caret: 0) == "antes\nlet x = 1\ndepois")

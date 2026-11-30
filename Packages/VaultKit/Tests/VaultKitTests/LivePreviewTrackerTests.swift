@@ -163,6 +163,29 @@ import Testing
         #expect(tracker.preview == LivePreview.analyze(text as String))
     }
 
+    @Test func openingACommentReachesTheMarkThatClosesIt() {
+        let text = NSMutableString(string: (1...300).map { $0 == 200 ? "Closes %% here\n\n" : "Paragraph \($0)\n\n" }.joined())
+        let tracker = LivePreviewTracker(text)
+        let location = text.range(of: "Paragraph 100").location
+        text.insert("%%", at: location)
+        let opened = tracker.update(text, after: .init(range: NSRange(location: location, length: 2), changeInLength: 2))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(NSMaxRange(opened) > text.range(of: "Closes %%").location)
+
+        // Typing inside the comment re-analyzes it whole, since no region starts inside a comment, and no more.
+        let inside = text.range(of: "Paragraph 150").location
+        text.insert("x", at: inside)
+        let typed = tracker.update(text, after: .init(range: NSRange(location: inside, length: 1), changeInLength: 1))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(typed.location < location && NSMaxRange(typed) > text.range(of: "Closes %%").location)
+        #expect(NSMaxRange(typed) < text.range(of: "Paragraph 250").location)
+
+        text.deleteCharacters(in: NSRange(location: location, length: 2))
+        tracker.update(text, after: .init(range: NSRange(location: location, length: 0), changeInLength: -2))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(!tracker.preview.styles.contains { $0.role == .comment })
+    }
+
     @Test func openingAFrontmatterReachesTheFenceThatClosesIt() {
         let paragraphs = (1...30).map { "Paragraph \($0)\n\n" }.joined()
         let text = NSMutableString(string: "Intro\n\n" + paragraphs + "---\n\n" + paragraphs)
@@ -383,13 +406,15 @@ enum NoteFuzz {
         "See [^1], [LABEL] and [multi line].\n", "[^2]: A footnote of a few words.\n", "  [key: string]: unknown;\n",
         "a [[link across\r", "lone CRs]] b\r", "a [[link across a blank CRLF line\r\n\r\n",
         "PR (https://github.com/o/r/pull/1)); e www.x.com.\n", "`https://in.code` and [a](https://x.com/a_(b))\n",
+        "%%\n", "%% block opened [[here]]\n", "closed here %% after\n", "a %%inline [[c]] #c%% b\n", "> %% quoted\n",
+        "- %% item comment %%\n", "`%%` in code\n",
     ]
     /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
     static let definitions = [
         "[label]: https://example.com\n", "[^1]: note\n", "[ref]: /url \"title\"\n", "[Label]: <https://example.org>\n",
         "[multi\nline]:\n/m\n",
     ]
-    static let characters = ["x", " ", "\n", "#", "-", ">", "`", "*", "[", "]", "|", "!", "\t", "\r", ":", "~", "=", "<", "é", "😀"]
+    static let characters = ["x", " ", "\n", "#", "-", ">", "`", "*", "[", "]", "|", "!", "\t", "\r", ":", "~", "=", "<", "é", "😀", "%"]
 
     static func note(lines: Int, using random: inout SeededRandom) -> String {
         // A frontmatter, one that nothing closes yet, or none.

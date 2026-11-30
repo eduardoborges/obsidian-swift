@@ -14,8 +14,10 @@ public struct SyntaxSpan: Equatable, Sendable {
         case link
         case tag
         case quote
-        /// Syntax characters shown dimmed: `#`, `**`, `[[`, `]]`.
+        /// Syntax characters shown dimmed: `#`, `**`, `[[`, `]]`, `%%`.
         case marker
+        /// A `%%comment%%`, marks included, shown dimmed and with no Markdown inside.
+        case comment
     }
 
     public let range: NSRange
@@ -25,16 +27,17 @@ public struct SyntaxSpan: Equatable, Sendable {
 /// Styles for the source editor, in the order to apply them, so markers end up on top.
 public enum SyntaxHighlighter {
     public static func spans(in text: String) -> [SyntaxSpan] {
-        spans(in: ParsedNote(text))
+        let note = ParsedNote(text)
+        return spans(in: note, inline: InlineScanner.matches(in: text), comments: note.comments())
     }
 
-    static func spans(in note: ParsedNote, inline: [InlineMatch]? = nil) -> [SyntaxSpan] {
-        var collector = SpanCollector(text: note.text, map: note.map)
+    static func spans(in note: ParsedNote, inline: [InlineMatch], comments: [Range<String.Index>]) -> [SyntaxSpan] {
+        var collector = SpanCollector(text: note.text, map: note.map, comments: comments)
         if let frontmatter = note.frontmatter {
             collector.addFrontmatter(frontmatter)
         }
         collector.visit(note.document)
-        collector.addObsidianSyntax(inline ?? InlineScanner.matches(in: note.text))
+        collector.addObsidianSyntax(inline, comments: comments)
         return collector.spans + collector.markers
     }
 }
@@ -65,19 +68,32 @@ struct SpanCollector {
     let map: SourceMap
     var spans: [SyntaxSpan] = []
     var markers: [SyntaxSpan] = []
-    /// Code and frontmatter, where wikilinks and tags don't apply.
+    /// Code, comments and frontmatter, where wikilinks and tags don't apply.
     var excluded: [Range<String.Index>] = []
     /// Markdown links and images, whose destinations and labels hold no bare URL of their own.
     var linkRanges: [Range<String.Index>] = []
+    /// Markdown inside a comment is just text.
+    let comments: CommentRanges<String.Index>
 
-    init(text: String, map: SourceMap) {
+    init(text: String, map: SourceMap, comments: [Range<String.Index>]) {
         self.text = text
         self.map = map
+        self.comments = CommentRanges(ranges: comments)
+        excluded = comments
     }
 
     mutating func visit(_ markup: Markup) {
         if let range = markup.range.flatMap(map.range(of:)) {
+            guard !comments.contains(range) else { return }
+            let before = (spans: spans.count, markers: markers.count)
             style(markup, in: range)
+            // A block can start inside a comment and run past it, as when the line after the comment carries on
+            // its list item or quote. Its style starts in the comment, so it goes.
+            if !comments.ranges.isEmpty {
+                let startsInComment = { (span: SyntaxSpan) in comments.holds(text.utf16.index(text.startIndex, offsetBy: span.range.location)) }
+                spans.removeAll(from: before.spans, where: startsInComment)
+                markers.removeAll(from: before.markers, where: startsInComment)
+            }
         }
         guard markup.childrenHaveSourceRanges else { return }
         for child in markup.children {
@@ -125,9 +141,19 @@ struct SpanCollector {
         excluded.append(frontmatter.blockRange)
     }
 
-    /// Wikilinks, tags and bare URLs, from `InlineScanner.matches(in: text)`.
-    mutating func addObsidianSyntax(_ matches: [InlineMatch]) {
-        for match in matches where !excluded.contains(where: { $0.overlaps(match.range) }) {
+    /// Wikilinks, tags and bare URLs, from `InlineScanner.matches(in: text)`, and `comments`, all in the order
+    /// they come.
+    mutating func addObsidianSyntax(_ matches: [InlineMatch], comments: [Range<String.Index>]) {
+        var nextComment = comments.startIndex
+        func addComments(before location: String.Index) {
+            while nextComment < comments.endIndex, comments[nextComment].lowerBound < location {
+                addComment(comments[nextComment])
+                nextComment += 1
+            }
+        }
+        for match in matches {
+            addComments(before: match.range.lowerBound)
+            guard !excluded.contains(where: { $0.overlaps(match.range) }) else { continue }
             switch match.kind {
             case .wikiLink(let link):
                 add(match.range, .link)
@@ -140,6 +166,17 @@ struct SpanCollector {
             case .url:
                 break
             }
+        }
+        addComments(before: text.endIndex)
+    }
+
+    /// The comment dimmed, and its `%%` marks more so. One that nothing closes has no closing mark.
+    private mutating func addComment(_ range: Range<String.Index>) {
+        add(range, .comment)
+        addMarker(prefixOf: range, length: 2)
+        let comment = text.unicodeScalars[range]
+        if comment.count >= 4, comment.suffix(2).allSatisfy({ $0 == "%" }) {
+            addMarker(suffixOf: range, length: 2)
         }
     }
 

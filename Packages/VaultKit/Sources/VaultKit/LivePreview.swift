@@ -71,10 +71,11 @@ public struct LivePreview: Equatable, Sendable {
     public static func analyze(_ text: String) -> LivePreview {
         let note = ParsedNote(text)
         let inline = InlineScanner.matches(in: text)
-        var analyzer = Analyzer(note: note)
+        let comments = note.comments()
+        var analyzer = Analyzer(note: note, comments: comments.map { NSRange($0, in: text) })
         analyzer.run(note, inline: inline)
         return LivePreview(
-            styles: SyntaxHighlighter.spans(in: note, inline: inline),
+            styles: SyntaxHighlighter.spans(in: note, inline: inline, comments: comments),
             hidden: analyzer.hidden,
             blocks: analyzer.blocks,
             links: analyzer.links
@@ -128,15 +129,19 @@ struct Analyzer {
     var hidden: [LivePreview.HiddenSyntax] = []
     var blocks: [LivePreview.Block] = []
     var links: [LivePreview.Link] = []
-    /// Code and frontmatter, where wikilinks don't apply.
+    /// Code, comments and frontmatter, where wikilinks don't apply.
     var excluded: [NSRange] = []
     /// Markdown links and images, whose destinations and labels hold no bare URL of their own.
     var linkRanges: [NSRange] = []
+    /// Markdown inside a comment is just text: nothing there hides, links or draws.
+    let comments: CommentRanges<Int>
 
-    init(note: ParsedNote) {
+    init(note: ParsedNote, comments: [NSRange]) {
         text = note.text
         nsText = text as NSString
         map = note.map
+        self.comments = CommentRanges(ranges: comments.map { $0.location..<NSMaxRange($0) })
+        excluded = comments
     }
 
     mutating func run(_ note: ParsedNote, inline: [InlineMatch]) {
@@ -160,6 +165,9 @@ struct Analyzer {
 
         if let range = markup.range.flatMap(map.range(of:)) {
             let nsRange = NSRange(range, in: text)
+            guard !comments.contains(nsRange.location..<NSMaxRange(nsRange)) else { return }
+            let before = (hidden: hidden.count, blocks: blocks.count, links: links.count)
+            defer { dropWhatStartsInComments(since: before) }
             switch markup {
             case let heading as Heading:
                 addHeading(level: heading.level, nsRange)
@@ -202,6 +210,15 @@ struct Analyzer {
         for child in markup.children {
             visit(child, listDepth: childDepth, insideQuote: childInsideQuote)
         }
+    }
+
+    /// A block can start inside a comment and run past it, as when the line after the comment carries on its
+    /// list item or quote. What it adds inside the comment stays text.
+    private mutating func dropWhatStartsInComments(since counts: (hidden: Int, blocks: Int, links: Int)) {
+        guard !comments.ranges.isEmpty else { return }
+        hidden.removeAll(from: counts.hidden) { comments.holds($0.range.location) }
+        blocks.removeAll(from: counts.blocks) { comments.holds($0.range.location) }
+        links.removeAll(from: counts.links) { comments.holds($0.range.location) }
     }
 
     // MARK: Blocks

@@ -86,15 +86,14 @@ public struct TableBlock: Equatable, Sendable {
 /// Turns a note into blocks for reading view.
 public enum ReadingModel {
     public static func blocks(for note: String) -> [Block] {
-        let document = Document(parsing: String(Frontmatter.body(of: note)))
-        return document.children.flatMap(blocks(from:))
+        document(for: note).children.flatMap(blocks(from:))
     }
 
     /// The index in `blocks(for:)` of the top-level block that holds a zero-based line of `note`, counting
     /// the frontmatter, so reading view can scroll to a line found in the note's text. A blank line between
     /// two blocks gives one of them, and a line in the frontmatter the first. `nil` for a note with no blocks.
     public static func blockIndex(containingLine line: Int, in note: String) -> Int? {
-        let document = Document(parsing: String(Frontmatter.body(of: note)))
+        let document = document(for: note)
         // The parser counts lines from 1, after the frontmatter.
         let bodyLine = line - (Frontmatter.find(in: note)?.lineCount ?? 0) + 1
         var index = 0
@@ -107,6 +106,16 @@ public enum ReadingModel {
             index += count
         }
         return index > 0 ? index - 1 : nil
+    }
+
+    /// The note's body as Markdown, without its `%%comments%%`. Their line breaks stay, so lines keep their
+    /// numbers.
+    private static func document(for note: String) -> Document {
+        let body = String(Frontmatter.body(of: note))
+        guard body.contains("%%") else { return Document(parsing: body) }
+        let parsed = ParsedNote(body, detectsFrontmatter: false)
+        let comments = parsed.comments()
+        return comments.isEmpty ? parsed.document : Document(parsing: Comments.removing(comments, from: body))
     }
 
     private static func blocks(from markup: Markup) -> [Block] {

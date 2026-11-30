@@ -118,6 +118,55 @@ import Testing
         #expect(ReadingModel.blocks(for: "```\nhttps://e.com\n```") == [.code(language: nil, code: "https://e.com")])
     }
 
+    @Test func dropsInlineCommentsWithTheLinksInThem() {
+        let blocks = ReadingModel.blocks(for: "Antes %%nota [[Link]] #tag https://x.com [a](b)%% depois %%outra%%.")
+        #expect(blocks == [.paragraph([InlineRun(text: "Antes  depois .")])])
+    }
+
+    @Test func dropsABlockCommentAcrossBlankLines() {
+        let note = "Antes\n\n%%\nRegras:\n\n- [[Link]]\n# Não é título\n%%\nDepois"
+        #expect(ReadingModel.blocks(for: note) == [.paragraph([InlineRun(text: "Antes")]), .paragraph([InlineRun(text: "Depois")])])
+    }
+
+    @Test func showsWhatFollowsTheCommentOnItsClosingLine() {
+        let note = "%% começa\naqui %% e segue"
+        #expect(ReadingModel.blocks(for: note) == [.paragraph([InlineRun(text: "e segue")])])
+    }
+
+    @Test func anUnclosedCommentHidesTheRestOfTheNote() {
+        let note = "Antes\n\n%% rascunho\n\n# Título\nfim"
+        #expect(ReadingModel.blocks(for: note) == [.paragraph([InlineRun(text: "Antes")])])
+    }
+
+    @Test func dropsTheCommentATemplateOpensWith() {
+        let note = "---\ntitulo: x\n---\n%% data: vencimento. Detalhes em [[Tributos]]. %%\n\n# Guia\n"
+        #expect(ReadingModel.blocks(for: note) == [.heading(level: 1, runs: [InlineRun(text: "Guia")])])
+    }
+
+    @Test func keepsPercentSignsInCodeAndOnLinesThatDontCloseThem() {
+        let note = "Tire o bloco `%% ... %%` antes.\n\n```\n%% não é comentário\n```\n\n50%% off\nsó um %% aqui\n\n\\%%escapado%%"
+        #expect(ReadingModel.blocks(for: note) == [
+            .paragraph([InlineRun(text: "Tire o bloco "), InlineRun(text: "%% ... %%", kind: .code), InlineRun(text: " antes.")]),
+            .code(language: nil, code: "%% não é comentário"),
+            .paragraph([InlineRun(text: "50%% off"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "só um %% aqui")]),
+            .paragraph([InlineRun(text: "%%escapado%%")]),
+        ])
+    }
+
+    @Test(arguments: ["> %% nota\n> mais %%\n> texto", "- %% nota\n  mais %% texto", "1. %%nota\n%% texto"])
+    func aCommentCanOpenAfterAQuoteOrListMarker(note: String) {
+        // The comment takes the marks on the lines it covers, so only what follows it shows.
+        let shown = "\(ReadingModel.blocks(for: note))"
+        #expect(shown.contains("texto"))
+        #expect(!shown.contains("nota") && !shown.contains("mais") && !shown.contains("%"))
+    }
+
+    @Test func keepsLineNumbersAcrossComments() {
+        let note = "# A\n%%\nx\n\ny\n%%\n# B\n"
+        #expect(ReadingModel.blocks(for: note).count == 2)
+        #expect(ReadingModel.blockIndex(containingLine: 6, in: note) == 1)
+    }
+
     @Test func readsEveryNoteInTheSampleVault() throws {
         for file in try VaultScanner.scan(sampleVault).allFiles where file.kind == .note {
             let text = try NoteStore.load(file.url).text
@@ -161,6 +210,14 @@ import Testing
         let text = "PR (https://x.com/pull/1). [PR](https://y.com) `https://z.com`"
         // Markdown's own links come first, then what `InlineScanner` finds.
         #expect(spans(text, .link) == ["[PR](https://y.com)", "https://x.com/pull/1"])
+    }
+
+    @Test func dimsCommentsAndTheMarkdownInThem() {
+        let text = "a %%**b** [[L]] #t https://x.com%% c\n\n%%\n# h\n%%"
+        #expect(spans(text, .comment) == ["%%**b** [[L]] #t https://x.com%%", "%%\n# h\n%%"])
+        #expect(spans(text, .marker) == ["%%", "%%", "%%", "%%"])
+        #expect(spans(text, .strong).isEmpty && spans(text, .link).isEmpty && spans(text, .tag).isEmpty)
+        #expect(spans(text, .heading(level: 1)).isEmpty)
     }
 
     @Test func skipsObsidianSyntaxInsideCode() {
