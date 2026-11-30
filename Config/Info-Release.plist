@@ -16,7 +16,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>md.obsidian.uri</string>
+			<string>dev.obsidianswift.obsidian-uri</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
