@@ -8,6 +8,7 @@ enum EditorCodeBlockWidgets {
     static let registered: [String: (_ code: String, _ context: BlockContext) -> any EditorWidgetContent] = [
         "base": { HostedWidgetContent(rootView: BaseEmbedView.view(forCodeBlock: $0, context: $1)) },
         "mermaid": { HostedWidgetContent(rootView: MermaidView(source: $0, context: $1)) },
+        "query": { HostedWidgetContent(rootView: QueryBlockView(query: $0, context: $1)) },
     ]
 }
 
@@ -119,6 +120,11 @@ extension EditorWidgetHost {
         let paragraph = block.range.location < storage.length
             ? storage.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle
             : nil
+        var menu = [WidgetMenuItem("Edit Code", action: nil)]
+        if language == "query", let vault = context.vault, !SearchQuery(parsing: code).isEmpty {
+            let search = QueryBlockView.searchText(for: code)
+            menu.append(WidgetMenuItem("Show in Search") { vault.searchRequest = search })
+        }
         return EmbedWidgetPlan(
             identity: CodeBlockIdentity(language: language, code: code),
             placement: .block,
@@ -127,7 +133,7 @@ extension EditorWidgetHost {
             help: "Press Return to edit the block's text",
             isImage: false,
             open: nil,
-            menu: [WidgetMenuItem("Edit Code", action: nil)],
+            menu: menu,
             makeContent: {
                 EditorCodeBlockWidgets.registered[language]?(code, context)
                     ?? EmbedChipWidget(symbol: "curlybraces", title: language, placement: .block)

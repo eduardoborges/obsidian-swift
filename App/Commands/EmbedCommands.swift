@@ -1,8 +1,9 @@
 import SwiftUI
 import VaultKit
 
-/// The files the note in reading view or the editor embeds, one entry per file, for File › Embedded Files. Their context
-/// menus need a home in the menu bar, and this also reaches images inside a line of text, which take no click.
+/// The files the note in reading view or the editor embeds, for File › Embedded Files: one entry per file, or per
+/// heading or block of a note, since each opens the note at its own place. Their context menus need a home in the
+/// menu bar, and this also reaches images inside a line of text, which take no click.
 struct EmbeddedFiles: Equatable {
     struct Item: Identifiable {
         enum Target {
@@ -32,7 +33,8 @@ struct EmbeddedFiles: Equatable {
                 item = Item(id: url.absoluteString, title: Self.title(for: url), target: .web(url))
             } else if let file = context.file(for: embed) {
                 let request = EmbedRequest(embed: embed, file: file, context: context)
-                item = Item(id: file.path, title: file.url.lastPathComponent, target: .file(request))
+                let id = request.notePart.map { "\(file.path)#\($0)" } ?? file.path
+                item = Item(id: id, title: request.title, target: .file(request))
             } else {
                 return nil
             }

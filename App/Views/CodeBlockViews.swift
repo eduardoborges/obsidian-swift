@@ -7,5 +7,6 @@ enum CodeBlockViews {
     static let registered: [String: (_ code: String, _ context: BlockContext) -> AnyView] = [
         "base": { AnyView(BaseEmbedView.view(forCodeBlock: $0, context: $1)) },
         "mermaid": { AnyView(MermaidView(source: $0, context: $1)) },
+        "query": { AnyView(QueryBlockView(query: $0, context: $1)) },
     ]
 }

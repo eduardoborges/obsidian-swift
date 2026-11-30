@@ -293,6 +293,7 @@ enum EditorEmbedWidgets {
         .video: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
         .audio: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
         .canvas: { HostedWidgetContent(rootView: CanvasEmbedView(request: $0)) },
+        .note: { HostedWidgetContent(rootView: NoteEmbedView(request: $0)) },
     ]
 }
 
@@ -875,8 +876,8 @@ extension EditorWidgetHost {
             identity: EmbedIdentity(embed: embed, target: file.path, isBlock: span.isAlone),
             placement: placement,
             indent: placement == .inline ? 0 : indent(for: span, in: storage, underText: placement == .belowLine),
-            label: kind == .image ? caption(of: embed) ?? "\(kind.title), \(name)" : "\(kind.title), \(name)",
-            help: "Double-click to open “\(name)”",
+            label: kind == .image ? caption(of: embed) ?? "\(kind.title), \(name)" : "\(kind.title), \(request.title)",
+            help: "Double-click to open “\(request.title)”",
             isImage: kind == .image,
             open: request.open,
             openFailed: request.openInDefaultApp,
