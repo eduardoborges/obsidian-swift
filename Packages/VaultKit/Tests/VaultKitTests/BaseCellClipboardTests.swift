@@ -68,6 +68,13 @@ import Testing
         ])
     }
 
+    @Test func readsQuotesOnlyAroundAWholeField() {
+        // A quote that never closes is the text's own, so the lines after it are still rows.
+        #expect(BaseCellClipboard(text: "\"abc\ndef\nghi", onRows: 3).cells == [["\"abc"], ["def"], ["ghi"]])
+        #expect(BaseCellClipboard.cells(fromTabSeparated: "\"Dune\" by Herbert\t1965") == [["\"Dune\" by Herbert", "1965"]])
+        #expect(BaseCellClipboard.cells(fromTabSeparated: "\"a\"\"b\"\tc") == [["a\"b", "c"]])
+    }
+
     @Test func readsLinesAsRowsOnlyOnASelectionOfRows() {
         #expect(BaseCellClipboard(text: "a\nb\n", onRows: 3).cells == [["a"], ["b"]])
         #expect(BaseCellClipboard(text: "a\nb", onRows: 1).cells == nil)
@@ -113,6 +120,13 @@ import Testing
         )
         // Two lines on three rows: the third gets nothing.
         #expect(paste.writes.map(\.value) == [.string("Ana"), .string("Bia")])
+    }
+
+    /// Text from elsewhere that ends with a line break, like a column copied down to an empty cell, gives its rows
+    /// and leaves the rest alone rather than repeating its one row.
+    @Test func doesNotRepeatLinesThatEndWithALineBreak() {
+        let paste = table.pasting(BaseCellClipboard(text: "X\n", onRows: 3), on: selection(rows: 0...2, columns: 1...1), types: types, canWrite: canWrite)
+        #expect(paste.writes == [BaseCellWrite(path: "Duna.md", key: "autor", value: .string("X"))])
     }
 
     @Test func addsAValueToTheEndOfAList() {

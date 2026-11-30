@@ -20,6 +20,9 @@ public struct BaseCellClipboard: Equatable, Sendable {
     public let text: String
     /// The values behind `cells` when the text is a copy from a table.
     let values: [[BaseValue?]]?
+    /// Whether one row of `cells` fills every row of the block. Text that ends with a line break holds whole
+    /// lines, like a copied column whose last cell is empty, so its rows don't repeat.
+    private let repeatsRow: Bool
 
     /// Text with a tab in it is a table of tab-separated values, as spreadsheets and the table itself copy
     /// them. Lines pasted on a selection of more than one row go one to a row. Anything else is one value, out
@@ -30,6 +33,7 @@ public struct BaseCellClipboard: Equatable, Sendable {
     /// and an empty cell then come back as they were.
     public init(text: String, onRows rowCount: Int = 1, copy: BaseCellCopy? = nil) {
         let text = Self.normalizingLineBreaks(text)
+        repeatsRow = !text.hasSuffix("\n")
         if let copy, text == Self.normalizingLineBreaks(copy.tabSeparated), !copy.texts.isEmpty {
             self.text = text
             cells = copy.texts
@@ -49,19 +53,20 @@ public struct BaseCellClipboard: Equatable, Sendable {
 
     /// The text for the cell `row` rows and `column` columns into the block it's pasted on. A single row or
     /// column repeats to fill the block, as in Obsidian, and a cell past the end of a larger one gets nothing.
+    /// Lines that end with a line break don't repeat.
     func text(row: Int, column: Int) -> String? {
         guard let cells else { return text }
-        return Self.index(row: row, column: column, in: cells).map { cells[$0.row][$0.column] }
+        return Self.index(row: row, column: column, in: cells, repeatingRow: repeatsRow).map { cells[$0.row][$0.column] }
     }
 
     /// The value copied for that cell, when the text is a copy from a table and the cell was a note property.
     func value(row: Int, column: Int) -> BaseValue? {
-        guard let values, let index = Self.index(row: row, column: column, in: values) else { return nil }
+        guard let values, let index = Self.index(row: row, column: column, in: values, repeatingRow: repeatsRow) else { return nil }
         return values[index.row][index.column]
     }
 
-    private static func index<Cell>(row: Int, column: Int, in cells: [[Cell]]) -> (row: Int, column: Int)? {
-        let line = cells.count > 1 ? row : 0
+    private static func index<Cell>(row: Int, column: Int, in cells: [[Cell]], repeatingRow: Bool) -> (row: Int, column: Int)? {
+        let line = cells.count == 1 && repeatingRow ? 0 : row
         guard cells.indices.contains(line) else { return nil }
         let index = cells[line].count > 1 ? column : 0
         return cells[line].indices.contains(index) ? (line, index) : nil
@@ -72,38 +77,48 @@ public struct BaseCellClipboard: Equatable, Sendable {
     static func cells(fromTabSeparated text: String) -> [[String]] {
         var rows: [[String]] = []
         var row: [String] = []
-        var field = ""
-        var isQuoted = false
-        var characters = Array(text)[...]
-        while let character = characters.popFirst() {
-            if isQuoted {
-                if character != "\"" {
-                    field.append(character)
-                } else if characters.first == "\"" {
-                    field.append(characters.removeFirst())
-                } else {
-                    isQuoted = false
-                }
-                continue
+        var rest = Substring(text)
+        while true {
+            if let (field, after) = quotedField(at: rest) {
+                row.append(field)
+                rest = after
+            } else {
+                let end = rest.firstIndex { $0 == "\t" || $0 == "\n" } ?? rest.endIndex
+                row.append(String(rest[..<end]))
+                rest = rest[end...]
             }
-            switch character {
-            case "\"" where field.isEmpty: isQuoted = true
-            case "\t":
-                row.append(field)
-                field = ""
-            case "\n":
-                row.append(field)
+            guard let separator = rest.popFirst() else { break }
+            if separator == "\n" {
                 rows.append(row)
                 row = []
-                field = ""
-            default: field.append(character)
+                if rest.isEmpty { return rows }
             }
         }
-        if !field.isEmpty || !row.isEmpty {
-            row.append(field)
-            rows.append(row)
-        }
+        rows.append(row)
         return rows
+    }
+
+    /// The field in double quotes at the start of `text`, and the text after its closing quote. Quotes count only
+    /// around a whole field: a quote that never closes, or closes before more text, is part of the text, as in
+    /// `"Dune" by Herbert`.
+    private static func quotedField(at text: Substring) -> (String, Substring)? {
+        guard text.first == "\"" else { return nil }
+        var field = ""
+        var rest = text.dropFirst()
+        while let character = rest.popFirst() {
+            guard character == "\"" else {
+                field.append(character)
+                continue
+            }
+            if rest.first == "\"" {
+                field.append(rest.removeFirst())
+            } else if rest.isEmpty || rest.first == "\t" || rest.first == "\n" {
+                return (field, rest)
+            } else {
+                return nil
+            }
+        }
+        return nil
     }
 
     /// A whole text in double quotes, the way a copy quotes a field: with its own quotes doubled, and quoted
