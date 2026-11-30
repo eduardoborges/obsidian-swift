@@ -33,6 +33,11 @@ public struct NavigationHistory: Equatable, Sendable {
     /// again records nothing.
     public mutating func visit(_ entry: Entry) {
         guard entry != current else { return }
+        // Back to the entry just left, as after a folder was selected, which is nowhere new either.
+        if current == nil, back.last == entry {
+            current = back.removeLast()
+            return
+        }
         if let current {
             back.append(current)
             if back.count > Self.limit {
@@ -41,6 +46,17 @@ public struct NavigationHistory: Equatable, Sendable {
         }
         current = entry
         forward.removeAll()
+    }
+
+    /// Records that the window stopped showing `current` without opening another file, as when a folder is
+    /// selected. Back then returns to the file it showed.
+    public mutating func leave() {
+        guard let current else { return }
+        back.append(current)
+        if back.count > Self.limit {
+            back.removeFirst(back.count - Self.limit)
+        }
+        self.current = nil
     }
 
     /// Steps back to the most recent entry `isAvailable` accepts, and drops the ones it passes over, like a file

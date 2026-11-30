@@ -278,6 +278,9 @@ final class VaultModel {
             recentFiles.add(item.path)
             recentFiles.store(for: root)
             recordVisit(to: item)
+        } else if !isMovingThroughHistory {
+            // A folder or nothing shows now, so Back returns to the file that showed.
+            history.leave()
         }
         saveWorkspace()
         if let item = selectedItem, item.kind == .base {

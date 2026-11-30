@@ -59,6 +59,34 @@ import Testing
         #expect(!history.canGoBack)
     }
 
+    @Test func goesBackToTheFileLeftForAFolder() {
+        var history = history(visiting: "A.md", "B.md")
+        history.leave()
+        #expect(history.current == nil)
+        #expect(history.goBack()?.path == "B.md")
+        #expect(history.goBack()?.path == "A.md")
+        #expect(history.forward.map(\.path) == ["B.md"])
+
+        // With one file opened, Back still leads back to it.
+        var single = self.history(visiting: "A.md")
+        single.leave()
+        single.leave()
+        #expect(single.canGoBack)
+        #expect(single.goBack()?.path == "A.md")
+    }
+
+    @Test func openingTheFileLeftAgainRecordsNothing() {
+        var history = history(visiting: "A.md", "B.md")
+        history.leave()
+        history.visit(Entry(path: "B.md"))
+        #expect(history.current?.path == "B.md")
+        #expect(history.back.map(\.path) == ["A.md"])
+
+        history.leave()
+        history.visit(Entry(path: "C.md"))
+        #expect(history.back.map(\.path) == ["A.md", "B.md"])
+    }
+
     @Test func eachAnchorInAFileIsAnEntry() {
         var history = history(visiting: "A.md")
         history.visit(Entry(path: "A.md", subpath: .headings(["Plan"])))
