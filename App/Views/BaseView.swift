@@ -53,6 +53,11 @@ struct BaseView: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .task(id: document.item.path) {
+            if document.undoManager == nil {
+                // The window's stack may still hold typing from the note shown before. Its text view is gone,
+                // so undoing that would change nothing on screen. A note clears the stack the same way.
+                undoManager?.removeAllActions()
+            }
             document.undoManager = undoManager
             await document.load()
         }
