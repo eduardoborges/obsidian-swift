@@ -132,8 +132,8 @@ struct BodyScan {
     private(set) var blockIDs: [String] = []
     /// Code, HTML and the frontmatter.
     private(set) var excluded: [Range<String.Index>] = []
-    /// Every link, web links included, every tag and block id, and every callout's `[!type]`: text that
-    /// isn't a plain mention of a note.
+    /// Every link, web links included, every reference definition, tag and block id, and every callout's
+    /// `[!type]`: text that isn't a plain mention of a note.
     private(set) var syntax: [Range<String.Index>] = []
     /// `[[…]]` in the frontmatter, where property links sit.
     private(set) var frontmatterLinks: [(range: Range<String.Index>, link: WikiLink)] = []
@@ -167,6 +167,12 @@ struct BodyScan {
         for match in note.text.matches(of: Self.blockIDPattern) where !isExcluded(match.range) {
             blockIDs.append(String(match.output.id))
             syntax.append(match.range)
+        }
+        // The parser leaves reference definitions out of the tree, so they're found in the text.
+        if note.text.contains("]:") {
+            for match in note.text.matches(of: Self.referenceDefinitionPattern) where !isExcluded(match.range) {
+                syntax.append(match.range)
+            }
         }
     }
 
@@ -209,6 +215,9 @@ struct BodyScan {
 
     /// `> [!info]` at the start of a quote, with the marks of any quote nested in it.
     nonisolated(unsafe) private static let calloutMarker = /[ \t]*(?:>[ \t]*)+\[![A-Za-z][\w-]*\][+-]?/
+
+    /// `[label]: destination` takes its whole line. A footnote, `[^1]: text`, is prose.
+    nonisolated(unsafe) private static let referenceDefinitionPattern = /(?m)^[ \t>]*\[(?!\^)[^\]\n]+\]:.*$/
 
     /// Obsidian's block ids end a line: `Some text ^id`, or `^id` alone on the line after a table or quote.
     nonisolated(unsafe) private static let blockIDPattern = /(?m)(?:^|[ \t])\^(?<id>[A-Za-z0-9-]+)[ \t]*$/

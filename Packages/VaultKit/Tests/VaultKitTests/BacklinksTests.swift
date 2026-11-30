@@ -144,6 +144,12 @@ import Testing
         #expect(scan.plainMentions(of: ["Treino"]).map(\.range.location) == [0])
     }
 
+    @Test func skipsAReferenceDefinitionButNotAFootnote() {
+        let text = "Ver [ref-treino]\n\n[ref-treino]: Treino.md\n[^1]: Treino de pernas\n"
+        let scan = NoteScan(text: text, propertyLinks: [])
+        #expect(scan.plainMentions(of: ["Treino"]).map(\.line) == [3])
+    }
+
     @Test func handlesEmojiNamesAndDecomposedText() {
         let scan = NoteScan(text: "Ver 📸 Evidencias e x📸 Evidencias. Sau\u{301}de ou Saúdes", propertyLinks: [])
         #expect(scan.plainMentions(of: ["📸 Evidencias"]).map(\.before) == ["Ver ", "Ver 📸 Evidencias e x"])
