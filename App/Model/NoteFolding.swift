@@ -19,6 +19,8 @@ extension FocusedValues {
 final class NoteFolding {
     let path: String
     @ObservationIgnored private weak var vault: VaultModel?
+    /// Whether the folds kept for the note were read, without which saving would forget them.
+    @ObservationIgnored private let readsStore: Bool
     private var lines: [Int]
     /// Nil until a callout is folded or opened, and then every callout's fold is here.
     private var calloutLines: [Int]?
@@ -33,7 +35,9 @@ final class NoteFolding {
     init(path: String, vault: VaultModel) {
         self.path = path
         self.vault = vault
-        let stored = vault.keepsWorkspace ? vault.root.flatMap { FoldStore.folds(for: path, in: $0) } : nil
+        // A window `Snapshot` set up reads and changes nothing that's stored, as with the workspace.
+        readsStore = vault.keepsWorkspace
+        let stored = readsStore ? vault.root.flatMap { FoldStore.folds(for: path, in: $0) } : nil
         lines = stored?.lines ?? []
         lineCount = stored?.lineCount ?? 0
     }
@@ -52,8 +56,7 @@ final class NoteFolding {
         self.lines = lines
         calloutLines = callouts
         lineCount = count
-        // A window `Snapshot` set up reads and changes nothing that's stored, as with the workspace.
-        guard storesLines, let vault, vault.keepsWorkspace, let root = vault.root else { return }
+        guard storesLines, readsStore, let root = vault?.root else { return }
         FoldStore.store(lines, lineCount: count, for: path, in: root)
     }
 
