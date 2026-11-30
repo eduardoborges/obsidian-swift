@@ -193,7 +193,9 @@ final class EditorWidgetHost {
     var context = BlockContext(resolver: LinkResolver(tree: []))
     /// Gets the note's embeds in order whenever they change, for File › Embedded Files.
     var onEmbedsChange: ([Embed]) -> Void = { _ in }
-    private var publishedEmbeds: [Embed] = []
+    /// `nil` until the first list goes out, so a new editor always sends one, even an empty one, in place of the
+    /// list the last note's editor sent.
+    private var publishedEmbeds: [Embed]?
 
     final class Widget {
         let id: Int
@@ -247,6 +249,7 @@ final class EditorWidgetHost {
         self.textView = textView
         self.layout = layout
         layout.onLayout = { [weak self] in self?.setNeedsPositioning() }
+        publishEmbeds()
 
         let center = NotificationCenter.default
         textView.postsFrameChangedNotifications = true
@@ -330,7 +333,7 @@ final class EditorWidgetHost {
         guard embeds != publishedEmbeds else { return }
         publishedEmbeds = embeds
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, let publishedEmbeds else { return }
             onEmbedsChange(publishedEmbeds)
         }
     }

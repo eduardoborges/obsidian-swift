@@ -1,5 +1,5 @@
 #if DEBUG
-import Foundation
+import AppKit
 import VaultKit
 
 extension EditorDriver {
@@ -7,7 +7,23 @@ extension EditorDriver {
     /// wikilink embed in the open note that names `NAME`, the way a click on it does. `replace=SOURCE>TARGET`
     /// copies one vault file over another, so an embedded image can be seen loading its new version. `embeds`
     /// prints the files File › Embedded Files lists for the open note, one `drive=embedded` line each.
+    /// `embedsmenu` prints what that menu shows in the menu bar right now, one `drive=menu` line per item, which in
+    /// the editor comes from the editor's own list.
     static func driveEmbeds(_ command: String, _ argument: String) -> Bool {
+        if command == "embedsmenu" {
+            let menu = NSApp.mainMenu?.items.lazy.compactMap(\.submenu).first { $0.item(withTitle: "Embedded Files") != nil }
+            guard let item = menu?.item(withTitle: "Embedded Files") else {
+                print("drive=error no Embedded Files menu")
+                return false
+            }
+            item.submenu?.update()
+            let titles = item.submenu?.items.map(\.title) ?? []
+            print("drive=menu \(item.isEnabled ? "enabled" : "disabled") \(titles.count)")
+            for title in titles {
+                print("drive=menu \(title)")
+            }
+            return true
+        }
         guard let vault, let root = vault.root else {
             print("drive=error no vault")
             return false
