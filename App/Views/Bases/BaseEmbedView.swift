@@ -47,7 +47,12 @@ struct BaseEmbedView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityTitle)
-        .task { await document.load() }
+        .task {
+            #if DEBUG
+            EditorDriver.track(document)
+            #endif
+            await document.load()
+        }
         // A file changed on disk, in this app or another, which includes each save of the note around the embed.
         .onChange(of: vault.indexGeneration) {
             Task { await document.load() }

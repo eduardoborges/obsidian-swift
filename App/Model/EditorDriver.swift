@@ -21,7 +21,8 @@ import VaultKit
 /// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
 /// removes it) and `view=INDEX` switches views. They all go through `BaseDocument`, as the table does.
 /// `slowload=SECONDS` starts a reload that waits that long after reading the notes, and `value=NOTE/KEY`
-/// prints what a cell shows. `formula=KEY` opens the editor on a formula column (`formula=+` on a new
+/// prints what a cell shows. `bembed=NAME` points these steps at a base embedded in the note instead (see
+/// `driveBases`). `formula=KEY` opens the editor on a formula column (`formula=+` on a new
 /// one), `fname=TEXT` and `fexpr=TEXT` type its name and formula and print the preview, and `fsave`,
 /// `fcancel` and `fclose` press Save, press Cancel and click outside the popover, and `fdelete=KEY`
 /// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
@@ -147,6 +148,10 @@ enum EditorDriver {
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
+                continue
+            }
+            if ["bembeds", "bembed", "insertbase"].contains(command) {
+                guard await driveBases(command, argument) else { return }
                 continue
             }
             if ["follow", "followlink", "back", "forward", "top"].contains(command) {
@@ -311,7 +316,7 @@ enum EditorDriver {
     }
 
     private static func editBase(_ command: String, _ argument: String) async -> Bool {
-        guard let document = vault?.openBase else {
+        guard let document = baseTarget ?? vault?.openBase else {
             print("drive=error no base")
             return false
         }

@@ -79,6 +79,8 @@ OS_DRIVE="after=Quick switcher|newline|type=Sync" scripts/snapshot.sh out.png "P
 
 `Imagens e anexos.md` in the sample vault has one embed of each kind, for checking reading view. There, `OS_DRIVE` takes `embed=NAME`, which clicks an embed, `replace=SOURCE>TARGET`, which copies one vault file over another so you can watch an embedded image reload, and `embeds`, which prints what File › Embedded Files lists.
 
+`Projetos/Painel de leituras.md` embeds a view of `Leituras.base` and holds a ```` ```base ```` block that reads the note's `autor` through `this`. There, `OS_DRIVE` takes `bembeds`, which prints each embedded base that shows with its view, row count and problems, and `bembed=NAME`, which points `cell=`, `check=`, `value=` and `view=` at the embed of that file or note (`bembed=` points them back at the open base). `insertbase` runs Base › Insert New Base at the caret that `after=` placed.
+
 `Projetos/Revisão de PRs.md` has bare URLs, `%%` comments and block ids. There, `link=TEXT` prints the link and color on `TEXT` without clicking it, so checking a web link doesn't open the browser.
 
 `Diário/2026-11-30.md` is shaped like a daily note, with images under list items, an icon inside a sentence, a PDF, an embed of a missing file and Markdown images, for checking the editor. There, `OS_DRIVE` takes `widgets`, which prints where each embed's widget sits and whether it shows, `pick=NAME` and `pickopen=NAME`, which click and double-click one, and `key=return`, `key=left`, `key=escape` and `key=delete` for the one selected.

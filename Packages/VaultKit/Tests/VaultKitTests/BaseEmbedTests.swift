@@ -100,4 +100,29 @@ import Testing
         #expect(base.viewIndex(named: "Todas") == 1)
         #expect(base.viewIndex(named: "TODAS") == 0)
     }
+
+    /// The sample vault's note with an embedded view and a code block, as reading view and the editor run them.
+    @Test func runsTheSampleVaultsEmbedAndCodeBlock() throws {
+        let tree = try VaultScanner.scan(sampleVault)
+        let records = tree.allFiles.map(BaseRecord.load)
+        let resolver = LinkResolver(tree: tree)
+        let note = "Projetos/Painel de leituras.md"
+
+        // `![[Leituras.base#Na fila]]`
+        let leituras = try BaseFile.parse(try String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8))
+        let view = try #require(leituras.viewIndex(named: "Na fila"))
+        let embed = BaseQuery(base: leituras, basePath: "Leituras.base", records: records, resolver: resolver, thisPath: note)
+        #expect(embed.table(for: leituras.views[view]).rows.map(\.item.name) == ["Clean Code", "Sapiens"])
+
+        // The ```base block, which picks the books by the note's `autor`.
+        let text = try String(contentsOf: sampleVault.appending(path: note), encoding: .utf8)
+        let yaml = try #require(ReadingModel.blocks(for: text).lazy.compactMap { block -> String? in
+            if case .code("base", let code) = block { code } else { nil }
+        }.first)
+        let block = try BaseFile.parse(yaml)
+        #expect(block.problems.isEmpty)
+        let table = BaseQuery(base: block, basePath: note, records: records, resolver: resolver, thisPath: note).table(for: block.views[0])
+        #expect(table.rows.map(\.item.name) == ["Duna"])
+        #expect(table.rows.first?.cells.last == .string("Painel de leituras.md"))
+    }
 }
