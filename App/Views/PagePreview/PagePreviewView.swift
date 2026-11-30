@@ -103,19 +103,20 @@ struct PagePreviewView: View {
     }
 }
 
-/// Where a preview scrolls to, by the ids reading view gives headings and blocks.
+/// Where a preview scrolls to, by the ids reading view gives headings and blocks: the top-level block that holds
+/// the heading or block, found the way reading view finds a link's anchor.
 private enum PreviewAnchor: Hashable {
     case heading(HeadingID)
     case block(BlockID)
 
     init?(_ subpath: LinkSubpath, in text: String) {
-        switch subpath {
-        case .headings(let headings):
-            guard let heading = headings.last else { return nil }
-            self = .heading(HeadingID(heading))
-        case .block(let id):
-            guard let index = ReadingModel.blockIndex(ofBlockID: id, in: text) else { return nil }
+        if let index = AnchorLocator.readingBlockIndex(of: subpath, in: text) {
             self = .block(BlockID(index: index))
+        } else if case .headings(let path) = subpath, let heading = path.last {
+            // A heading the locator can't match still counts when reading view shows one with the same text.
+            self = .heading(HeadingID(heading))
+        } else {
+            return nil
         }
     }
 }

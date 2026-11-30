@@ -22,6 +22,13 @@ public enum AnchorLocator {
         return found.map { anchor(spanning: $0, in: note.map) }
     }
 
+    /// The index in `ReadingModel.blocks(for:)` of the top-level block that holds what `subpath` names, for reading
+    /// view to scroll to. A heading inside a callout or list gives that callout or list. Nil when the note has no
+    /// such heading or block.
+    public static func readingBlockIndex(of subpath: LinkSubpath, in text: String) -> Int? {
+        locate(subpath, in: text).flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: text) }
+    }
+
     /// The heading that starts on `line`, zero-based and counting the frontmatter, as the outline names one. Unlike
     /// a heading path, a line tells apart two headings with the same text under the same heading. Nil when no
     /// heading starts there.

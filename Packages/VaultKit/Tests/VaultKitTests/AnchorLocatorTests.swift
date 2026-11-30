@@ -170,6 +170,36 @@ import Testing
         #expect(locate("Título que não existe", in: text) == nil)
     }
 
+    /// Links as heading completion writes them, with the heading's Markdown, find the block reading view shows
+    /// the heading in, and a heading path tells apart two headings with the same text.
+    @Test(arguments: [
+        ("Configuring `nginx`", "Configuring nginx", 2),
+        ("Fase **2**", "Fase 2", 4),
+        ("Q&A Plans", "Q&A: Plans", 6),
+        ("Plan#Week 1", "Week 1", 9),
+        ("Other#Week 1", "Week 1", 12),
+    ])
+    func findsTheReadingBlockOfAHeading(subpath: String, heading: String, index: Int) throws {
+        let text = "# Top\nIntro\n## Configuring `nginx`\nx\n## Fase **2**\ny\n## Q&A: Plans\nz\n# Plan\n## Week 1\na\n# Other\n## Week 1\nb\n"
+        let link = try #require(LinkSubpath(subpath))
+        let found = try #require(AnchorLocator.readingBlockIndex(of: link, in: text))
+        #expect(found == index)
+        guard case .heading(_, let runs) = ReadingModel.blocks(for: text)[found] else {
+            Issue.record("Block \(found) isn't a heading")
+            return
+        }
+        #expect(runs.plainText == heading)
+    }
+
+    @Test func findsTheReadingBlockOfABlockID() throws {
+        let text = "# A\nIntro\n\n- one\n- two ^item\n\nLast paragraph ^last\n"
+        let blocks = ReadingModel.blocks(for: text)
+        let item = try #require(AnchorLocator.readingBlockIndex(of: .block("item"), in: text))
+        let last = try #require(AnchorLocator.readingBlockIndex(of: .block("last"), in: text))
+        #expect(item == 2 && last == 3 && blocks.count == 4)
+        #expect(AnchorLocator.readingBlockIndex(of: .block("missing"), in: text) == nil)
+    }
+
     @Test func findsTheFixtureNotesBlocks() throws {
         let text = try String(contentsOf: sampleVault.appending(path: "Projetos/Referências.md"), encoding: .utf8)
         #expect(locate("^apoio", in: text)?.text.hasPrefix("Material de apoio") == true)
