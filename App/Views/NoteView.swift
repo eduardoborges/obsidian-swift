@@ -9,20 +9,20 @@ struct NoteView: View {
         Group {
             switch vault.mode {
             case .editing where vault.showsMarkdownSource:
+                // The source editor selects an anchor's lines, the way it shows a mention.
                 MarkdownEditor(
-                    text: $note.text, isComposing: $note.isComposing, selection: selection, onSelect: clearSelection,
-                    takesFocus: takesFocus, onFocus: clearFocus
+                    text: $note.text, isComposing: $note.isComposing,
+                    selection: selection ?? anchor.map { $0.range ?? NSRange(location: 0, length: 0) },
+                    onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .editing:
                 VisualEditor(
                     text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver,
-                    selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus
+                    selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
+                    anchor: anchor, onAnchor: clearAnchor
                 ) { link in
-                    switch link {
-                    case .wiki(let wikiLink): vault.follow(wikiLink)
-                    case .path(let path): vault.follow(markdownPath: path)
-                    }
+                    vault.follow(link, from: note.item.path)
                 }
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
@@ -56,6 +56,18 @@ struct NoteView: View {
     private func clearSelection() {
         if vault.pendingSelection?.path == note.item.path {
             vault.pendingSelection = nil
+        }
+    }
+
+    /// Where a link to this note asked it to show.
+    private var anchor: EditorAnchor? {
+        guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return nil }
+        return EditorAnchor(anchor, in: note.text)
+    }
+
+    private func clearAnchor() {
+        if vault.pendingAnchor?.path == note.item.path {
+            vault.pendingAnchor = nil
         }
     }
 

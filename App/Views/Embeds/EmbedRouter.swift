@@ -59,9 +59,8 @@ struct EmbedRouter: View {
 }
 
 extension VaultModel {
-    /// Opens a file an embed shows, scrolled to the heading it names when it's a note.
+    /// Opens a file an embed shows, scrolled to the heading or block it names when it's a note.
     func openEmbedded(_ file: VaultItem, subpath: String?) {
-        pendingAnchor = file.kind == .note ? subpath.map { NoteAnchor(path: file.path, heading: $0) } : nil
-        reveal(file)
+        open(file, at: subpath.flatMap(LinkSubpath.init))
     }
 }

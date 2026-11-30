@@ -6,9 +6,11 @@ enum NoteMode: Hashable {
     case editing, reading
 }
 
+/// Where a note shows once a link opens it: at a heading or block, or at its top.
 struct NoteAnchor: Equatable {
     let path: String
-    let heading: String
+    /// Nil for the top of the note.
+    let subpath: LinkSubpath?
 }
 
 /// Text to select in a note once it shows, like a mention picked in the backlinks inspector.
@@ -45,7 +47,8 @@ final class VaultModel {
     var isChoosingVault = false
     var isShowingQuickOpen = false
     var errorMessage: String?
-    /// Set when following `[[Note#Heading]]`, cleared once reading view scrolls there.
+    /// Set when following `[[Note#Heading]]`, or a link to the note already open, and cleared once the editor or
+    /// reading view scrolls there.
     var pendingAnchor: NoteAnchor?
     /// Cleared once the editor or reading view shows it.
     var pendingSelection: NoteSelection?
@@ -212,24 +215,6 @@ final class VaultModel {
         reveal(item)
     }
 
-    func follow(_ link: WikiLink) {
-        guard let item = resolver.resolve(link) else {
-            NSSound.beep()
-            return
-        }
-        pendingAnchor = link.heading.map { NoteAnchor(path: item.path, heading: $0) }
-        reveal(item)
-    }
-
-    func follow(markdownPath: String) {
-        guard let notePath = openNote?.item.path,
-              let item = resolver.resolve(markdownPath: markdownPath, from: notePath) else {
-            NSSound.beep()
-            return
-        }
-        reveal(item)
-    }
-
     /// Creates `Untitled.md` in the selected folder, or next to the selected file.
     func createNote() {
         guard let root else { return }
@@ -271,6 +256,9 @@ final class VaultModel {
         openBase?.close()
         openBase = nil
 
+        if pendingAnchor?.path != selection {
+            pendingAnchor = nil
+        }
         if let root, let item = selectedItem, item.kind != .folder {
             recentFiles.add(item.path)
             recentFiles.store(for: root)
