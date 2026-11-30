@@ -42,7 +42,8 @@ extension VaultModel {
     /// Shows the vault as its window was last time, and from then on keeps what it shows. Only a vault the user
     /// opened calls this, so the window `Snapshot` sets up neither reads nor changes what's stored.
     func restoreWorkspace() {
-        guard let root else { return }
+        // A vault that couldn't be read would store an empty window over the one it had.
+        guard let root, !tree.isEmpty else { return }
         if let saved = Workspace(storedFor: root) {
             expandedFolders = Set(saved.expandedFolders.filter { tree.item(atPath: $0)?.kind == .folder })
             mode = saved.mode
