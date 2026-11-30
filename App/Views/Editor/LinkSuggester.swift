@@ -426,8 +426,17 @@ final class LinkSuggester {
             title: highlighted(suggestion.title, at: suggestion.highlights),
             detail: detail(for: suggestion),
             badge: badge(for: suggestion),
+            help: help(for: suggestion),
             accessibilityLabel: spokenLabel(suggestion)
         )
+    }
+
+    private func help(for suggestion: LinkSuggestion) -> String {
+        switch suggestion.kind {
+        case .file(let file): file.path
+        case .tag: spokenLabel(suggestion)
+        default: suggestion.title + (suggestion.file.map { "\n\($0.path)" } ?? "")
+        }
     }
 
     private func symbol(for suggestion: LinkSuggestion) -> String {

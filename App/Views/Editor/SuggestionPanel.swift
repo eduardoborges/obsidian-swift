@@ -11,6 +11,8 @@ struct SuggestionRow: Identifiable {
     let detail: String?
     /// A heading's level or a tag's count, on the trailing edge.
     let badge: String?
+    /// The whole text and the file's path, which the row may cut short.
+    let help: String
     let accessibilityLabel: String
 }
 
@@ -116,6 +118,7 @@ private struct SuggestionListView: View {
                         .onHover { inside in
                             if inside { model.selection = row.id }
                         }
+                        .help(row.help)
                         .accessibilityLabel(row.accessibilityLabel)
                         .accessibilityAddTraits(row.id == model.selection ? .isSelected : [])
                     }
