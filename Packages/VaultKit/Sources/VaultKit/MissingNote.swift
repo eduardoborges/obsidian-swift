@@ -11,8 +11,9 @@ public enum MissingNote {
 
     /// The vault path of the note that a click on `target`, in the note at `sourcePath`, creates. A target with
     /// folders puts the note in them, from the vault folder, or from the source note's folder after `./` or
-    /// `../`. A bare name goes where `location` puts new notes. Help: "If the link points to a note that doesn't
-    /// exist yet, Obsidian creates the note at that folder path instead of using your default location."
+    /// `../`. A bare name goes where `location` puts new notes. Help: "If the link points to a note that
+    /// doesn't exist yet, Obsidian creates the note at that folder path instead of using your default location
+    /// for new notes."
     public static func path(
         forLinkTarget target: String,
         from sourcePath: String?,
