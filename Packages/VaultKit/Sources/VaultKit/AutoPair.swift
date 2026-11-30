@@ -79,7 +79,10 @@ extension EditingRules {
             if next == key, let previous, !previous.isWhitespace {
                 return TextChange(edits: [], selection: NSRange(location: caret + 1, length: 0))
             }
-            guard !isWordCharacter(previous), closesAfter(next) else { return nil }
+            // Looks past earlier `*`s, so the second `*` of `un**` or `2**` also counts as following a word.
+            var runStart = caret
+            while runStart > 0, character(before: runStart, in: nsText) == key { runStart -= 1 }
+            guard !isWordCharacter(character(before: runStart, in: nsText)), closesAfter(next) else { return nil }
             return insertion(typed + typed, at: caret, caretOffset: 1)
         }
 

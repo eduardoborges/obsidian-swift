@@ -35,6 +35,7 @@ import Testing
         "f(x) e (a (b)) e {c} e [d](e)",
         "\"aspas\" e 'simples'",
         "2 * 3 * 4",
+        "un**believ**able e 2**3",
     ])
     func typingClosersByHabitGivesTheSameText(keys: String) {
         #expect(type(keys) == type(keys, pairing: .off))
