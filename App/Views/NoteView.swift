@@ -125,6 +125,8 @@ struct AttachmentView: View {
             switch EmbedKind(file: item) {
             case .pdf:
                 PDFPane(item: item, vault: vault)
+            case .video, .audio:
+                MediaPane(item: item, vault: vault)
             case .image:
                 image
             // Beyond Obsidian's list, the system can show images like HEIC and TIFF.
