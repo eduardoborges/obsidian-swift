@@ -30,6 +30,11 @@ import Testing
         ])
     }
 
+    @Test func readsAnAliasBehindAnEscapedPipe() {
+        let table = "| Nota | Obs |\n| --- | --- |\n| [[Bem-vindo\\|Home]] | x |\n"
+        #expect(NoteMetadata(text: table).links == [IndexedLink(source: .wikiLink, target: "Bem-vindo")])
+    }
+
     @Test func ignoresLinksAndTagsInCode() throws {
         let ideias = try metadata("Ideias soltas.md")
         #expect(ideias.links == [IndexedLink(source: .wikiLink, target: "Nota que não existe")])
