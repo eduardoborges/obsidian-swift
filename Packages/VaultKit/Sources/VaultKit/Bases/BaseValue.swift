@@ -279,8 +279,10 @@ enum BaseDates {
     /// seconds, milliseconds and a zone (`Z`, `-03:00`) when it has them. A time without a zone is local, as
     /// Moment reads it. YAML timestamps fit too, so frontmatter dates come through here.
     static func parse(_ text: String) -> Date? {
-        let pattern = /(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})(?:(?:[Tt]|[ \t]+)(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,](?<fraction>[0-9]+))?)?[ \t]*(?<zone>[Zz]|[+-][0-9]{1,2}(?::?[0-9]{2})?)?)?/
-        guard let match = text.trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: pattern),
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Most text a formula or a property hands over isn't a date, and the pattern costs far more than this.
+        guard let first = text.utf8.first, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(first),
+              let match = text.wholeMatch(of: datePattern),
               let year = Int(match.year), let month = Int(match.month), let day = Int(match.day) else { return nil }
         let hour = match.hour.flatMap { Int($0) } ?? 0
         let minute = match.minute.flatMap { Int($0) } ?? 0
@@ -300,6 +302,9 @@ enum BaseDates {
         let fraction = match.fraction.flatMap { Double("0." + $0) } ?? 0
         return date.addingTimeInterval(fraction)
     }
+
+    /// Built once: a regex literal inside a function is compiled again on every call.
+    nonisolated(unsafe) private static let datePattern = /(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})(?:(?:[Tt]|[ \t]+)(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,](?<fraction>[0-9]+))?)?[ \t]*(?<zone>[Zz]|[+-][0-9]{1,2}(?::?[0-9]{2})?)?)?/
 
     /// `Z`, `-03:00`, `+0530` or `-3` in seconds east of UTC.
     private static func offset(_ zone: String) -> Int? {
