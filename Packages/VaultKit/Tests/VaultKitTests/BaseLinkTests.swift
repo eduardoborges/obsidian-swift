@@ -51,7 +51,7 @@ struct SyntheticVault {
         #expect(autor == .link(BaseLink(target: "Frank Herbert", subpath: "Vida", display: .text("Herbert"))))
         guard case .link(let link) = autor else { return }
         #expect(link.label == "Herbert")
-        // `text` is still the target, which search, grouping and joins read.
+        // `text` is the target, which search, grouping and joins read.
         #expect(autor.text == "Frank Herbert")
         #expect(BaseLink(target: "Duna", subpath: "Enredo").label == "Duna › Enredo")
     }
@@ -127,7 +127,7 @@ struct SyntheticVault {
         #expect(places.evaluate(#"link("Cafés") == link("Cafés#Menu")"#, at: cafe) == .bool(false))
         // One that points to a file and one that doesn't never match, even with the same name.
         #expect(places.evaluate(#"link("Praça") == link("Lugares/Praça/")"#, at: cafe) == .bool(false))
-        // Text still compares with the target, as before.
+        // Text compares with the target.
         #expect(places.evaluate(#"perto == "Lugares/Praça""#, at: cafe) == .bool(true))
     }
 

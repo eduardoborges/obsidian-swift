@@ -7,7 +7,7 @@ import Testing
     @Test func replacesEveryMatchOfATextPattern() {
         #expect(evaluate(#""a:b:c:d".replace(":", "-")"#) == .string("a-b-c-d"))
         #expect(evaluate(#""1.234.567,89".replace(".", "")"#) == .string("1234567,89"))
-        // A regex still replaces only its first match without the `g` flag.
+        // A regex replaces only its first match without the `g` flag.
         #expect(evaluate(#""a:b:c:d".replace(/:/, "-")"#) == .string("a-b:c:d"))
         #expect(evaluate(#""a:b:c:d".replace(/:/g, "-")"#) == .string("a-b-c-d"))
         #expect(evaluate(#""John Smith".replace(/(\w+) (\w+)/, "$2, $1")"#) == .string("Smith, John"))

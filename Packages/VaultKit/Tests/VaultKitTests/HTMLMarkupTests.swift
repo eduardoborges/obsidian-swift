@@ -37,13 +37,13 @@ import Testing
         #expect(HTMLMarkup("</b><b>a").runs == [Run(text: "a", isBold: true)])
     }
 
-    /// The label a real base draws: one span with a background around the text.
+    /// The label real bases draw, with the style they write: one span with a background around the text.
     @Test func keepsTheSingleSpanLabel() {
-        let html = "<span style='background:#cc092f;color:#fff;padding:2px 10px;border-radius:999px;font-size:0.85em;white-space:nowrap'>Cartão Bradesco</span>"
+        let html = "<span style='background:#cc092f;color:#fff;padding:2px 10px;border-radius:999px;font-size:0.85em;white-space:nowrap'>Conta de luz</span>"
         let label = HTMLLabel(html)
         #expect(label.background == "#cc092f")
         #expect(label.foreground == "#fff")
-        #expect(label.markup.runs == [Run(text: "Cartão Bradesco")])
+        #expect(label.markup.runs == [Run(text: "Conta de luz")])
 
         let nested = HTMLLabel("<span style='background:#2e7d32'><b>Pago</b> em 12/11</span>")
         #expect(nested.background == "#2e7d32")
