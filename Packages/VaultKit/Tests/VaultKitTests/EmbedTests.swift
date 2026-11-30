@@ -94,6 +94,12 @@ import Testing
         #expect(Embed(markdownDestination: "a.png", alt: "Gráfico | cargas").size == nil)
     }
 
+    @Test func writesAMissingEmbedTheWayTheNoteDoes() {
+        #expect(Embed(WikiLink(target: "faltando.png", alias: "300", isEmbed: true)).linkText == "![[faltando.png]]")
+        #expect(Embed(WikiLink(target: "Treino", heading: "Semana atual", isEmbed: true)).linkText == "![[Treino#Semana atual]]")
+        #expect(Embed(markdownDestination: "Anexos/x.png", alt: "Gráfico|300").linkText == "![Gráfico](Anexos/x.png)")
+    }
+
     @Test func knowsWebImagesFromVaultPaths() {
         let web = Embed(markdownDestination: "https://example.com/chart", alt: "")
         #expect(web.remoteURL == URL(string: "https://example.com/chart"))

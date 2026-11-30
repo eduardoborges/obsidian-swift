@@ -129,7 +129,7 @@ import Testing
 
         let resolver = LinkResolver(tree: try VaultScanner.scan(sampleVault))
         let missing = (blockEmbeds + inlineEmbeds).filter { $0.remoteURL == nil && resolver.resolve($0, from: path) == nil }
-        #expect(missing.map(\.displayText) == ["faltando.png", "sumiu.pdf"])
+        #expect(missing.map(\.linkText) == ["![[faltando.png]]", "![[sumiu.pdf]]"])
     }
 
     private func collectEmbeds(in blocks: [Block], blocks blockEmbeds: inout [Embed], inline inlineEmbeds: inout [Embed]) {

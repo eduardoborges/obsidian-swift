@@ -98,7 +98,17 @@ public struct Embed: Hashable, Sendable {
         }
     }
 
-    /// The text to show when the embed can't show its file.
+    /// The embed as the note writes it, without a size, for one whose file is missing: `![[name]]`.
+    public var linkText: String {
+        switch source {
+        case .wiki(let link):
+            return "![[\(link.target)\(link.heading.map { "#" + $0 } ?? "")]]"
+        case .markdown(let destination, let alt):
+            return "![\(alt)](\(destination))"
+        }
+    }
+
+    /// The name of what the embed shows, for a label or a link to it.
     public var displayText: String {
         switch source {
         case .wiki(let link):

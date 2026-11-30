@@ -197,11 +197,13 @@ struct InlineText: View {
                 piece.foregroundColor = .purple
                 piece.backgroundColor = Color.purple.opacity(0.12)
             case .embed(let embed):
-                // An embed the line can't show, as in a table cell, reads as a link to its file.
-                piece.link = embed.linkURL
+                // An embed the line can't show, as in a table cell, reads as a link to its file. A missing one
+                // shows as the note writes it.
                 if embed.remoteURL == nil, context.file(for: embed) == nil {
+                    piece = AttributedString(embed.linkText)
                     piece.foregroundColor = Color.accentColor.opacity(0.55)
                 }
+                piece.link = embed.linkURL
             }
 
             if !intent.isEmpty {
