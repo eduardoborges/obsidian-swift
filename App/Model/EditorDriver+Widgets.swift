@@ -7,7 +7,8 @@ extension EditorDriver {
     /// its text, whether it's a block or inline, whether it shows (or its text does, with `source`, or it's out of
     /// sight, with `offscreen`), its frame in the text view and its kind of view. `pick=NAME` clicks the widget of the
     /// first embed whose text holds `NAME`, which selects it, and `pickopen=NAME` double-clicks it, which opens its
-    /// file. With a widget selected, `key=return`, `key=left`, `key=escape` and `key=delete` reach it.
+    /// file. With a widget selected, `key=return`, `key=left`, `key=escape` and `key=delete` reach it, and
+    /// `wtype=TEXT` types into it the way the keyboard does.
     static func driveWidgets(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -40,6 +41,13 @@ extension EditorDriver {
                 host.open(widget.id)
             }
             print("drive=picked \(text.substring(with: widget.range))")
+        case "wtype":
+            guard let widget = textView.window?.firstResponder as? EditorWidgetView else {
+                print("drive=error no widget selected")
+                return false
+            }
+            widget.insertText(argument)
+            print("drive=typed \(argument)")
         default:
             return false
         }

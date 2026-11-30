@@ -94,6 +94,53 @@ import Testing
         #expect(markdown.editingCaret == NSMaxRange(markdown.range) - 1)
     }
 
+    /// Types `typed` the way the editor does with the embed's widget selected.
+    func type(_ typed: String, at embed: String, in text: String) throws -> (text: String, embeds: [LivePreview.EmbedSpan]) {
+        let span = try #require(embeds(text).first { source($0, in: text) == embed })
+        let edit = span.insertion(in: text as NSString)
+        let opened = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement) as NSString
+        let caret = try #require(edit.caret)
+        let typed = opened.replacingCharacters(in: NSRange(location: caret, length: 0), with: typed)
+        return (typed, embeds(typed))
+    }
+
+    /// Text typed with a block selected goes on a line of its own under it, inside the same list item or quote.
+    @Test func typesUnderASelectedBlock() throws {
+        let underItem = try type("x", at: "![[x.png]]", in: "- A\n  ![[x.png]]\n- B\n")
+        #expect(underItem.text == "- A\n  ![[x.png]]\n  x\n- B\n")
+        #expect(underItem.embeds.map(\.isAlone) == [true])
+
+        let stacked = try type("x", at: "![[x.png]]", in: "- A\n  ![[x.png]]\n  ![[y.png]]\n- B\n")
+        #expect(stacked.text == "- A\n  ![[x.png]]\n  x\n  ![[y.png]]\n- B\n")
+        #expect(stacked.embeds.map(\.isAlone) == [true, true])
+
+        #expect(try type("x", at: "![[x.png]]", in: "Texto\n![[x.png]]").text == "Texto\n![[x.png]]\nx")
+        #expect(try type("x", at: "![[x.png]]", in: "- [x] ![[x.png]]\r\n- B").text == "- [x] ![[x.png]]\r\n- [ ] x\r\n- B")
+        #expect(try type("x", at: "![[x.png]]", in: "> ![[x.png]]   \n").text == "> ![[x.png]]   \n> x\n")
+        #expect(try type("x", at: "![[x.png]]", in: "Ícone ![[x.png]] aqui").text == "Ícone ![[x.png]]x aqui")
+    }
+
+    /// The arrow keys leave a selected block for the text around it, or select the block next to it.
+    @Test func leavesASelectedBlock() throws {
+        let text = "---\ntags: diario\n---\n![[a.png]]\n- Item\n  ![[b.png]]\n  ![[c.png]]\n- Fim\n![[d.png]]" as NSString
+        let spans = embeds(text as String)
+        let blocks = spans.filter(\.isAlone)
+        #expect(blocks.count == 4)
+        let (a, b, c, d) = (spans[0], spans[1], spans[2], spans[3])
+
+        #expect(a.exit(forward: true, in: text, blocks: blocks) == .caret(text.range(of: "- Item").location))
+        #expect(b.exit(forward: true, in: text, blocks: blocks) == .block(c.range))
+        #expect(c.exit(forward: false, in: text, blocks: blocks) == .block(b.range))
+        #expect(b.exit(forward: false, in: text, blocks: blocks) == .caret(NSMaxRange(text.range(of: "- Item"))))
+        #expect(c.exit(forward: true, in: text, blocks: blocks) == .caret(text.range(of: "- Fim").location))
+        #expect(d.exit(forward: true, in: text, blocks: blocks) == .none)
+        #expect(embeds("![[a.png]]\nTexto")[0].exit(forward: false, in: "![[a.png]]\nTexto", blocks: []) == .none)
+
+        let inline = try #require(embeds("Ícone ![[x.png]] aqui").first)
+        #expect(inline.exit(forward: true, in: "Ícone ![[x.png]] aqui", blocks: blocks) == .caret(NSMaxRange(inline.range)))
+        #expect(inline.exit(forward: false, in: "Ícone ![[x.png]] aqui", blocks: blocks) == .caret(inline.range.location))
+    }
+
     @Test func deletesABlockWithItsLine() throws {
         let text = "- Item\n  ![[tela.png]]\n- ![[outra.png]]\n- Ícone ![[icone.png]] no meio\n" as NSString
         let spans = embeds(text as String)

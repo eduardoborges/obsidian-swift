@@ -2,7 +2,8 @@ import AppKit
 
 /// Holds an editor widget's content over the text. A click selects the widget, which shows a focus ring, and a
 /// double-click opens its file. While it's selected, Return puts the caret in its text, which shows it, the arrow
-/// keys and Esc go back to the text before or after it, and Delete takes it out of the note.
+/// keys go to the text or the block before or after it, Esc goes back to the text, typing goes on a line of its
+/// own under a block, and Delete takes it out of the note.
 final class EditorWidgetView: NSView {
     let content: any EditorWidgetContent
     private weak var host: EditorWidgetHost?
@@ -97,7 +98,7 @@ final class EditorWidgetView: NSView {
         if let action = item.action {
             action()
         } else {
-            host?.moveCaret(from: widgetID, to: .editing)
+            host?.editSource(of: widgetID)
         }
     }
 
@@ -113,27 +114,27 @@ final class EditorWidgetView: NSView {
     }
 
     override func insertNewline(_ sender: Any?) {
-        host?.moveCaret(from: widgetID, to: .editing)
+        host?.editSource(of: widgetID)
     }
 
     override func moveLeft(_ sender: Any?) {
-        host?.moveCaret(from: widgetID, to: .before)
+        host?.leave(widgetID, forward: false)
     }
 
     override func moveUp(_ sender: Any?) {
-        host?.moveCaret(from: widgetID, to: .before)
+        host?.leave(widgetID, forward: false)
     }
 
     override func moveRight(_ sender: Any?) {
-        host?.moveCaret(from: widgetID, to: .after)
+        host?.leave(widgetID, forward: true)
     }
 
     override func moveDown(_ sender: Any?) {
-        host?.moveCaret(from: widgetID, to: .after)
+        host?.leave(widgetID, forward: true)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        host?.moveCaret(from: widgetID, to: .after)
+        host?.deselect(widgetID)
     }
 
     override func deleteBackward(_ sender: Any?) {
@@ -144,10 +145,11 @@ final class EditorWidgetView: NSView {
         host?.delete(widgetID)
     }
 
-    /// Typing goes on in the text, right after the widget.
+    /// Typing goes on in the text, right after the widget, or on a new line under a block.
     override func insertText(_ insertString: Any) {
-        host?.moveCaret(from: widgetID, to: .after)
-        (window?.firstResponder as? NSTextView)?.insertText(insertString, replacementRange: NSRange(location: NSNotFound, length: 0))
+        host?.insert(from: widgetID) { textView in
+            textView.insertText(insertString, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
     }
 
     override func doCommand(by selector: Selector) {

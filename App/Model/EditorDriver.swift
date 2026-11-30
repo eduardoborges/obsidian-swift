@@ -146,7 +146,7 @@ enum EditorDriver {
                 guard driveEmbeds(command, argument) else { return }
                 continue
             }
-            if ["widgets", "pick", "pickopen"].contains(command) {
+            if ["widgets", "pick", "pickopen", "wtype"].contains(command) {
                 // Widgets move once layout is done, a turn after an edit or a caret move.
                 try? await Task.sleep(for: .milliseconds(150))
                 guard driveWidgets(command, argument) else { return }

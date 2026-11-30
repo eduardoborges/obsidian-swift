@@ -37,6 +37,52 @@ extension LivePreview {
             lines.map(NSMaxRange) ?? NSMaxRange(range)
         }
 
+        /// Where the keyboard goes from the embed's selected widget, forward with → and ↓ or backward with ← and ↑.
+        public enum Exit: Equatable, Sendable {
+            /// To the text, with the caret here, which leaves the embed's widget showing.
+            case caret(Int)
+            /// To the block on the next or previous line, whose text the caret would show. The block's range.
+            case block(NSRange)
+            /// Nowhere, since the note starts or ends with the block.
+            case none
+        }
+
+        /// Steps out of the embed's widget. Next to a block, the caret goes to the end of the line above or the
+        /// start of the line below, unless that line is another block of `blocks`, which gets selected in turn,
+        /// since the caret would show its text.
+        public func exit(forward: Bool, in text: NSString, blocks: [EmbedSpan]) -> Exit {
+            guard let lines else { return .caret(forward ? NSMaxRange(range) : range.location) }
+            if forward {
+                let next = NSMaxRange(lines)
+                // The note's last line has no line break to step over.
+                guard Self.isLineBreak(text.character(at: next - 1)) else { return .none }
+                return blocks.first { $0.lines?.location == next }.map { .block($0.range) } ?? .caret(next)
+            }
+            guard lines.location > 0 else { return .none }
+            return blocks.first { $0.lines.map(NSMaxRange) == lines.location }.map { .block($0.range) } ?? .caret(caretBefore(in: text))
+        }
+
+        /// Where text typed or pasted while the embed's widget is selected goes, so it joins neither the embed nor
+        /// the line below. In a line it goes right after the embed. A block gets a new line under it, with the same
+        /// indentation and quote marks, or a new item when the embed is the text of a list item.
+        public func insertion(in text: NSString) -> TextEdit {
+            guard let lines else {
+                return TextEdit(range: NSRange(location: NSMaxRange(range), length: 0), replacement: "", caret: NSMaxRange(range))
+            }
+            var contentsEnd = 0
+            text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: NSMaxRange(lines) - 1, length: 0))
+            let lineBreak = contentsEnd < NSMaxRange(lines)
+                ? text.substring(with: NSRange(location: contentsEnd, length: NSMaxRange(lines) - contentsEnd))
+                : "\n"
+            let marks = text.substring(with: NSRange(location: lines.location, length: range.location - lines.location))
+            let insertion = lineBreak + (LinePrefix(marks)?.continuation ?? marks)
+            return TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: insertion, caret: contentsEnd + (insertion as NSString).length)
+        }
+
+        private static func isLineBreak(_ character: unichar) -> Bool {
+            character == 0x0A || character == 0x0D || character == 0x2028 || character == 0x2029
+        }
+
         /// What deleting the embed removes: a block's whole lines when nothing but indentation comes before it,
         /// so no empty line is left, and otherwise just the embed's text.
         public func deletionRange(in text: NSString) -> NSRange {

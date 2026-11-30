@@ -497,24 +497,73 @@ final class EditorWidgetHost {
         widgets.first { $0.id == id }
     }
 
-    enum CaretPlace {
-        /// Inside the embed's text, which shows it for editing.
-        case editing
-        case before, after
+    /// Gives the keyboard back to the text with the caret inside the embed's text, which shows it for editing.
+    func editSource(of id: Int) {
+        guard let widget = widget(id) else { return }
+        placeCaret(widget.span.editingCaret)
     }
 
-    /// Gives the keyboard back to the text with the caret at `place`.
-    func moveCaret(from id: Int, to place: CaretPlace) {
+    /// Leaves the widget forward (→, ↓) or backward (←, ↑), for the text next to it or the block next to it.
+    func leave(_ id: Int, forward: Bool) {
+        guard let widget = widget(id) else { return }
+        switch exit(from: widget, forward: forward) {
+        case .caret(let caret): placeCaret(caret)
+        case .block(let range): widgets.first { $0.range == range }.map(select)
+        case .none: NSSound.beep()
+        }
+    }
+
+    /// Esc goes back to the text after the widget, or before it, without showing a block's text. Between two
+    /// blocks the caret goes back to where it was.
+    func deselect(_ id: Int) {
         guard let textView, let widget = widget(id) else { return }
-        let text = textView.string as NSString
-        let caret = switch place {
-        case .editing: widget.span.editingCaret
-        case .before: widget.span.caretBefore(in: text)
-        case .after: widget.span.caretAfter
+        for forward in [true, false] {
+            if case .caret(let caret) = exit(from: widget, forward: forward) {
+                placeCaret(caret)
+                return
+            }
         }
         textView.window?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: min(caret, text.length), length: 0))
+    }
+
+    /// Hands the keyboard to the text where text typed or pasted with the widget selected goes, on a new line
+    /// under a block, and has `insert` put it there.
+    func insert(from id: Int, _ insert: (NSTextView) -> Void) {
+        guard let textView, let widget = widget(id), let storage = textView.textStorage else { return }
+        let edit = widget.span.insertion(in: storage.mutableString)
+        textView.window?.makeFirstResponder(textView)
+        if !edit.replacement.isEmpty {
+            guard textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
+            storage.replaceCharacters(in: edit.range, with: edit.replacement)
+            textView.didChangeText()
+        }
+        if let caret = edit.caret {
+            textView.setSelectedRange(NSRange(location: caret, length: 0))
+        }
+        insert(textView)
+    }
+
+    private func exit(from widget: Widget, forward: Bool) -> LivePreview.EmbedSpan.Exit {
+        guard let textView else { return .none }
+        return widget.span.exit(forward: forward, in: textView.string as NSString, blocks: widgets.map(\.span).filter(\.isAlone))
+    }
+
+    private func placeCaret(_ caret: Int) {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: min(caret, (textView.string as NSString).length), length: 0))
         textView.scrollRangeToVisible(textView.selectedRange())
+    }
+
+    /// Selects a widget, scrolled into view first so it shows.
+    private func select(_ widget: Widget) {
+        guard let textView, let layout, let container = textView.textContainer else { return }
+        let frame = frame(of: widget, at: widget.range.location, layout: layout, container: container, origin: textView.textContainerOrigin)
+        textView.scrollToVisible(frame.insetBy(dx: 0, dy: -LiveLayoutManager.blockPadding))
+        positionWidgets()
+        if !widget.view.isHidden {
+            textView.window?.makeFirstResponder(widget.view)
+        }
     }
 
     /// Takes the embed out of the note as one step that Undo brings back.
@@ -534,7 +583,7 @@ final class EditorWidgetHost {
         if let open = widget.open {
             open()
         } else {
-            moveCaret(from: id, to: .editing)
+            editSource(of: id)
         }
     }
 }
