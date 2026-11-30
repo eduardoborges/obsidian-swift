@@ -176,13 +176,27 @@ import Testing
         #expect(try table(text).movingRow(1, to: 0) == nil)
     }
 
+    /// As Obsidian sorts: numbers by value, and an empty cell first going up and last going down.
     @Test func sortsRowsByAColumn() throws {
         let text = "| n | x |\n| - | - |\n| 10 | a |\n|  | b |\n| 9 | c |\n| 9 | d |\n^id\n"
         let ascending = try applying(table(text).sortingRows(byColumn: 0, ascending: true), to: text)
-        #expect(ascending == "| n | x |\n| - | - |\n| 9 | c |\n| 9 | d |\n| 10 | a |\n|  | b |\n^id\n")
+        #expect(ascending == "| n | x |\n| - | - |\n|  | b |\n| 9 | c |\n| 9 | d |\n| 10 | a |\n^id\n")
         let descending = try applying(table(text).sortingRows(byColumn: 0, ascending: false), to: text)
         #expect(descending == "| n | x |\n| - | - |\n| 10 | a |\n| 9 | c |\n| 9 | d |\n|  | b |\n^id\n")
         #expect(try table(text).sortingRows(byColumn: 1, ascending: true) == nil)
+    }
+
+    /// The text a cell shows decides its place, not its Markdown, and case and accents don't count.
+    @Test func sortsByTheTextACellShows() throws {
+        let text = "| Item | % |\n| --- | --- |\n| **Total** | **10,36%** |\n| DAS | 2,94% |\n| [[Impostos\\|INSS]] | 4,07% |\n"
+        let byName = try applying(table(text).sortingRows(byColumn: 0, ascending: true), to: text)
+        #expect(byName == "| Item | % |\n| --- | --- |\n| DAS | 2,94% |\n| [[Impostos\\|INSS]] | 4,07% |\n| **Total** | **10,36%** |\n")
+        let byShare = try applying(table(text).sortingRows(byColumn: 1, ascending: true), to: text)
+        #expect(byShare == byName)
+
+        let accents = "| a |\n| - |\n| Água |\n| agua |\n| abc |\n"
+        let sorted = try applying(table(accents).sortingRows(byColumn: 0, ascending: true), to: accents)
+        #expect(sorted == "| a |\n| - |\n| abc |\n| Água |\n| agua |\n")
     }
 
     // MARK: Columns

@@ -310,22 +310,42 @@ public struct MarkdownTable: Equatable, Sendable {
         return finished(replacingLines(0...(lines.count - 1), with: texts))
     }
 
-    /// Puts the rows under the header in the order of a column's text, comparing numbers by value, as Finder does.
-    /// Rows that tie keep their order, and empty cells go last either way. `nil` when the order doesn't change.
+    /// Puts the rows under the header in the order of the text a column shows, as Obsidian does: `**Total**` sorts
+    /// as `Total`, numbers compare by value, and case and accents don't count. Rows that tie keep their order, and
+    /// an empty cell comes first going up and last going down. `nil` when the order doesn't change.
     public func sortingRows(byColumn column: Int, ascending: Bool) -> TextEdit? {
         guard (0..<columnCount).contains(column), lines.count > 3 else { return nil }
         let body = Array(lines[2...])
-        let keys = body.map { $0.cells.indices.contains(column) ? $0.cells[column].content : "" }
+        let keys = shownText(ofColumn: column)
         let order = body.indices.sorted { first, second in
-            let (a, b) = (keys[first], keys[second])
-            if a.isEmpty != b.isEmpty { return b.isEmpty }
-            switch a.localizedStandardCompare(b) {
-            case .orderedSame: return first < second
-            case .orderedAscending: return ascending
-            case .orderedDescending: return !ascending
+            switch Self.compare(keys[first], keys[second]) {
+            case .orderedSame: first < second
+            case .orderedAscending: ascending
+            case .orderedDescending: !ascending
             }
         }
         return finished(replacingLines(2...(lines.count - 1), with: order.map { body[$0].text }))
+    }
+
+    /// The text each row under the header shows in `column`, as reading view renders its Markdown.
+    private func shownText(ofColumn column: Int) -> [String] {
+        let rendered = ReadingModel.blocks(for: markdown).lazy.compactMap { block -> TableBlock? in
+            switch block {
+            case .table(let table), .anchored(_, .table(let table)): table
+            default: nil
+            }
+        }.first
+        return (1..<rowCount).map { row in
+            if let cells = rendered?.rows.dropFirst(row - 1).first, cells.indices.contains(column) {
+                return cells[column].plainText
+            }
+            return text(at: Position(row: row, column: column))
+        }
+    }
+
+    /// Obsidian sorts with `Intl.Collator`, comparing numbers by value and ignoring case and accents.
+    private static func compare(_ a: String, _ b: String) -> ComparisonResult {
+        a.compare(b, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive, .numeric], range: nil, locale: .current)
     }
 
     /// Aligns a column's text with colons in the delimiter row: `:---` left, `:---:` center, `---:` right.
