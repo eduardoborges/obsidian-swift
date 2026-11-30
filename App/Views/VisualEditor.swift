@@ -179,8 +179,9 @@ struct VisualEditor: NSViewRepresentable {
         private var shownDisplay: AppSettings.PropertiesInDocument?
         /// Between a keystroke and the restyle after it, the analysis describes the old text.
         private var isEditing = false
-        /// Set while the panel's own edit replaces the folded frontmatter. Edits from the body may not cut into it.
-        private var isApplyingProperty = false
+        /// Set while the panel's own edit, or a link update after a rename, changes the folded frontmatter. Edits
+        /// typed in the body may not cut into it.
+        private var skipsFrontmatterGuard = false
         /// The vault's files changed since the links got their colors.
         private var linksNeedColor = false
         /// Images and other embeds, drawn over the text they stand for.
@@ -301,9 +302,9 @@ struct VisualEditor: NSViewRepresentable {
             guard let textView else { return }
             let caret = textView.selectedRange().location
             guard let change = PropertyWriter.textEdit(for: edit, in: textView.string, caret: caret) else { return }
-            isApplyingProperty = true
+            skipsFrontmatterGuard = true
             apply(change)
-            isApplyingProperty = false
+            skipsFrontmatterGuard = false
             textView.undoManager?.setActionName(edit.undoName)
         }
 
@@ -355,7 +356,7 @@ struct VisualEditor: NSViewRepresentable {
         // MARK: Text changes
 
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
-            if !isApplyingProperty, let frontmatter = tracker.frontmatter,
+            if !skipsFrontmatterGuard, let frontmatter = tracker.frontmatter,
                isHidden(frontmatter, for: textView.selectedRange()),
                EditingRules.cutsIntoFrontmatter(range, blockEnd: NSMaxRange(frontmatter.range)),
                textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true {
@@ -425,9 +426,12 @@ struct VisualEditor: NSViewRepresentable {
             return true
         }
 
-        /// Edits from outside the editor, like a link update after a rename (see `NoteTextEditor`).
+        /// Edits from outside the editor, like a link update after a rename (see `NoteTextEditor`). A property link's
+        /// new name goes inside the folded frontmatter, so these skip the guard just as the panel's edits do.
         func apply(_ edits: [TextEdit], to base: String, actionName: String) -> Bool {
-            textView?.applyEdits(edits, to: base, actionName: actionName) ?? false
+            skipsFrontmatterGuard = true
+            defer { skipsFrontmatterGuard = false }
+            return textView?.applyEdits(edits, to: base, actionName: actionName) ?? false
         }
 
         /// Goes through `shouldChangeText` and `didChangeText`, so the edit lands on the undo stack.
