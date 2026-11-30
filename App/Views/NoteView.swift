@@ -45,7 +45,7 @@ struct NoteView: View {
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
                     anchor: anchor, onAnchor: clearAnchor, session: note, properties: properties,
                     propertiesDisplay: propertySettings.display, readableLineLength: vault.config.readableLineLength,
-                    spellcheck: vault.config.spellcheck, folding: folding, foldKinds: foldKinds
+                    spellcheck: vault.config.spellcheck, folding: folding, foldKinds: vault.foldKinds
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }
@@ -57,7 +57,7 @@ struct NoteView: View {
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:
-                ReadingView(note: note, vault: vault, properties: properties)
+                ReadingView(note: note, vault: vault, properties: properties, folding: folding)
             }
         }
         .focusedSceneValue(\.propertiesPanel, canAddProperty ? properties : nil)
@@ -92,14 +92,9 @@ struct NoteView: View {
         propertySettings.display == .visible && (vault.mode == .reading || !vault.showsMarkdownSource)
     }
 
-    /// What folds, from the vault's Fold heading and Fold indent settings.
-    private var foldKinds: FoldRanges.Kinds {
-        FoldRanges.Kinds(foldHeading: vault.config.foldHeading, foldIndent: vault.config.foldIndent)
-    }
-
     /// The source editor shows the note's text as it is, with nothing folded.
     private var canFold: Bool {
-        vault.mode == .editing && !vault.showsMarkdownSource
+        vault.mode == .reading || !vault.showsMarkdownSource
     }
 
     private var hasBanner: Bool {

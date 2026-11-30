@@ -61,18 +61,18 @@ final class EditorFolds: NSObject {
 
     // MARK: Loading and settings
 
-    /// Folds what was folded when the note last showed, in this editor or reading view, and the callouts whose `-`
-    /// says they start folded.
+    /// Folds what was folded when the note last showed, in this editor or reading view. Until a callout is folded or
+    /// opened, the callouts whose `-` says so start folded.
     func load() {
         isLoaded = true
         cachedRanges = nil
         hovered = nil
-        let lines = folding?.lines(for: text) ?? []
-        var restored = FoldState(lines: lines, of: ranges, in: text)
+        let saved: (lines: [Int], callouts: [Int]?) = folding?.folded(in: text) ?? ([], nil)
+        var restored = FoldState(lines: saved.lines, of: ranges, in: text)
         restored.removeAll { $0.isCallout }
-        for fold in ranges.folds where fold.kind == .callout(startsFolded: true) {
-            restored.insert(fold)
-        }
+        let callouts = saved.callouts.map { FoldState(lines: $0, of: ranges, in: text).folds.filter(\.isCallout) }
+            ?? ranges.folds.filter { $0.kind == .callout(startsFolded: true) }
+        callouts.forEach { restored.insert($0) }
         state = restored
         if let storage = textView?.textStorage, !state.isEmpty {
             storage.beginEditing()
@@ -272,14 +272,15 @@ final class EditorFolds: NSObject {
 
     // MARK: Saving
 
-    /// Hands the folded headings and list items, by line, to the note's model, which keeps them for reading view
-    /// and the next launch.
+    /// Hands the folds, by line, to the note's model, which keeps them for reading view and, all but the callouts',
+    /// for the next launch.
     func save() {
         pendingSave?.cancel()
         pendingSave = nil
         guard isLoaded, let folding else { return }
-        let kept = FoldState(state.folds.filter { !$0.isCallout })
-        folding.update(lines: kept.headerLines(in: text), in: text)
+        let lines = FoldState(state.folds.filter { !$0.isCallout }).headerLines(in: text)
+        let callouts = FoldState(state.folds.filter(\.isCallout)).headerLines(in: text)
+        folding.update(lines: lines, callouts: callouts, in: text)
     }
 
     /// An edit moves the folds' lines. Saving a moment after the last keystroke keeps typing fast.

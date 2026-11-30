@@ -5,17 +5,19 @@ struct ReadingView: View {
     let note: NoteSession
     let vault: VaultModel
     let properties: PropertiesPanelModel
+    let folding: NoteFolding
     @Environment(\.undoManager) private var undoManager
     @State private var propertyWriter: ReadingPropertyWriter?
 
     var body: some View {
-        let blocks = ReadingModel.blocks(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
+        let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
 
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     propertiesSection
-                    BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
+                    BlockStack(blocks: blocks, lines: lines, context: context, identifiesBlocks: true)
+                        .environment(\.readingFolds, readingFolds)
                 }
                     .font(.system(size: Typography.bodySize))
                     .frame(maxWidth: Typography.lineWidth(readable: vault.config.readableLineLength), alignment: .leading)
@@ -55,6 +57,7 @@ struct ReadingView: View {
             properties.write = { edit in writer.write(edit) }
             properties.follow = { [vault, note] link in vault.follow(link, from: note.item.path) }
             properties.leave = nil
+            takeFoldCommands()
         }
         // The window's undo manager can come after the view appears, or change with the window.
         .onChange(of: undoManager) {
@@ -72,6 +75,41 @@ struct ReadingView: View {
             vault.follow(destination, from: note.item.path)
             return .handled
         })
+    }
+
+    /// What folds in the note, and what's folded.
+    private var readingFolds: ReadingFolds {
+        let text = note.text
+        let foldable = folding.foldableLines(in: text, kinds: vault.foldKinds)
+        let folded = folding.foldedLines(in: text, foldable: foldable)
+        return ReadingFolds(foldable: foldable, folded: folded) { [folding] line in
+            folding.setFoldedLines(folded.symmetricDifference([line]), foldable: foldable, in: text)
+        }
+    }
+
+    /// View › Fold All Headings and Lists and Unfold All. Reading view has no caret for Toggle Fold to go by.
+    private func takeFoldCommands() {
+        folding.toggleAtCaret = nil
+        folding.foldAll = { [folding, note, vault] in
+            let foldable = folding.foldableLines(in: note.text, kinds: vault.foldKinds)
+            let callouts = folding.foldedLines(in: note.text, foldable: foldable).filter { foldable[$0]?.isCallout == true }
+            let headingsAndLists = foldable.filter { !$0.value.isCallout }.keys
+            folding.setFoldedLines(callouts.union(headingsAndLists), foldable: foldable, in: note.text)
+        }
+        folding.unfoldAll = { [folding, note, vault] in
+            folding.setFoldedLines([], foldable: folding.foldableLines(in: note.text, kinds: vault.foldKinds), in: note.text)
+        }
+    }
+
+    /// Unfolds the headings whose sections hide the top-level block at `index`. Returns whether any did, and then
+    /// the block shows only once reading view has drawn again.
+    private func reveal(blockAt index: Int) -> Bool {
+        let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
+        let folds = readingFolds
+        let hiding = ReadingFolding.headings(hiding: index, in: blocks, lines: lines, folded: folds.folded)
+        guard !hiding.isEmpty else { return false }
+        folding.setFoldedLines(folds.folded.subtracting(hiding), foldable: folds.foldable, in: note.text)
+        return true
     }
 
     private var context: BlockContext {
@@ -104,7 +142,14 @@ struct ReadingView: View {
         vault.pendingAnchor = nil
         let located = anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
         let found = located.flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: note.text) }
-        proxy.scrollTo(BlockID(index: found ?? 0), anchor: .top)
+        if let found, reveal(blockAt: found) {
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                proxy.scrollTo(BlockID(index: found), anchor: .top)
+            }
+        } else {
+            proxy.scrollTo(BlockID(index: found ?? 0), anchor: .top)
+        }
         if let located, found != nil {
             announce(located)
         }
@@ -129,8 +174,17 @@ struct ReadingView: View {
         guard let selection = vault.pendingSelection, selection.path == note.item.path else { return }
         vault.pendingSelection = nil
         guard let index = ReadingModel.blockIndex(containingLine: selection.line, in: note.text) else { return }
-        withAnimation {
-            proxy.scrollTo(BlockID(index: index), anchor: .center)
+        guard reveal(blockAt: index) else {
+            withAnimation {
+                proxy.scrollTo(BlockID(index: index), anchor: .center)
+            }
+            return
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            withAnimation {
+                proxy.scrollTo(BlockID(index: index), anchor: .center)
+            }
         }
     }
 }
@@ -169,20 +223,27 @@ struct BlockID: Hashable {
 
 struct BlockStack: View {
     let blocks: [Block]
+    /// The line each block starts on, for the top level of a note, where its headings fold.
+    var lines: [Int] = []
     let context: BlockContext
     var spacing: CGFloat = 14
     /// Tags each block with a `BlockID`, for the top level of a note.
     var identifiesBlocks = false
+    @Environment(\.readingFolds) private var folds
 
     var body: some View {
+        let hidden = folds.map { ReadingFolding.hiddenBlocks(blocks, lines: lines, folded: $0.folded) } ?? []
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                if identifiesBlocks {
+                let line = lines.indices.contains(index) ? lines[index] : nil
+                if hidden.contains(index) {
+                    EmptyView()
+                } else if identifiesBlocks {
                     // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
-                    BlockView(block: block, isFirst: index == 0, context: context)
+                    BlockView(block: block, isFirst: index == 0, line: line, context: context)
                         .background { Color.clear.id(BlockID(index: index)) }
                 } else {
-                    BlockView(block: block, isFirst: index == 0, context: context)
+                    BlockView(block: block, isFirst: index == 0, line: line, context: context)
                 }
             }
         }
@@ -192,6 +253,8 @@ struct BlockStack: View {
 private struct BlockView: View {
     let block: Block
     let isFirst: Bool
+    /// The line a top-level block starts on, which a heading folds by.
+    var line: Int?
     let context: BlockContext
     /// A code block's view, like a base's table, can't go in a picture, so a still shows the code.
     @Environment(\.rendersStill) private var rendersStill
@@ -203,9 +266,10 @@ private struct BlockView: View {
                 .font(.system(size: Typography.headingSize(level: level), weight: .bold))
                 .environment(\.mathFontSize, Typography.headingSize(level: level))
                 .foregroundStyle(level >= 6 ? .secondary : .primary)
+                .accessibilityAddTraits(.isHeader)
+                .foldable(line: line, title: runs.plainText)
                 .padding(.top, isFirst ? 0 : (level <= 2 ? 12 : 6))
                 .id(HeadingID(runs.plainText))
-                .accessibilityAddTraits(.isHeader)
 
         case .paragraph(let runs) where runs.isEmpty:
             // What's left of a line that held only `^id`, kept so the id has a place.
@@ -256,7 +320,7 @@ private struct BlockView: View {
 
         case .anchored(let id, let block):
             // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
-            BlockView(block: block, isFirst: isFirst, context: context)
+            BlockView(block: block, isFirst: isFirst, line: line, context: context)
                 .background { Color.clear.id(BlockAnchorID(id)) }
         }
     }
@@ -329,17 +393,21 @@ struct InlineText: View {
 private struct ListView: View {
     let list: ListBlock
     let context: BlockContext
+    @Environment(\.readingFolds) private var folds
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(list.items.enumerated()), id: \.offset) { index, item in
+                // A folded item shows its first line, and hides what's nested under it.
+                let blocks = folds?.isFolded(item.line) == true ? Array(item.blocks.prefix(1)) : item.blocks
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     marker(for: item, number: list.start + index)
                         .frame(minWidth: 18, alignment: .trailing)
-                    BlockStack(blocks: item.blocks, context: context, spacing: 6)
+                    BlockStack(blocks: blocks, context: context, spacing: 6)
                         .strikethrough(item.isDone == true)
                         .foregroundStyle(item.isDone == true ? .secondary : .primary)
                 }
+                .foldable(line: item.line, title: firstLine(of: item))
                 .background {
                     if let id = item.blockID {
                         Color.clear.id(BlockAnchorID(id))
@@ -368,12 +436,16 @@ private struct ListView: View {
 
     /// The task's text, which tells VoiceOver which box is which.
     private func taskLabel(_ item: ListBlock.Item) -> String {
+        let text = firstLine(of: item)
+        return text.isEmpty ? "Task" : text
+    }
+
+    private func firstLine(of item: ListBlock.Item) -> String {
         let runs: [InlineRun] = switch item.blocks.first {
         case .paragraph(let runs), .anchored(_, .paragraph(let runs)): runs
         default: []
         }
-        let text = runs.plainText.trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? "Task" : text
+        return runs.plainText.trimmingCharacters(in: .whitespaces)
     }
 
     private func numberLabel(_ number: Int) -> some View {
@@ -415,16 +487,25 @@ private struct TaskBoxView: View {
 private struct CalloutView: View {
     let callout: Callout
     let context: BlockContext
+    @Environment(\.readingFolds) private var folds
 
     var body: some View {
         let style = CalloutStyle(kind: callout.kind)
+        // Only a callout with `+` or `-` after its type folds.
+        let foldable = callout.fold != nil && folds?.canFold(callout.line) == true
+        let isFolded = foldable && folds?.isFolded(callout.line) == true
 
         VStack(alignment: .leading, spacing: 8) {
             Label {
-                if callout.title.isEmpty {
-                    Text(callout.kind.capitalized)
-                } else {
-                    InlineText(runs: callout.title, context: context)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if callout.title.isEmpty {
+                        Text(callout.kind.capitalized)
+                    } else {
+                        InlineText(runs: callout.title, context: context)
+                    }
+                    if foldable, let folds, let line = callout.line {
+                        FoldChevron(isFolded: isFolded, title: title) { folds.toggle(line) }
+                    }
                 }
             } icon: {
                 Image(systemName: style.symbol)
@@ -432,11 +513,19 @@ private struct CalloutView: View {
             .font(.system(size: Typography.bodySize, weight: .semibold))
             .foregroundStyle(style.color)
 
-            BlockStack(blocks: callout.blocks, context: context, spacing: 8)
+            if !isFolded {
+                BlockStack(blocks: callout.blocks, context: context, spacing: 8)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(style.color.opacity(0.1), in: .rect(cornerRadius: 10))
+    }
+}
+
+private extension CalloutView {
+    var title: String {
+        callout.title.isEmpty ? callout.kind.capitalized : callout.title.plainText
     }
 }
 
@@ -547,6 +636,8 @@ private struct EmbedView: View {
     let context: BlockContext
 
     var body: some View {
+        // An embedded note's lines aren't this note's, so nothing in it folds.
         EmbedRouter(embed: embed, context: context)
+            .environment(\.readingFolds, nil)
     }
 }

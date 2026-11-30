@@ -7,24 +7,28 @@ extension FocusedValues {
     @Entry var noteFolding: NoteFolding?
 }
 
-/// The headings and list items folded in a note, shared by the editor and reading view, and the fold commands of
-/// whichever of them shows it. Folds are kept by the zero-based line they start on, with the note's number of lines
-/// then: once the note has another number of lines, as after an edit in Obsidian, the folds no longer apply.
+/// What's folded in a note, shared by the editor and reading view, and the fold commands of whichever of them shows
+/// it. Folds are kept by the zero-based line they start on, with the note's number of lines then: once the note has
+/// another number of lines, as after an edit in Obsidian, the folds no longer apply.
 ///
-/// Like Obsidian, which keeps its folds outside the vault, this keeps them in the app's defaults under the vault's
-/// folder and the note's path, so a note opens folded as it was left. Callouts aren't kept: their `+` or `-` says
-/// how each one opens.
+/// Like Obsidian, which keeps its folds outside the vault, this keeps the folded headings and list items in the
+/// app's defaults under the vault's folder and the note's path, so a note opens folded as it was left. Callouts
+/// open as their `+` or `-` says each time the note opens, so their folds last only while it's open.
 @MainActor
+@Observable
 final class NoteFolding {
     let path: String
-    private weak var vault: VaultModel?
-    private(set) var lines: [Int]
-    private(set) var lineCount: Int
+    @ObservationIgnored private weak var vault: VaultModel?
+    private var lines: [Int]
+    /// Nil until a callout is folded or opened, and then every callout's fold is here.
+    private var calloutLines: [Int]?
+    private var lineCount: Int
+    @ObservationIgnored private var cachedFoldable: (text: String, kinds: FoldRanges.Kinds, lines: [Int: FoldRanges.Fold.Kind])?
 
     /// Set by the view that shows the note: Toggle Fold, at the caret, and Fold All Headings and Lists and Unfold All.
-    var toggleAtCaret: (() -> Void)?
-    var foldAll: (() -> Void)?
-    var unfoldAll: (() -> Void)?
+    @ObservationIgnored var toggleAtCaret: (() -> Void)?
+    @ObservationIgnored var foldAll: (() -> Void)?
+    @ObservationIgnored var unfoldAll: (() -> Void)?
 
     init(path: String, vault: VaultModel) {
         self.path = path
@@ -34,19 +38,65 @@ final class NoteFolding {
         lineCount = stored?.lineCount ?? 0
     }
 
-    /// The folded lines, or none once the note has another number of lines than when they were folded.
-    func lines(for text: NSString) -> [Int] {
-        lines.isEmpty || NoteLines.count(in: text) != lineCount ? [] : lines
+    /// The folded headings and list items, and the folded callouts or nil to go by their signs. None once the note
+    /// has another number of lines than when they were folded.
+    func folded(in text: NSString) -> (lines: [Int], callouts: [Int]?) {
+        guard NoteLines.count(in: text) == lineCount else { return ([], nil) }
+        return (lines, calloutLines)
     }
 
-    func update(lines: [Int], in text: NSString) {
+    func update(lines: [Int], callouts: [Int], in text: NSString) {
         let count = NoteLines.count(in: text)
-        guard lines != self.lines || count != lineCount else { return }
+        guard lines != self.lines || callouts != calloutLines || count != lineCount else { return }
+        let storesLines = lines != self.lines || count != lineCount
         self.lines = lines
+        calloutLines = callouts
         lineCount = count
         // A window `Snapshot` set up reads and changes nothing that's stored, as with the workspace.
-        guard let vault, vault.keepsWorkspace, let root = vault.root else { return }
+        guard storesLines, let vault, vault.keepsWorkspace, let root = vault.root else { return }
         FoldStore.store(lines, lineCount: count, for: path, in: root)
+    }
+
+    // MARK: Reading view
+
+    /// The lines of `text` that start a fold, with the kind of each, kept for the next time reading view asks about
+    /// the same text.
+    func foldableLines(in text: String, kinds: FoldRanges.Kinds) -> [Int: FoldRanges.Fold.Kind] {
+        if let cachedFoldable, cachedFoldable.kinds == kinds, cachedFoldable.text == text {
+            return cachedFoldable.lines
+        }
+        let folds = FoldRanges(text, kinds: kinds).folds
+        var foldable: [Int: FoldRanges.Fold.Kind] = [:]
+        // A list item and a callout can start on the same line, and then the item, which comes first, folds.
+        for (fold, line) in zip(folds, NoteLines.lines(at: folds.map(\.header.location), in: text as NSString)) where foldable[line] == nil {
+            foldable[line] = fold.kind
+        }
+        cachedFoldable = (text, kinds, foldable)
+        return foldable
+    }
+
+    /// The lines folded in `text` among the ones that can fold, by the kind of fold on each.
+    func foldedLines(in text: String, foldable: [Int: FoldRanges.Fold.Kind]) -> Set<Int> {
+        let saved = folded(in: text as NSString)
+        let callouts = saved.callouts ?? foldable.filter { $0.value == .callout(startsFolded: true) }.map(\.key)
+        return Set(saved.lines + callouts).filter { foldable[$0] != nil }
+    }
+
+    /// Folds `folded`, out of the lines that can fold in `text`, and unfolds the rest.
+    func setFoldedLines(_ folded: Set<Int>, foldable: [Int: FoldRanges.Fold.Kind], in text: String) {
+        let sorted = folded.sorted()
+        update(
+            lines: sorted.filter { foldable[$0]?.isCallout == false },
+            callouts: sorted.filter { foldable[$0]?.isCallout == true },
+            in: text as NSString
+        )
+    }
+}
+
+extension VaultModel {
+    /// What folds, from the vault's Fold heading and Fold indent settings.
+    var foldKinds: FoldRanges.Kinds {
+        FoldRanges.Kinds(foldHeading: config.foldHeading, foldIndent: config.foldIndent)
     }
 }
 
