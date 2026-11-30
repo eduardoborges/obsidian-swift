@@ -119,8 +119,34 @@ extension VaultModel {
             NSSound.beep()
             return
         }
+        // The view that had the keyboard leaves the window with the file it showed, so the next file's view
+        // takes it, as after the quick switcher.
+        if keyboardLeavesWithTheFile {
+            pendingFocus = file.path
+        }
         isMovingThroughHistory = true
         defer { isMovingThroughHistory = false }
         open(file, at: entry.subpath)
+    }
+
+    /// Whether the keyboard is in the file's view or nowhere. The sidebar, the inspector and a search field in
+    /// the toolbar keep it, as Finder's sidebar does on Back.
+    private var keyboardLeavesWithTheFile: Bool {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return false }
+        var responder = window.firstResponder
+        let fieldEditor = responder as? NSTextView
+        if let fieldEditor, fieldEditor.isFieldEditor {
+            responder = fieldEditor.delegate as? NSResponder
+        }
+        guard var view = responder as? NSView else { return true }
+        while let parent = view.superview {
+            if let split = parent as? NSSplitView, let controller = split.delegate as? NSSplitViewController,
+               let item = controller.splitViewItems.first(where: { $0.viewController.view === view }) {
+                return item.behavior != .sidebar && item.behavior != .inspector
+            }
+            view = parent
+        }
+        // Outside the split view, as in the toolbar.
+        return fieldEditor?.isFieldEditor != true
     }
 }
