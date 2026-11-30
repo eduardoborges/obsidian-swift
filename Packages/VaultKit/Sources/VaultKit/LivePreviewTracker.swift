@@ -113,6 +113,15 @@ public final class LivePreviewTracker {
                     continue
                 }
             }
+            // A wikilink can run across a CR or CRLF line break, past either end of the window.
+            if first > 0, Self.wikiLinkMayCross(text, at: start) {
+                first -= 1
+                continue
+            }
+            if !reachesEnd, Self.wikiLinkMayCross(text, at: end) {
+                last += 1
+                continue
+            }
             if !(first == 0 && reachesEnd), !standsAlone(window, at: start, replacing: first...last, in: text) {
                 first = 0
                 last = regions.count - 1
@@ -172,11 +181,11 @@ public final class LivePreviewTracker {
                 stop.pointee = true
             }
         }
-        // A wikilink can run across a lone CR into the next region, which the analysis keeps together. And the
-        // last line has to stay as it is, since a definition there counts (see `definitionLabels`).
+        // A wikilink across either edge would join the block to the region next to it. And the last line has to
+        // stay as it is, since a definition there counts (see `definitionLabels`).
         let end = region.end + edit.changeInLength
-        guard !makesFence, region.start == 0 || text.character(at: region.start - 1) == Code.lineFeed,
-              end == text.length || text.character(at: end - 1) == Code.lineFeed, NSMaxRange(edited) < end else { return nil }
+        guard !makesFence, !Self.wikiLinkMayCross(text, at: region.start), !Self.wikiLinkMayCross(text, at: end),
+              NSMaxRange(edited) < end else { return nil }
 
         let delta = edit.changeInLength
         regions[index] = region.mapRanges { range in
@@ -540,6 +549,30 @@ public final class LivePreviewTracker {
             extent = extent.map { min($0.lowerBound, inner.lowerBound)..<max($0.upperBound, inner.upperBound) } ?? inner
         }
         return extent
+    }
+
+    /// Whether a wikilink may run across the line break that ends right before `location`: a `[[` before it and
+    /// a `]]` after it, with no bracket in between and no LF but the one in a CRLF. Its pattern treats CR and CRLF
+    /// as ordinary characters.
+    private static func wikiLinkMayCross(_ text: NSString, at location: Int) -> Bool {
+        guard location > 0, location < text.length else { return false }
+        func isStop(_ index: Int) -> Bool {
+            switch text.character(at: index) {
+            case Code.openingBracket, Code.closingBracket: true
+            case Code.lineFeed: index == 0 || text.character(at: index - 1) != Code.carriageReturn
+            default: false
+            }
+        }
+        var before = location - 1
+        while before >= 0, !isStop(before) {
+            before -= 1
+        }
+        guard before > 0, text.character(at: before) == Code.openingBracket, text.character(at: before - 1) == Code.openingBracket else { return false }
+        var after = location
+        while after < text.length, !isStop(after) {
+            after += 1
+        }
+        return after + 1 < text.length && text.character(at: after) == Code.closingBracket && text.character(at: after + 1) == Code.closingBracket
     }
 
     /// Where the first line from `location` on that `Frontmatter.find` takes for a fence starts. Only lines

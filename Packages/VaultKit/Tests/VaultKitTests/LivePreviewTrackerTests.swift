@@ -206,6 +206,25 @@ import Testing
         #expect(tracker.preview == LivePreview.analyze(text as String))
     }
 
+    /// A wikilink across CR or CRLF line breaks, blank lines included, can open or close beyond the blocks around
+    /// the edit.
+    @Test(arguments: [
+        ("intro\r\rp1 x\r\rp2\r\rp3 y]]\r\rp4\r\rp5\r", "x", "[["),
+        ("intro\r\rp1 [[x\r\rp2\r\rp3\r\rp4 y\r\rp5\r", "y", "]]"),
+        ("intro\r\n\r\np1 x\r\n\r\np2\r\n\r\np3 y]]\r\n\r\np4\r\n", "x", "[["),
+        ("intro\r\n\r\np1 [[x\r\n\r\np2\r\n\r\np3\r\n\r\np4 y\r\n", "y", "]]"),
+    ])
+    func aWikilinkAcrossCarriageReturnsReachesPastTheWindow(note: String, near: String, typed: String) {
+        let text = NSMutableString(string: note)
+        let tracker = LivePreviewTracker(text)
+        let found = text.range(of: near)
+        let location = typed == "[[" ? found.location : NSMaxRange(found)
+        text.insert(typed, at: location)
+        tracker.update(text, after: .init(range: NSRange(location: location, length: 2), changeInLength: 2))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.preview.links.count == 1)
+    }
+
     @Test func spotsWhatMayDefineALinkReference() {
         func labels(_ text: String) -> [String] {
             LivePreviewTracker.definitionLabels(in: text as NSString, range: NSRange(location: 0, length: (text as NSString).length))
@@ -360,6 +379,7 @@ enum NoteFuzz {
         "Lazy *start\n", "end* here\n", "`span\n", "end`\n", "-\n", "+ plus\n", "10. ten\n", "# closed #\n", "#\n",
         "line\u{2028}separator\n", "e\u{301} combining\n", "text---\n", "abc```\n",
         "See [^1], [LABEL] and [multi line].\n", "[^2]: A footnote of a few words.\n", "  [key: string]: unknown;\n",
+        "a [[link across\r", "lone CRs]] b\r", "a [[link across a blank CRLF line\r\n\r\n",
     ]
     /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
     static let definitions = [
