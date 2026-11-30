@@ -362,13 +362,14 @@ struct BaseValueView: View {
     static let dateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
 }
 
-/// `html()` output: a colored label when it styles a span, as bases made in Obsidian do, or its text.
+/// `html()` output: a colored label when a span with a background wraps it, as bases made in Obsidian do,
+/// and styled text inside or without one.
 private struct HTMLLabelView: View {
     let label: HTMLLabel
 
     var body: some View {
         if let background = label.background.flatMap(Self.color) {
-            Text(label.text)
+            Text(Self.attributed(label.markup))
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
@@ -376,8 +377,23 @@ private struct HTMLLabelView: View {
                 .foregroundStyle(label.foreground.flatMap(Self.color) ?? .primary)
                 .background(Capsule().fill(background))
         } else {
-            Text(label.text)
-                .lineLimit(1)
+            Text(Self.attributed(label.markup))
+                // `<br>` breaks the line.
+                .lineLimit(label.markup.plainText.contains("\n") ? nil : 1)
+        }
+    }
+
+    private static func attributed(_ markup: HTMLMarkup) -> AttributedString {
+        markup.runs.reduce(into: AttributedString()) { result, run in
+            var piece = AttributedString(run.text)
+            var intent: InlinePresentationIntent = []
+            if run.isBold { intent.insert(.stronglyEmphasized) }
+            if run.isItalic { intent.insert(.emphasized) }
+            if !intent.isEmpty { piece.inlinePresentationIntent = intent }
+            if let foreground = run.foreground.flatMap(color) { piece.foregroundColor = foreground }
+            if let background = run.background.flatMap(color) { piece.backgroundColor = background }
+            piece.link = run.link
+            result += piece
         }
     }
 

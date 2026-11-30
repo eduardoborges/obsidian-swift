@@ -43,12 +43,13 @@ import Testing
             return
         }
         #expect(HTMLLabel(source) == HTMLLabel("<span style='background:#2e7d32;color:#fff'>pago</span>"))
+        #expect(HTMLLabel(source).markup.runs == [HTMLMarkup.Run(text: "pago")])
         #expect(HTMLLabel(source).text == "pago")
         #expect(HTMLLabel(source).background == "#2e7d32")
         #expect(HTMLLabel(source).foreground == "#fff")
         #expect(html.text == "pago")
 
-        #expect(HTMLLabel("<b>Tom &amp; Jerry</b>") == HTMLLabel("Tom & Jerry"))
+        #expect(HTMLLabel("<b>Tom &amp; Jerry</b>").text == HTMLLabel("Tom & Jerry").text)
         #expect(HTMLLabel("<b>Tom &amp; Jerry</b>").background == nil)
         #expect(HTMLLabel.rgb("#fff")! == (1, 1, 1))
         #expect(HTMLLabel.rgb("red") == nil)
