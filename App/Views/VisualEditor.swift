@@ -375,6 +375,14 @@ struct VisualEditor: NSViewRepresentable {
                 NSSound.beep()
                 return false
             }
+            if range.length > 0, let typed = replacementString, suggester.wrapsSelectionInBrackets,
+               let wrap = LinkCompletion.wrapping(range, in: textView.string, typing: typed) {
+                DispatchQueue.main.async { [weak self] in
+                    self?.apply(wrap.edit)
+                    self?.textView?.setSelectedRange(wrap.selection)
+                }
+                return false
+            }
             if range.length == 0, let typed = replacementString, panel.settings.display == .visible,
                let edit = EditingRules.startsProperties(in: textView.string, at: range.location, typing: typed) {
                 DispatchQueue.main.async { [weak self] in

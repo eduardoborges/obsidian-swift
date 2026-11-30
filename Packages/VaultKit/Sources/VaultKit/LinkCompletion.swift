@@ -210,3 +210,18 @@ extension LinkCompletion {
             .joined(separator: " ")
     }
 }
+
+// MARK: Wrapping a selection
+
+extension LinkCompletion {
+    /// Typing `[` over a selection wraps it in brackets and keeps it selected, so typing `[[` turns the selection
+    /// into `[[selection]]`, as in Obsidian. Returns the edit and the range to select once it's made.
+    public static func wrapping(_ selection: NSRange, in text: String, typing typed: String) -> (edit: TextEdit, selection: NSRange)? {
+        guard typed == "[", selection.length > 0, NSMaxRange(selection) <= (text as NSString).length else { return nil }
+        let selected = (text as NSString).substring(with: selection)
+        return (
+            TextEdit(range: selection, replacement: "[" + selected + "]", caret: nil),
+            NSRange(location: selection.location + 1, length: selection.length)
+        )
+    }
+}
