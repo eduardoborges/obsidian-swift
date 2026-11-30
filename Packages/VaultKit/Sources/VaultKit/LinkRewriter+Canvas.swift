@@ -14,7 +14,7 @@ extension LinkRewriter {
             count += 1
         }
         guard count > 0 else { return nil }
-        return Rewrite(text: String(decoding: bytes, as: UTF8.self), linkCount: count)
+        return Rewrite(text: String(decoding: bytes, as: UTF8.self), linkCount: count, edits: [])
     }
 
     /// The `file` and `background` strings of the objects in the top-level `nodes` array: where each literal

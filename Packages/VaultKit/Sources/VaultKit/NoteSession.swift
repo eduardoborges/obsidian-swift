@@ -1,6 +1,15 @@
 import Foundation
 import Observation
 
+/// A view that shows a note's text for editing. A change made elsewhere, like a link update after a rename, goes
+/// through it, so the change lands on its undo stack and the caret stays with its text.
+@MainActor
+public protocol NoteTextEditor: AnyObject {
+    /// Makes `edits`, which are in order, don't overlap and were made against `base`, as one change the user can
+    /// undo. Returns false, changing nothing, when the editor doesn't show `base`.
+    func apply(_ edits: [TextEdit], to base: String, actionName: String) -> Bool
+}
+
 /// The note being edited. Saves itself shortly after the last change.
 @MainActor
 @Observable
@@ -22,6 +31,9 @@ public final class NoteSession {
     /// Runs after each write to the note's file, or to a conflicted copy of it, so the vault index can catch up
     /// without waiting for the file system to report the change.
     @ObservationIgnored public var onSave: (() -> Void)?
+
+    /// The editor showing the note, if one does.
+    @ObservationIgnored public weak var editor: NoteTextEditor?
 
     /// Set by the editor while it composes an accent or IME text it hasn't passed to `text` yet. A reload
     /// then would leave the composition built on the old text, and the editor would write that text back
@@ -47,6 +59,17 @@ public final class NoteSession {
     }
 
     public var isDirty: Bool { text != snapshot.text }
+
+    /// Changes the text with `edits`, which are in order, don't overlap and were made against `text`. The editor
+    /// showing the note makes them as one step the user can undo. Setting `text` would have it load the note
+    /// anew, which clears its undo steps and puts the caret at the top.
+    public func replace(_ edits: [TextEdit], actionName: String) {
+        let result = TextEdit.applying(edits, to: text)
+        if let editor, editor.apply(edits, to: text, actionName: actionName), text == result {
+            return
+        }
+        text = result
+    }
 
     /// Follows the note's file to where a rename or move put it. Edits not saved yet stay, and the next save
     /// writes them there, still checking that the file holds what was loaded.
@@ -149,5 +172,30 @@ extension NoteStore {
         let url = folder.appending(path: name)
         try Data().write(to: url, options: .withoutOverwriting)
         return url
+    }
+}
+
+extension TextEdit {
+    /// `text` with `edits` made, which are in order and don't overlap.
+    static func applying(_ edits: [TextEdit], to text: String) -> String {
+        let result = NSMutableString(string: text)
+        for edit in edits.reversed() {
+            result.replaceCharacters(in: edit.range, with: edit.replacement)
+        }
+        return result as String
+    }
+
+    /// Where `location` is once `edits`, which are in order and don't overlap, are made: it moves with the text
+    /// around it, and from inside an edited range to the end of the new text.
+    public static func location(_ location: Int, after edits: [TextEdit]) -> Int {
+        var shift = 0
+        for edit in edits where edit.range.location < location {
+            let newLength = (edit.replacement as NSString).length
+            guard NSMaxRange(edit.range) <= location else {
+                return edit.range.location + shift + newLength
+            }
+            shift += newLength - edit.range.length
+        }
+        return location + shift
     }
 }

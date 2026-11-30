@@ -15,6 +15,8 @@ struct MarkdownEditor: NSViewRepresentable {
     var takesFocus = false
     /// Runs once the editor has the keyboard, so `takesFocus` can be cleared.
     var onFocus: () -> Void = {}
+    /// The note shown, which sends changes made elsewhere through the editor so they can be undone.
+    var session: NoteSession?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -63,6 +65,7 @@ struct MarkdownEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.text = $text
         context.coordinator.isComposing = $isComposing
+        session?.editor = context.coordinator
         guard let textView = scrollView.documentView as? NSTextView else { return }
         // The binding lags behind while an accent is being composed, so don't push it back mid-composition.
         if textView.string != text, !textView.hasMarkedText() {

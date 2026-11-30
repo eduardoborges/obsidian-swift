@@ -28,9 +28,9 @@ public struct FileMove: Equatable, Sendable {
 /// link to the file that moved or to a file inside the folder that moved, and a link written from the note's
 /// own folder, with `./` or `../`, in a note that moved. A link to a file that stayed keeps its text even when
 /// the move changes which file with that name comes first, as when a renamed folder makes another file's path
-/// the shorter one. Obsidian documents its rename as updating the links to the file it moves. Wikilinks, embeds, Markdown links and
-/// image links in the body change, and so do the wikilinks in the frontmatter, where property links sit. Links
-/// in code stay as written, as do links that resolved to nothing.
+/// the shorter one. Obsidian documents its rename as updating the links to the file it moves. Wikilinks,
+/// embeds, Markdown links and image links in the body change, and so do the wikilinks in the frontmatter,
+/// where property links sit. Links in code stay as written, as do links that resolved to nothing.
 ///
 /// Only a link's target changes. Its alias, heading or block, the `!` of an embed, a table's escaped pipe and
 /// the rest of the text stay as written. The new target follows the vault's link format, except that a bare
@@ -42,6 +42,8 @@ public struct LinkRewriter: Sendable {
         public let text: String
         /// How many links changed.
         public let linkCount: Int
+        /// The changes that turn the old text into `text`, in order, so an editor can make them in place.
+        public let edits: [TextEdit]
     }
 
     public let move: FileMove
@@ -75,8 +77,13 @@ public struct LinkRewriter: Sendable {
         for (range, _) in scan.frontmatterLinks {
             edits += wikiLinkEdit(range, in: text, from: notePath, to: newNotePath, inFrontmatter: true).map { [$0] } ?? []
         }
-        guard !edits.isEmpty else { return nil }
-        return Rewrite(text: Self.applying(edits, to: text), linkCount: edits.count)
+        let kept = Self.withoutOverlaps(edits)
+        guard !kept.isEmpty else { return nil }
+        return Rewrite(
+            text: Self.applying(kept, to: text),
+            linkCount: kept.count,
+            edits: kept.map { TextEdit(range: NSRange($0.range, in: text), replacement: $0.text, caret: nil) }
+        )
     }
 
     struct Edit {
@@ -84,11 +91,21 @@ public struct LinkRewriter: Sendable {
         let text: String
     }
 
-    /// Splices the edits in, in order. An edit that overlaps one before it is left out.
+    /// The edits in order, without the ones that overlap an edit before them.
+    static func withoutOverlaps(_ edits: [Edit]) -> [Edit] {
+        var kept: [Edit] = []
+        for edit in edits.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
+            if let last = kept.last, edit.range.lowerBound < last.range.upperBound { continue }
+            kept.append(edit)
+        }
+        return kept
+    }
+
+    /// Splices in `edits`, which are in order and don't overlap.
     static func applying(_ edits: [Edit], to text: String) -> String {
         var result = ""
         var cursor = text.startIndex
-        for edit in edits.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where edit.range.lowerBound >= cursor {
+        for edit in edits {
             result += text[cursor..<edit.range.lowerBound]
             result += edit.text
             cursor = edit.range.upperBound

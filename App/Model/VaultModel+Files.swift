@@ -148,9 +148,9 @@ extension VaultModel {
         var failed: [String] = []
         if let note = request.note, let oldPath = request.noteOldPath {
             if note === openNote {
-                // The editor shows the change and saves it, as after typing.
+                // An edit in the editor, which keeps its undo steps and caret and saves it as after typing.
                 if let rewrite = request.update.rewriter.rewrite(note.text, notePath: oldPath) {
-                    note.text = rewrite.text
+                    note.replace(rewrite.edits, actionName: "Update Links")
                 }
             } else if !rewriteOnDisk(note.item, oldPath: oldPath, rewriter: request.update.rewriter) {
                 failed.append(note.item.name)

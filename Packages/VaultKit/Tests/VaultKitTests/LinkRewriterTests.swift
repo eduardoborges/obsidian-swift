@@ -217,6 +217,16 @@ extension LinkRewriter {
         #expect(rewrite.text == "---\nrelated: \"[[Treino]]\"\n---\n[o treino](Treino%20%232.md) e ![](Treino%20%232.md#Semana%20atual)")
     }
 
+    @Test func itsEditsMakeTheSameTextInUTF16() throws {
+        let vault = try TemporaryVault(Self.files)
+        let rewriter = try vault.rename("Áreas/Saúde/Treino.md", to: "Força 💪")
+        let note = "---\nrelated: \"[[Treino]]\"\n---\n👨‍👩‍👧 Veja [[Treino|o treino]] e 🏋️ ![[Treino#Semana atual]].\n[x](Áreas/Saúde/Treino.md)"
+        let rewrite = try #require(rewriter.rewrite(note, notePath: "Bem-vindo.md"))
+        #expect(rewrite.edits.count == 4)
+        #expect(rewrite.edits.count == rewrite.linkCount)
+        #expect(TextEdit.applying(rewrite.edits, to: note) == rewrite.text)
+    }
+
     /// Two daily notes with one name. A bare link from a folder that has neither reaches the shorter path.
     static let dailyNotes = [
         "Pessoal/D/2026-11-23.md": "",
