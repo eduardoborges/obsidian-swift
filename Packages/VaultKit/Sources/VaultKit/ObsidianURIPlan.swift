@@ -43,8 +43,6 @@ public enum URIProblem: Error, Equatable, LocalizedError {
     /// The core plugin's name, as Obsidian's settings show it.
     case pluginOff(String)
     case unreadable(String)
-    /// `daily` with content but neither `append`, `prepend` nor `overwrite`, for a note that exists.
-    case dailyNoteExists(String)
     /// `heading` names a heading the note doesn't have. The heading, then the note's path.
     case headingNotFound(String, path: String)
 
@@ -68,8 +66,6 @@ public enum URIProblem: Error, Equatable, LocalizedError {
             "\(plugin) is turned off in this vault's core plugins."
         case .unreadable(let path):
             "Couldn't read “\(path)”."
-        case .dailyNoteExists(let path):
-            "Today's note, “\(path)”, already exists. Add append, prepend or overwrite to the link to change it."
         case .headingNotFound(let heading, let path):
             "“\(path)” has no heading “\(heading)”, so nothing was added to it."
         }
@@ -241,16 +237,13 @@ extension ObsidianURI {
         let path = CoreNotes.dailyNotePath(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
         _ = try Self.noteName(path)
         let content = content(of: request, in: context)
+        // Obsidian's daily handler ignores `overwrite`: the content goes at the start with `prepend`, and at the
+        // end otherwise.
+        var request = request
+        request.placement = request.placement == .prepend ? .prepend : .append
 
         if let existing = context.resolver.file(atPath: path) {
-            switch request.placement {
-            case .create where content.isEmpty:
-                return .open(path: existing.path, subpath: nil)
-            case .create:
-                throw .dailyNoteExists(existing.path)
-            case .append, .prepend, .overwrite:
-                return try change(existing, with: content, request, in: context)
-            }
+            return try change(existing, with: content, request, in: context)
         }
         let variables = TemplateVariables(
             title: Self.title(of: path), date: context.now, dateFormat: settings.format,

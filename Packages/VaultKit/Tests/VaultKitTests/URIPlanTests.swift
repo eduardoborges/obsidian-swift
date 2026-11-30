@@ -205,7 +205,12 @@ import Testing
         #expect(try plans.plan("obsidian://daily") == .open(path: "Diário/2026-11-30.md", subpath: nil))
         #expect(try plans.plan("obsidian://daily?heading=Log&content=-%2010h&spacing=newline")
             == .write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "## Log\n- 9h\n- 10h\n"), opens: true))
-        #expect(throws: URIProblem.dailyNoteExists("Diário/2026-11-30.md")) { try plans.plan("obsidian://daily?content=x") }
+        // Content goes at the end unless the link says prepend, and overwrite counts as append, as in Obsidian.
+        let appended = URIPlan.write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "## Log\n- 9h\n\nx\n"), opens: true)
+        #expect(try plans.plan("obsidian://daily?content=x") == appended)
+        #expect(try plans.plan("obsidian://daily?overwrite=true&content=x") == appended)
+        #expect(try plans.plan("obsidian://daily?prepend&content=x")
+            == .write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "x\n\n## Log\n- 9h\n"), opens: true))
     }
 
     @Test func needsThePluginsOn() throws {
