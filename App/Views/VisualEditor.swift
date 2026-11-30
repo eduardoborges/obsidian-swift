@@ -55,6 +55,8 @@ struct VisualEditor: NSViewRepresentable {
     var propertiesDisplay = AppSettings.PropertiesInDocument.visible
     /// The vault's Readable line length setting.
     var readableLineLength = true
+    /// The vault's Spellcheck setting.
+    var spellcheck = true
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -76,7 +78,8 @@ struct VisualEditor: NSViewRepresentable {
         textView.allowsUndo = true
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
-        textView.isContinuousSpellCheckingEnabled = true
+        textView.isContinuousSpellCheckingEnabled = spellcheck
+        context.coordinator.appliedSpellcheck = spellcheck
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
@@ -119,6 +122,11 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.update(resolver)
         coordinator.updateDisplay()
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
+        // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
+        if spellcheck != coordinator.appliedSpellcheck, let textView = scrollView.documentView as? NSTextView {
+            coordinator.appliedSpellcheck = spellcheck
+            textView.isContinuousSpellCheckingEnabled = spellcheck
+        }
         coordinator.widgets.reload(generation: indexGeneration)
         coordinator.widgets.onEmbedsChange = onEmbedsChange
         coordinator.widgets.onSelectionChange = onEmbedSelection
@@ -169,6 +177,8 @@ struct VisualEditor: NSViewRepresentable {
         var shownSelection: NSRange?
         /// The last `anchor` handled, the same way.
         var shownAnchor: EditorAnchor?
+        /// The Spellcheck setting last put on the text view.
+        var appliedSpellcheck: Bool?
 
         private weak var textView: LiveTextView?
         private var layout: LiveLayoutManager?
