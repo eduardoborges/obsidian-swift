@@ -229,10 +229,12 @@ final class LinkSuggester {
     // MARK: Showing
 
     private func show(_ found: [LinkSuggestion], for context: LinkCompletionContext) {
+        // Rows found again for the same text, as once a newer catalog is ready, keep the row the keyboard is on.
+        let selected = shownContext == context && suggestions.indices.contains(list.selection) ? suggestions[list.selection] : nil
         suggestions = found
         shownContext = context
         list.rows = found.enumerated().map { row(for: $1, at: $0) }
-        list.selection = 0
+        list.selection = selected.flatMap(found.firstIndex(of:)) ?? 0
         list.hints = hints(for: context)
         list.message = message(for: context)
         // A tag nobody uses yet isn't worth a list.
