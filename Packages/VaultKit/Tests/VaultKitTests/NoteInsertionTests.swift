@@ -81,6 +81,13 @@ import Testing
         #expect(append("- b", to: note, heading: "tasks", spacing: .newline).contains("- a\n- b\n"))
     }
 
+    @Test func findsTheSectionUnderASetextHeading() {
+        let text = "Log\n===\n- a\n\nB\n===\n- c\n"
+        #expect(prepend("X", to: text, heading: "Log", spacing: .newline) == "Log\n===\nX\n- a\n\nB\n===\n- c\n")
+        #expect(append("X", to: text, heading: "Log", spacing: .newline) == "Log\n===\n- a\nX\n\nB\n===\n- c\n")
+        #expect(append("X", to: "Log\n---\ntexto\n", heading: "Log", spacing: .newline) == "Log\n---\ntexto\nX\n")
+    }
+
     @Test func fillsAnEmptySection() {
         #expect(append("x", to: "## Log\n## Next\n", heading: "Log") == "## Log\nx\n\n## Next\n")
         #expect(append("x", to: "## Log\n## Next\n", heading: "Log", spacing: .inline) == "## Log\nx\n## Next\n")

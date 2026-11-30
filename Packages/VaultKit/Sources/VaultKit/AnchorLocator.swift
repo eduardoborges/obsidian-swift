@@ -56,12 +56,23 @@ public enum AnchorLocator {
         let headings = headings(in: note)
         guard let index = index(of: path, in: headings) else { return nil }
         let heading = headings[index]
-        let line = anchor(spanning: heading.range, in: note.map).range
-        let start = line.upperBound < text.endIndex ? text.index(after: line.upperBound) : text.endIndex
+        let last = lastLine(ofHeadingOn: note.map.line(of: heading.range.lowerBound), in: note.map)
+        let lineEnd = note.map.contentRange(ofLine: last).upperBound
+        let start = lineEnd < text.endIndex ? text.index(after: lineEnd) : text.endIndex
         let next = headings[(index + 1)...].first { $0.level <= heading.level }
         let end = next.map { note.map.lineStart(of: $0.range.lowerBound) } ?? text.endIndex
         return start..<max(start, end)
     }
+
+    /// The last line of the heading that starts on `first`: that line for `## Plan`, or the `===` or `---` line
+    /// under a setext heading. The parser's range for a setext heading followed by text runs into the next line.
+    private static func lastLine(ofHeadingOn first: Int, in map: SourceMap) -> Int {
+        let text = map.text
+        guard text[map.contentRange(ofLine: first)].drop(while: { $0 == " " }).first != "#" else { return first }
+        return (first..<map.lineCount).first { text[map.contentRange(ofLine: $0)].wholeMatch(of: setextUnderline) != nil } ?? first
+    }
+
+    nonisolated(unsafe) private static let setextUnderline = /\ {0,3}(=+|-+)[ \t]*/
 
     private struct Heading {
         let level: Int
