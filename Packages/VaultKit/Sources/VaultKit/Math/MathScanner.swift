@@ -55,18 +55,19 @@ enum MathScanner {
     /// The formulas in `text`, with `document` its parse and `formulas` what that parse has masked.
     private static func find(in text: String, from start: String.Index, document: Document, map: SourceMap,
                              formulas: [MathSpan]) -> [MathSpan] {
-        let code = Comments.codeRanges(in: document, map: map)
-        var skipped = code + htmlRanges(in: document, map: map)
+        var comments: [Range<String.Index>] = []
         if text.utf8[start...].contains(UInt8(ascii: "%")) {
-            let literal = (code + formulas.map(\.range)).sorted { $0.lowerBound < $1.lowerBound }
-            skipped += Comments.ranges(in: text, from: start, code: literal)
+            let literal = (Comments.codeRanges(in: document, map: map) + formulas.map(\.range)).sorted { $0.lowerBound < $1.lowerBound }
+            comments = Comments.ranges(in: text, from: start, code: literal)
         }
-        skipped.sort { $0.lowerBound < $1.lowerBound }
+        // Obsidian finds blocks before what's inside paragraphs, so only code and HTML blocks and comments keep a
+        // line from opening one.
+        let skipped = (literalBlocks(in: document, map: map) + comments).sorted { $0.lowerBound < $1.lowerBound }
 
         let blocks = blockSpans(in: text, from: start, skipping: skipped, document: document, map: map)
         var spans = blocks
         for container in inlineContainers(in: document, map: map) {
-            var excluded = skipped.filter { $0.overlaps(container.range) } + container.excluded
+            var excluded = comments.filter { $0.overlaps(container.range) } + container.excluded
             excluded.sort { $0.lowerBound < $1.lowerBound }
             for segment in subtracting(blocks.map(\.range), from: container.range) {
                 spans += inlineSpans(in: text, segment, excluded: excluded)
@@ -268,13 +269,14 @@ enum MathScanner {
             switch markup {
             case is Paragraph, is Heading, is Markdown.Table.Cell:
                 guard markup.childrenHaveSourceRanges else { return }
+                let positions = InlinePositions(of: markup, map: map)
                 // From the first character of its text to the last: cmark ends a setext heading on the line after
                 // its underline, over the next block.
-                let ranges = markup.children.compactMap { $0.range.flatMap(map.range(of:)) }
+                let ranges = markup.children.compactMap(positions.range(of:))
                 guard let first = ranges.first, let last = ranges.map(\.upperBound).max() else { return }
                 let range = first.lowerBound..<max(first.lowerBound, last)
                 var excluded: [Range<String.Index>] = []
-                collectInlineExclusions(in: markup, map: map, into: &excluded)
+                collectInlineExclusions(in: markup, positions: positions, into: &excluded)
                 containers.append((range, excluded))
             case is CodeBlock, is HTMLBlock:
                 return
@@ -289,24 +291,79 @@ enum MathScanner {
         return containers
     }
 
-    private static func collectInlineExclusions(in markup: Markup, map: SourceMap, into excluded: inout [Range<String.Index>]) {
+    private static func collectInlineExclusions(in markup: Markup, positions: InlinePositions, into excluded: inout [Range<String.Index>]) {
         for child in markup.children {
-            guard let range = child.range.flatMap(map.range(of:)) else { continue }
+            guard let range = positions.range(of: child) else { continue }
             switch child {
             case is InlineCode, is InlineHTML, is Markdown.Image:
                 excluded.append(range)
             case let link as Markdown.Link:
                 // An autolink is its address. Otherwise the label can hold a formula, and what comes after it can't.
-                let labelEnd = link.children.compactMap { $0.range.flatMap(map.range(of:))?.upperBound }.max()
-                if map.text.unicodeScalars[range.lowerBound] == "<" || labelEnd == nil {
+                let labelEnd = link.children.compactMap { positions.range(of: $0)?.upperBound }.max()
+                if positions.map.text.unicodeScalars[range.lowerBound] == "<" || labelEnd == nil {
                     excluded.append(range)
                 } else if let labelEnd, labelEnd < range.upperBound {
                     excluded.append(labelEnd..<range.upperBound)
-                    collectInlineExclusions(in: link, map: map, into: &excluded)
+                    collectInlineExclusions(in: link, positions: positions, into: &excluded)
                 }
             default:
-                collectInlineExclusions(in: child, map: map, into: &excluded)
+                collectInlineExclusions(in: child, positions: positions, into: &excluded)
             }
+        }
+    }
+
+    /// Where the inline nodes of a paragraph, heading or cell are. cmark-gfm counts the columns on a paragraph's
+    /// later lines from where it took that line's text to start: as far in as the first line's text on a lazy line
+    /// of a list item or quote, or after a task's checkbox, and from the start of a line it took the indentation
+    /// off. The node after each line break starts where that line's text does, past its indentation and quote
+    /// marks, which gives each line's shift.
+    struct InlinePositions {
+        let map: SourceMap
+        /// The container's first line, from one, and the bytes to take off the columns cmark reports on it and each
+        /// line after it. A line no node starts on, inside a code span over several lines, shifts as the one above.
+        private var firstLine = 1
+        private var shifts: [Int] = []
+
+        init(of container: Markup, map: SourceMap) {
+            self.map = map
+            guard let range = container.range, range.lowerBound.line <= range.upperBound.line else { return }
+            firstLine = range.lowerBound.line
+            let scalars = map.text.unicodeScalars
+            var found = [Int?](repeating: nil, count: range.upperBound.line - firstLine + 1)
+            func visit(_ markup: Markup) {
+                var afterBreak = false
+                for child in markup.children {
+                    if afterBreak, let location = child.range?.lowerBound, found.indices.contains(location.line - firstLine),
+                       location.line <= map.lineCount {
+                        let line = map.contentRange(ofLine: location.line - 1)
+                        let text = scalars[line].firstIndex { $0 != " " && $0 != "\t" && $0 != ">" } ?? line.upperBound
+                        found[location.line - firstLine] = location.column - 1 - map.text.utf8.distance(from: line.lowerBound, to: text)
+                    }
+                    afterBreak = child is SoftBreak || child is LineBreak
+                    visit(child)
+                }
+            }
+            visit(container)
+            var shift = 0
+            shifts = found.map { value in
+                shift = value ?? shift
+                return shift
+            }
+        }
+
+        func range(of markup: Markup) -> Range<String.Index>? {
+            guard let range = markup.range, let lower = index(of: range.lowerBound), let upper = index(of: range.upperBound),
+                  lower <= upper else { return nil }
+            return lower..<upper
+        }
+
+        /// Within the line, since an inline node never reaches past the end of one.
+        private func index(of location: SourceLocation) -> String.Index? {
+            guard location.line >= 1, location.line <= map.lineCount, location.column >= 1 else { return nil }
+            let shift = shifts.indices.contains(location.line - firstLine) ? shifts[location.line - firstLine] : 0
+            let line = map.contentRange(ofLine: location.line - 1)
+            let offset = max(location.column - 1 - shift, 0)
+            return map.text.utf8.index(line.lowerBound, offsetBy: offset, limitedBy: line.upperBound) ?? line.upperBound
         }
     }
 
@@ -413,13 +470,13 @@ enum MathScanner {
 
     // MARK: Lines
 
-    /// Code and HTML blocks, and inline HTML, where a line starting with `$$` opens nothing.
-    private static func htmlRanges(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
-        if markup is HTMLBlock || markup is InlineHTML {
+    /// Code and HTML blocks, where a line starting with `$$` opens nothing.
+    private static func literalBlocks(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
+        if markup is CodeBlock || markup is HTMLBlock {
             return markup.range.flatMap(map.range(of:)).map { [$0] } ?? []
         }
-        guard markup.childrenHaveSourceRanges else { return [] }
-        return markup.children.flatMap { htmlRanges(in: $0, map: map) }
+        guard markup.childrenHaveSourceRanges, markup is BlockContainer || markup is ListItemContainer else { return [] }
+        return markup.children.flatMap { literalBlocks(in: $0, map: map) }
     }
 
     /// Ranges in `ranges`' bounds minus `holes`, in order.

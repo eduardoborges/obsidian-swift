@@ -208,6 +208,27 @@ import Testing
         #expect(kinds("- item\n    $$\n    x\n    $$\n") == [.block])
     }
 
+    /// cmark-gfm misplaces what's on a list item's lazy lines, on the lines after a task's checkbox, and on a
+    /// paragraph's indented lines, so a formula could cross a blank line or go missing.
+    @Test func formulasOnLazyAndIndentedLines() {
+        let task = "- [ ] pagar\nconta de $50\n\nR$ 30 já pagos\n"
+        #expect(formulas(task).isEmpty)
+        #expect(ReadingModel.blocks(for: task).last == .paragraph([InlineRun(text: "R$ 30 já pagos")]))
+        #expect(formulas("- [ ] a\nb $x\n\n$y$ z\n") == ["y"])
+        #expect(formulas("- [ ] a\nlazy $x$\n") == ["x"])
+        #expect(formulas("- [ ] a\n  next $x$\n") == ["x"])
+        #expect(formulas("- a\n - b\nlazy `$c$` $x$\n") == ["x"])
+        #expect(formulas("> $$\nx\n$$\nafter $y$\n") == ["x", "y"])
+        #expect(ReadingModel.blocks(for: "Text:\n\t$$\n\tE = mc^2\n\t$$\n") == [.paragraph([InlineRun(text: "Text:")]), .math("\nE = mc^2\n")])
+    }
+
+    /// Obsidian finds blocks before code spans, so a block splits a code span that runs over it.
+    @Test func aBlockSplitsACodeSpan() {
+        #expect(ReadingModel.blocks(for: "`a\n$$\nb\n$$\nc`") == [
+            .paragraph([InlineRun(text: "`a")]), .math("b"), .paragraph([InlineRun(text: "c`")]),
+        ])
+    }
+
     @Test func aBlockInAQuoteInAListItem() {
         let blocks = ReadingModel.blocks(for: "- > $$\n  > x\n  > $$\n")
         guard case .list(let items) = blocks.first else {
