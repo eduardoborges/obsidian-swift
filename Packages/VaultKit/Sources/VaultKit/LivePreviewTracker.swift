@@ -266,8 +266,10 @@ public final class LivePreviewTracker {
         guard frontmatter == nil, text.hasPrefix("---") else { return false }
         let firstLineEnd = text.rangeOfCharacter(from: .newlines).location
         guard Self.isFence(text.substring(to: firstLineEnd == NSNotFound ? text.length : firstLineEnd)) else { return false }
+        // The line after the edit counts too: a line break typed right before `---` leaves it on a line of its own.
+        let edited = NSRange(location: edit.range.location, length: min(edit.range.length + 1, text.length - edit.range.location))
         var makesFence = false
-        text.enumerateSubstrings(in: text.lineRange(for: edit.range), options: .byLines) { line, _, _, stop in
+        text.enumerateSubstrings(in: text.lineRange(for: edited), options: .byLines) { line, _, _, stop in
             if let line, Self.isFence(line) {
                 makesFence = true
                 stop.pointee = true

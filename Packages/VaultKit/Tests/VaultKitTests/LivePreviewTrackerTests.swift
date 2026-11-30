@@ -116,6 +116,18 @@ import Testing
         #expect(tracker.frontmatter?.range == NSRange(location: 0, length: location + 4))
     }
 
+    @Test(arguments: ["\n", "\r", "pasted\nlines\n"])
+    func aLineBreakTypedBeforeDashesClosesTheFrontmatter(typed: String) {
+        let text = NSMutableString(string: "---\ntitle: x\n\n" + (1...10).map { "Line \($0)\n\n" }.joined() + "abc---\n\nmore [[Link]]\n")
+        let tracker = LivePreviewTracker(text)
+        let location = text.range(of: "abc---").location + 3
+        text.insert(typed, at: location)
+        let length = (typed as NSString).length
+        tracker.update(text, after: .init(range: NSRange(location: location, length: length), changeInLength: length))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.frontmatter != nil)
+    }
+
     @Test func aLinkReferenceDefinitionReachesLinksAnywhere() {
         let text = NSMutableString(string: "[site] here\n\n" + (1...20).map { "Line \($0)\n\n" }.joined())
         let tracker = LivePreviewTracker(text)
@@ -201,26 +213,35 @@ enum NoteFuzz {
         "| a | b |\n", "| --- | --- |\n", "| 1 | [[c\\|d]] |\n",
         "---\n", "***\n", "Setext title\n", "===\n", "<div>\n", "</div>\n", "<!-- comment\n", "-->\n",
         "![[Embed.png]]\n", "#tag at the start\n", "[[Folder/Note#Heading|shown]] alone\n", "<https://auto.link>\n",
-        "Ação e 😀 [[Ünïcode]]\n", "crlf line\r\n", "cr line\r", "[label] and [x][label]\n", "[label]: https://example.com\n",
+        "Ação e 😀 [[Ünïcode]]\n", "crlf line\r\n", "cr line\r", "[label] and [x][label]\n",
         "- ```\n", "  code in an item\n", "> ```\n", "> quoted code\n", "<script>\n", "</script>\n", "<pre>\n", "</pre>\n",
         "Lazy *start\n", "end* here\n", "`span\n", "end`\n", "-\n", "+ plus\n", "10. ten\n", "# closed #\n", "#\n",
-        "[^1]: note\n", "[ref]: /url \"title\"\n", "line\u{2028}separator\n", "e\u{301} combining\n",
+        "line\u{2028}separator\n", "e\u{301} combining\n", "text---\n", "abc```\n",
     ]
+    /// Kept apart, since a note that may hold one is analyzed whole on every edit.
+    static let definitions = ["[label]: https://example.com\n", "[^1]: note\n", "[ref]: /url \"title\"\n"]
     static let characters = ["x", " ", "\n", "#", "-", ">", "`", "*", "[", "]", "|", "!", "\t", "\r", ":", "~", "=", "<", "é", "😀"]
 
     static func note(lines: Int, using random: inout SeededRandom) -> String {
-        var text = random.next(upTo: 3) == 0 ? "---\ntitle: Fuzz\ntags: [a, b]\n---\n" : ""
+        // A frontmatter, one that nothing closes yet, or none.
+        var text = random.pick(["---\ntitle: Fuzz\ntags: [a, b]\n---\n", "---\ntitle: Open\n\n", "", "", ""])
+        let pool = random.next(upTo: 4) == 0 ? pieces + definitions : pieces
         for _ in 0..<lines {
-            text += random.pick(pieces)
+            text += random.pick(pool)
         }
         return text
+    }
+
+    /// A piece to paste, now and then a reference definition.
+    static func piece(using random: inout SeededRandom) -> String {
+        random.next(upTo: 40) == 0 ? random.pick(definitions) : random.pick(pieces)
     }
 
     /// Makes one random edit to `text` and returns it.
     static func edit(_ text: NSMutableString, using random: inout SeededRandom, history: inout [String]) -> LivePreviewTracker.Edit {
         let replaced: NSRange
         let replacement: String
-        switch random.next(upTo: 10) {
+        switch random.next(upTo: 11) {
         case 0, 1, 2:
             replaced = NSRange(location: boundary(in: text, near: random.next(upTo: text.length + 1)), length: 0)
             replacement = random.pick(characters)
@@ -231,12 +252,12 @@ enum NoteFuzz {
             replacement = ""
         case 4, 5:
             replaced = NSRange(location: boundary(in: text, near: random.next(upTo: text.length + 1)), length: 0)
-            replacement = (0..<(1 + random.next(upTo: 4))).map { _ in random.pick(pieces) }.joined()
+            replacement = (0..<(1 + random.next(upTo: 4))).map { _ in piece(using: &random) }.joined()
         case 6:
             let start = boundary(in: text, near: random.next(upTo: text.length + 1))
             let end = boundary(in: text, near: min(text.length, start + random.next(upTo: 40)))
             replaced = NSRange(location: start, length: max(end - start, 0))
-            replacement = (0..<(1 + random.next(upTo: 3))).map { _ in random.pick(pieces) }.joined()
+            replacement = (0..<(1 + random.next(upTo: 3))).map { _ in piece(using: &random) }.joined()
         case 7:
             // Opens or closes a fence at the start of a line.
             replaced = NSRange(location: lineStart(in: text, near: random.next(upTo: text.length + 1)), length: 0)
@@ -253,6 +274,12 @@ enum NoteFuzz {
                 replaced = NSRange(location: lineStart(in: text, near: random.next(upTo: text.length + 1)), length: 0)
                 replacement = "---\n"
             }
+        case 9:
+            // Breaks a line right before a `---` or a fence that ends it, which leaves that on a line of its own.
+            let found = text.range(of: random.pick(["t---", "c```"]), options: .literal)
+            let location = found.location == NSNotFound ? boundary(in: text, near: random.next(upTo: text.length + 1)) : found.location + 1
+            replaced = NSRange(location: location, length: 0)
+            replacement = random.pick(["\n", "\r", "pasted\n"])
         default:
             // Deletes a whole line, fence lines and blank lines included.
             let line = text.lineRange(for: NSRange(location: min(random.next(upTo: text.length + 1), text.length), length: 0))
