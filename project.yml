@@ -21,7 +21,13 @@ targets:
     type: application
     platform: macOS
     sources:
-      - App
+      - path: App
+        excludes:
+          - "Views/Rendering/Web/**"
+      # The renderer's page loads its scripts by relative path, so the folder goes in the bundle as it is.
+      - path: App/Views/Rendering/Web
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: VaultKit
     entitlements:
