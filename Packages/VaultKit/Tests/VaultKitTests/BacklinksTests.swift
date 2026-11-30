@@ -139,6 +139,11 @@ import Testing
         #expect(scan.plainMentions(of: ["List"]).map(\.before) == ["> > [!todo-list]+ Info e "])
     }
 
+    @Test func skipsABlockID() {
+        let scan = NoteScan(text: "Treino de hoje ^treino\n", propertyLinks: [])
+        #expect(scan.plainMentions(of: ["Treino"]).map(\.range.location) == [0])
+    }
+
     @Test func handlesEmojiNamesAndDecomposedText() {
         let scan = NoteScan(text: "Ver 📸 Evidencias e x📸 Evidencias. Sau\u{301}de ou Saúdes", propertyLinks: [])
         #expect(scan.plainMentions(of: ["📸 Evidencias"]).map(\.before) == ["Ver ", "Ver 📸 Evidencias e x"])

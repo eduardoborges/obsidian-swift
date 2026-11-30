@@ -132,8 +132,8 @@ struct BodyScan {
     private(set) var blockIDs: [String] = []
     /// Code, HTML and the frontmatter.
     private(set) var excluded: [Range<String.Index>] = []
-    /// Every link, web links included, every tag and every callout's `[!type]`: text that isn't a plain
-    /// mention of a note.
+    /// Every link, web links included, every tag and block id, and every callout's `[!type]`: text that
+    /// isn't a plain mention of a note.
     private(set) var syntax: [Range<String.Index>] = []
     /// `[[…]]` in the frontmatter, where property links sit.
     private(set) var frontmatterLinks: [(range: Range<String.Index>, link: WikiLink)] = []
@@ -164,8 +164,9 @@ struct BodyScan {
             }
         }
         links.sort { $0.range.lowerBound < $1.range.lowerBound }
-        blockIDs = note.text.matches(of: Self.blockIDPattern).compactMap { match in
-            isExcluded(match.range) ? nil : String(match.output.id)
+        for match in note.text.matches(of: Self.blockIDPattern) where !isExcluded(match.range) {
+            blockIDs.append(String(match.output.id))
+            syntax.append(match.range)
         }
     }
 
