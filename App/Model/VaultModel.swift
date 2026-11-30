@@ -44,10 +44,19 @@ final class VaultModel {
     private(set) var config = VaultConfig()
 
     var mode: NoteMode = .editing {
-        didSet { saveWorkspace() }
+        didSet {
+            modeIsChosen = true
+            saveWorkspace()
+        }
     }
     /// Edit the raw Markdown instead of the visual editor.
     var showsMarkdownSource = false
+    /// Whether the last file shown was a note. A note that opens after anything else shows the way the vault's
+    /// Default view for new tabs and Default editing mode say, as a note opened in a new tab does in Obsidian.
+    @ObservationIgnored private var lastFileWasNote = false
+    /// Set when `mode` is picked for the note about to open, like editing for a new note, so the default leaves
+    /// it alone.
+    @ObservationIgnored private var modeIsChosen = false
     /// Show the open base's YAML instead of its table. It's kept apart from `showsMarkdownSource`, so a base always
     /// opens as a table, whichever way notes show.
     var showsBaseSource = false
@@ -190,6 +199,8 @@ final class VaultModel {
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil
+        lastFileWasNote = false
+        modeIsChosen = false
         expandedFolders = []
         sortOrder = .alphabetical
         autoRevealsActiveFile = false
@@ -417,6 +428,14 @@ final class VaultModel {
         errorMessage = "Your edits to “\(note.item.name)” couldn't be saved to the file, so they were kept in “\(copy.deletingPathExtension().lastPathComponent)”."
     }
 
+    /// Obsidian's Default view for new tabs and Default editing mode, for a note opening where no note showed.
+    private func showAsNewTab() {
+        if !modeIsChosen {
+            mode = config.defaultViewMode == .preview ? .reading : .editing
+        }
+        showsMarkdownSource = !config.livePreview
+    }
+
     private func openSelection() {
         closeOpenNote()
         closeBaseSource()
@@ -436,10 +455,15 @@ final class VaultModel {
             if autoRevealsActiveFile {
                 revealInSidebar(item, showingSidebar: false)
             }
+            if item.kind == .note, !lastFileWasNote {
+                showAsNewTab()
+            }
+            lastFileWasNote = item.kind == .note
         } else if !isMovingThroughHistory {
             // A folder or nothing shows now, so Back returns to the file that showed.
             history.leave()
         }
+        modeIsChosen = false
         saveWorkspace()
         if let item = selectedItem, item.kind == .base {
             openNote = nil
