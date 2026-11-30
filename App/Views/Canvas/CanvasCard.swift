@@ -17,32 +17,8 @@ struct CanvasCard: View, Equatable {
     let vault: VaultModel
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius)
-        let tint = node.tint
         content
-            .frame(width: CGFloat(node.width), height: CGFloat(node.height))
-            .background(tint?.opacity(0.08) ?? .clear)
-            .background(CanvasMetrics.background)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(tint ?? CanvasMetrics.defaultColor.opacity(0.45), style: border))
-            .overlay {
-                if isSelected {
-                    shape.inset(by: -selectionWidth * 1.5)
-                        .stroke(Color.accentColor, lineWidth: selectionWidth)
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                if let label = node.labelText, node.isFileOrLink {
-                    Text(label)
-                        .font(.system(size: CanvasMetrics.cardLabelSize))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(width: CGFloat(node.width), height: CanvasMetrics.cardLabelHeight, alignment: .leading)
-                        .offset(y: -CanvasMetrics.cardLabelHeight)
-                        .help(node.isLink ? "Double-click or ⌘-click to open in the browser" : "Double-click or ⌘-click to open")
-                }
-            }
+            .modifier(CanvasCardChrome(node: node, selectionWidth: isSelected ? selectionWidth : nil))
             // For VoiceOver. A click opens the menu the board builds where it lands (see `CanvasInputView`).
             .contextMenu {
                 CanvasCardMenu(node: node, isLive: isLive, viewer: viewer)
@@ -79,13 +55,6 @@ struct CanvasCard: View, Equatable {
             && lhs.selectionWidth == rhs.selectionWidth && lhs.viewer === rhs.viewer && lhs.vault === rhs.vault
     }
 
-    private var border: StrokeStyle {
-        if case .unknown = node.content {
-            return StrokeStyle(lineWidth: CanvasMetrics.borderWidth, dash: [6, 4])
-        }
-        return StrokeStyle(lineWidth: CanvasMetrics.borderWidth)
-    }
-
     /// What Return does to the card, for VoiceOver. Text cards and unknown ones do nothing beyond selecting.
     private var actionName: String? {
         switch node.content {
@@ -109,20 +78,73 @@ struct CanvasCard: View, Equatable {
         case .link(let address):
             CanvasLinkContent(id: node.id, address: address, isLive: isLive, viewer: viewer)
         case .unknown(let type):
-            VStack(spacing: 8) {
-                Image(systemName: "questionmark.square.dashed")
-                    .font(.system(size: 28))
-                Text(type.isEmpty ? "This card has no type." : "This app can't show cards of type “\(type)”.")
-                    .multilineTextAlignment(.center)
-            }
-            .foregroundStyle(.secondary)
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            CanvasUnknownContent(type: type)
         case .group:
             EmptyView()
         }
     }
 
+}
+
+/// A card's size, its tint over the board's color, its border, the selection ring and the label above a file or
+/// web page card. On the board and in an exported picture alike.
+struct CanvasCardChrome: ViewModifier {
+    let node: CanvasNode
+    /// The selection ring's width in canvas units, or `nil` for a card that isn't selected.
+    var selectionWidth: CGFloat?
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius)
+        let tint = node.tint
+        content
+            .frame(width: CGFloat(node.width), height: CGFloat(node.height))
+            .background(tint?.opacity(0.08) ?? .clear)
+            .background(CanvasMetrics.background)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(tint ?? CanvasMetrics.defaultColor.opacity(0.45), style: border))
+            .overlay {
+                if let selectionWidth {
+                    shape.inset(by: -selectionWidth * 1.5)
+                        .stroke(Color.accentColor, lineWidth: selectionWidth)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let label = node.labelText, node.isFileOrLink {
+                    Text(label)
+                        .font(.system(size: CanvasMetrics.cardLabelSize))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(width: CGFloat(node.width), height: CanvasMetrics.cardLabelHeight, alignment: .leading)
+                        .offset(y: -CanvasMetrics.cardLabelHeight)
+                        .help(node.isLink ? "Double-click or ⌘-click to open in the browser" : "Double-click or ⌘-click to open")
+                }
+            }
+    }
+
+    private var border: StrokeStyle {
+        if case .unknown = node.content {
+            return StrokeStyle(lineWidth: CanvasMetrics.borderWidth, dash: [6, 4])
+        }
+        return StrokeStyle(lineWidth: CanvasMetrics.borderWidth)
+    }
+}
+
+/// A node of a type the app doesn't know, or of no type at all.
+struct CanvasUnknownContent: View {
+    let type: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "questionmark.square.dashed")
+                .font(.system(size: 28))
+            Text(type.isEmpty ? "This card has no type." : "This app can't show cards of type “\(type)”.")
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.secondary)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }
 
 /// What a card or group can do, in its context menu and under File › Canvas Card.
