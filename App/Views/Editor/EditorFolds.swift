@@ -12,6 +12,9 @@ final class EditorFolds: NSObject {
     var restoreSyntax: (NSRange) -> Void = { _ in }
     /// The note's folds as reading view shares them, and the View menu's commands for this editor.
     var folding: NoteFolding?
+    /// The edits the live preview's analysis hasn't caught up with, as while an accent is being composed. Until it
+    /// has, its blocks don't match the text, so nothing here finds, changes or saves folds.
+    var pendingEdit: () -> LivePreviewTracker.Edit? = { nil }
     let gutter = FoldGutter()
     private(set) var state = FoldState()
     /// From the vault's Fold heading and Fold indent settings. A callout with a sign always folds.
@@ -59,6 +62,10 @@ final class EditorFolds: NSObject {
         textView?.textStorage?.mutableString ?? ""
     }
 
+    private var isAnalysisCurrent: Bool {
+        pendingEdit() == nil
+    }
+
     // MARK: Loading and settings
 
     /// Folds what was folded when the note last showed, in this editor or reading view. Until a callout is folded or
@@ -84,7 +91,8 @@ final class EditorFolds: NSObject {
 
     /// Takes the vault's Fold heading and Fold indent settings, and unfolds what they no longer let fold.
     func update(_ kinds: FoldRanges.Kinds) {
-        guard kinds != self.kinds else { return }
+        // Once the analysis catches up, the editor updates and asks again.
+        guard kinds != self.kinds, isAnalysisCurrent else { return }
         self.kinds = kinds
         cachedRanges = nil
         let unfolded = state.keepOnly(foldsIn: ranges)
@@ -124,6 +132,10 @@ final class EditorFolds: NSObject {
     // MARK: Folding
 
     func toggle(_ fold: Fold) {
+        guard isAnalysisCurrent else {
+            NSSound.beep()
+            return
+        }
         if state.fold(withHeaderAt: fold.header.location) != nil {
             unfold(fold)
         } else {
@@ -133,7 +145,10 @@ final class EditorFolds: NSObject {
 
     /// View › Toggle Fold: the fold that starts on the caret's line, or else the innermost one around the caret.
     func toggleAtCaret() {
-        guard let textView else { return }
+        guard let textView, isAnalysisCurrent else {
+            NSSound.beep()
+            return
+        }
         let caret = textView.selectedRange().location
         let ranges = ranges
         guard let fold = ranges.fold(onLineAt: caret) ?? ranges.innermostFold(containing: caret) else {
@@ -145,6 +160,10 @@ final class EditorFolds: NSObject {
 
     /// View › Fold All Headings and Lists, nested ones included, as in Obsidian.
     func foldAll() {
+        guard isAnalysisCurrent else {
+            NSSound.beep()
+            return
+        }
         fold(ranges.folds.filter { !$0.isCallout && state.fold(withHeaderAt: $0.header.location) == nil })
     }
 
@@ -152,6 +171,11 @@ final class EditorFolds: NSObject {
     func unfoldAll() {
         let folds = state.folds
         guard !folds.isEmpty else { return }
+        // The lines would stay hidden, since their syntax can't show again until the analysis catches up.
+        guard isAnalysisCurrent else {
+            NSSound.beep()
+            return
+        }
         state = FoldState()
         // Outer folds hold the inner ones, so showing their lines shows everything.
         for fold in folds where !folds.contains(where: { $0 != fold && NSLocationInRange(fold.header.location, $0.body) }) {
@@ -162,6 +186,7 @@ final class EditorFolds: NSObject {
 
     /// Unfolds every fold that hides part of `range`, as when a link or a search result goes to a line inside one.
     func reveal(_ range: NSRange) {
+        guard isAnalysisCurrent else { return }
         var unfolded: [Fold] = []
         for location in [range.location, NSMaxRange(range)] {
             while let fold = state.fold(hiding: location, in: text) {
@@ -215,6 +240,7 @@ final class EditorFolds: NSObject {
     // MARK: Controls
 
     private func hover(at point: NSPoint?) {
+        guard isAnalysisCurrent else { return }
         let header = point.flatMap(header(at:))
         guard header != hovered else { return }
         hovered = header
@@ -244,6 +270,8 @@ final class EditorFolds: NSObject {
     /// callout's title.
     private func updateGutter() {
         needsGutterUpdate = false
+        // The edit that brings the analysis up to date asks for an update again.
+        guard isAnalysisCurrent else { return }
         // Most of the time nothing is folded and the pointer is elsewhere, and then only callouts have controls,
         // which a keystroke can find without going through every list.
         let ranges = state.isEmpty && hovered == nil ? calloutRanges : ranges
@@ -279,7 +307,8 @@ final class EditorFolds: NSObject {
     func save() {
         pendingSave?.cancel()
         pendingSave = nil
-        guard isLoaded, let folding else { return }
+        // The folds' places are from before the pending edit, which would put them on the wrong lines.
+        guard isLoaded, let folding, isAnalysisCurrent else { return }
         let lines = FoldState(state.folds.filter { !$0.isCallout }).headerLines(in: text)
         let callouts = FoldState(state.folds.filter(\.isCallout)).headerLines(in: text)
         folding.update(lines: lines, callouts: callouts, in: text)

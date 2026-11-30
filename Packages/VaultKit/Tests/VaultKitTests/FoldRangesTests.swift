@@ -102,6 +102,17 @@ import Testing
         #expect(folds("## A\r\nx\r\n\r\n## B\r\n") == [#"## A → "x\r\n""#])
     }
 
+    /// While an accent is being composed the editor's analysis still has the text from before, whose blocks can
+    /// reach past the end of the shorter text now there.
+    @Test func blocksPastTheEndOfTheTextAreLeftOut() {
+        let before = "# Dia\nabertura\n## Notas\n- a\n  - b\n> [!tip]- Dica\n> corpo\n" as NSString
+        let tracker = LivePreviewTracker(before)
+        let stale = tracker.blocks(in: NSRange(location: 0, length: tracker.length))
+        let during = before.replacingCharacters(in: NSRange(location: before.range(of: "Notas").location, length: before.length - before.range(of: "Notas").location), with: "´") as NSString
+        #expect(FoldRanges(during, blocks: stale).folds.allSatisfy { NSMaxRange($0.body) <= during.length })
+        #expect(FoldRanges(during, blocks: stale, kinds: .callouts).folds.isEmpty)
+    }
+
     /// The sample vault's note on folding, where every fold has to find the block its chevron goes by, nested
     /// callouts included.
     @Test func everyFoldFindsTheBlockThatStartsIt() throws {

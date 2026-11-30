@@ -59,8 +59,10 @@ public struct FoldRanges: Equatable, Sendable {
     }
 
     /// The folds of `text` from its live preview's blocks, as the editor has them. For headings the blocks have
-    /// to be the whole note's, since a section runs to the next heading wherever it is.
+    /// to be the whole note's, since a section runs to the next heading wherever it is. Blocks that reach past the
+    /// end of `text`, from an analysis of an older text, are left out.
     public init(_ text: NSString, blocks: [LivePreview.Block], kinds: Kinds = .all) {
+        let blocks = blocks.filter { NSMaxRange($0.range) <= text.length }
         var folds: [Fold] = []
         // Every list item's lines, even with lists left out, to tell a heading inside an item from a section's.
         var items: [Fold] = []

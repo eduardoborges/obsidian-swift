@@ -256,6 +256,7 @@ struct VisualEditor: NSViewRepresentable {
             widgets.attach(textView, layout: layout)
             widgets.pendingEdit = { [weak self] in self?.pendingEdit }
             folds.attach(textView, layout: layout, tracker: tracker)
+            folds.pendingEdit = { [weak self] in self?.pendingEdit }
             folds.restoreSyntax = { [weak self] range in self?.restoreSyntax(in: range) }
             suggester.attach(textView)
             attachments.attach(textView, widgets: widgets)
