@@ -29,13 +29,41 @@ extension BaseFile {
         return candidate
     }
 
-    /// The formulas whose expressions read `formula.<key>`, by key, in the order of their column titles.
-    /// One that doesn't parse is left out, since its column shows an error anyway.
+    /// The formulas that read `formula.<key>`, directly or through other formulas, by key, in the order of
+    /// their column titles. One that doesn't parse is left out, since its column shows an error anyway.
     public func formulas(using key: String) -> [String] {
-        formulas.compactMap { name, source in
-            (try? BaseExpression.parse(source))?.uses(formula: key) == true ? name : nil
+        let expressions = formulas.compactMapValues { try? BaseExpression.parse($0) }
+        var users: Set<String> = []
+        var unchecked = [key]
+        while let used = unchecked.popLast() {
+            for (name, expression) in expressions where name != key && !users.contains(name) && expression.uses(formula: used) {
+                users.insert(name)
+                unchecked.append(name)
+            }
         }
-        .sorted { title(for: "formula." + $0).localizedStandardCompare(title(for: "formula." + $1)) == .orderedAscending }
+        return users.sorted { title(for: "formula." + $0).localizedStandardCompare(title(for: "formula." + $1)) == .orderedAscending }
+    }
+
+    /// Whether the base's own filters read `formula.<key>`, directly or through other formulas, and the
+    /// indexes of the views whose filters do.
+    public func filters(using key: String) -> (base: Bool, views: [Int]) {
+        let keys = [key] + formulas(using: key)
+        func uses(_ filter: Filter?) -> Bool {
+            filter?.expressions.contains { source in
+                guard let expression = try? BaseExpression.parse(source) else { return false }
+                return keys.contains { expression.uses(formula: $0) }
+            } ?? false
+        }
+        return (uses(filters), views.indices.filter { uses(views[$0].filters) })
+    }
+}
+
+private extension BaseFile.Filter {
+    var expressions: [String] {
+        switch self {
+        case .expression(let source): [source]
+        case .and(let filters), .or(let filters), .not(let filters): filters.flatMap(\.expressions)
+        }
     }
 }
 

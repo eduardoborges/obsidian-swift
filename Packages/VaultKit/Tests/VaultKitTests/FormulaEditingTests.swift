@@ -79,19 +79,66 @@ import Testing
           pago: formula.preco_pago + 1
           outro: formula.precos.round()
           quebrada: 'formula.preco +'
+          dobro: formula.total * 2
+          ida: formula.volta + 1
+          volta: formula.ida - 1
         properties:
           formula.total:
             displayName: Ágio
         """)
 
     @Test func findsTheFormulasThatReadIt() {
-        #expect(base.formulas(using: "preco") == ["total", "arredondado", "media", "negativo", "rotulo"])
+        #expect(base.formulas(using: "preco") == ["total", "arredondado", "dobro", "media", "negativo", "rotulo"])
+    }
+
+    /// `dobro` reads `total`, which reads `preco`, so it breaks too.
+    @Test func findsTheFormulasThatReadItThroughAnother() {
+        #expect(base.formulas(using: "total") == ["dobro"])
+        #expect(base.formulas(using: "ida") == ["volta"])
     }
 
     @Test func ignoresTextAndLongerNames() {
         #expect(base.formulas(using: "precos") == ["outro"])
         #expect(base.formulas(using: "texto").isEmpty)
-        #expect(base.formulas(using: "total").isEmpty)
+        #expect(base.formulas(using: "rotulo").isEmpty)
+    }
+}
+
+/// A filter that reads a deleted formula stays in the file and leaves its view empty, so the table says which.
+@Suite struct FilterUsersTests {
+    let base = try! BaseFile.parse("""
+        filters:
+          and:
+            - file.inFolder("Leituras")
+        formulas:
+          restantes: 'if(lido, 0, paginas)'
+          dobro: formula.restantes * 2
+          texto: '"formula.restantes"'
+        views:
+          - type: table
+            name: Todos
+          - type: table
+            name: Na fila
+            filters: 'formula.restantes > 0'
+          - type: table
+            name: Longos
+            filters:
+              not:
+                - formula.dobro < 100
+        """)
+
+    @Test func findsTheViewsWhoseFiltersReadIt() {
+        let restantes = base.filters(using: "restantes")
+        #expect(!restantes.base)
+        #expect(restantes.views == [1, 2])
+        #expect(base.filters(using: "dobro").views == [2])
+        #expect(base.filters(using: "texto").views.isEmpty)
+    }
+
+    @Test func findsTheBaseFilters() throws {
+        let base = try BaseFile.parse("filters: 'formula.x != null'\nformulas:\n  x: '1'\nviews:\n  - type: table\n")
+        #expect(base.filters(using: "x").base)
+        #expect(base.filters(using: "x").views.isEmpty)
     }
 }
 

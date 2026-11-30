@@ -291,21 +291,22 @@ final class BaseDocument {
         return FormulaCompletion.suggestions(for: text, properties: formulaPropertyKeys, formulas: formulas, formulaNames: names)
     }
 
-    /// Removes a formula, its column in every view and every setting that names it. Undo brings it all back,
-    /// so nothing asks first. Formulas that use it stay as written and show an error, and the error line
-    /// says which ones.
+    /// Removes a formula, its column in every view, and the summaries, sorts and groupings that name it.
+    /// Undo brings it all back, so nothing asks first. Formulas and filters that use it stay as written, and
+    /// the error line says which ones.
     func deleteFormula(_ key: String) {
         let title = base?.title(for: "formula." + key) ?? key
         guard let base = changeBase("Delete Formula", unsaved: "the formula wasn't deleted", {
             try BaseFileWriter.removingFormula(key, from: $0)
         }) else { return }
-        let users = base.formulas(using: key).map { "“\(base.title(for: "formula." + $0))”" }
+        let formulas = base.formulas(using: key).map { "“\(base.title(for: "formula." + $0))”" }
+        let filters = base.filters(using: key)
+        let users = formulas + (filters.base ? ["the base's filters"] : []) + filters.views.map { "the filters of “\(base.views[$0].name)”" }
         guard !users.isEmpty else { return }
         // The app's text is in English, so the list is too, whatever the Mac's language.
         let list = users.formatted(.list(type: .and).locale(Locale(identifier: "en")))
-        editError = users.count == 1
-            ? "\(list) uses “\(title)”, so it shows an error now. Undo brings “\(title)” back."
-            : "\(list) use “\(title)”, so they show an error now. Undo brings “\(title)” back."
+        let refer = users.count == 1 && !formulas.isEmpty ? "refers" : "refer"
+        editError = list.prefix(1).uppercased() + list.dropFirst() + " still \(refer) to “\(title)”, which is gone now. Undo brings it back."
     }
 
     /// Writes the formula into the `.base` file and shows it, as `setSummary` does with a summary.
