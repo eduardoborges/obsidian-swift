@@ -1,29 +1,28 @@
 import Foundation
 import Observation
-import VaultKit
 
 /// An open canvas: the file as last read or written, and the canvas as edited here, which saves itself shortly
 /// after the last change. A save never overwrites a canvas that changed on disk: the document says so instead,
 /// and waits for a choice between the two versions.
+@MainActor
 @Observable
-final class CanvasDocument {
-    let item: VaultItem
-    private(set) var snapshot: CanvasSnapshot?
+public final class CanvasDocument {
+    public let item: VaultItem
+    public private(set) var snapshot: CanvasSnapshot?
     /// The canvas with the edits made here, ahead of the file until the next save.
-    private(set) var canvas: CanvasFile?
-    private(set) var loadError: String?
+    public private(set) var canvas: CanvasFile?
+    public private(set) var loadError: String?
     /// The file changed on disk while there were edits here that it doesn't have.
-    private(set) var hasConflict = false
-    private(set) var saveError: String?
+    public private(set) var hasConflict = false
+    public private(set) var saveError: String?
     /// Runs after each write to the file, so the vault index can catch up without waiting for the file system.
-    @ObservationIgnored var onSave: (() -> Void)?
+    @ObservationIgnored public var onSave: (() -> Void)?
     /// The file's date and size at the last load or save. The index reports every change in the vault, and the
     /// canvas is read and parsed again only when its own file changed.
     @ObservationIgnored private var loadedStamp: FileStamp?
     @ObservationIgnored private var autosave: Task<Void, Never>?
-
     /// How long after the last change the canvas saves, as a note does.
-    static let autosaveDelay = Duration.seconds(1)
+    @ObservationIgnored private let autosaveDelay: Duration
 
     private struct FileStamp: Equatable {
         let modified: Date?
@@ -36,18 +35,19 @@ final class CanvasDocument {
         }
     }
 
-    init(item: VaultItem) {
+    public init(item: VaultItem, autosaveDelay: Duration = .seconds(1)) {
         self.item = item
+        self.autosaveDelay = autosaveDelay
         load()
     }
 
-    var isDirty: Bool {
+    public var isDirty: Bool {
         canvas != nil && canvas != snapshot?.canvas
     }
 
     /// Whether a save could write the canvas: one with entries the app couldn't read can't be, since writing it
     /// would drop them.
-    var canBeSaved: Bool {
+    public var canBeSaved: Bool {
         canvas?.canBeSaved ?? false
     }
 
@@ -55,7 +55,7 @@ final class CanvasDocument {
     /// bytes leave it alone, so views that show it don't redraw. With edits here that aren't saved yet, a change
     /// on disk raises the conflict rather than replacing them.
     @discardableResult
-    func load() -> Bool {
+    public func load() -> Bool {
         let stamp = FileStamp(item.url)
         if stamp != nil, stamp == loadedStamp, snapshot != nil {
             return false
@@ -92,7 +92,7 @@ final class CanvasDocument {
 
     /// Takes the canvas as edited, and saves it after a short pause unless `saving` is off, as it is while a
     /// drag is still moving cards.
-    func update(_ canvas: CanvasFile, saving: Bool = true) {
+    public func update(_ canvas: CanvasFile, saving: Bool = true) {
         self.canvas = canvas
         if saving {
             scheduleSave()
@@ -101,7 +101,7 @@ final class CanvasDocument {
         }
     }
 
-    func saveIfNeeded() {
+    public func saveIfNeeded() {
         autosave?.cancel()
         guard let canvas, let snapshot, isDirty, !hasConflict else { return }
         do {
@@ -120,7 +120,7 @@ final class CanvasDocument {
 
     /// Resolves a conflict by dropping the edits made here. Returns whether the file could be read.
     @discardableResult
-    func useVersionOnDisk() -> Bool {
+    public func useVersionOnDisk() -> Bool {
         guard let fresh = try? CanvasStore.load(item.url) else { return false }
         snapshot = fresh
         canvas = fresh.canvas
@@ -131,7 +131,7 @@ final class CanvasDocument {
     }
 
     /// Resolves a conflict by writing the edits made here over the file.
-    func keepMyVersion() {
+    public func keepMyVersion() {
         guard let canvas else { return }
         do {
             snapshot = try CanvasStore.overwrite(canvas, at: item.url)
@@ -147,7 +147,7 @@ final class CanvasDocument {
     /// Call before leaving the canvas. Edits that can't be saved in place, after a conflict or a write error,
     /// go to a "conflicted copy" next to it, so they're never lost. Returns the copy's URL when it writes one.
     @discardableResult
-    func close() -> URL? {
+    public func close() -> URL? {
         saveIfNeeded()
         guard isDirty, let canvas, canvas.canBeSaved else { return nil }
         let copy = try? Self.writeConflictedCopy(of: item.url, text: canvas.text)
@@ -159,8 +159,8 @@ final class CanvasDocument {
 
     private func scheduleSave() {
         autosave?.cancel()
-        autosave = Task { [weak self] in
-            try? await Task.sleep(for: Self.autosaveDelay)
+        autosave = Task { [weak self, autosaveDelay] in
+            try? await Task.sleep(for: autosaveDelay)
             guard !Task.isCancelled else { return }
             self?.saveIfNeeded()
         }
