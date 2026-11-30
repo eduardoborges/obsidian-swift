@@ -171,7 +171,8 @@ extension VaultIndex {
 }
 
 /// A note's text with where its links sit, so a mention can show the line it is on. The index keeps one
-/// for every note, since parsing the notes that link to a file again took a few milliseconds each.
+/// for every note. Finding backlinks then doesn't parse the linking notes again, which costs a few
+/// milliseconds each.
 struct NoteScan {
     let text: String
     /// Body and property links, in the order they appear.

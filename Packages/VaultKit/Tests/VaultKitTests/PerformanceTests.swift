@@ -89,7 +89,7 @@ let realVault = ProcessInfo.processInfo.environment["OS_PERF_VAULT"].map { URL(f
     ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Containers/dev.obsidianswift.app/Data/Notas-copia")
 
 extension PerformanceTests {
-    /// Finds the backlinks of the notes in a copy of a real vault through a built index, the work the links
+    /// Finds the backlinks of the notes in a copy of a real vault through a built index, the work the backlinks
     /// inspector does each time a note opens or the vault changes. Only reads the vault.
     @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
     func findRealBacklinks() async throws {

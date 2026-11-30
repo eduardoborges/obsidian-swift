@@ -121,7 +121,7 @@ public struct NoteMetadata: Equatable, Sendable {
 }
 
 /// Walks a note once for its headings and Markdown links, then finds its wikilinks, tags and block ids
-/// outside code. Keeps where each link and tag sits, so backlinks can show a link in its line and skip
+/// outside code. It keeps where each link and tag sits, so backlinks can show a link in its line and skip
 /// links and code when they look for plain mentions.
 struct BodyScan {
     let note: ParsedNote
