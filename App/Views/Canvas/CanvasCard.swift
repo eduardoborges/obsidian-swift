@@ -305,7 +305,7 @@ struct CanvasNoteContent: View {
                 failed = true
                 return
             }
-            let parsed = viewer.blocks(forMarkdown: text)
+            let parsed = viewer.blocks(ofNote: file.path, text: text)
             if parsed != blocks {
                 blocks = parsed
             }

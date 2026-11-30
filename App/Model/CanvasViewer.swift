@@ -45,8 +45,12 @@ final class CanvasViewer {
 
     @ObservationIgnored private var hasPlacedViewport = false
     @ObservationIgnored private var animation: Task<Void, Never>?
-    /// Markdown already parsed, by its text, so a card that scrolls back into view doesn't parse it again.
+    /// Text cards' Markdown already parsed, by its text, so a card that scrolls back into view doesn't parse it
+    /// again. The file sets these texts, so they last until it reloads.
     @ObservationIgnored private var parsedText: [String: [Block]] = [:]
+    /// Each note card's latest text and its blocks, by the note's path. A note that changes while the canvas is
+    /// open replaces its entry rather than adding one per version.
+    @ObservationIgnored private var parsedNotes: [String: (text: String, blocks: [Block])] = [:]
     /// Where each canvas was last left in this session, so switching away and back keeps the place.
     private static var viewports: [URL: CanvasViewport] = [:]
 
@@ -387,6 +391,15 @@ final class CanvasViewer {
     /// The file a file card shows, when it's in the vault.
     func file(atPath path: String) -> VaultItem? {
         vault?.tree.item(atPath: path)
+    }
+
+    func blocks(ofNote path: String, text: String) -> [Block] {
+        if let parsed = parsedNotes[path], parsed.text == text {
+            return parsed.blocks
+        }
+        let blocks = ReadingModel.blocks(for: text)
+        parsedNotes[path] = (text, blocks)
+        return blocks
     }
 
     func blocks(forMarkdown text: String) -> [Block] {
