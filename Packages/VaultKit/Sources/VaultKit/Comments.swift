@@ -54,18 +54,50 @@ enum Comments {
         return comments
     }
 
-    /// The text without its comments. Their line breaks stay, so every line keeps its number.
+    /// The text without its comments. Their line breaks stay, so every line keeps its number. Each line a comment
+    /// covers also keeps its indentation and `>` marks, up to what the comment's first line has before `%%`, so
+    /// the blank lines left behind don't end the quote, callout or list item the comment sits in.
     static func removing(_ comments: [Range<String.Index>], from text: String) -> String {
         let scalars = text.unicodeScalars
         var kept = String.UnicodeScalarView()
         var cursor = scalars.startIndex
         for comment in comments {
             kept.append(contentsOf: scalars[cursor..<comment.lowerBound])
-            kept.append(contentsOf: scalars[comment].filter(isLineBreak))
+            let container = scalars[lineStart(before: comment.lowerBound, in: scalars)..<comment.lowerBound]
+            let depth = container.filter { $0 == ">" }.count
+            var index = comment.lowerBound
+            while index < comment.upperBound {
+                let scalar = scalars[index]
+                index = scalars.index(after: index)
+                guard isLineBreak(scalar) else { continue }
+                kept.append(scalar)
+                if scalar == "\r", index < comment.upperBound, scalars[index] == "\n" {
+                    kept.append("\n")
+                    index = scalars.index(after: index)
+                }
+                var length = 0
+                var marks = 0
+                while length < container.count, index < comment.upperBound {
+                    let next = scalars[index]
+                    guard next == " " || next == "\t" || (next == ">" && marks < depth) else { break }
+                    if next == ">" { marks += 1 }
+                    kept.append(next)
+                    length += 1
+                    index = scalars.index(after: index)
+                }
+            }
             cursor = comment.upperBound
         }
         kept.append(contentsOf: scalars[cursor...])
         return String(kept)
+    }
+
+    private static func lineStart(before index: String.Index, in scalars: String.UnicodeScalarView) -> String.Index {
+        var start = index
+        while start > scalars.startIndex, !isLineBreak(scalars[scalars.index(before: start)]) {
+            start = scalars.index(before: start)
+        }
+        return start
     }
 
     /// Where the code blocks and inline code spans in `markup` are, where `%%` is literal.

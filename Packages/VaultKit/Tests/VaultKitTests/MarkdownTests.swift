@@ -155,10 +155,32 @@ import Testing
 
     @Test(arguments: ["> %% nota\n> mais %%\n> texto", "- %% nota\n  mais %% texto", "1. %%nota\n%% texto"])
     func aCommentCanOpenAfterAQuoteOrListMarker(note: String) {
-        // The comment takes the marks on the lines it covers, so only what follows it shows.
         let shown = "\(ReadingModel.blocks(for: note))"
         #expect(shown.contains("texto"))
         #expect(!shown.contains("nota") && !shown.contains("mais") && !shown.contains("%"))
+    }
+
+    @Test func aBlockCommentInACalloutKeepsWhatFollowsItInTheCallout() {
+        let note = "> [!info] Instruções\n> Preencha os campos.\n> %%\n> nota interna\n> %%\n> Depois salve."
+        #expect(ReadingModel.blocks(for: note) == [.callout(Callout(
+            kind: "info",
+            title: [InlineRun(text: "Instruções")],
+            blocks: [.paragraph([InlineRun(text: "Preencha os campos.")]), .paragraph([InlineRun(text: "Depois salve.")])]
+        ))])
+        #expect(ReadingModel.blocks(for: "> citação\n> %%\n> oculto\n> %%\n> mais citação") == [.quote([
+            .paragraph([InlineRun(text: "citação")]), .paragraph([InlineRun(text: "mais citação")]),
+        ])])
+    }
+
+    @Test func whatFollowsACommentStaysInTheListItemItOpenedIn() {
+        let item = ListBlock.Item(isDone: nil, blocks: [.paragraph([InlineRun(text: "texto")])])
+        #expect(ReadingModel.blocks(for: "- %% nota\n  mais %% texto") == [.list(ListBlock(isOrdered: false, start: 1, items: [item]))])
+    }
+
+    @Test func aBlockCommentKeepsOnlyTheQuoteMarksItsOwnLineHas() {
+        #expect(ReadingModel.blocks(for: "%%\n> citação velha\n%%\n> citação nova") == [.quote([.paragraph([InlineRun(text: "citação nova")])])])
+        #expect(ReadingModel.blocks(for: "> %%\n> > mais fundo\n> %%\n> visível") == [.quote([.paragraph([InlineRun(text: "visível")])])])
+        #expect(ReadingModel.blocks(for: "%%\noculto\n    %% resto") == [.paragraph([InlineRun(text: "resto")])])
     }
 
     @Test func keepsLineNumbersAcrossComments() {
