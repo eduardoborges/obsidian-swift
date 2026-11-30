@@ -4,6 +4,9 @@ import VaultKit
 struct ContentView: View {
     @Bindable var vault: VaultModel
     @State private var search = ""
+    #if DEBUG
+    @Environment(\.openSettings) private var openSettings
+    #endif
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @FocusState private var isSearchFocused: Bool
 
@@ -31,6 +34,13 @@ struct ContentView: View {
             if let query = ProcessInfo.processInfo.environment["OS_SEARCH"], !query.isEmpty {
                 try? await Task.sleep(for: .seconds(1))
                 search = query
+            }
+        }
+        .task {
+            // And opens the Settings window with OS_SETTINGS, which only a view can do.
+            if let tab = ProcessInfo.processInfo.environment["OS_SETTINGS"], !tab.isEmpty {
+                UserDefaults.standard.set(tab == "files" ? SettingsTab.filesAndLinks.rawValue : SettingsTab.editor.rawValue, forKey: "settingsTab")
+                openSettings()
             }
         }
         #endif

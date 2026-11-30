@@ -67,6 +67,9 @@ import VaultKit
 ///
 /// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
 /// `driveSuggestions`). `key=tab` sends Tab too.
+///
+/// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
+/// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -205,6 +208,10 @@ enum EditorDriver {
             }
             if ["uri", "incoming", "route", "daily", "unique"].contains(command) {
                 guard await driveURI(command, argument) else { return }
+                continue
+            }
+            if explorerSteps.contains(command) {
+                guard await driveExplorer(command, argument) else { return }
                 continue
             }
             if command == "suggest" || command == "suggestpick" {

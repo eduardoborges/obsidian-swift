@@ -8,9 +8,11 @@ import VaultKit
 /// empty state. Optional: `OS_OPEN` (note path), `OS_MODE` (`editing`, `source` or `reading`),
 /// `OS_APPEARANCE` (`light` or `dark`), `OS_EXPAND` (`all` opens every folder), `OS_CONFLICT` (puts the
 /// open note in conflict), `OS_QUICK_OPEN` (shows the quick switcher), `OS_BACKLINKS` (`1` shows the
-/// backlinks inspector, `0` hides it), `OS_SEARCH` (types a query in the sidebar search), `OS_DRIVE` (edits
-/// to replay, see `EditorDriver`) and `OS_PRINT_WINDOW` (prints the window number for `screencapture -l`).
-/// Empty values count as unset.
+/// backlinks inspector, `0` hides it), `OS_SEARCH` (types a query in the sidebar search), `OS_SORT` (an
+/// `ExplorerSortOrder` raw value, like `byModifiedTime`), `OS_FILTER` (types in the file explorer's filter),
+/// `OS_SETTINGS` (`editor` or `files` opens the Settings window on that tab, and its window is the one
+/// printed), `OS_DRIVE` (edits to replay, see `EditorDriver`) and `OS_PRINT_WINDOW` (prints the window number
+/// for `screencapture -l`). Empty values count as unset.
 enum Snapshot {
     static func configure(_ vault: VaultModel) -> Bool {
         let environment = ProcessInfo.processInfo.environment.filter { !$0.value.isEmpty }
@@ -28,6 +30,12 @@ enum Snapshot {
         }
         if environment["OS_EXPAND"] == "all" {
             vault.expandedFolders = Set(vault.tree.allFolderPaths)
+        }
+        if let order = environment["OS_SORT"].flatMap(ExplorerSortOrder.init(rawValue:)) {
+            vault.sortOrder = order
+        }
+        if let filter = environment["OS_FILTER"] {
+            vault.explorerFilter = filter
         }
         if let path = environment["OS_OPEN"], let item = vault.tree.item(atPath: path) {
             vault.reveal(item)
@@ -63,7 +71,10 @@ enum Snapshot {
                         // Autosave waits a second after the last edit.
                         try? await Task.sleep(for: .seconds(1.5))
                     }
-                    print("window=\(window.windowNumber)")
+                    // The Settings window, which ContentView opens, when OS_SETTINGS asks for it.
+                    let settings = NSApp.windows.first { $0.isVisible && $0 !== window }
+                    let shown = environment["OS_SETTINGS"] == nil ? window : settings ?? window
+                    print("window=\(shown.windowNumber)")
                     fflush(stdout)
                 }
             }

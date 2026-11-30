@@ -4,8 +4,9 @@
 # Usage: scripts/snapshot.sh <out.png> [note path] [editing|source|reading] [light|dark]
 # OS_DRIVE replays edits before the capture (see App/Model/EditorDriver.swift) and prints the diff they left on disk.
 # OS_VAULT opens another vault, which has to sit inside the app's container, or `none` for the empty state.
-# OS_QUICK_OPEN=1 shows the quick switcher, OS_BACKLINKS=1 or 0 shows or hides the backlinks inspector, and
-# OS_SEARCH types a query in the sidebar search.
+# OS_QUICK_OPEN=1 shows the quick switcher, OS_BACKLINKS=1 or 0 shows or hides the backlinks inspector,
+# OS_SEARCH types a query in the sidebar search, OS_SORT sorts the file explorer (byModifiedTime, ...),
+# OS_FILTER types in its filter, and OS_SETTINGS=editor or files captures the Settings window on that tab.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -58,6 +59,7 @@ open -g -n --stdout "$log" --stderr "$log" \
   --env OS_VAULT="$vault" --env OS_CONFLICT="${OS_CONFLICT:-}" --env OS_OPEN="$note" --env OS_MODE="$mode" \
   --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_DRIVE="${OS_DRIVE:-}" \
   --env OS_QUICK_OPEN="${OS_QUICK_OPEN:-}" --env OS_BACKLINKS="${OS_BACKLINKS:-}" --env OS_SEARCH="${OS_SEARCH:-}" \
+  --env OS_SORT="${OS_SORT:-}" --env OS_FILTER="${OS_FILTER:-}" --env OS_SETTINGS="${OS_SETTINGS:-}" \
   --env OS_PRINT_WINDOW=1 \
   "$app"
 
