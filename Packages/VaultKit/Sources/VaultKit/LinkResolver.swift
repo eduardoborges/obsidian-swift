@@ -85,8 +85,24 @@ public struct LinkResolver: Sendable {
     /// resolves like a wikilink's target, so `Nota` finds `Nota.md`. When nothing matches the whole path, as
     /// after its folder moved, the link falls back to the file's name. Web links resolve to nothing.
     public func resolve(markdownPath destination: String, from notePath: String) -> VaultItem? {
+        resolve(markdownPath: destination, from: notePath, fallingBackToName: true)
+    }
+
+    /// Without the fallback to the file's name, a link whose path no longer matches resolves to nothing. That
+    /// tells a link that needs its path rewritten after a move.
+    func resolve(markdownPath destination: String, from notePath: String, fallingBackToName: Bool) -> VaultItem? {
         guard let destination = MarkdownLinkDestination(destination) else { return nil }
-        return resolve(target: destination.path, from: notePath, fallingBackToName: true)
+        return resolve(target: destination.path, from: notePath, fallingBackToName: fallingBackToName)
+    }
+
+    /// The file at the vault path `path`, extension included, ignoring case and Unicode normalization.
+    func file(atPath path: String) -> VaultItem? {
+        let path = Self.normalized(path)
+        if let entry = entriesByPath[path], entry.fullPath == path {
+            return entry.file
+        }
+        // A note's path without `.md` can take the key first, as for `Nota.md.md` beside `Nota.md`.
+        return entriesByName[Self.fileName(in: path)]?.first { $0.fullPath == path }?.file
     }
 
     /// The file a link in a base cell opens, and the heading or block to open it at. Nil when no file matches.
