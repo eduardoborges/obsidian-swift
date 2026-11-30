@@ -434,6 +434,15 @@ struct VisualEditor: NSViewRepresentable {
             return textView?.applyEdits(edits, to: base, actionName: actionName) ?? false
         }
 
+        /// Text typed in a table cell reaches the note when the cell is left, or here, before a save.
+        var hasPendingEdits: Bool {
+            widgets.hasUncommittedTableText
+        }
+
+        func commitPendingEdits() {
+            widgets.commitTableCells()
+        }
+
         /// Goes through `shouldChangeText` and `didChangeText`, so the edit lands on the undo stack.
         func apply(_ edit: TextEdit) {
             guard let textView, textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }

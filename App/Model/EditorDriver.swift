@@ -194,7 +194,7 @@ enum EditorDriver {
                 guard driveEmbeds(command, argument) else { return }
                 continue
             }
-            if ["tables", "ttable", "tcell", "tclick", "ttype", "tkey", "taction", "tmenu", "tinsert", "tsource"].contains(command) {
+            if ["tables", "ttable", "tcell", "tclick", "ttype", "tkey", "taction", "tmenu", "tinsert", "tsource", "tsave"].contains(command) {
                 // The grid lays out and its field takes the keyboard a turn or two after an edit.
                 try? await Task.sleep(for: .milliseconds(250))
                 guard driveTables(command, argument) else { return }

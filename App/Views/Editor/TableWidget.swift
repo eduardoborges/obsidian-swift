@@ -824,6 +824,18 @@ extension EditorWidgetHost {
         editSource(of: id)
     }
 
+    /// Whether a cell being edited holds text the note doesn't have yet.
+    var hasUncommittedTableText: Bool {
+        widgets.contains { ($0.view.content as? TableWidgetContent)?.hasUncommittedText == true }
+    }
+
+    /// Writes what the cells being edited hold into the note, as before a save. The cells stay open.
+    func commitTableCells() {
+        for widget in widgets {
+            (widget.view.content as? TableWidgetContent)?.commit()
+        }
+    }
+
     /// Gives the keyboard to the text, with the caret where it was.
     func focusText() {
         guard let textView else { return }

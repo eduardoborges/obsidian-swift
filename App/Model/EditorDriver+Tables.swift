@@ -13,7 +13,8 @@ extension EditorDriver {
     /// replaces the field's text the way typing does, and `tkey=tab`, `backtab`, `return` and `escape` press that key
     /// in the field. `taction=NAME` runs a `TableAction` (as `addRowBelow` or `alignCenter`) on the cell being edited,
     /// as Format › Table does, and `tmenu=R,C` prints a cell's context menu with each item's state. `tinsert` runs
-    /// Format › Insert Table, and `tsource` prints the table's Markdown.
+    /// Format › Insert Table, and `tsource` prints the table's Markdown. `tsave` saves the note as File › Save does,
+    /// which takes the text typed in a cell that hasn't moved on, and prints whether the note is still dirty.
     static func driveTables(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -26,6 +27,11 @@ extension EditorDriver {
         if command == "ttable" {
             tableText = argument.isEmpty ? nil : argument
             print("drive=ttable \(argument)")
+            return true
+        }
+        if command == "tsave" {
+            vault?.openNote?.saveIfNeeded()
+            print("drive=tsave dirty=\(vault?.openNote?.isDirty ?? false)")
             return true
         }
         if command == "tinsert" {
