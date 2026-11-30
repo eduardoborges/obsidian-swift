@@ -42,6 +42,8 @@ struct BaseLinkPill: View {
 
     var body: some View {
         let file = vault.file(for: link, from: source)
+        // Obsidian dims a link to a missing note. Gray text keeps it readable, where a faded accent wouldn't.
+        let tint = file == nil ? Color.secondary : Color.accentColor
         Button {
             if let file {
                 vault.open(file, at: link.wikiLink.subpath)
@@ -54,9 +56,8 @@ struct BaseLinkPill: View {
                 .truncationMode(.middle)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
-                .background(Color.accentColor.opacity(0.12), in: .capsule)
-                .foregroundStyle(Color.accentColor)
-                .opacity(file == nil ? 0.55 : 1)
+                .background(tint.opacity(0.12), in: .capsule)
+                .foregroundStyle(tint)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
