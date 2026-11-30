@@ -30,6 +30,10 @@ func column(_ key: String, view: Int = 0, in base: String, sourceLocation: Sourc
     try edited(base, sourceLocation: sourceLocation) { root throws(BaseError) in try ColumnChange(key, view: view, in: root) }
 }
 
+func removingFormula(_ name: String, in base: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> String {
+    try edited(base, sourceLocation: sourceLocation) { root throws(BaseError) in RemoveFormulaChange(name, in: root) }
+}
+
 /// Strings YAML would read as something else if they were written plain, or that break a line's layout.
 let trickyScalars = [
     "123", "-1", "1.50", "1e5", "0x1F", ".5", "true", "yes", "NO", "null", "~", "<<", "=", "2026-01-01",
@@ -372,5 +376,107 @@ let trickyScalars = [
         #expect(try BaseFile.parse(column(key, view: 1, in: source)).views[1].order.last == key)
         let flow = "views:\n  - type: table\n    order: [file.name]\n"
         #expect(try BaseFile.parse(column(key, in: flow)).views[0].order == ["file.name", key])
+    }
+}
+
+@Suite struct BaseRemoveFormulaLineTests {
+    let source = try! String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+
+    @Test func removesEveryLineThatNamesIt() throws {
+        let removed = try removingFormula("restantes", in: source)
+        var expected = source
+        for line in ["  restantes: 'if(lido, 0, paginas)'\n", "  formula.restantes:\n    displayName: Restantes\n",
+                     "      - formula.restantes\n", "      formula.restantes: Sum\n"] {
+            #expect(expected.contains(line))
+            expected = expected.replacingOccurrences(of: line, with: "")
+        }
+        #expect(removed == expected)
+        #expect(try BaseFileWriter.removingFormula("inexistente", from: source) == source)
+    }
+
+    @Test func matchesTheWholeName() throws {
+        let base = """
+            formulas:
+              brl: valor * 2
+              brl_pago: valor_pago * 2
+            properties:
+              formula.brl:
+                displayName: Valor
+              formula.brl_pago:
+                displayName: Pago
+            views:
+              - type: table
+                name: Todas
+                order: [data, formula.brl, formula.brl_pago]
+                summaries:
+                  formula.brl: Σ
+                  formula.brl_pago: Σ
+
+            """
+        #expect(try removingFormula("brl", in: base) == """
+            formulas:
+              brl_pago: valor_pago * 2
+            properties:
+              formula.brl_pago:
+                displayName: Pago
+            views:
+              - type: table
+                name: Todas
+                order: [data, formula.brl_pago]
+                summaries:
+                  formula.brl_pago: Σ
+
+            """)
+    }
+
+    @Test func removesSortItemsAndGroups() throws {
+        let base = """
+            formulas:
+              mes: data.format("YYYY-MM") # mês
+            views:
+              - type: table
+                name: Por mês
+                groupBy:
+                  property: formula.mes
+                  direction: ASC
+                order:
+                  - formula.mes
+                sort:
+                  - property: data
+                    direction: DESC
+                  - {property: formula.mes, direction: ASC}
+              - type: table
+                name: Outra
+                order: [formula.mes]
+                sort:
+                  - property: formula.mes
+
+            """
+        #expect(try removingFormula("mes", in: base) == """
+            views:
+              - type: table
+                name: Por mês
+                sort:
+                  - property: data
+                    direction: DESC
+              - type: table
+                name: Outra
+
+            """)
+    }
+
+    @Test func keepsCommentsAndCRLF() throws {
+        let base = "# Contas\r\nformulas:\r\n  brl: valor # reais\r\n  # outra\r\n  mes: data\r\n\r\nviews:\r\n  - type: table\r\n    order:\r\n      - formula.brl # valor\r\n      - data\r\n"
+        #expect(try removingFormula("brl", in: base)
+            == "# Contas\r\nformulas:\r\n  # outra\r\n  mes: data\r\n\r\nviews:\r\n  - type: table\r\n    order:\r\n      - data\r\n")
+    }
+
+    @Test func rewritesWhenAFlowMappingHoldsIt() throws {
+        let base = "formulas:\n  x: '1'\n  y: '2'\nviews:\n  - type: table\n    summaries: {formula.x: Sum, formula.y: Sum}\n"
+        let written = try BaseFileWriter.write(base) { root throws(BaseError) in RemoveFormulaChange("x", in: root) }
+        #expect(written.rewritten)
+        let after = try BaseFile.parse(written.text)
+        #expect(after.formulas == ["y": "2"])
+        #expect(after.views[0].summaries == ["formula.y": "Sum"])
     }
 }

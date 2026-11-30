@@ -628,6 +628,17 @@ extension YAMLLines {
         return Edit(range: last.upperBound..<last.upperBound, replacement: newItems.map { separator + $0 }.joined())
     }
 
+    /// Removes the items at `indexes` from a flow list, joining the rest with the separator after its first item.
+    func removing(_ indexes: [Int], fromFlowList list: Inline) throws(Unsupported) -> Edit {
+        let items = try flowItems(of: list)
+        guard let first = items.first, let last = items.last, indexes.allSatisfy(items.indices.contains) else {
+            throw Unsupported(reason: "The list on line \(list.line + 1) doesn't have those items.")
+        }
+        let separator = items.count > 1 ? String(text[items[0].upperBound..<items[1].lowerBound]) : ", "
+        let kept = items.indices.filter { !indexes.contains($0) }.map { String(text[items[$0]]) }
+        return Edit(range: first.lowerBound..<last.upperBound, replacement: kept.joined(separator: separator))
+    }
+
     private func trimmed(_ range: Range<String.Index>) -> Range<String.Index> {
         var lower = range.lowerBound
         var upper = range.upperBound

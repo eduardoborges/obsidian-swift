@@ -26,6 +26,12 @@ public enum BaseFileWriter {
         try write(original) { root throws(BaseError) in try ColumnChange(key, view: index, in: root) }.text
     }
 
+    /// Removes a formula and every setting that names its column: its display name and its place in each
+    /// view's order, summaries, sort and groupBy. Filters and other formulas that use it stay as written.
+    public static func removingFormula(_ name: String, from original: String) throws(BaseError) -> String {
+        try write(original) { root throws(BaseError) in RemoveFormulaChange(name, in: root) }.text
+    }
+
     /// Sets the name a column's header shows, or removes it when `displayName` is `nil`. `key` is the
     /// column's key, like `autor` or `formula.restantes`.
     public static func settingDisplayName(_ displayName: String?, forColumn key: String, in original: String) throws(BaseError) -> String {
@@ -262,6 +268,118 @@ struct ColumnChange: BaseChange {
     }
 }
 
+/// Removes a formula from `formulas` and its column from `properties` and from every view.
+struct RemoveFormulaChange: BaseChange {
+    /// What one view loses. Lists are matched by position, so the lines must hold as many items as the tree.
+    struct ViewPlan {
+        var order: [Int] = []
+        var orderCount = 0
+        var summaries: [String] = []
+        var sort: [Int] = []
+        var sortCount = 0
+        var groupBy = false
+
+        var isEmpty: Bool { order.isEmpty && summaries.isEmpty && sort.isEmpty && !groupBy }
+    }
+
+    /// The formula's key in `formulas`, when the base has it.
+    let formula: String?
+    /// The keys in `properties` that name its column.
+    let properties: [String]
+    let views: [(index: Int, plan: ViewPlan)]
+
+    init(_ name: String, in root: Node.Mapping) {
+        let column = "formula." + name
+        func namesColumn(_ node: Node?) -> Bool { node?.string.map(BaseFile.columnKey) == column }
+
+        formula = root["formulas"]?.mapping?.existingKey(name)?.string
+        properties = root["properties"]?.mapping?.keys.filter(namesColumn).compactMap(\.string) ?? []
+        var views: [(Int, ViewPlan)] = []
+        for (index, node) in (root["views"]?.sequence ?? []).enumerated() {
+            guard case .mapping(let view) = node else { continue }
+            var plan = ViewPlan()
+            if let order = view["order"]?.sequence {
+                plan.order = order.indices.filter { namesColumn(order[$0]) }
+                plan.orderCount = order.count
+            }
+            plan.summaries = view["summaries"]?.mapping?.keys.filter(namesColumn).compactMap(\.string) ?? []
+            if let sort = view["sort"]?.sequence {
+                plan.sort = sort.indices.filter { namesColumn(sort[$0].mapping?["property"]) }
+                plan.sortCount = sort.count
+            }
+            plan.groupBy = namesColumn(view["groupBy"]?.mapping?["property"])
+            if !plan.isEmpty { views.append((index, plan)) }
+        }
+        self.views = views
+    }
+
+    func apply(to root: inout Node.Mapping) throws(BaseError) {
+        if let formula, let formulas = root["formulas"]?.mapping {
+            root["formulas"] = Self.removing([formula], from: formulas)
+        }
+        if !properties.isEmpty, let mapping = root["properties"]?.mapping {
+            root["properties"] = Self.removing(properties, from: mapping)
+        }
+        for (index, plan) in views {
+            try root.updateView(index) { view in
+                if let order = view["order"]?.sequence, !plan.order.isEmpty {
+                    view["order"] = Self.removing(plan.order, from: order)
+                }
+                if let summaries = view["summaries"]?.mapping, !plan.summaries.isEmpty {
+                    view["summaries"] = Self.removing(plan.summaries, from: summaries)
+                }
+                if let sort = view["sort"]?.sequence, !plan.sort.isEmpty {
+                    view["sort"] = Self.removing(plan.sort, from: sort)
+                }
+                if plan.groupBy {
+                    view["groupBy"] = nil
+                }
+            }
+        }
+    }
+
+    /// The mapping without those keys, or `nil` when nothing is left, so its key goes too.
+    private static func removing(_ keys: [String], from mapping: Node.Mapping) -> Node? {
+        var mapping = mapping
+        for key in keys {
+            if let node = mapping.existingKey(key) { mapping[node] = nil }
+        }
+        return mapping.isEmpty ? nil : .mapping(mapping)
+    }
+
+    private static func removing(_ indexes: [Int], from sequence: Node.Sequence) -> Node? {
+        var sequence = sequence
+        for index in indexes.sorted().reversed() { sequence.remove(at: index) }
+        return sequence.isEmpty ? nil : .sequence(sequence)
+    }
+
+    func edits(in yaml: YAMLLines) throws(YAMLLines.Unsupported) -> [YAMLLines.Edit] {
+        var edits: [YAMLLines.Edit] = []
+        if let formula {
+            edits += try yaml.removing([formula], from: yaml.root.entry("formulas"))
+        }
+        if !properties.isEmpty {
+            edits += try yaml.removing(properties, from: yaml.root.entry("properties"))
+        }
+        for (index, plan) in views {
+            let view = try yaml.view(index)
+            if !plan.order.isEmpty {
+                edits += try yaml.removing(items: plan.order, of: plan.orderCount, from: view.entry("order"))
+            }
+            if !plan.summaries.isEmpty {
+                edits += try yaml.removing(plan.summaries, from: view.entry("summaries"))
+            }
+            if !plan.sort.isEmpty {
+                edits += try yaml.removing(items: plan.sort, of: plan.sortCount, from: view.entry("sort"))
+            }
+            if plan.groupBy {
+                edits.append(try yaml.removing(view.entry("groupBy")))
+            }
+        }
+        return edits
+    }
+}
+
 // MARK: - Display names
 
 /// Sets or removes `properties.<column>.displayName`, the name a column's header shows.
@@ -433,7 +551,48 @@ extension Node.Mapping {
     }
 }
 
+extension YAMLLines.Mapping {
+    func entry(_ key: String) throws(YAMLLines.Unsupported) -> YAMLLines.Entry {
+        guard let entry = self[key] else { throw YAMLLines.Unsupported(reason: "The lines have no \(key) where the tree does.") }
+        return entry
+    }
+}
+
 extension YAMLLines {
+    /// Removes the entries with these keys from `container`'s mapping, or `container` itself when they're
+    /// all it holds.
+    func removing(_ keys: [String], from container: Entry) throws(Unsupported) -> [Edit] {
+        guard case .mapping(let mapping) = container.value else {
+            throw Unsupported(reason: "\(container.key) isn't a block mapping.")
+        }
+        var entries: [Entry] = []
+        for key in keys { entries.append(try mapping.entry(key)) }
+        if entries.count == mapping.entries.count { return [try removing(container)] }
+        var edits: [Edit] = []
+        for entry in entries { edits.append(try removing(entry)) }
+        return edits
+    }
+
+    /// Removes the items at `indexes` from `container`'s list, or `container` itself when they're all it
+    /// holds. `count` is how many items the tree has, which the lines have to match.
+    func removing(items indexes: [Int], of count: Int, from container: Entry) throws(Unsupported) -> [Edit] {
+        let found = switch container.value {
+        case .sequence(let sequence): sequence.items.count
+        case .inline(let list): try flowItems(of: list).count
+        case .empty, .mapping: 0
+        }
+        guard found == count else { throw Unsupported(reason: "\(container.key) has \(found) items where the tree has \(count).") }
+        if Set(indexes).count == count { return [try removing(container)] }
+        switch container.value {
+        case .sequence(let sequence):
+            return indexes.map { removing(sequence.items[$0]) }
+        case .inline(let list):
+            return [try removing(indexes, fromFlowList: list)]
+        case .empty, .mapping:
+            return []
+        }
+    }
+
     /// The keys of a base and of each of its views, in the order Obsidian writes them.
     static let baseKeys = ["filters", "formulas", "properties", "summaries", "views"]
     static let viewKeys = ["type", "name", "limit", "groupBy", "filters", "order", "sort", "summaries", "columnSize"]
