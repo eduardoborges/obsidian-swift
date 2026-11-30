@@ -23,6 +23,9 @@ import VaultKit
 /// `fcancel` and `fclose` press Save, press Cancel and click outside the popover, and `fdelete=KEY`
 /// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
 /// window's stack, where the base's changes go.
+///
+/// In reading view, `embed=NAME` clicks an embed and `replace=SOURCE>TARGET` changes an embedded file (see
+/// `driveEmbeds`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -36,6 +39,10 @@ enum EditorDriver {
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
+                continue
+            }
+            if ["embed", "replace"].contains(command) {
+                guard driveEmbeds(command, argument) else { return }
                 continue
             }
             guard let textView else {
