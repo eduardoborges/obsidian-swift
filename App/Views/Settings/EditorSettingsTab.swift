@@ -13,7 +13,7 @@ struct EditorSettingsTab: View {
                     Text("Reading View").tag(AppSettings.ViewMode.preview)
                 } label: {
                     Text("Default view for new tabs")
-                    Text("How a note shows when it opens in place of a base, a canvas or an empty window.")
+                    Text("How a note shows when it opens after a base, a canvas or another file, or in a vault just opened.")
                 }
                 Picker(selection: settings[\.livePreview]) {
                     Text("Live Preview").tag(true)
