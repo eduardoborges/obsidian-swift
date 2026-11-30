@@ -129,9 +129,10 @@ struct TableCellSelection: Equatable {
 // MARK: - Widget
 
 /// A table in the editor, drawn as a grid like reading view's, with a field over the cell being edited. A click on
-/// a cell edits its Markdown in place. Tab and Shift-Tab go to the next and previous cell, and Tab past the last
-/// cell adds a row. Return goes to the cell below, and from the last row back to the text, as Esc does. A cell's
-/// change goes into the note when the field moves on or closes, as one step for Edit › Undo.
+/// a cell edits its Markdown in place. Tab and Shift-Tab go to the next and previous cell, and Return to the cell
+/// below, with its text selected. Tab past the last cell, or Return in the last row, adds a row, as in Obsidian.
+/// Esc goes back to the text. A cell's change goes into the note when the field moves on or closes, as one step
+/// for Edit › Undo.
 final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate {
     var sizeDidChange: (() -> Void)?
     var handlesClicks: Bool { true }
@@ -153,6 +154,8 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     private var shownText = ""
     /// The field takes the keyboard once its cell is on screen.
     private var needsFocus = false
+    /// The field's text starts selected, as after Tab, rather than with the caret at its end.
+    private var selectsText = false
     /// Set while the field moves from one cell to another, which ends its editing without leaving the table.
     private var isMovingField = false
 
@@ -329,8 +332,9 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
 
     // MARK: Editing
 
-    /// Puts the field over a cell, with the keyboard, and the cell's Markdown in it.
-    func edit(_ cell: MarkdownTable.Position) {
+    /// Puts the field over a cell, with the keyboard, and the cell's Markdown in it, selected when the keyboard
+    /// moved there.
+    func edit(_ cell: MarkdownTable.Position, selectingText: Bool = false) {
         commit()
         if field.currentEditor() != nil {
             // Ends the field's editing, so the next cell starts with an undo history of its own.
@@ -353,6 +357,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         field.alignment = TableCells.textAlignment(table.alignments[cell.column])
         field.setAccessibilityLabel(cell.row == 0 ? "Header, column \(cell.column + 1)" : "Row \(cell.row), column \(cell.column + 1)")
         needsFocus = true
+        selectsText = selectingText
         placeField()
         publishSelection()
     }
@@ -414,7 +419,8 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         window.makeFirstResponder(field)
         isMovingField = false
         if let editor = field.currentEditor() {
-            editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+            let length = (editor.string as NSString).length
+            editor.selectedRange = selectsText ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0)
         }
         scrollToVisible(rect.insetBy(dx: -8, dy: -8))
         // The widget view that had the keyboard published an empty selection as it gave it up.
@@ -470,35 +476,30 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         guard let cell = editing else { return false }
         switch selector {
         case #selector(NSResponder.insertTab(_:)):
-            if cell.column + 1 < table.columnCount {
-                edit(.init(row: cell.row, column: cell.column + 1))
-            } else if cell.row + 1 < table.rowCount {
-                edit(.init(row: cell.row + 1, column: 0))
-            } else {
-                commit()
-                host?.editTable(self, actionName: "Add Row") { $0.insertingRow(at: $0.rowCount) }
-                edit(.init(row: table.rowCount - 1, column: 0))
-            }
+            move(.tab, from: cell)
         case #selector(NSResponder.insertBacktab(_:)):
-            if cell.column > 0 {
-                edit(.init(row: cell.row, column: cell.column - 1))
-            } else if cell.row > 0 {
-                edit(.init(row: cell.row - 1, column: table.columnCount - 1))
-            } else {
-                NSSound.beep()
-            }
+            move(.backtab, from: cell)
         case #selector(NSResponder.insertNewline(_:)):
-            if cell.row + 1 < table.rowCount {
-                edit(.init(row: cell.row + 1, column: cell.column))
-            } else {
-                leave()
-            }
+            move(.newline, from: cell)
         case #selector(NSResponder.cancelOperation(_:)):
             leave()
         default:
             return false
         }
         return true
+    }
+
+    private func move(_ key: MarkdownTable.CellKey, from cell: MarkdownTable.Position) {
+        switch table.move(key, from: cell) {
+        case .cell(let next):
+            edit(next, selectingText: true)
+        case .newRow(let row, let next):
+            commit()
+            host?.editTable(self, actionName: "Add Row") { $0.insertingRow(at: row) }
+            edit(next, selectingText: true)
+        case .none:
+            NSSound.beep()
+        }
     }
 }
 
@@ -517,7 +518,7 @@ final class TableCellField: NSTextField {
         cell?.isScrollable = false
         maximumNumberOfLines = 0
         allowsEditingTextAttributes = false
-        toolTip = "Tab moves to the next cell, Return to the cell below, and Esc back to the text"
+        toolTip = "Tab moves to the next cell and Return to the cell below, adding a row at the end. Esc goes back to the text."
     }
 
     @available(*, unavailable)
@@ -810,7 +811,7 @@ extension EditorWidgetHost {
         return true
     }
 
-    /// Esc in a cell, or Return in the last row: the caret goes under the table, or above it at the end of the note.
+    /// Esc in a cell: the caret goes under the table, or above it at the end of the note.
     func leaveTable(_ content: TableWidgetContent) {
         guard let id = tableWidget(content)?.id else {
             focusText()

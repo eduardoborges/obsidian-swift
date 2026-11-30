@@ -521,6 +521,41 @@ public struct MarkdownTable: Equatable, Sendable {
         return result.trimmingCharacters(in: .whitespaces)
     }
 
+    // MARK: Moving between cells
+
+    /// A key that moves the keyboard from one cell to another.
+    public enum CellKey: Sendable {
+        case tab, backtab, newline
+    }
+
+    /// Where a key goes from a cell.
+    public enum CellMove: Equatable, Sendable {
+        case cell(Position)
+        /// Adds an empty row as row number `row`, as `insertingRow(at:)` does, and goes to `cell` in it.
+        case newRow(Int, then: Position)
+        /// Shift-Tab in the first header cell.
+        case none
+    }
+
+    /// Where `key` goes from `cell`, as in Obsidian's table editor. Tab goes to the next cell, and from the last
+    /// one to a new row. Shift-Tab goes to the cell before. Return goes to the cell below, and from the last row to
+    /// a new row in the same column.
+    public func move(_ key: CellKey, from cell: Position) -> CellMove {
+        switch key {
+        case .tab:
+            if cell.column + 1 < columnCount { return .cell(Position(row: cell.row, column: cell.column + 1)) }
+            if cell.row + 1 < rowCount { return .cell(Position(row: cell.row + 1, column: 0)) }
+            return .newRow(rowCount, then: Position(row: rowCount, column: 0))
+        case .backtab:
+            if cell.column > 0 { return .cell(Position(row: cell.row, column: cell.column - 1)) }
+            if cell.row > 0 { return .cell(Position(row: cell.row - 1, column: columnCount - 1)) }
+            return .none
+        case .newline:
+            let below = Position(row: cell.row + 1, column: cell.column)
+            return cell.row + 1 < rowCount ? .cell(below) : .newRow(cell.row + 1, then: below)
+        }
+    }
+
     // MARK: Inserting a table
 
     /// What Insert Table writes, as Obsidian's command does: two empty columns, the header and one row.

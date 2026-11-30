@@ -256,6 +256,26 @@ import Testing
         #expect(NSIntersectionRange(edit.range, (note as NSString).range(of: "| Seg | Pernas |")).length == 0)
     }
 
+    // MARK: Moving between cells
+
+    @Test func movesBetweenCellsAsObsidianDoes() throws {
+        let table = try table(note)
+        #expect(table.move(.tab, from: at(0, 0)) == .cell(at(0, 1)))
+        #expect(table.move(.tab, from: at(0, 1)) == .cell(at(1, 0)))
+        #expect(table.move(.tab, from: at(2, 1)) == .newRow(3, then: at(3, 0)))
+        #expect(table.move(.backtab, from: at(1, 0)) == .cell(at(0, 1)))
+        #expect(table.move(.backtab, from: at(2, 1)) == .cell(at(2, 0)))
+        #expect(table.move(.backtab, from: at(0, 0)) == .none)
+        #expect(table.move(.newline, from: at(0, 1)) == .cell(at(1, 1)))
+        // Return in the last row adds a row under it, in the same column.
+        #expect(table.move(.newline, from: at(2, 1)) == .newRow(3, then: at(3, 1)))
+
+        let headerOnly = try self.table("| a | b |\n| - | - |\n")
+        #expect(headerOnly.move(.newline, from: at(0, 1)) == .newRow(1, then: at(1, 1)))
+        #expect(headerOnly.move(.tab, from: at(0, 1)) == .newRow(1, then: at(1, 0)))
+        #expect(headerOnly.insertingRow(at: 1) != nil)
+    }
+
     // MARK: Staying a table
 
     /// Tables in every way a note writes them: with and without outer pipes or spaces, ragged, with CRLF, with an
