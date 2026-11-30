@@ -3,7 +3,7 @@ import Foundation
 extension LivePreview {
     /// Fenced code blocks the visual editor draws in place of their text, by language. The app needs a widget for
     /// each one, since the analysis hides the block's text.
-    public static let renderedCodeLanguages: Set<String> = ["base"]
+    public static let renderedCodeLanguages: Set<String> = ["base", "mermaid"]
 
     /// The code blocks the editor draws, like ```base, in the order of the note.
     public var renderedCodeBlocks: [CodeBlockSpan] {

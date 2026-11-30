@@ -15,6 +15,11 @@ public struct WikiLink: Equatable, Hashable, Sendable {
         self.isEmbed = isEmbed
     }
 
+    /// A link written as plain text, as a Mermaid node's text is: `Note`, `Note#Heading` or `Note|alias`.
+    public init(linkText: String) {
+        self.init(inner: linkText[...], isEmbed: false)
+    }
+
     /// Parses what sits between the brackets.
     init(inner: Substring, isEmbed: Bool) {
         var (destination, alias) = inner.splitOnce("|")
