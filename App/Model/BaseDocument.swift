@@ -254,8 +254,13 @@ final class BaseDocument {
     /// Note properties can be edited when the app can write them back exactly. Formulas and file info
     /// are worked out by the base.
     func isEditable(_ value: BaseValue, column: BaseTable.Column, row: BaseTable.Row) -> Bool {
+        canWrite(row, column) && value.survivesEditing(forKey: column.key)
+    }
+
+    /// Whether a paste or a clear can replace the whole value of a cell, which, unlike editing its text, doesn't
+    /// need the value to read back the same.
+    func canWrite(_ row: BaseTable.Row, _ column: BaseTable.Column) -> Bool {
         column.isProperty && row.item.kind == .note && !row.readOnlyKeys.contains(column.key)
-            && value.survivesEditing(forKey: column.key)
             // The note open in the window, as around an embed, has unsaved typing that a write would run into.
             && row.item.path != vault.openNote?.item.path
     }

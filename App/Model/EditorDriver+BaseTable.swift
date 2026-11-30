@@ -15,8 +15,11 @@ import VaultKit
 /// - `bkey=KEY,KEY` presses keys in the window, each a name like `down`, `shift-right`, `cmd-down`, `tab`,
 ///   `shift-tab`, `ctrl-space`, `return`, `escape` or `cmd-a`, and prints the selection and what has the keyboard
 ///   after each one.
+/// - `bcopy` runs Edit › Copy on the table and prints the clipboard's plain text, with tabs as `\t`.
+/// - `bpaste=TEXT` puts `TEXT` on the clipboard, with `\t` and `\n` for tabs and line breaks, runs Edit › Paste
+///   and prints the selection. `bclear` runs Edit › Delete. Print the cells with `value=`.
 extension EditorDriver {
-    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey"]
+    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey", "bcopy", "bpaste", "bclear"]
 
     static func driveBaseTable(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -65,6 +68,22 @@ extension EditorDriver {
                 try? await Task.sleep(for: .milliseconds(300))
                 print("drive=bkey \(name) \(selectionSummary(of: document))")
             }
+        case "bcopy":
+            NSPasteboard.general.clearContents()
+            let sent = NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+            let text = NSPasteboard.general.string(forType: .string) ?? "none"
+            print("drive=bcopy sent=\(sent) text=\(text.replacingOccurrences(of: "\t", with: "\\t").replacingOccurrences(of: "\n", with: "\\n"))")
+        case "bpaste", "bclear":
+            if command == "bpaste" {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(
+                    argument.replacingOccurrences(of: "\\t", with: "\t").replacingOccurrences(of: "\\n", with: "\n"), forType: .string
+                )
+            }
+            let action = command == "bpaste" ? #selector(NSText.paste(_:)) : #selector(NSText.delete(_:))
+            let sent = NSApp.sendAction(action, to: nil, from: nil)
+            try? await Task.sleep(for: .milliseconds(300))
+            print("drive=\(command) sent=\(sent) \(selectionSummary(of: document))")
         default:
             return false
         }

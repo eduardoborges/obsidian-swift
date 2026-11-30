@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import VaultKit
 
 /// Where the keyboard is in a base's table: on the table itself, which moves through the cells, or in the field
@@ -48,10 +49,33 @@ private struct BaseTableKeyboard: ViewModifier {
             }
             // Edit › Select All (⌘A) selects the active cell's group, as in Obsidian.
             .onCommand(#selector(NSResponder.selectAll(_:))) { document.perform(.selectGroup) }
+            // Edit › Copy (⌘C) puts the selected cells on the clipboard, Paste (⌘V) writes into them, and Delete,
+            // Backspace or Edit › Delete clears them.
+            .onCopyCommand(perform: document.hasSelection ? { document.copiedCells.map(Self.items) ?? [] } : nil)
+            .onPasteCommand(of: [.plainText]) { _ in
+                document.hasSelection ? NSPasteboard.general.string(forType: .string) : nil
+            } perform: { text in
+                document.paste(text)
+            }
+            .onDeleteCommand(perform: document.hasSelection ? { document.clearSelectedCells() } : nil)
             .onChange(of: document.tableFocusRequest) { focus.wrappedValue = .table }
             .onAppear(perform: takePendingFocus)
             .onChange(of: vault.pendingFocus, takePendingFocus)
     }
+
+    /// Plain text for anything that pastes text, tab-separated values for spreadsheets, and Markdown.
+    private static func items(for copied: (tabSeparated: String, markdown: String)) -> [NSItemProvider] {
+        let provider = NSItemProvider(object: copied.tabSeparated as NSString)
+        for (type, text) in [(UTType.utf8TabSeparatedText, copied.tabSeparated), (Self.markdown, copied.markdown)] {
+            provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { completion in
+                completion(Data(text.utf8), nil)
+                return nil
+            }
+        }
+        return [provider]
+    }
+
+    private static let markdown = UTType(importedAs: "net.daringfireball.markdown")
 
     /// The rows a page holds, less one, so a page keeps a row of the one before in sight.
     private var pageRows: Int {

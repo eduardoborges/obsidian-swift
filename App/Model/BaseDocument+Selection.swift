@@ -109,3 +109,40 @@ extension BaseDocument {
         return true
     }
 }
+
+// MARK: Clipboard
+
+extension BaseDocument {
+    /// The selected cells as the clipboard holds them, as Obsidian copies them: tab-separated values without the
+    /// column titles, and a Markdown table with them.
+    var copiedCells: (tabSeparated: String, markdown: String)? {
+        guard hasSelection, let selection, let table else { return nil }
+        return table.copiedText(selection)
+    }
+
+    /// Pastes `text` on the selection as Obsidian does: a table of values from the selection's top left, or one
+    /// value into every selected cell. The cells it covers become the selection, and Undo takes it back.
+    func paste(_ text: String) {
+        guard hasSelection, let selection, let table else { return }
+        let clipboard = BaseCellClipboard(text: text, onRows: selection.rows.count)
+        guard !clipboard.isEmpty else { return }
+        let paste = table.pasting(clipboard, on: selection, types: columnTypes, canWrite: canWrite)
+        self.selection = paste.selection
+        guard !paste.writes.isEmpty || !paste.problems.isEmpty else {
+            editError = "Only note properties can be pasted into. Formula and file columns are worked out by the base."
+            return
+        }
+        write(paste.writes.map { (Cell(path: $0.path, key: $0.key), $0.value) }, actionName: "Paste")
+        if editError == nil, let problem = paste.problems.first {
+            editError = paste.problems.count == 1 ? "A cell wasn't pasted: \(problem)" : "\(paste.problems.count) cells weren't pasted. \(problem)"
+        }
+    }
+
+    /// Empties the note properties among the selected cells, as Delete does in Obsidian. Undo takes it back.
+    func clearSelectedCells() {
+        guard hasSelection, let selection, let table else { return }
+        let writes = table.clearing(selection, canWrite: canWrite)
+        write(writes.map { (Cell(path: $0.path, key: $0.key), $0.value) }, actionName: "Clear Cells")
+    }
+}
+
