@@ -249,6 +249,13 @@ import Testing
         #expect(ReadingModel.blocks(for: "| a |\n| - |\n| 1 |\n^t") == [.anchored(id: "t", block: ReadingModel.blocks(for: "| a |\n| - |\n| 1 |")[0])])
     }
 
+    @Test func anchorsACalloutByTheIDThatEndsItsOnlyLine() {
+        let callout = Block.callout(Callout(kind: "note", title: [InlineRun(text: "Título")], blocks: []))
+        #expect(ReadingModel.blocks(for: "> [!note] Título ^cid") == [.anchored(id: "cid", block: callout)])
+        let withBody = Block.callout(Callout(kind: "note", title: [InlineRun(text: "Título")], blocks: [.paragraph([InlineRun(text: "corpo")])]))
+        #expect(ReadingModel.blocks(for: "> [!note] Título ^cid\n>\n> corpo") == [.anchored(id: "cid", block: withBody)])
+    }
+
     @Test func keepsAnIDThatOpensTheNote() {
         #expect(ReadingModel.blocks(for: "^topo\n\nTexto") == [.anchored(id: "topo", block: .paragraph([])), .paragraph([InlineRun(text: "Texto")])])
     }

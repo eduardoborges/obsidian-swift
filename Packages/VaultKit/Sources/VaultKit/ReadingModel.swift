@@ -147,8 +147,8 @@ public enum ReadingModel {
             return [.list(ListBlock(isOrdered: true, start: Int(list.startIndex), items: list.listItems.map(item(from:))))]
 
         case let quote as BlockQuote:
-            if let callout = callout(from: quote) {
-                return [.callout(callout)]
+            if let (callout, id) = callout(from: quote) {
+                return anchoringFirst([.callout(callout)], to: id)
             }
             return [.quote(quote.children.flatMap(blocks(from:)))]
 
@@ -182,7 +182,8 @@ public enum ReadingModel {
         return ListBlock.Item(isDone: item.checkbox.map { $0 == .checked }, blocks: blocks, blockID: blockID)
     }
 
-    private static func callout(from quote: BlockQuote) -> Callout? {
+    /// The callout, and the `^id` that ends its title when the title's paragraph holds only that line.
+    private static func callout(from quote: BlockQuote) -> (Callout, blockID: String?)? {
         guard let first = quote.child(at: 0) as? Paragraph else { return nil }
         var runs = runs(in: first)
         guard let head = runs.first, head.kind == .text,
@@ -190,7 +191,9 @@ public enum ReadingModel {
 
         runs[0].text = String(head.text[match.range.upperBound...])
         let lineEnd = runs.firstIndex { $0.kind == .lineBreak } ?? runs.endIndex
-        let title = runs[..<lineEnd].filter { !$0.text.isEmpty }
+        var title = Array(runs[..<lineEnd])
+        let titleID = lineEnd == runs.endIndex ? removeBlockID(from: &title) : nil
+        title.removeAll { $0.text.isEmpty }
         let firstLines = lineEnd < runs.endIndex ? Array(runs[runs.index(after: lineEnd)...]) : []
 
         var body: [Block] = []
@@ -200,7 +203,7 @@ public enum ReadingModel {
             body = anchoringLast(anchoringFirst(paragraphBlocks(lines), to: id), before: quote.child(at: 1))
         }
         body += quote.children.dropFirst().flatMap(blocks(from:))
-        return Callout(kind: match.output.kind.lowercased(), title: Array(title), blocks: body)
+        return (Callout(kind: match.output.kind.lowercased(), title: title, blocks: body), titleID)
     }
 
     private static func tableBlock(from table: Markdown.Table) -> TableBlock {
