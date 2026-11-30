@@ -21,6 +21,8 @@ public enum LinkingError: Error, Equatable {
     case textChanged
     /// A wikilink can't hold the target or the text, as with `[`, `]`, `|`, `#` or `^`.
     case unlinkableName
+    /// A `!` right before the mention would make the link an embed.
+    case wouldEmbed
 }
 
 extension Mention {
@@ -34,6 +36,7 @@ extension Mention {
         let target = resolver.linkTarget(for: note)
         let reserved: Set<Character> = ["[", "]", "|", "#", "^"]
         guard !target.contains(where: reserved.contains), !self.text.contains(where: reserved.contains) else { throw .unlinkableName }
+        if range.lowerBound > text.startIndex, text[text.index(before: range.lowerBound)] == "!" { throw .wouldEmbed }
 
         // A table cell ends at a bare pipe, so a link inside a table escapes it.
         let pipe = Self.isInTable(range, in: scan.note) ? "\\|" : "|"

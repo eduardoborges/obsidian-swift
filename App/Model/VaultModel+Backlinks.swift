@@ -18,6 +18,8 @@ extension VaultModel {
             didWriteFile()
         } catch LinkingError.unlinkableName {
             errorMessage = "“\(mention.text)” can't become a link to “\(note.name)”, because a wikilink can't hold [, ], |, # or ^."
+        } catch LinkingError.wouldEmbed {
+            errorMessage = "“\(mention.text)” comes right after a “!”, so a link there would embed “\(note.name)” instead."
         } catch NoteStoreError.changedOnDisk {
             errorMessage = "“\(source.name)” changed on disk while saving, so the link wasn't added."
             didWriteFile()

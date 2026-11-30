@@ -279,6 +279,12 @@ import Testing
         #expect(throws: LinkingError.textChanged) { try mentions[0].linking(to: treino, in: linked, resolver: resolver) }
     }
 
+    @Test func refusesAMentionRightAfterAnExclamationMark() throws {
+        let text = "Bora!Treino hoje"
+        let mention = try mention(of: ["Treino"], in: text)
+        #expect(throws: LinkingError.wouldEmbed) { try mention.linking(to: treino, in: text, resolver: resolver) }
+    }
+
     @Test func refusesANameALinkCantHold() throws {
         let note = VaultItem(url: URL(filePath: "/vault/C# & F#.md"), path: "C# & F#.md", kind: .note, children: nil)
         let text = "Prefiro C# & F# a Java."
