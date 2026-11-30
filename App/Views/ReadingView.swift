@@ -351,13 +351,23 @@ private struct ListView: View {
                 if list.isOrdered {
                     numberLabel(number)
                 }
-                TaskBoxView(isDone: isDone, toggle: item.line.flatMap { line in context.toggleTask.map { toggle in { toggle(line) } } })
+                TaskBoxView(isDone: isDone, label: taskLabel(item), toggle: item.line.flatMap { line in context.toggleTask.map { toggle in { toggle(line) } } })
             }
         } else if list.isOrdered {
             numberLabel(number)
         } else {
             Text("•").foregroundStyle(.secondary)
         }
+    }
+
+    /// The task's text, which tells VoiceOver which box is which.
+    private func taskLabel(_ item: ListBlock.Item) -> String {
+        let runs: [InlineRun] = switch item.blocks.first {
+        case .paragraph(let runs), .anchored(_, .paragraph(let runs)): runs
+        default: []
+        }
+        let text = runs.plainText.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? "Task" : text
     }
 
     private func numberLabel(_ number: Int) -> some View {
@@ -368,6 +378,7 @@ private struct ListView: View {
 /// A task's checkbox in reading view. A click toggles the task in the note, which saves itself as an edit does.
 private struct TaskBoxView: View {
     let isDone: Bool
+    let label: String
     /// Nil where the task can't be changed from here.
     let toggle: (() -> Void)?
 
@@ -376,18 +387,21 @@ private struct TaskBoxView: View {
             Button(action: toggle) { image }
                 .buttonStyle(.plain)
                 .help(isDone ? "Mark as not done" : "Mark as done")
-                .accessibilityLabel("Task")
+                .accessibilityLabel(label)
                 .accessibilityValue(isDone ? "Done" : "Not done")
                 .accessibilityAddTraits(.isToggle)
         } else {
             image
-                .accessibilityLabel(isDone ? "Done" : "Not done")
+                .accessibilityLabel(label)
+                .accessibilityValue(isDone ? "Done" : "Not done")
         }
     }
 
+    /// At least the 20-point square the HIG asks of a control, around a glyph that's smaller.
     private var image: some View {
         Image(systemName: isDone ? "checkmark.square.fill" : "square")
             .foregroundStyle(isDone ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .frame(minWidth: 20, minHeight: 20)
             .contentShape(.rect)
     }
 }
