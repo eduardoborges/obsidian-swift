@@ -431,6 +431,16 @@ let trickyScalars = [
         #expect(try BaseFileWriter.addingColumn("autor", toView: 0, of: prefixed) == prefixed)
     }
 
+    @Test func keepsAHashInsideAFlowItem() throws {
+        let base = "# colunas\nviews:\n  - type: table\n    order: [file.name]\n"
+        let added = try column("c#", in: base)
+        #expect(added == base.replacingOccurrences(of: "[file.name]", with: "[file.name, c#]"))
+        #expect(try column("x", in: added) == base.replacingOccurrences(of: "[file.name]", with: "[file.name, c#, x]"))
+
+        let formula = "# colunas\nformulas:\n  c#: '1'\nviews:\n  - type: table\n    order: [file.name, formula.c#]\n"
+        #expect(try removingFormula("c#", in: formula) == "# colunas\nviews:\n  - type: table\n    order: [file.name]\n")
+    }
+
     @Test func rewritesAListOverSeveralLines() throws {
         let base = "views:\n  - type: table\n    order: [file.name,\n      autor]\n"
         let written = try BaseFileWriter.write(base) { root throws(BaseError) in try ColumnChange("nota", view: 0, in: root) }

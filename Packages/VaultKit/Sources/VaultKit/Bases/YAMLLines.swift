@@ -630,8 +630,11 @@ extension YAMLLines {
                     throw Unsupported(reason: "A quote in the list on line \(list.line + 1) isn't closed.")
                 }
                 index = close
-            case "[", "{", "#":
+            case "[", "{":
                 throw Unsupported(reason: "The list on line \(list.line + 1) holds more than plain items.")
+            case "#" where text[start..<index].allSatisfy(\.isWhitespace) || text[text.index(before: index)].isWhitespace:
+                // After a space `#` starts a comment, but `c#` is one item.
+                throw Unsupported(reason: "The list on line \(list.line + 1) has a comment inside.")
             case ",":
                 items.append(trimmed(start..<index))
                 start = text.index(after: index)
