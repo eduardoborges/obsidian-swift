@@ -8,7 +8,9 @@ extension EditorDriver {
     /// sight, with `offscreen`), its frame in the text view and its kind of view. `pick=NAME` clicks the widget of the
     /// first embed whose text holds `NAME`, which selects it, and `pickopen=NAME` double-clicks it, which opens its
     /// file. With a widget selected, `key=return`, `key=left`, `key=escape` and `key=delete` reach it, and
-    /// `wtype=TEXT` types into it the way the keyboard does.
+    /// `wtype=TEXT` types into it the way the keyboard does. `target=cut:` prints which view a menu action like Cut
+    /// would reach, without sending it, and `axwidgets` prints the widgets VoiceOver can reach, with their roles and
+    /// labels.
     static func driveWidgets(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -41,6 +43,16 @@ extension EditorDriver {
                 host.open(widget.id)
             }
             print("drive=picked \(text.substring(with: widget.range))")
+        case "target":
+            let target = NSApp.target(forAction: NSSelectorFromString(argument), to: nil, from: nil)
+            print("drive=target \(argument) \(target.map { String(describing: type(of: $0)) } ?? "none")")
+        case "axwidgets":
+            let children = textView.accessibilityChildren() ?? []
+            let widgets = children.compactMap { $0 as? EditorWidgetView }
+            for widget in widgets {
+                print("drive=ax \(widget.accessibilityRole()?.rawValue ?? "none") \(widget.accessibilityLabel() ?? "")")
+            }
+            print("drive=ax \(widgets.count) of \(children.count) children")
         case "wtype":
             guard let widget = textView.window?.firstResponder as? EditorWidgetView else {
                 print("drive=error no widget selected")
