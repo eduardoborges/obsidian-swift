@@ -39,9 +39,14 @@ extension VaultModel {
         }
     }
 
-    /// A link in a base cell, which no note holds.
+    /// A link in a base cell, which no note holds. A formula such as `link("Note#Plan")` can put a heading in the
+    /// target, so it's read the way a wikilink's text is, and a click never creates `Note#Plan.md`.
     func follow(_ link: WikiLink) {
-        follow(.wiki(link), from: nil)
+        let parsed = InlineScanner.matches(in: "[[\(link.target)]]").first.flatMap { match -> WikiLink? in
+            guard case .wikiLink(let wikiLink) = match.kind else { return nil }
+            return wikiLink
+        }
+        follow(.wiki(parsed ?? link), from: nil)
     }
 
     /// Opens `file`, scrolled to `subpath` when it's a note. A note that's already open scrolls there, or to its
