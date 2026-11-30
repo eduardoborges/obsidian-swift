@@ -3,7 +3,7 @@ import Observation
 import VaultKit
 
 enum NoteMode: Hashable {
-    case source, reading
+    case editing, reading
 }
 
 struct NoteAnchor: Equatable {
@@ -18,7 +18,9 @@ final class VaultModel {
     private(set) var resolver = LinkResolver(tree: [])
     private(set) var openNote: NoteSession?
 
-    var mode: NoteMode = .source
+    var mode: NoteMode = .editing
+    /// Edit the raw Markdown instead of the visual editor.
+    var showsMarkdownSource = false
     var expandedFolders: Set<String> = []
     var isChoosingVault = false
     var errorMessage: String?
@@ -94,7 +96,7 @@ final class VaultModel {
     // MARK: Notes
 
     func toggleMode() {
-        mode = mode == .source ? .reading : .source
+        mode = mode == .editing ? .reading : .editing
     }
 
     func reveal(_ item: VaultItem) {
@@ -144,7 +146,7 @@ final class VaultModel {
         }
 
         reloadTree()
-        mode = .source
+        mode = .editing
         let path = folderPath.isEmpty ? url.lastPathComponent : "\(folderPath)/\(url.lastPathComponent)"
         if let item = tree.item(atPath: path) {
             reveal(item)

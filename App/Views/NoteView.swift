@@ -8,9 +8,18 @@ struct NoteView: View {
     var body: some View {
         Group {
             switch vault.mode {
-            case .source:
+            case .editing where vault.showsMarkdownSource:
                 MarkdownEditor(text: $note.text)
-                    .ignoresSafeArea(edges: .top)
+                    .ignoresSafeArea(edges: hasBanner ? [] : .top)
+            case .editing:
+                VisualEditor(text: $note.text, resolver: vault.resolver) { link in
+                    switch link {
+                    case .wiki(let wikiLink): vault.follow(wikiLink)
+                    case .path(let path): vault.follow(markdownPath: path)
+                    }
+                }
+                // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
+                .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:
                 ReadingView(note: note, vault: vault)
             }
@@ -27,6 +36,10 @@ struct NoteView: View {
             }
         }
         .id(note.item.path)
+    }
+
+    private var hasBanner: Bool {
+        note.hasConflict || note.saveError != nil
     }
 }
 

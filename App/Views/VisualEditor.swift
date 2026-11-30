@@ -1,0 +1,687 @@
+import AppKit
+import SwiftUI
+import VaultKit
+
+nonisolated extension NSAttributedString.Key {
+    /// Markdown syntax the visual editor hides. The characters stay in the file.
+    /// The value is a `LiveHidden`.
+    static let liveHidden = NSAttributedString.Key("ObsidianSwiftLiveHidden")
+}
+
+nonisolated enum LiveHidden: Int {
+    /// Takes no width, but the line stays.
+    case inline = 1
+    /// Whole lines that take no height either: code fences and the frontmatter.
+    case folded = 2
+
+    init(_ syntax: LivePreview.HiddenSyntax) {
+        self = syntax.foldsLines ? .folded : .inline
+    }
+}
+
+/// The Notion-style editor. The note stays plain Markdown; its syntax hides while you write,
+/// and typing Markdown (`# `, `- `, `[] `, `**bold**`) formats it on the spot.
+struct VisualEditor: NSViewRepresentable {
+    @Binding var text: String
+    let resolver: LinkResolver
+    let onFollow: (NoteLink) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text, onFollow: onFollow)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        // TextKit 1, because its layout manager can hide characters and fold whole lines.
+        let storage = NSTextStorage()
+        let layout = LiveLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+
+        let textView = LiveTextView(frame: .zero, textContainer: container)
+        textView.delegate = context.coordinator
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.isContinuousSpellCheckingEnabled = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        // Links keep their own color, so unresolved ones stay dimmed, and get no underline, as in Obsidian.
+        textView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
+        textView.drawsBackground = false
+        textView.typingAttributes = MarkdownStyles.baseAttributes
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+
+        context.coordinator.attach(textView, layout: layout, resolver: resolver)
+        context.coordinator.load(text)
+        #if DEBUG
+        EditorDriver.textView = textView
+        #endif
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.text = $text
+        coordinator.onFollow = onFollow
+        coordinator.resolver = resolver
+        if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
+            coordinator.load(text)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var text: Binding<String>
+        var onFollow: (NoteLink) -> Void
+        var resolver = LinkResolver(tree: [])
+
+        private weak var textView: LiveTextView?
+        private var layout: LiveLayoutManager?
+        private var preview = LivePreview.analyze("")
+        private var previewLength = 0
+        private var appliedHidden: [LivePreview.HiddenSyntax] = []
+        private var shownProperties: [FrontmatterProperty] = []
+        /// Between a keystroke and the restyle after it, the preview describes the old text.
+        private var isEditing = false
+        private var pendingRestyle: Task<Void, Never>?
+
+        /// Each restyle parses and styles the whole note, about 3 µs per character in a debug build.
+        /// Past this length that lags typing, so the restyle waits until typing pauses.
+        private static let deferredRestyleLength = 10_000
+
+        init(text: Binding<String>, onFollow: @escaping (NoteLink) -> Void) {
+            self.text = text
+            self.onFollow = onFollow
+        }
+
+        func attach(_ textView: LiveTextView, layout: LiveLayoutManager, resolver: LinkResolver) {
+            self.textView = textView
+            self.layout = layout
+            self.resolver = resolver
+            textView.onToggleTask = { [weak self] location in
+                guard let self, let textView = self.textView,
+                      let edit = EditingRules.toggleTask(in: textView.string, at: location) else { return }
+                self.apply(edit)
+            }
+            // A composition can end without inserting anything new, as when a click lands mid-accent.
+            // `textDidChange` doesn't run then, so catch up here.
+            textView.onCompositionEnd = { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self, let textView = self.textView, !textView.hasMarkedText() else { return }
+                    guard textView.string != self.text.wrappedValue || self.isEditing else { return }
+                    self.text.wrappedValue = textView.string
+                    self.restyle()
+                }
+            }
+        }
+
+        /// Puts the caret in the YAML, which reveals it in place of the properties header.
+        private func editProperties() {
+            guard let textView, let frontmatter = Frontmatter.find(in: textView.string) else { return }
+            let yamlStart = NSRange(frontmatter.yamlRange, in: textView.string).location
+            textView.window?.makeFirstResponder(textView)
+            textView.setSelectedRange(NSRange(location: yamlStart, length: 0))
+        }
+
+        /// Shows the properties above the text while the YAML is folded away.
+        private func updateHeader() {
+            guard let textView else { return }
+            let isFolded = preview.blocks.contains { block in
+                block.kind == .frontmatter && appliedHidden.contains { $0.range == block.range }
+            }
+            let properties = isFolded ? Frontmatter.properties(in: textView.string) : []
+            guard properties != shownProperties else { return }
+            shownProperties = properties
+
+            if properties.isEmpty {
+                textView.header = nil
+            } else {
+                textView.header = NSHostingView(rootView: PropertiesHeader(properties: properties) { [weak self] in
+                    self?.editProperties()
+                })
+            }
+        }
+
+        /// Shows `text` with the caret on the first line of content, past the frontmatter and any heading mark.
+        func load(_ text: String) {
+            guard let textView else { return }
+            textView.string = text
+            // Undo steps from the old text point at ranges that no longer mean anything.
+            textView.undoManager?.removeAllActions()
+            restyle()
+            let start = Frontmatter.find(in: text).map { NSRange($0.blockRange, in: text).upperBound } ?? 0
+            textView.setSelectedRange(NSRange(location: preview.snappedCaret(start, movingBackward: false), length: 0))
+            updateHiddenSyntax()
+        }
+
+        // MARK: Text changes
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+            if range.length == 0, let typed = replacementString,
+               let edit = EditingRules.shortcut(in: textView.string, at: range.location, typing: typed) {
+                // Applying another edit from inside this callback would re-enter the text system.
+                DispatchQueue.main.async { [weak self] in self?.apply(edit) }
+                return false
+            }
+            isEditing = true
+            return true
+        }
+
+        func textDidChange(_ notification: Notification) {
+            // Mid-composition text holds a half-typed accent; autosave shouldn't write it.
+            guard let textView, !textView.hasMarkedText() else { return }
+            text.wrappedValue = textView.string
+
+            guard textView.string.utf16.count > Self.deferredRestyleLength else {
+                restyle()
+                return
+            }
+            pendingRestyle?.cancel()
+            pendingRestyle = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                self?.restyle()
+            }
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            let selection = textView.selectedRange()
+            guard selection.length == 0 else { return false }
+            let caret = selection.location
+
+            let edit: TextEdit? = switch selector {
+            case #selector(NSResponder.insertNewline(_:)): EditingRules.newline(in: textView.string, at: caret)
+            case #selector(NSResponder.deleteBackward(_:)): EditingRules.deleteBackward(in: textView.string, at: caret)
+            case #selector(NSResponder.insertTab(_:)): EditingRules.indent(in: textView.string, at: caret, outdent: false)
+            case #selector(NSResponder.insertBacktab(_:)): EditingRules.indent(in: textView.string, at: caret, outdent: true)
+            default: nil
+            }
+            guard let edit else {
+                // A list item that can't nest swallows Tab instead of getting a tab character mid-line.
+                let isTab = selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:))
+                return isTab && EditingRules.isListItem(in: textView.string, at: caret)
+            }
+            apply(edit)
+            return true
+        }
+
+        /// Goes through `shouldChangeText` and `didChangeText`, so the edit lands on the undo stack.
+        func apply(_ edit: TextEdit) {
+            guard let textView, textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
+            textView.textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
+            textView.didChangeText()
+            if let caret = edit.caret {
+                textView.setSelectedRange(NSRange(location: caret, length: 0))
+            }
+        }
+
+        // MARK: Selection
+
+        func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
+            guard new.length == 0, !isEditing, textView.textStorage?.length == previewLength else { return new }
+            // Only a step left goes back to the line above. Clicks and up or down arrows land on the content.
+            let isStepBack = old.length == 0 && new.location == old.location - 1
+            let snapped = preview.snappedCaret(new.location, movingBackward: isStepBack)
+            return NSRange(location: snapped, length: 0)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            updateHiddenSyntax()
+        }
+
+        func textView(
+            _ textView: NSTextView,
+            shouldChangeTypingAttributes oldTypingAttributes: [String: Any],
+            toAttributes newTypingAttributes: [NSAttributedString.Key: Any]
+        ) -> [NSAttributedString.Key: Any] {
+            var attributes = newTypingAttributes
+            attributes[.liveHidden] = nil
+            attributes[.link] = nil
+            return attributes
+        }
+
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            guard let url = link as? URL else { return false }
+            if let noteLink = NoteLink(url: url) {
+                onFollow(noteLink)
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+            return true
+        }
+
+        // MARK: Styling
+
+        private func restyle() {
+            pendingRestyle?.cancel()
+            pendingRestyle = nil
+            guard let textView, let storage = textView.textStorage else { return }
+            preview = LivePreview.analyze(storage.string)
+            previewLength = storage.length
+            layout?.preview = preview
+
+            storage.beginEditing()
+            LiveStyles.apply(preview, resolver: resolver, to: storage)
+            appliedHidden = preview.hiddenSyntax(for: textView.selectedRange())
+            for syntax in appliedHidden {
+                storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
+            }
+            storage.endEditing()
+            isEditing = false
+            updateHeader()
+        }
+
+        /// Reveals the syntax around the caret and hides it again once the caret leaves.
+        private func updateHiddenSyntax() {
+            guard !isEditing, let textView, let storage = textView.textStorage, storage.length == previewLength else { return }
+            let wanted = preview.hiddenSyntax(for: textView.selectedRange())
+            guard wanted != appliedHidden else { return }
+
+            storage.beginEditing()
+            for syntax in appliedHidden where !wanted.contains(syntax) {
+                storage.removeAttribute(.liveHidden, range: syntax.range)
+            }
+            for syntax in wanted {
+                storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
+            }
+            storage.endEditing()
+            appliedHidden = wanted
+            updateHeader()
+        }
+    }
+}
+
+/// Block-level looks on top of `MarkdownStyles`: list indents, done tasks, callout titles, code fonts, links.
+private enum LiveStyles {
+    static let listIndent: CGFloat = 26
+    static let quoteIndent: CGFloat = 20
+    static let calloutIndent: CGFloat = 36
+
+    static func apply(_ preview: LivePreview, resolver: LinkResolver, to storage: NSTextStorage) {
+        MarkdownStyles.apply(preview.styles, to: storage)
+        let text = storage.string as NSString
+
+        for block in preview.blocks {
+            switch block.kind {
+            case .bullet, .ordered, .task:
+                let indent = listIndent * CGFloat(block.depth + 1)
+                setIndent(indent, on: block.range, in: storage)
+                if case .task(isDone: true) = block.kind {
+                    let content = NSRange(location: NSMaxRange(block.markerRange), length: NSMaxRange(block.range) - NSMaxRange(block.markerRange))
+                    storage.addAttributes([
+                        .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                    ], range: content)
+                }
+            case .quote:
+                setIndent(quoteIndent, on: block.range, in: storage)
+                storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: block.range)
+            case .callout(let kind):
+                setIndent(calloutIndent, on: block.range, in: storage, trailing: -14, spacing: 2)
+                storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: block.range)
+                let titleLine = text.lineRange(for: NSRange(location: block.range.location, length: 0))
+                storage.addAttributes([
+                    .foregroundColor: CalloutAppearance(kind: kind).color,
+                    .font: NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold),
+                ], range: titleLine)
+            case .codeBlock:
+                setIndent(16, on: block.range, in: storage, trailing: -16)
+                storage.addAttributes([.font: MarkdownStyles.codeFont, .backgroundColor: NSColor.clear], range: block.range)
+            case .table:
+                storage.addAttribute(.font, value: MarkdownStyles.codeFont, range: block.range)
+            case .heading(let level):
+                let paragraph = paragraphStyle(at: block.range.location, in: storage)
+                paragraph.paragraphSpacingBefore = level <= 2 ? 10 : 4
+                storage.addAttribute(.paragraphStyle, value: paragraph, range: block.range)
+            case .rule, .frontmatter:
+                break
+            }
+        }
+
+        for link in preview.links {
+            let url: URL? = switch link.target {
+            case .wiki(let wikiLink): NoteLink.wiki(wikiLink).url
+            case .markdown(let destination): NoteLink.url(forMarkdownDestination: destination)
+            }
+            var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.linkColor]
+            if let url { attributes[.link] = url }
+            if case .wiki(let wikiLink) = link.target, resolver.resolve(wikiLink) == nil {
+                attributes[.foregroundColor] = NSColor.linkColor.withAlphaComponent(0.55)
+            }
+            storage.addAttributes(attributes, range: link.range)
+        }
+    }
+
+    private static func setIndent(_ indent: CGFloat, on range: NSRange, in storage: NSTextStorage, trailing: CGFloat = 0, spacing: CGFloat = 0) {
+        let paragraph = paragraphStyle(at: range.location, in: storage)
+        paragraph.firstLineHeadIndent = indent
+        paragraph.headIndent = indent
+        paragraph.tailIndent = trailing
+        paragraph.paragraphSpacing = spacing
+        storage.addAttribute(.paragraphStyle, value: paragraph, range: range)
+    }
+
+    private static func paragraphStyle(at location: Int, in storage: NSTextStorage) -> NSMutableParagraphStyle {
+        let existing = location < storage.length ? storage.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle : nil
+        return (existing ?? NSParagraphStyle.default).mutableCopy() as! NSMutableParagraphStyle
+    }
+}
+
+/// Hides syntax as zero-width glyphs, folds fence and frontmatter lines, and draws what the syntax
+/// stood for: bullets, checkboxes, quote bars, callout and code backgrounds, horizontal rules.
+nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
+    var preview: LivePreview?
+
+    override init() {
+        super.init()
+        delegate = self
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        delegate = self
+    }
+
+    // MARK: Hiding
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+        properties: UnsafePointer<NSLayoutManager.GlyphProperty>,
+        characterIndexes: UnsafePointer<Int>,
+        font: NSFont,
+        forGlyphRange glyphRange: NSRange
+    ) -> Int {
+        guard let storage = textStorage else { return 0 }
+        let text = storage.string as NSString
+        var newProperties = Array(UnsafeBufferPointer(start: properties, count: glyphRange.length))
+        var changed = false
+        for index in 0..<glyphRange.length {
+            let character = characterIndexes[index]
+            // A hidden line break would stop ending its paragraph, and TextKit would run the next line
+            // into it. Hidden lines keep their break and fold away in `shouldSetLineFragmentRect`.
+            guard storage.attribute(.liveHidden, at: character, effectiveRange: nil) != nil,
+                  !Self.isLineBreak(text.character(at: character)) else { continue }
+            // Zero-width control glyphs, not null ones. TextKit skips null glyphs when it builds lines,
+            // so a line made only of them (an empty `- ` at the end of the note) would get no line at all.
+            newProperties[index] = .controlCharacter
+            changed = true
+        }
+        guard changed else { return 0 }
+        setGlyphs(glyphs, properties: newProperties, characterIndexes: characterIndexes, font: font, forGlyphRange: glyphRange)
+        return glyphRange.length
+    }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+        lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+        baselineOffset: UnsafeMutablePointer<CGFloat>,
+        in textContainer: NSTextContainer,
+        forGlyphRange glyphRange: NSRange
+    ) -> Bool {
+        guard let storage = textStorage else { return false }
+        let characters = characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        guard characters.length > 0 else { return false }
+
+        var isFolded = true
+        storage.enumerateAttribute(.liveHidden, in: characters) { value, _, stop in
+            if (value as? Int) != LiveHidden.folded.rawValue {
+                isFolded = false
+                stop.pointee = true
+            }
+        }
+        guard isFolded else { return false }
+        lineFragmentRect.pointee.size.height = 0
+        lineFragmentUsedRect.pointee.size.height = 0
+        baselineOffset.pointee = 0
+        return true
+    }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldUse action: NSLayoutManager.ControlCharacterAction,
+        forControlCharacterAt charIndex: Int
+    ) -> NSLayoutManager.ControlCharacterAction {
+        guard let storage = textStorage, storage.attribute(.liveHidden, at: charIndex, effectiveRange: nil) != nil,
+              !Self.isLineBreak((storage.string as NSString).character(at: charIndex)) else { return action }
+        return .zeroAdvancement
+    }
+
+    private func isHiddenGlyph(at glyph: Int) -> Bool {
+        guard let storage = textStorage else { return false }
+        return storage.attribute(.liveHidden, at: characterIndexForGlyph(at: glyph), effectiveRange: nil) != nil
+    }
+
+    private static func isLineBreak(_ character: unichar) -> Bool {
+        character == 0x0A || character == 0x0D || character == 0x2028 || character == 0x2029
+    }
+
+    // MARK: Drawing
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+        guard let preview, let container = textContainers.first else { return }
+
+        for block in preview.blocks {
+            let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
+            guard NSIntersectionRange(glyphs, glyphsToShow).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
+            let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
+
+            switch block.kind {
+            case .codeBlock:
+                NSColor.quaternarySystemFill.setFill()
+                NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -6), xRadius: 8, yRadius: 8).fill()
+            case .callout(let kind):
+                CalloutAppearance(kind: kind).color.withAlphaComponent(0.1).setFill()
+                NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -8), xRadius: 10, yRadius: 10).fill()
+            case .quote:
+                NSColor.controlAccentColor.setFill()
+                NSBezierPath(roundedRect: NSRect(x: frame.minX + 4, y: frame.minY, width: 3, height: frame.height), xRadius: 1.5, yRadius: 1.5).fill()
+            case .rule:
+                NSColor.separatorColor.setFill()
+                NSRect(x: frame.minX, y: frame.midY, width: frame.width, height: 1).fill()
+            default:
+                break
+            }
+        }
+    }
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        guard let preview else { return }
+
+        for block in preview.blocks {
+            let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
+            guard NSIntersectionRange(glyphs, glyphsToShow).length > 0 else { continue }
+
+            switch block.kind {
+            case .bullet:
+                guard let rect = markerRect(for: block) else { continue }
+                let dot = NSRect(x: rect.midX - 2.5, y: rect.midY - 2.5, width: 5, height: 5).offsetBy(dx: origin.x, dy: origin.y)
+                NSColor.secondaryLabelColor.setFill()
+                NSBezierPath(ovalIn: dot).fill()
+            case .task(let isDone):
+                guard let rect = markerRect(for: block) else { continue }
+                let symbol = isDone ? "checkmark.square.fill" : "square"
+                let color = isDone ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
+                drawSymbol(symbol, color: color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
+            case .callout(let kind):
+                guard let rect = markerRect(for: block) else { continue }
+                let appearance = CalloutAppearance(kind: kind)
+                drawSymbol(appearance.symbol, color: appearance.color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
+            case .codeBlock(let language?):
+                guard let container = textContainers.first,
+                      let rect = bounds(of: glyphs, in: container) else { continue }
+                let label = NSAttributedString(string: language, attributes: [
+                    .font: NSFont.systemFont(ofSize: 11),
+                    .foregroundColor: NSColor.tertiaryLabelColor,
+                ])
+                let size = label.size()
+                label.draw(at: NSPoint(x: rect.maxX - size.width - 8 + origin.x, y: rect.minY - 2 + origin.y))
+            default:
+                break
+            }
+        }
+    }
+
+    /// Where a bullet, checkbox or callout icon goes: a square in the indent, left of the first visible character.
+    /// In text container coordinates, so clicks can be tested against it too.
+    func markerRect(for block: LivePreview.Block) -> NSRect? {
+        guard let storage = textStorage, storage.length > 0 else { return nil }
+        // The content can open with more hidden syntax, like the `[[` of a link, so measure from the
+        // first character that shows.
+        var contentStart = min(NSMaxRange(block.markerRange), storage.length - 1)
+        let lineEnd = min(NSMaxRange(block.range), storage.length)
+        while contentStart < lineEnd - 1, storage.attribute(.liveHidden, at: contentStart, effectiveRange: nil) != nil {
+            contentStart += 1
+        }
+        let glyph = glyphIndexForCharacter(at: contentStart)
+        guard glyph < numberOfGlyphs else { return nil }
+
+        let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let font = storage.attribute(.font, at: contentStart, effectiveRange: nil) as? NSFont ?? NSFont.systemFont(ofSize: Typography.bodySize)
+        let side: CGFloat = 16
+        let x = line.minX + location(forGlyphAt: glyph).x - side - 8
+        let y = line.minY + (font.ascender - font.descender + font.leading) / 2 - side / 2 + 1
+        return NSRect(x: x, y: y, width: side, height: side)
+    }
+
+    private func bounds(of glyphs: NSRange, in container: NSTextContainer) -> NSRect? {
+        // Start from the first visible glyph, so hidden syntax at the start doesn't stretch the box.
+        var start = glyphs.location
+        while start < NSMaxRange(glyphs), isHiddenGlyph(at: start) {
+            start += 1
+        }
+        guard start < NSMaxRange(glyphs) else { return nil }
+
+        var union: NSRect?
+        enumerateLineFragments(forGlyphRange: NSRange(location: start, length: NSMaxRange(glyphs) - start)) { rect, _, _, _, _ in
+            guard rect.height > 0 else { return }
+            union = union.map { $0.union(rect) } ?? rect
+        }
+        guard var union else { return nil }
+        let insetLeft = container.lineFragmentPadding
+        union.origin.x += insetLeft
+        union.size.width -= insetLeft * 2
+        return union
+    }
+
+    private func drawSymbol(_ name: String, color: NSColor, in rect: NSRect) {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+            .applying(.init(paletteColors: [color]))
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration) else { return }
+        let size = image.size
+        let target = NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
+        image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+}
+
+/// Keeps lines at a readable width and turns clicks on a checkbox into a task toggle.
+final class LiveTextView: NSTextView {
+    var onToggleTask: ((Int) -> Void)?
+    var onCompositionEnd: (() -> Void)?
+
+    override func unmarkText() {
+        super.unmarkText()
+        onCompositionEnd?()
+    }
+
+    /// Hidden syntax, like a link's target, would show its misspelling mark as a stray dot.
+    override func setSpellingState(_ value: Int, range charRange: NSRange) {
+        if value != 0, let storage = textStorage, charRange.location < storage.length,
+           storage.attribute(.liveHidden, at: charRange.location, effectiveRange: nil) != nil {
+            return
+        }
+        super.setSpellingState(value, range: charRange)
+    }
+
+    /// Sits above the first line and scrolls with the text.
+    var header: NSView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let header { addSubview(header) }
+            layoutHeader()
+        }
+    }
+
+    private static let topMargin: CGFloat = 28
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutHeader()
+    }
+
+    /// The inset is the same at the top and the bottom, so the header's room also shows up as extra space
+    /// after the last line. Harmless, and simpler than moving the text container by hand.
+    private func layoutHeader() {
+        let side = max(Typography.horizontalMargin, (bounds.width - Typography.readableWidth) / 2)
+        let padding = textContainer?.lineFragmentPadding ?? 0
+        var headerHeight: CGFloat = 0
+        if let header {
+            let width = max(bounds.width - 2 * (side + padding), 100)
+            header.frame.size.width = width
+            headerHeight = header.fittingSize.height
+            header.frame = NSRect(x: side + padding, y: Self.topMargin, width: width, height: headerHeight)
+            headerHeight += 20
+        }
+
+        let inset = NSSize(width: side, height: Self.topMargin + headerHeight)
+        if textContainerInset != inset {
+            textContainerInset = inset
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+
+        if let layout = layoutManager as? LiveLayoutManager, let preview = layout.preview {
+            for block in preview.blocks {
+                guard case .task = block.kind, let rect = layout.markerRect(for: block),
+                      rect.insetBy(dx: -4, dy: -4).contains(inContainer) else { continue }
+                onToggleTask?(block.range.location)
+                return
+            }
+        }
+        super.mouseDown(with: event)
+    }
+}
+
+/// Obsidian's callout types, with SF Symbols in place of its Lucide icons.
+nonisolated struct CalloutAppearance {
+    let color: NSColor
+    let symbol: String
+
+    init(kind: String) {
+        switch kind {
+        case "abstract", "summary", "tldr": (color, symbol) = (.systemCyan, "doc.text")
+        case "info": (color, symbol) = (.systemBlue, "info.circle")
+        case "todo": (color, symbol) = (.systemBlue, "checkmark.circle")
+        case "tip", "hint", "important": (color, symbol) = (.systemCyan, "flame")
+        case "success", "check", "done": (color, symbol) = (.systemGreen, "checkmark")
+        case "question", "help", "faq": (color, symbol) = (.systemOrange, "questionmark.circle")
+        case "warning", "caution", "attention": (color, symbol) = (.systemOrange, "exclamationmark.triangle")
+        case "failure", "fail", "missing": (color, symbol) = (.systemRed, "xmark")
+        case "danger", "error": (color, symbol) = (.systemRed, "bolt")
+        case "bug": (color, symbol) = (.systemRed, "ladybug")
+        case "example": (color, symbol) = (.systemPurple, "list.bullet")
+        case "quote", "cite": (color, symbol) = (.systemGray, "quote.opening")
+        default: (color, symbol) = (.systemBlue, "pencil")
+        }
+    }
+}

@@ -51,7 +51,7 @@ private struct DetailView: View {
                     Picker("View", selection: $vault.mode) {
                         Label("Edit", systemImage: "pencil")
                             .accessibilityLabel("Edit")
-                            .tag(NoteMode.source)
+                            .tag(NoteMode.editing)
                         Label("Read", systemImage: "book")
                             .accessibilityLabel("Read")
                             .tag(NoteMode.reading)

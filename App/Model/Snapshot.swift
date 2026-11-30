@@ -5,12 +5,13 @@ import VaultKit
 /// Development only: starts the app in a known state so `scripts/snapshot.sh` can capture the window.
 ///
 /// `OS_VAULT` is the vault folder, which has to sit inside the sandbox container, or `none` for the
-/// empty state. Optional: `OS_OPEN` (note path), `OS_MODE` (`source` or `reading`), `OS_APPEARANCE`
-/// (`light` or `dark`), `OS_EXPAND` (`all` opens every folder), `OS_CONFLICT` (puts the open note in
-/// conflict) and `OS_PRINT_WINDOW` (prints the window number for `screencapture -l`).
+/// empty state. Optional: `OS_OPEN` (note path), `OS_MODE` (`editing`, `source` or `reading`),
+/// `OS_APPEARANCE` (`light` or `dark`), `OS_EXPAND` (`all` opens every folder), `OS_CONFLICT` (puts the
+/// open note in conflict), `OS_DRIVE` (edits to replay, see `EditorDriver`) and `OS_PRINT_WINDOW` (prints
+/// the window number for `screencapture -l`). Empty values count as unset.
 enum Snapshot {
     static func configure(_ vault: VaultModel) -> Bool {
-        let environment = ProcessInfo.processInfo.environment
+        let environment = ProcessInfo.processInfo.environment.filter { !$0.value.isEmpty }
         guard let vaultPath = environment["OS_VAULT"] else { return false }
 
         switch environment["OS_APPEARANCE"] {
@@ -28,8 +29,10 @@ enum Snapshot {
         if let path = environment["OS_OPEN"], let item = vault.tree.item(atPath: path) {
             vault.reveal(item)
         }
-        if environment["OS_MODE"] == "reading" {
-            vault.mode = .reading
+        switch environment["OS_MODE"] {
+        case "reading": vault.mode = .reading
+        case "source": vault.showsMarkdownSource = true
+        default: break
         }
         if environment["OS_CONFLICT"] != nil, let note = vault.openNote {
             note.text += "\nEdited here."
@@ -44,6 +47,11 @@ enum Snapshot {
                     // Same size as the GPUI client's window, so captures line up.
                     window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: 1240, height: 800)), display: true)
                     try? await Task.sleep(for: .seconds(0.5))
+                    if let script = environment["OS_DRIVE"] {
+                        await EditorDriver.run(script)
+                        // Autosave waits a second after the last edit.
+                        try? await Task.sleep(for: .seconds(1.5))
+                    }
                     print("window=\(window.windowNumber)")
                     fflush(stdout)
                 }

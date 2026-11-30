@@ -6,7 +6,13 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
 
 - Opens a vault folder and remembers it across launches
 - File tree with search by note name
-- Source editor with Markdown highlighting (wikilinks, tags, code, frontmatter)
+- A visual editor in the style of Notion. Markdown syntax hides while you write and shows again around the caret, and typing `# `, `- `, `[] ` or `**bold**` formats the text right away. The file stays plain Markdown, so Obsidian opens it unchanged.
+  - Enter continues a list, a task list or a quote, and Enter on an empty item ends the list
+  - Backspace right after a bullet, checkbox, heading mark or quote mark removes it, so the line turns back into plain text
+  - Tab and Shift-Tab nest list items, and a click on a checkbox toggles the task
+  - Frontmatter shows as a properties header. Click it to edit the YAML.
+  - Markdown tables inside a note still show as source
+- View › Show Markdown Source (⇧⌘E) switches to a plain source editor with highlighting
 - Reading view (⌘E) with callouts, tables, tasks, embeds and clickable wikilinks
 - Notes save themselves a second after you stop typing. If the file changed on disk in the meantime, the app asks which version to keep instead of overwriting it
 
@@ -24,6 +30,14 @@ open ObsidianSwift.xcodeproj
 cd Packages/VaultKit && swift test
 ```
 
+`swift test -c release --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note.
+
 ## Screenshots
 
 `scripts/snapshot.sh out.png "Bem-vindo.md" reading dark` opens the app in the background against `Fixtures/SampleVault` and captures its window at 1240x800, the same size the GPUI client uses.
+
+To check editing without touching the keyboard, `OS_DRIVE` replays edits inside the app before the capture and prints the diff they left in the note's file. The steps are listed in `App/Model/EditorDriver.swift`.
+
+```sh
+OS_DRIVE="after=Quick switcher|newline|type=Sync" scripts/snapshot.sh out.png "Projetos/Roteiro do app.md"
+```

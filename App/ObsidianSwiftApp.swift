@@ -17,7 +17,7 @@ struct ObsidianSwiftApp: App {
 }
 
 private struct VaultCommands: Commands {
-    let vault: VaultModel
+    @Bindable var vault: VaultModel
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -35,9 +35,12 @@ private struct VaultCommands: Commands {
         }
 
         CommandGroup(before: .sidebar) {
-            Button(vault.mode == .source ? "Reading View" : "Editing View") { vault.toggleMode() }
+            Button(vault.mode == .editing ? "Reading View" : "Editing View") { vault.toggleMode() }
                 .keyboardShortcut("e")
                 .disabled(vault.openNote == nil)
+            Toggle("Show Markdown Source", isOn: $vault.showsMarkdownSource)
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(vault.openNote == nil || vault.mode != .editing)
             Divider()
         }
     }

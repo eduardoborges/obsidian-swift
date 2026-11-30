@@ -1,0 +1,165 @@
+#if DEBUG
+import AppKit
+import VaultKit
+
+/// Development only: replays edits on the visual editor from inside the app, through the text view's own
+/// methods, so typing and autosave can be checked without sending keystrokes to the screen.
+///
+/// `OS_DRIVE` holds steps separated by `|`: `after=TEXT` puts the caret after the first `TEXT`,
+/// `select=TEXT` selects it, `type=TEXT` types it one character at a time, `toggle=TEXT` clicks the
+/// checkbox on the line holding `TEXT`, `follow=TEXT` clicks the link on `TEXT`, `compose=´é` types `é`
+/// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
+/// typing (as a click does), `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
+/// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
+/// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, and `newline`,
+/// `backspace`, `tab`, `backtab`, `undo` do what they say.
+enum EditorDriver {
+    static weak var textView: LiveTextView?
+
+    static func run(_ script: String) async {
+        for step in script.split(separator: "|").map(String.init) {
+            guard let textView else {
+                print("drive=error no editor")
+                return
+            }
+            let (command, argument) = split(step)
+            let text = textView.string as NSString
+
+            switch command {
+            case "after", "select":
+                let found = text.range(of: argument)
+                guard found.location != NSNotFound else {
+                    print("drive=error not found: \(argument)")
+                    return
+                }
+                textView.window?.makeFirstResponder(textView)
+                textView.setSelectedRange(command == "after" ? NSRange(location: NSMaxRange(found), length: 0) : found)
+            case "type":
+                for character in argument {
+                    textView.insertText(String(character), replacementRange: NSRange(location: NSNotFound, length: 0))
+                    // Lets the shortcut rules, which run on the next turn of the main queue, catch up.
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+            case "toggle":
+                let found = text.range(of: argument)
+                guard found.location != NSNotFound else {
+                    print("drive=error not found: \(argument)")
+                    return
+                }
+                textView.onToggleTask?(found.location)
+            case "compose":
+                guard let marked = argument.first, let final = argument.last else { return }
+                textView.setMarkedText(String(marked), selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+                try? await Task.sleep(for: .milliseconds(80))
+                textView.insertText(String(final), replacementRange: NSRange(location: NSNotFound, length: 0))
+            case "abandon":
+                textView.setMarkedText(argument, selectedRange: NSRange(location: (argument as NSString).length, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+                try? await Task.sleep(for: .milliseconds(80))
+                textView.unmarkText()
+            case "follow":
+                let found = text.range(of: argument)
+                guard found.location != NSNotFound,
+                      let link = textView.textStorage?.attribute(.link, at: found.location, effectiveRange: nil) else {
+                    print("drive=error no link on: \(argument)")
+                    return
+                }
+                textView.clicked(onLink: link, at: found.location)
+                print("drive=followed \(argument)")
+                // The editor for the next note replaces this one.
+                return
+            case "bench":
+                await bench(lines: Int(argument) ?? 5000, in: textView)
+            case "wait":
+                try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
+            case "walk":
+                let before = textView.string
+                let markers = LivePreview.analyze(before).hidden.filter { $0.revealRange == nil }.map(\.range)
+                var stuck = 0
+                func check() {
+                    let caret = textView.selectedRange().location
+                    if markers.contains(where: { $0.location <= caret && caret < NSMaxRange($0) }) { stuck += 1 }
+                }
+                for location in 0...(before as NSString).length {
+                    textView.setSelectedRange(NSRange(location: location, length: 0))
+                    check()
+                }
+                for _ in 0...(before as NSString).length {
+                    textView.moveLeft(nil)
+                    check()
+                }
+                print("drive=walk text \(textView.string == before ? "unchanged" : "CHANGED"), caret inside a marker \(stuck) times")
+            case "dump":
+                dump(around: argument, in: textView)
+            case "newline": textView.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            case "backspace": textView.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+            case "tab": textView.doCommand(by: #selector(NSResponder.insertTab(_:)))
+            case "backtab": textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+            case "undo": textView.undoManager?.undo()
+            default:
+                print("drive=error unknown step: \(step)")
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        print("drive=caret \(textView?.selectedRange().location ?? -1)")
+    }
+
+    /// Fills the editor with a long note, then times a few keystrokes in the middle of it.
+    private static func bench(lines: Int, in textView: NSTextView) async {
+        let block = "## Section\nSome **bold** text with a [[Link]] and #tag.\n- [ ] a task\n- item with `code`\n\n"
+        let note = String(repeating: block, count: max(lines / 5, 1))
+        let whole = NSRange(location: 0, length: (textView.string as NSString).length)
+        textView.setSelectedRange(whole)
+        textView.insertText(note, replacementRange: whole)
+        try? await Task.sleep(for: .milliseconds(200))
+
+        textView.setSelectedRange(NSRange(location: (note as NSString).length / 2, length: 0))
+        let clock = ContinuousClock()
+        var timings: [Duration] = []
+        for _ in 0..<5 {
+            timings.append(clock.measure { textView.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0)) })
+        }
+        func milliseconds(_ durations: [Duration]) -> String {
+            durations.map { String(format: "%.1f", Double($0.components.attoseconds) / 1e15 + Double($0.components.seconds) * 1000) }
+                .joined(separator: " ")
+        }
+        print("drive=bench \(lines) lines, keystroke ms: \(milliseconds(timings))")
+
+        // Enter and Backspace run the editing rules on top of the edit, so they get their own timing:
+        // Enter at the end of a list item, then Backspace right after the new item's marker.
+        try? await Task.sleep(for: .milliseconds(400))
+        let text = textView.string as NSString
+        let item = text.range(of: "- item with `code`", options: [], range: NSRange(location: text.length / 2, length: text.length / 2))
+        textView.setSelectedRange(NSRange(location: NSMaxRange(item), length: 0))
+        let enter = clock.measure { textView.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+        try? await Task.sleep(for: .milliseconds(400))
+        let backspace = clock.measure { textView.doCommand(by: #selector(NSResponder.deleteBackward(_:))) }
+        print("drive=bench \(lines) lines, enter ms: \(milliseconds([enter])), backspace after a marker ms: \(milliseconds([backspace]))")
+    }
+
+    /// Prints how each character of the line holding `TEXT` was laid out.
+    private static func dump(around argument: String, in textView: NSTextView) {
+        guard let layout = textView.layoutManager, let storage = textView.textStorage else { return }
+        let text = storage.string as NSString
+        let found = text.range(of: argument)
+        // The line before too, since hidden lines above can change where this one starts.
+        let start = max(found.location - 5, 0)
+        let line = text.lineRange(for: NSRange(location: start, length: min(NSMaxRange(found), text.length) - start))
+        print("drive=selection \(textView.selectedRange())")
+        for index in line.location..<NSMaxRange(line) {
+            let glyph = layout.glyphIndexForCharacter(at: index)
+            let hidden = storage.attribute(.liveHidden, at: index, effectiveRange: nil) != nil
+            var fragmentGlyphs = NSRange()
+            let fragment = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &fragmentGlyphs)
+            let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let character = text.substring(with: NSRange(location: index, length: 1)).debugDescription
+            print("drive=\(index) \(character) hidden=\(hidden) glyph=\(glyph) property=\(layout.propertyForGlyph(at: glyph).rawValue) x=\(layout.location(forGlyphAt: glyph).x) line=\(fragment.minY)/\(fragment.height) used=\(used.width)x\(used.height) glyphs=\(fragmentGlyphs)")
+        }
+    }
+
+    private static func split(_ step: String) -> (String, String) {
+        guard let equals = step.firstIndex(of: "=") else { return (step, "") }
+        return (String(step[..<equals]), String(step[step.index(after: equals)...]))
+    }
+}
+#endif

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Captures the app window in a known state, at the same 1240x800 size as the GPUI client.
 # The app opens in the background and never takes focus, so it can run while you work.
-# Usage: scripts/snapshot.sh <out.png> [note path] [source|reading] [light|dark]
+# Usage: scripts/snapshot.sh <out.png> [note path] [editing|source|reading] [light|dark]
+# OS_DRIVE replays edits before the capture (see App/Model/EditorDriver.swift) and prints the diff they left on disk.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 out="$1"
 [[ "$out" = /* ]] || out="$PWD/$out"
 note="${2:-}"
-mode="${3:-source}"
+mode="${3:-editing}"
 appearance="${4:-light}"
 
 app="$PWD/build/DerivedData/Build/Products/Debug/ObsidianSwift.app"
@@ -50,12 +51,14 @@ defaults delete "$prefs" "NSWindow Frame main" >/dev/null 2>&1 || true
 vault="$container/SampleVault"
 [[ "${OS_VAULT:-}" == none ]] && vault=none
 
-open -g -n --stdout "$log" \
+# Exceptions go to stderr, so they land in the same log.
+open -g -n --stdout "$log" --stderr "$log" \
   --env OS_VAULT="$vault" --env OS_CONFLICT="${OS_CONFLICT:-}" --env OS_OPEN="$note" --env OS_MODE="$mode" \
-  --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_PRINT_WINDOW=1 \
+  --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_DRIVE="${OS_DRIVE:-}" \
+  --env OS_PRINT_WINDOW=1 \
   "$app"
 
-for _ in $(seq 1 40); do
+for _ in $(seq 1 80); do
   window="$(sed -n 's/^window=//p' "$log")"
   [[ -n "$window" ]] && break
   sleep 0.25
@@ -63,4 +66,8 @@ done
 [[ -n "${window:-}" ]] || { echo "the app never reported its window" >&2; cat "$log" >&2; exit 1; }
 
 screencapture -o -x -l "$window" "$out"
+grep '^drive=' "$log" || true
+if [[ -n "${OS_DRIVE:-}" && -n "$note" ]]; then
+  diff "Fixtures/SampleVault/$note" "$vault/$note" || true
+fi
 echo "$out"

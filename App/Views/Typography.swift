@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// Sizes shared by the editor and reading view, so switching modes doesn't make the text jump.
-enum Typography {
+nonisolated enum Typography {
     static let bodySize: CGFloat = 15
     static let codeSize: CGFloat = 13.5
     static let lineSpacing: CGFloat = 4
