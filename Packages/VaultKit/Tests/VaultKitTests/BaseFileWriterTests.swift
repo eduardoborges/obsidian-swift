@@ -36,7 +36,7 @@ func removingFormula(_ name: String, in base: String, sourceLocation: SourceLoca
 
 /// Strings YAML would read as something else if they were written plain, or that break a line's layout.
 let trickyScalars = [
-    "123", "-1", "1.50", "1e5", "0x1F", ".5", "true", "yes", "NO", "null", "~", "<<", "=", "2026-01-01",
+    "123", "-1", "1.50", "1e5", "0x1F", ".5", "+.5", "+.5e3", "true", "yes", "NO", "null", "~", "<<", "=", "2026-01-01",
     "2026-01-01T10:00:00Z", "10:30", "'aspas", "\"duplas", "[lista]", "{mapa}", "!lido", "-traço", "*estrela",
     "&e", "#hash", "%pct", "@arroba", "`crase", "|barra", ">maior", "?q", "a: b", "a #b", "termina:", "a,b",
     "it's", "  espaços  ", "", "tab\there", "sino\u{7}", "emoji 📅 👨‍👩‍👧", "é a ação",
@@ -375,6 +375,12 @@ let trickyScalars = [
         #expect(try displayName("Escritor", "autor", in: source)
             == source.replacingOccurrences(of: "displayName: Autor\n", with: "displayName: Escritor\n"))
         #expect(try BaseFileWriter.settingDisplayName("Autor", forColumn: "autor", in: source) == source)
+    }
+
+    /// Yams reads `+.5` as text, but Obsidian reads YAML 1.2, where it's a number.
+    @Test func quotesWhatObsidianReadsAsANumber() throws {
+        #expect(try displayName("+.5", "autor", in: source)
+            == source.replacingOccurrences(of: "displayName: Autor\n", with: "displayName: '+.5'\n"))
     }
 
     @Test func removesTheColumnWithItsLastSetting() throws {
