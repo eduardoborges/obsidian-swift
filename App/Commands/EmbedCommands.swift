@@ -1,7 +1,7 @@
 import SwiftUI
 import VaultKit
 
-/// The files the note in reading view embeds, one entry per file, for File › Embedded Files. Their context
+/// The files the note in reading view or the editor embeds, one entry per file, for File › Embedded Files. Their context
 /// menus need a home in the menu bar, and this also reaches images inside a line of text, which take no click.
 struct EmbeddedFiles: Equatable {
     struct Item: Identifiable {
@@ -18,8 +18,13 @@ struct EmbeddedFiles: Equatable {
     let items: [Item]
 
     init(blocks: [Block], context: BlockContext) {
+        self.init(embeds: ReadingModel.embeds(in: blocks), context: context)
+    }
+
+    /// The editor lists the embeds it shows, in the order of the note.
+    init(embeds: [Embed], context: BlockContext) {
         var seen: Set<String> = []
-        items = ReadingModel.embeds(in: blocks).compactMap { embed in
+        items = embeds.compactMap { embed in
             let item: Item
             if let url = embed.remoteURL {
                 // A `data:` image is in the note itself, so there's nothing to open.
@@ -49,7 +54,7 @@ struct EmbeddedFiles: Equatable {
 }
 
 extension FocusedValues {
-    /// Set while reading view shows a note.
+    /// Set while reading view or the editor shows a note.
     @Entry var embeddedFiles: EmbeddedFiles?
 }
 

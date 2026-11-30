@@ -191,6 +191,9 @@ enum EditorEmbedWidgets {
 final class EditorWidgetHost {
     /// The note the editor shows, which embeds resolve from, and the vault that opens their files.
     var context = BlockContext(resolver: LinkResolver(tree: []))
+    /// Gets the note's embeds in order whenever they change, for File › Embedded Files.
+    var onEmbedsChange: ([Embed]) -> Void = { _ in }
+    private var publishedEmbeds: [Embed] = []
 
     final class Widget {
         let id: Int
@@ -318,6 +321,18 @@ final class EditorWidgetHost {
         }
         widgets = kept
         setNeedsPositioning()
+        publishEmbeds()
+    }
+
+    /// A restyle can run while SwiftUI updates the editor, which can't change state then, so this waits a turn.
+    private func publishEmbeds() {
+        let embeds = widgets.sorted { $0.range.location < $1.range.location }.map(\.span.embed)
+        guard embeds != publishedEmbeds else { return }
+        publishedEmbeds = embeds
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            onEmbedsChange(publishedEmbeds)
+        }
     }
 
     /// Adds the anchors this host has placed to `storage`, a copy of the note restyled from scratch, so the debug

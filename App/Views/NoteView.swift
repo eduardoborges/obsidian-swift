@@ -4,6 +4,8 @@ import VaultKit
 struct NoteView: View {
     @Bindable var note: NoteSession
     let vault: VaultModel
+    /// What the editor embeds, for File › Embedded Files.
+    @State private var editorEmbeds: [Embed] = []
 
     var body: some View {
         Group {
@@ -18,6 +20,7 @@ struct NoteView: View {
                 VisualEditor(
                     text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver,
                     notePath: note.item.path, vault: vault, indexGeneration: vault.indexGeneration,
+                    onEmbedsChange: { editorEmbeds = $0 },
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus
                 ) { link in
                     switch link {
@@ -25,6 +28,10 @@ struct NoteView: View {
                     case .path(let path): vault.follow(markdownPath: path)
                     }
                 }
+                .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(
+                    embeds: editorEmbeds,
+                    context: BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
+                ))
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:

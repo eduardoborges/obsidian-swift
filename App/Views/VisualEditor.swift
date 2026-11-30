@@ -31,6 +31,8 @@ struct VisualEditor: NSViewRepresentable {
     var vault: VaultModel?
     /// Goes up when a file in the vault changes, so embedded images can load their new version.
     var indexGeneration = 0
+    /// Gets the note's embeds whenever they change.
+    var onEmbedsChange: ([Embed]) -> Void = { _ in }
     /// Text to select and scroll to, like a mention picked in the backlinks inspector.
     var selection: NSRange?
     /// Runs once `selection` is handled, so it can be cleared.
@@ -80,6 +82,7 @@ struct VisualEditor: NSViewRepresentable {
         scrollView.drawsBackground = false
 
         context.coordinator.widgets.context = BlockContext(resolver: resolver, notePath: notePath, vault: vault)
+        context.coordinator.widgets.onEmbedsChange = onEmbedsChange
         context.coordinator.attach(textView, layout: layout, resolver: resolver)
         context.coordinator.load(text)
         #if DEBUG
@@ -95,6 +98,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.onFollow = onFollow
         coordinator.update(resolver)
         coordinator.widgets.reload(generation: indexGeneration)
+        coordinator.widgets.onEmbedsChange = onEmbedsChange
         if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
             coordinator.load(text)
         }
