@@ -15,6 +15,7 @@ struct ObsidianSwiftApp: App {
             VaultCommands(vault: vault)
             GoCommands(vault: vault)
             FileCommands(vault: vault)
+            ExplorerCommands(vault: vault)
             CoreNoteCommands(vault: vault)
             TemplateCommands(vault: vault)
             BaseCommands(vault: vault)
@@ -27,6 +28,10 @@ struct ObsidianSwiftApp: App {
             AttachmentCommands(vault: vault)
             URICommands(vault: vault, links: ObsidianLinks.shared)
             TableCommands(vault: vault)
+        }
+
+        Settings {
+            SettingsView(vault: vault, links: ObsidianLinks.shared)
         }
     }
 }

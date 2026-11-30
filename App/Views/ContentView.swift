@@ -4,6 +4,9 @@ import VaultKit
 struct ContentView: View {
     @Bindable var vault: VaultModel
     @State private var search = ""
+    #if DEBUG
+    @Environment(\.openSettings) private var openSettings
+    #endif
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @FocusState private var isSearchFocused: Bool
 
@@ -33,6 +36,13 @@ struct ContentView: View {
                 search = query
             }
         }
+        .task {
+            // And opens the Settings window with OS_SETTINGS, which only a view can do.
+            if let tab = ProcessInfo.processInfo.environment["OS_SETTINGS"], !tab.isEmpty {
+                UserDefaults.standard.set(tab == "files" ? SettingsTab.filesAndLinks.rawValue : SettingsTab.editor.rawValue, forKey: "settingsTab")
+                openSettings()
+            }
+        }
         #endif
         .fileImporter(isPresented: $vault.isChoosingVault, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
@@ -52,11 +62,27 @@ struct ContentView: View {
         }
         .onChange(of: vault.renamingPath) {
             // A row is renamed in place, so the sidebar has to show, with the file tree rather than search results.
-            guard vault.renamingPath != nil else { return }
-            if columnVisibility == .detailOnly {
-                columnVisibility = .all
+            guard let path = vault.renamingPath else { return }
+            showFileTree()
+            if FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter).item(atPath: path) == nil {
+                vault.explorerFilter = ""
             }
-            search = ""
+        }
+        .onChange(of: vault.sidebarReveal) {
+            if vault.sidebarReveal?.showsSidebar == true {
+                showFileTree()
+            }
+        }
+        .onChange(of: vault.isFocusingExplorerFilter) {
+            if vault.isFocusingExplorerFilter {
+                showFileTree()
+            }
+        }
+        .onChange(of: vault.isRenamingTitle) {
+            // A new file's name is set, so typing goes on in the file.
+            guard !vault.isRenamingTitle, let path = vault.focusAfterTitleRename else { return }
+            vault.focusAfterTitleRename = nil
+            vault.pendingFocus = path
         }
         .alert(
             "Something went wrong",
@@ -80,6 +106,14 @@ struct ContentView: View {
             // As a click outside the popover does: a formula that parses is saved.
             vault.openBase?.closeFormulaEditor()
         }
+    }
+
+    /// Shows the sidebar, with the file tree rather than search results.
+    private func showFileTree() {
+        if columnVisibility == .detailOnly {
+            columnVisibility = .all
+        }
+        search = ""
     }
 
     private func focusSearch() {
@@ -168,6 +202,10 @@ private struct DetailView: View {
                     }
                     .help(vault.isShowingBacklinks ? "Hide backlinks (⌥⌘I)" : "Show backlinks (⌥⌘I)")
                     .disabled(vault.root == nil)
+                }
+
+                ToolbarItem(placement: .primaryAction) {
+                    OpenFileMenu(vault: vault)
                 }
             }
     }

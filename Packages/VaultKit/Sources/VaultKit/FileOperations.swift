@@ -160,6 +160,90 @@ public enum FileOperations {
         return folder.isEmpty ? name : folder + "/" + name
     }
 
+    /// Copies `item` next to itself and returns the copy's vault path. The copy is named the way Obsidian names a
+    /// new file whose name is taken: `Treino 1.md`, then `Treino 2.md` and so on. A folder is copied with everything
+    /// in it, and a dot in its name doesn't start an extension.
+    ///
+    /// The copy gets files of its own where the original reaches them through a symbolic link, so editing the copy
+    /// leaves the original alone. Only a link the vault doesn't follow, as one to a folder inside the vault, stays
+    /// a link in the copy.
+    @discardableResult
+    public static func duplicate(_ item: VaultItem, inVault root: URL) throws -> String {
+        let folder = parent(of: item.path)
+        let url = freeURL(for: item.url.lastPathComponent, in: item.url.deletingLastPathComponent(), isFolder: item.kind == .folder)
+        var coordinationError: NSError?
+        var copyError: Error?
+        NSFileCoordinator().coordinate(
+            readingItemAt: item.url, options: [],
+            writingItemAt: url, options: .forReplacing,
+            error: &coordinationError
+        ) { source, destination in
+            do {
+                try copyFollowingLinks(from: source, to: destination, vault: resolvedComponents(root), around: [])
+            } catch {
+                copyError = error
+            }
+        }
+        if let error = coordinationError ?? copyError { throw error }
+        let name = url.lastPathComponent
+        return folder.isEmpty ? name : folder + "/" + name
+    }
+
+    /// Copies `source` to `destination`, hidden files included. `copyItem` would copy a link as a link, which leaves
+    /// the copy pointing at the original's files. So a link to a file, or to a folder the vault scan follows, is
+    /// copied as what it leads to. A link to a folder that overlaps the vault or a folder the copy is inside
+    /// (`around`) stays a link, as the scan leaves it out, and a loop of links ends there.
+    private static func copyFollowingLinks(from source: URL, to destination: URL, vault: [String], around: [[String]]) throws {
+        let values = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+        var original = source
+        var isFolder = values.isDirectory == true
+        if values.isSymbolicLink == true {
+            let target = source.resolvingSymlinksInPath()
+            // A broken link has nothing to copy but itself.
+            guard let targetValues = try? target.resourceValues(forKeys: [.isDirectoryKey]) else {
+                try FileManager.default.copyItem(at: source, to: destination)
+                return
+            }
+            isFolder = targetValues.isDirectory == true
+            let targetComponents = resolvedComponents(target)
+            let overlaps = ([vault] + around).contains { targetComponents.starts(with: $0) || $0.starts(with: targetComponents) }
+            if isFolder, overlaps {
+                try FileManager.default.copyItem(at: source, to: destination)
+                return
+            }
+            original = target
+        }
+        guard isFolder else {
+            try FileManager.default.copyItem(at: original, to: destination)
+            return
+        }
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        let inside = around + [resolvedComponents(original)]
+        for child in try FileManager.default.contentsOfDirectory(at: original, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey]) {
+            try copyFollowingLinks(from: child, to: destination.appending(path: child.lastPathComponent), vault: vault, around: inside)
+        }
+    }
+
+    private static func resolvedComponents(_ url: URL) -> [String] {
+        url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+    }
+
+    /// Creates a file named `name`, or `Untitled 1.canvas` and so on when that's taken, holding `contents`, in the
+    /// folder at `folder`, and returns its vault path.
+    @discardableResult
+    public static func createFile(named name: String, contents: Data, in folder: String, inVault root: URL) throws -> String {
+        let parentURL = folder.isEmpty ? root : root.appending(path: folder)
+        let url = freeURL(for: name, in: parentURL)
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { url in
+            do { try contents.write(to: url, options: .withoutOverwriting) } catch { writeError = error }
+        }
+        if let error = coordinationError ?? writeError { throw error }
+        let created = url.lastPathComponent
+        return folder.isEmpty ? created : folder + "/" + created
+    }
+
     // MARK: Moving
 
     /// Moves `item` to `path`, refusing a name another file has. On a case-insensitive volume a rename that only
@@ -222,10 +306,11 @@ public enum FileOperations {
         if let error = coordinationError ?? deleteError { throw error }
     }
 
-    /// `name` in `folder`, or `name 1`, `name 2` and so on before the extension when it's taken.
-    private static func freeURL(for name: String, in folder: URL) -> URL {
-        let base = (name as NSString).deletingPathExtension
-        let ext = (name as NSString).pathExtension
+    /// `name` in `folder`, or `name 1`, `name 2` and so on before the extension when it's taken. A folder's
+    /// name has no extension.
+    private static func freeURL(for name: String, in folder: URL, isFolder: Bool = false) -> URL {
+        let base = isFolder ? name : (name as NSString).deletingPathExtension
+        let ext = isFolder ? "" : (name as NSString).pathExtension
         var candidate = folder.appending(path: name)
         var counter = 1
         while FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
@@ -238,9 +323,21 @@ public enum FileOperations {
     /// The vault path of the file or folder at `url`, as for a file dropped from the Finder. Nil when it isn't
     /// inside the vault. A folder's URL can end in a slash, as one restored from a bookmark does, so this compares
     /// path components rather than strings.
+    ///
+    /// A file in a linked folder keeps its path through the link, which resolving the links would lose, so the
+    /// path as given is tried first. Resolving still finds a file named through another path to the vault, as
+    /// `/tmp` is for `/private/tmp`.
     public static func vaultPath(of url: URL, inVault root: URL) -> String? {
-        let rootComponents = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        let components = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let url = url.standardizedFileURL
+        let root = root.standardizedFileURL
+        return relativePath(of: url, to: root)
+            ?? relativePath(of: url, to: root.resolvingSymlinksInPath())
+            ?? relativePath(of: url.resolvingSymlinksInPath(), to: root.resolvingSymlinksInPath())
+    }
+
+    private static func relativePath(of url: URL, to root: URL) -> String? {
+        let rootComponents = root.pathComponents
+        let components = url.pathComponents
         guard components.count > rootComponents.count, components.starts(with: rootComponents) else { return nil }
         return components.dropFirst(rootComponents.count).joined(separator: "/")
     }

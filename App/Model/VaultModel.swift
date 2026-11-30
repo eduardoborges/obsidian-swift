@@ -44,10 +44,19 @@ final class VaultModel {
     private(set) var config = VaultConfig()
 
     var mode: NoteMode = .editing {
-        didSet { saveWorkspace() }
+        didSet {
+            modeIsChosen = true
+            saveWorkspace()
+        }
     }
     /// Edit the raw Markdown instead of the visual editor.
     var showsMarkdownSource = false
+    /// Whether the last file shown was a note. A note that opens after anything else shows the way the vault's
+    /// Default view for new tabs and Default editing mode say, as a note opened in a new tab does in Obsidian.
+    @ObservationIgnored private var lastFileWasNote = false
+    /// Set when `mode` is picked for the note about to open, like editing for a new note, so the default leaves
+    /// it alone.
+    @ObservationIgnored private var modeIsChosen = false
     /// Show the open base's YAML instead of its table. It's kept apart from `showsMarkdownSource`, so a base always
     /// opens as a table, whichever way notes show.
     var showsBaseSource = false
@@ -58,11 +67,48 @@ final class VaultModel {
     var expandedFolders: Set<String> = [] {
         didSet { saveWorkspace() }
     }
+
+    // MARK: File explorer
+
+    /// How the sidebar orders each folder, kept for each vault with its workspace.
+    var sortOrder = ExplorerSortOrder.alphabetical {
+        didSet {
+            guard sortOrder != oldValue else { return }
+            arrangeExplorer()
+            Task { await refreshFileDates() }
+            saveWorkspace()
+        }
+    }
+    /// Opens the folders around each file that opens and scrolls the sidebar to it. Off by default, as in Obsidian.
+    var autoRevealsActiveFile = false {
+        didSet { saveWorkspace() }
+    }
+    /// What the filter under the sidebar narrows the tree to: the paths that hold it, or with `-` first, the rest.
+    var explorerFilter = "" {
+        didSet {
+            if explorerFilter != oldValue { foldersClosedWhileFiltering = [] }
+        }
+    }
+    /// Folders closed by hand while the filter has text. Every folder shows open then, or its matches would hide,
+    /// and `expandedFolders` stays as it was for when the filter clears.
+    var foldersClosedWhileFiltering: Set<String> = []
+    /// Set to put the keyboard in the sidebar's filter field.
+    var isFocusingExplorerFilter = false
+    /// The vault's tree as the sidebar shows it, in `sortOrder`.
+    private(set) var explorerTree: [VaultItem] = []
+    /// Every file's dates, while the sidebar sorts by them.
+    private(set) var fileDates: [String: FileDates] = [:]
+    /// The last request to scroll the sidebar to a row.
+    var sidebarReveal: SidebarReveal?
+    /// A new file whose view takes the keyboard once the rename popover under the title closes.
+    @ObservationIgnored var focusAfterTitleRename: String?
     var isChoosingVault = false
     /// Shows Insert Template's list of templates.
     var isChoosingTemplate = false
     var isShowingQuickOpen = false
     var errorMessage: String?
+    /// Why a change in the Settings window didn't reach the vault, which the Settings window shows.
+    var settingsError: String?
     /// Set when following `[[Note#Heading]]`, or a link to the note already open, and cleared once the editor or
     /// reading view scrolls there.
     var pendingAnchor: NoteAnchor?
@@ -160,7 +206,12 @@ final class VaultModel {
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil
+        lastFileWasNote = false
+        modeIsChosen = false
         expandedFolders = []
+        sortOrder = .alphabetical
+        autoRevealsActiveFile = false
+        explorerFilter = ""
         history = NavigationHistory()
         // A vault that can't be read shows nothing, not the files of the one before.
         show([])
@@ -174,7 +225,7 @@ final class VaultModel {
     func reloadTree() {
         guard let root else { return }
         do {
-            show(try VaultScanner.scan(root))
+            show(try VaultScanner.scan(root, showsUnsupportedFiles: config.showUnsupportedFiles))
             hasReadVault = true
             updateIndex()
         } catch {
@@ -196,8 +247,11 @@ final class VaultModel {
     func reloadConfig() {
         guard let root else { return }
         let fresh = VaultConfig(vault: root)
-        if fresh != config {
-            config = fresh
+        guard fresh != config else { return }
+        let showsOtherFiles = fresh.showUnsupportedFiles != config.showUnsupportedFiles
+        config = fresh
+        if showsOtherFiles {
+            updateIndex(rescanning: true)
         }
     }
 
@@ -212,6 +266,24 @@ final class VaultModel {
         guard scanned != tree else { return }
         tree = scanned
         resolver = LinkResolver(tree: scanned)
+        arrangeExplorer()
+    }
+
+    /// Sorts the tree for the sidebar. The scan already sorts it by name.
+    private func arrangeExplorer() {
+        explorerTree = sortOrder == .alphabetical ? tree : FileExplorer.sorted(tree, by: sortOrder, dates: fileDates)
+    }
+
+    /// Reads the files' dates from the index while the sidebar sorts by them, and sorts again when they changed.
+    private func refreshFileDates() async {
+        guard sortOrder.sortsByDate else {
+            fileDates = [:]
+            return
+        }
+        let dates = await index.fileDates
+        guard dates != fileDates else { return }
+        fileDates = dates
+        arrangeExplorer()
     }
 
     /// Scans and indexes off the main thread, one pass at a time. Calls made during a pass add one more pass.
@@ -231,6 +303,7 @@ final class VaultModel {
                 let changed = await index.update(files: tree.allFiles)
                 guard !changed.isEmpty else { continue }
                 indexGeneration += 1
+                await refreshFileDates()
                 if let note = openNote, changed.contains(note.item.path) {
                     note.reloadIfUntouched()
                 }
@@ -245,7 +318,8 @@ final class VaultModel {
     private func rescanTree(reportingError: Bool) async {
         guard let root else { return }
         let serial = treeSerial
-        let scan = await Task.detached { Result { try VaultScanner.scan(root) } }.value
+        let showsUnsupportedFiles = config.showUnsupportedFiles
+        let scan = await Task.detached { Result { try VaultScanner.scan(root, showsUnsupportedFiles: showsUnsupportedFiles) } }.value
         // A scan on the main thread, or another vault, replaced the tree in the meantime.
         guard serial == treeSerial else { return }
         do {
@@ -271,12 +345,13 @@ final class VaultModel {
         selection = item.path
     }
 
-    /// Opens the sidebar folders that hold `path`.
+    /// Opens the sidebar folders that hold `path`, in the filtered tree too.
     func expandFolders(above path: String) {
         var folder = ""
         for component in path.split(separator: "/").dropLast() {
             folder += folder.isEmpty ? String(component) : "/\(component)"
             expandedFolders.insert(folder)
+            foldersClosedWhileFiltering.remove(folder)
         }
     }
 
@@ -286,31 +361,10 @@ final class VaultModel {
         reveal(item)
     }
 
-    /// Creates `Untitled.md` in the selected folder, or next to the selected file.
+    /// File › New Note: creates `Untitled.md` where the vault's Files and links settings put new notes, opens it
+    /// for editing and starts renaming it, as Obsidian does with a new note's title.
     func createNote() {
-        guard let root else { return }
-
-        let folderPath: String = if let item = selectedItem {
-            item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/")
-        } else {
-            ""
-        }
-        let folder = folderPath.isEmpty ? root : root.appending(path: folderPath)
-
-        let url: URL
-        do {
-            url = try NoteStore.createUntitledNote(in: folder)
-        } catch {
-            errorMessage = "Couldn't create the note: \(error.localizedDescription)"
-            return
-        }
-
-        reloadTree()
-        mode = .editing
-        let path = folderPath.isEmpty ? url.lastPathComponent : "\(folderPath)/\(url.lastPathComponent)"
-        if let item = tree.item(atPath: path) {
-            reveal(item)
-        }
+        createNote(inFolder: newNoteFolder)
     }
 
     // MARK: Moved and deleted files
@@ -382,6 +436,14 @@ final class VaultModel {
         errorMessage = "Your edits to “\(note.item.name)” couldn't be saved to the file, so they were kept in “\(copy.deletingPathExtension().lastPathComponent)”."
     }
 
+    /// Obsidian's Default view for new tabs and Default editing mode, for a note opening where no note showed.
+    private func showAsNewTab() {
+        if !modeIsChosen {
+            mode = config.defaultViewMode == .preview ? .reading : .editing
+        }
+        showsMarkdownSource = !config.livePreview
+    }
+
     private func openSelection() {
         closeOpenNote()
         closeBaseSource()
@@ -398,10 +460,18 @@ final class VaultModel {
             recentFiles.add(item.path)
             recentFiles.store(for: root)
             recordVisit(to: item)
+            if autoRevealsActiveFile {
+                revealInSidebar(item, showingSidebar: false)
+            }
+            if item.kind == .note, !lastFileWasNote {
+                showAsNewTab()
+            }
+            lastFileWasNote = item.kind == .note
         } else if !isMovingThroughHistory {
             // A folder or nothing shows now, so Back returns to the file that showed.
             history.leave()
         }
+        modeIsChosen = false
         saveWorkspace()
         if let item = selectedItem, item.kind == .base {
             openNote = nil

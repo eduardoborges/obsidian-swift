@@ -6,8 +6,8 @@ extension FocusedValues {
     @Entry var mediaPlayer: MediaPlayerModel?
 }
 
-/// File › Open in Default App and Show in Finder, for an attachment open in the window: a PDF, an image, a video
-/// or any other file that isn't a note, base or canvas. View › Play and Pause, for the video or audio on screen.
+/// File › Open in Default App and Show in Finder, for the file or folder selected in the sidebar. A folder only
+/// shows in Finder. View › Play and Pause, for the video or audio on screen.
 /// Space plays and pauses too, once the player has the keyboard.
 struct AttachmentCommands: Commands {
     let vault: VaultModel
@@ -23,19 +23,19 @@ struct AttachmentCommands: Commands {
         CommandGroup(after: .newItem) {
             Section {
                 Button("Open in Default App") {
-                    if let attachment { NSWorkspace.shared.open(attachment.url) }
+                    if let item = selected { vault.openInDefaultApp(item) }
                 }
-                .disabled(attachment == nil)
+                .disabled(selected == nil || selected?.kind == .folder)
                 Button("Show in Finder") {
-                    if let attachment { NSWorkspace.shared.activateFileViewerSelecting([attachment.url]) }
+                    if let item = selected { vault.showInFinder(item) }
                 }
-                .disabled(attachment == nil)
+                .disabled(selected == nil)
             }
         }
     }
 
-    private var attachment: VaultItem? {
-        guard let item = vault.selectedItem, item.kind == .attachment else { return nil }
-        return item
+    /// The quick switcher covers the sidebar, so its selection can't be acted on.
+    private var selected: VaultItem? {
+        vault.isShowingQuickOpen ? nil : vault.selectedItem
     }
 }

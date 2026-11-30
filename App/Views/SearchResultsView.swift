@@ -171,7 +171,7 @@ struct SearchResultsView: View {
         guard !query.isEmpty else { return }
         // The index searches on its own actor, off the main thread, and stops early when this task is cancelled.
         guard let results = try? await vault.index.search(query), !Task.isCancelled else { return }
-        let newFound = Found(text: text, results: results)
+        let newFound = Found(text: text, results: results.rankingLast(vault.config.excludedFiles))
         // Folds changed by hand belong to other results, and would flip if Note Contents changed its default.
         if found?.text != text || found?.showsContentLines != newFound.showsContentLines {
             toggledFiles = []

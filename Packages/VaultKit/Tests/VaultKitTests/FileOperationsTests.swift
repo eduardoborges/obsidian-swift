@@ -207,4 +207,129 @@ import Testing
         #expect(try FileOperations.createFolder(in: "Projetos", inVault: vault) == "Projetos/Untitled")
         #expect(try item("Projetos/Untitled").kind == .folder)
     }
+
+    // MARK: Duplicate and new files
+
+    @Test func duplicatesAFileWithTheNextFreeNumber() throws {
+        let note = try item("Áreas/Saúde/Treino.md")
+        #expect(try FileOperations.duplicate(note, inVault: vault) == "Áreas/Saúde/Treino 1.md")
+        #expect(try FileOperations.duplicate(note, inVault: vault) == "Áreas/Saúde/Treino 2.md")
+        let original = try String(contentsOf: note.url, encoding: .utf8)
+        #expect(try String(contentsOf: vault.appending(path: "Áreas/Saúde/Treino 1.md"), encoding: .utf8) == original)
+        #expect(try FileOperations.duplicate(try item("Anexos/grafico-cargas.png"), inVault: vault) == "Anexos/grafico-cargas 1.png")
+        #expect(try FileOperations.duplicate(try item("Leituras.base"), inVault: vault) == "Leituras 1.base")
+    }
+
+    @Test func duplicatesAFolderWithEverythingInIt() throws {
+        try FileManager.default.createDirectory(at: vault.appending(path: "Versão 1.2"), withIntermediateDirectories: false)
+        try Data("x".utf8).write(to: vault.appending(path: "Versão 1.2/Nota.md"))
+        #expect(try FileOperations.duplicate(try item("Versão 1.2"), inVault: vault) == "Versão 1.2 1")
+        #expect(exists("Versão 1.2 1/Nota.md"))
+        #expect(try FileOperations.duplicate(try item("Leituras"), inVault: vault) == "Leituras 1")
+        #expect(try names(in: "Leituras 1").count == names(in: "Leituras").count)
+    }
+
+    @Test func createsAFileWithTheNextFreeName() throws {
+        let contents = Data("{}".utf8)
+        #expect(try FileOperations.createFile(named: "Untitled.canvas", contents: contents, in: "", inVault: vault) == "Untitled.canvas")
+        #expect(try FileOperations.createFile(named: "Untitled.canvas", contents: contents, in: "", inVault: vault) == "Untitled 1.canvas")
+        #expect(try FileOperations.createFile(named: "Untitled.canvas", contents: contents, in: "Projetos", inVault: vault) == "Projetos/Untitled.canvas")
+        #expect(try Data(contentsOf: vault.appending(path: "Projetos/Untitled.canvas")) == contents)
+        #expect(try item("Untitled 1.canvas").kind == .canvas)
+    }
+
+    @Test func aNewCanvasIsEmptyAndReadsBack() throws {
+        let text = CanvasFile().text
+        #expect(text == "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}")
+        let canvas = try CanvasFile(parsing: text)
+        #expect(canvas.nodes.isEmpty && canvas.edges.isEmpty && canvas.problems.isEmpty)
+    }
+}
+
+/// Duplicate and dropped files where the vault reaches files through symbolic links.
+@Suite struct LinkedFileOperationTests {
+    let vault: URL
+    let outside: URL
+
+    /// A vault with `Notas/Dia.md`, next to a folder outside it that holds `Fora.md`, a hidden file and a link
+    /// back to itself.
+    init() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "DuplicateLinks-\(UUID().uuidString)")
+        vault = root.appending(path: "Cofre")
+        outside = root.appending(path: "Externo")
+        try FileManager.default.createDirectory(at: vault.appending(path: "Notas"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("dia".utf8).write(to: vault.appending(path: "Notas/Dia.md"))
+        try Data("fora".utf8).write(to: outside.appending(path: "Fora.md"))
+        try Data("oculto".utf8).write(to: outside.appending(path: ".oculto"))
+        try FileManager.default.createSymbolicLink(at: outside.appending(path: "Eco"), withDestinationURL: outside)
+    }
+
+    private func item(_ path: String) throws -> VaultItem {
+        try #require(try VaultScanner.scan(vault).item(atPath: path))
+    }
+
+    private func isLink(_ path: String) throws -> Bool {
+        try vault.appending(path: path).resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true
+    }
+
+    /// Saves the way `NoteStore` does, which follows a link in a folder above the file.
+    private func edit(_ path: String) throws {
+        try Data("editado".utf8).write(to: vault.appending(path: path), options: .atomic)
+    }
+
+    private var original: String {
+        get throws { try String(contentsOf: outside.appending(path: "Fora.md"), encoding: .utf8) }
+    }
+
+    @Test func copiesALinkedFolderAsFilesOfItsOwn() throws {
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ligada"), withDestinationURL: outside)
+
+        #expect(try FileOperations.duplicate(try item("Ligada"), inVault: vault) == "Ligada 1")
+        #expect(try !isLink("Ligada 1"))
+        #expect(try String(contentsOf: vault.appending(path: "Ligada 1/Fora.md"), encoding: .utf8) == "fora")
+        #expect(try String(contentsOf: vault.appending(path: "Ligada 1/.oculto"), encoding: .utf8) == "oculto")
+        // The link back to the folder stays a link, so the copy ends, and the scan leaves it out.
+        #expect(try isLink("Ligada 1/Eco"))
+        #expect(try VaultScanner.scan(vault).allFiles.map(\.path).filter { $0.hasPrefix("Ligada 1/") } == ["Ligada 1/Fora.md"])
+
+        try edit("Ligada 1/Fora.md")
+        try FileManager.default.removeItem(at: vault.appending(path: "Ligada 1"))
+        #expect(try original == "fora")
+    }
+
+    @Test func copiesALinkedFolderInsideAFolder() throws {
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Ligada"), withDestinationURL: outside)
+        // A link to a folder in the vault, which the scan doesn't follow, stays a link.
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Atalho"), withDestinationURL: vault.appending(path: "Notas"))
+
+        #expect(try FileOperations.duplicate(try item("Notas"), inVault: vault) == "Notas 1")
+        #expect(try !isLink("Notas 1/Ligada"))
+        #expect(try isLink("Notas 1/Atalho"))
+        try edit("Notas 1/Ligada/Fora.md")
+        #expect(try original == "fora")
+    }
+
+    @Test func copiesALinkedNoteAsAFile() throws {
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Atalho.md"), withDestinationURL: outside.appending(path: "Fora.md"))
+
+        #expect(try FileOperations.duplicate(try item("Atalho.md"), inVault: vault) == "Atalho 1.md")
+        #expect(try !isLink("Atalho 1.md"))
+        #expect(try String(contentsOf: vault.appending(path: "Atalho 1.md"), encoding: .utf8) == "fora")
+    }
+
+    @Test func findsTheVaultPathOfAFileInALinkedFolder() throws {
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ligada"), withDestinationURL: outside)
+
+        // As a row dragged from the sidebar gives them, through the link.
+        #expect(FileOperations.vaultPath(of: try item("Ligada/Fora.md").url, inVault: vault) == "Ligada/Fora.md")
+        #expect(FileOperations.vaultPath(of: try item("Ligada").url, inVault: vault) == "Ligada")
+        // A file outside the vault is still outside, whichever way it's named.
+        #expect(FileOperations.vaultPath(of: outside.appending(path: "Fora.md"), inVault: vault) == nil)
+        // The vault named through a link, as `/tmp` is for `/private/tmp`.
+        let alias = vault.deletingLastPathComponent().appending(path: "Atalho do cofre")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: vault)
+        #expect(FileOperations.vaultPath(of: alias.appending(path: "Notas/Dia.md"), inVault: vault) == "Notas/Dia.md")
+        #expect(FileOperations.vaultPath(of: vault.appending(path: "Notas/Dia.md"), inVault: alias) == "Notas/Dia.md")
+    }
 }

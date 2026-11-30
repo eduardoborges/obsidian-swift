@@ -8,30 +8,110 @@ struct SidebarView: View {
 
     var body: some View {
         if search.allSatisfy(\.isWhitespace) {
-            List(selection: $vault.selection) {
-                if let root = vault.root {
-                    Section {
-                        FolderContents(items: vault.tree, vault: vault)
-                    } header: {
-                        // Dropping a row on the vault's name moves it to the vault folder.
-                        Text(root.lastPathComponent)
-                            .dropDestination(for: URL.self) { urls, _ in
-                                vault.moveDropped(urls, toFolder: "")
-                            }
+            let isFiltering = vault.isFilteringExplorer
+            let items = isFiltering ? FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter) : vault.explorerTree
+            ScrollViewReader { proxy in
+                List(selection: $vault.selection) {
+                    if let root = vault.root {
+                        Section {
+                            FolderContents(items: items, vault: vault)
+                        } header: {
+                            // Dropping a row on the vault's name moves it to the vault folder.
+                            Text(root.lastPathComponent)
+                                .dropDestination(for: URL.self) { urls, _ in
+                                    vault.moveDropped(urls, toFolder: "")
+                                }
+                        }
+                    }
+                }
+                // A right click on a row acts on that row, selected or not.
+                .contextMenu(forSelectionType: String.self) { paths in
+                    if let path = paths.first, let item = vault.tree.item(atPath: path) {
+                        FileItemMenu(item: item, vault: vault)
+                    } else {
+                        NewFileMenuItems(folder: "", vault: vault)
+                    }
+                }
+                .overlay {
+                    if isFiltering, items.isEmpty {
+                        ContentUnavailableView(
+                            "No Matching Files", systemImage: "line.3.horizontal.decrease.circle",
+                            description: Text("Nothing in the vault matches “\(vault.explorerFilter)”.")
+                        )
+                    }
+                }
+                .onChange(of: vault.sidebarReveal) {
+                    guard let reveal = vault.sidebarReveal else { return }
+                    Task {
+                        // The folders around the row open first, and the row exists only once they have.
+                        try? await Task.sleep(for: .milliseconds(100))
+                        // A newer request, as when an arrow key is held down, takes over.
+                        guard vault.sidebarReveal == reveal else { return }
+                        withAnimation { proxy.scrollTo(reveal.path, anchor: reveal.centersRow ? .center : nil) }
                     }
                 }
             }
-            // A right click on a row acts on that row, selected or not.
-            .contextMenu(forSelectionType: String.self) { paths in
-                if let path = paths.first, let item = vault.tree.item(atPath: path) {
-                    FileItemMenu(item: item, vault: vault)
-                } else {
-                    Button("New Folder") { vault.createFolder(in: "") }
+            .focusedValue(\.fileListHasFocus, true)
+            .safeAreaInset(edge: .bottom) {
+                if vault.root != nil {
+                    ExplorerBar(vault: vault)
                 }
             }
-            .focusedValue(\.fileListHasFocus, true)
         } else {
             SearchResultsView(vault: vault, text: search)
+        }
+    }
+}
+
+/// The bar under the file tree: a field that narrows the tree to the paths that hold its text, keeping the
+/// folders around them, and a menu with the sort order and the explorer's options.
+private struct ExplorerBar: View {
+    @Bindable var vault: VaultModel
+    @FocusState private var isFilterFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Filter", text: $vault.explorerFilter)
+                    .textFieldStyle(.plain)
+                    .focused($isFilterFocused)
+                    .accessibilityLabel("Filter files by path")
+                    .help("Show only the files and folders whose path holds this text, or put - in front to hide them (⌥⌘J)")
+                    .onExitCommand { vault.explorerFilter = "" }
+                if !vault.explorerFilter.isEmpty {
+                    Button("Clear Filter", systemImage: "xmark.circle.fill") { vault.explorerFilter = "" }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .help("Clear the filter")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .glassEffect(in: .capsule)
+            Menu {
+                ExplorerOptionsMenuItems(vault: vault)
+            } label: {
+                Label("Sort and View Options", systemImage: "arrow.up.arrow.down")
+                    .labelStyle(.iconOnly)
+            }
+            .menuIndicator(.hidden)
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .fixedSize()
+            .help("Sort files, open or close every folder, and follow the open file")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        // View › Filter Files can bring the sidebar back first, so the bar may only just have appeared.
+        .task(id: vault.isFocusingExplorerFilter) {
+            guard vault.isFocusingExplorerFilter else { return }
+            try? await Task.sleep(for: .milliseconds(50))
+            isFilterFocused = true
+            vault.isFocusingExplorerFilter = false
         }
     }
 }
@@ -47,7 +127,7 @@ private struct FolderContents: View {
     var body: some View {
         ForEach(items) { item in
             if let children = item.children {
-                DisclosureGroup(isExpanded: isExpanded(item)) {
+                DisclosureGroup(isExpanded: Binding { vault.showsFolderOpen(item.path) } set: { vault.setFolder(item.path, open: $0) }) {
                     FolderContents(items: children, vault: vault)
                 } label: {
                     ItemRow(item: item, renaming: vault)
@@ -64,22 +144,12 @@ private struct FolderContents: View {
                         }
                 }
                 .tag(item.path)
+                .id(item.path)
             } else {
                 ItemRow(item: item, renaming: vault)
                     .draggable(vault.drag(item))
                     .tag(item.path)
-            }
-        }
-    }
-
-    private func isExpanded(_ folder: VaultItem) -> Binding<Bool> {
-        Binding {
-            vault.expandedFolders.contains(folder.path)
-        } set: { isExpanded in
-            if isExpanded {
-                vault.expandedFolders.insert(folder.path)
-            } else {
-                vault.expandedFolders.remove(folder.path)
+                    .id(item.path)
             }
         }
     }
@@ -177,27 +247,6 @@ private struct RenameField: View {
         vault.renamingPath = nil
         guard name != FileOperations.editableName(of: item) else { return }
         Task { await vault.rename(item, to: name) }
-    }
-}
-
-/// What a right click on a sidebar row offers for its file or folder.
-struct FileItemMenu: View {
-    let item: VaultItem
-    let vault: VaultModel
-
-    var body: some View {
-        Button("Rename") { vault.renamingPath = item.path }
-        Button("Move To…") { vault.movingItem = item }
-            .disabled(!vault.canMove(item))
-        if item.kind != .folder {
-            Button("Copy Obsidian URL") { vault.copyObsidianURL(for: item) }
-        }
-        Divider()
-        Button("New Folder") {
-            vault.createFolder(in: item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/"))
-        }
-        Divider()
-        Button("Delete", role: .destructive) { vault.requestDelete(item) }
     }
 }
 

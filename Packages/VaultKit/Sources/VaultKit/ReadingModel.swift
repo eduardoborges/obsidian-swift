@@ -90,8 +90,11 @@ public struct TableBlock: Equatable, Sendable {
 
 /// Turns a note into blocks for reading view.
 public enum ReadingModel {
-    public static func blocks(for note: String) -> [Block] {
-        document(for: note).children.flatMap(blocks(from:))
+    /// With `strictLineBreaks`, Obsidian's Strict line breaks setting, a single line break shows as a space.
+    public static func blocks(for note: String, strictLineBreaks: Bool = false) -> [Block] {
+        $softBreaksAreSpaces.withValue(strictLineBreaks) {
+            document(for: note).children.flatMap(blocks(from:))
+        }
     }
 
     /// The index in `blocks(for:)` of the top-level block that holds a zero-based line of `note`, counting
@@ -247,8 +250,10 @@ private struct InlineBuilder {
         case let text as Markdown.Text:
             appendText(text.string, style: style)
         case is SoftBreak, is LineBreak:
-            // Obsidian shows single line breaks by default ("Strict line breaks" is off).
-            append(InlineRun(text: "\n", kind: .lineBreak, style: style))
+            // Obsidian shows single line breaks by default ("Strict line breaks" is off). A soft break shown as a
+            // space keeps its kind, which tells a callout's title from its body.
+            let showsSpace = markup is SoftBreak && ReadingModel.softBreaksAreSpaces
+            append(InlineRun(text: showsSpace ? " " : "\n", kind: .lineBreak, style: style))
         case let code as InlineCode:
             append(InlineRun(text: code.code, kind: .code, style: style))
         case is Emphasis:

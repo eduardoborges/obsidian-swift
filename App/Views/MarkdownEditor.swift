@@ -20,6 +20,10 @@ struct MarkdownEditor: NSViewRepresentable {
     /// The text is a `.base` file's YAML: no spell checking, and Tab types spaces, since YAML doesn't allow tabs
     /// in indentation.
     var editsYAML = false
+    /// The vault's Readable line length setting.
+    var readableLineLength = true
+    /// The vault's Spellcheck setting, which `editsYAML` turns off.
+    var spellcheck = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -41,7 +45,8 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.allowsUndo = true
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
-        textView.isContinuousSpellCheckingEnabled = !editsYAML
+        textView.isContinuousSpellCheckingEnabled = spellcheck && !editsYAML
+        context.coordinator.appliedSpellcheck = spellcheck
         // Markdown is plain text: curly quotes or "--" turned into a dash would change the source.
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -70,7 +75,13 @@ struct MarkdownEditor: NSViewRepresentable {
         context.coordinator.isComposing = $isComposing
         context.coordinator.tabInsertsSpaces = editsYAML
         session?.editor = context.coordinator
-        guard let textView = scrollView.documentView as? NSTextView else { return }
+        guard let textView = scrollView.documentView as? ReadableTextView else { return }
+        textView.readableLineLength = readableLineLength
+        // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
+        if spellcheck != context.coordinator.appliedSpellcheck {
+            context.coordinator.appliedSpellcheck = spellcheck
+            textView.isContinuousSpellCheckingEnabled = spellcheck && !editsYAML
+        }
         // The binding lags behind while an accent is being composed, so don't push it back mid-composition.
         if textView.string != text, !textView.hasMarkedText() {
             textView.string = text
@@ -109,6 +120,8 @@ struct MarkdownEditor: NSViewRepresentable {
         /// Edits not styled yet, because an accent was being composed.
         private var pendingEdit: LivePreviewTracker.Edit?
         var tabInsertsSpaces = false
+        /// The Spellcheck setting last put on the text view.
+        var appliedSpellcheck: Bool?
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
@@ -171,6 +184,12 @@ struct MarkdownEditor: NSViewRepresentable {
 private final class ReadableTextView: NSTextView {
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
+    /// Obsidian's Readable line length. Off, the lines fill the window.
+    var readableLineLength = true {
+        didSet {
+            if readableLineLength != oldValue { updateInsets() }
+        }
+    }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
@@ -189,8 +208,11 @@ private final class ReadableTextView: NSTextView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        let side = max(Typography.horizontalMargin, (newSize.width - Typography.readableWidth) / 2)
-        let inset = NSSize(width: side, height: 28)
+        updateInsets()
+    }
+
+    private func updateInsets() {
+        let inset = NSSize(width: Typography.sideInset(forWidth: frame.width, readable: readableLineLength), height: 28)
         if textContainerInset != inset {
             textContainerInset = inset
         }

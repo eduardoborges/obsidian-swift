@@ -23,45 +23,107 @@ public struct VaultItem: Identifiable, Hashable, Sendable {
 }
 
 public enum VaultScanner {
-    /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`. Throws when the
-    /// vault or one of its folders can't be listed, but not for a folder that goes away mid-scan.
-    public static func scan(_ root: URL) throws -> [VaultItem] {
-        try items(in: root, pathPrefix: "")
+    /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`, and files in a format
+    /// Obsidian doesn't accept unless `showsUnsupportedFiles` is on, as Obsidian's Show all file types setting
+    /// asks. Such a file is left out of the vault, so a link to it doesn't resolve either. Throws when the vault or
+    /// one of its folders can't be listed, but not for a folder that goes away mid-scan.
+    ///
+    /// A symbolic link to a folder is followed, and its files get paths through the link, as in Obsidian. Like
+    /// Obsidian, the scan leaves out a link whose folder is inside the vault, holds the vault, or overlaps a folder
+    /// an earlier link led to, so no file shows twice and no loop goes on forever. A linked folder that can't be
+    /// listed, as one outside the app's sandbox, is left out too.
+    public static func scan(_ root: URL, showsUnsupportedFiles: Bool = true) throws -> [VaultItem] {
+        try Scan(root: root, showsUnsupportedFiles: showsUnsupportedFiles).items(in: root, pathPrefix: "")
     }
 
-    private static func items(in folder: URL, pathPrefix: String) throws -> [VaultItem] {
-        let urls = try FileManager.default.contentsOfDirectory(
-            at: folder,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )
+    /// A class, since the folders links lead to are shared by the whole scan.
+    private final class Scan {
+        let showsUnsupportedFiles: Bool
+        /// The vault folder and every folder a followed link leads to, resolved, as path components.
+        private var claimedFolders: [[String]]
 
-        let items = try urls.compactMap { url -> VaultItem? in
-            let path = pathPrefix + url.lastPathComponent
-            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-            if isFolder {
-                do {
-                    let children = try items(in: url, pathPrefix: path + "/")
-                    return VaultItem(url: url, path: path, kind: .folder, children: children)
-                } catch CocoaError.fileReadNoSuchFile {
-                    // Moved or deleted since its parent was listed. The scan after that change finds it.
-                    return nil
-                }
-            }
-            let kind: VaultItem.Kind = switch url.pathExtension.lowercased() {
-            case "md": .note
-            case "base": .base
-            case "canvas": .canvas
-            default: .attachment
-            }
-            return VaultItem(url: url, path: path, kind: kind, children: nil)
+        init(root: URL, showsUnsupportedFiles: Bool) {
+            self.showsUnsupportedFiles = showsUnsupportedFiles
+            claimedFolders = [Self.resolvedComponents(root)]
         }
 
-        return items.sorted { lhs, rhs in
-            if (lhs.kind == .folder) != (rhs.kind == .folder) {
-                return lhs.kind == .folder
+        /// `folder` can be a link to a folder, whose files keep their URLs through the link.
+        func items(in folder: URL, pathPrefix: String, isLink: Bool = false) throws -> [VaultItem] {
+            // The Foundation call refuses a link, though it lists the folder a link leads through.
+            var urls = try FileManager.default.contentsOfDirectory(
+                at: isLink ? folder.resolvingSymlinksInPath() : folder,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: [.skipsHiddenFiles]
+            )
+            if isLink {
+                urls = urls.map { folder.appending(path: $0.lastPathComponent) }
             }
-            return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
+            // When two links lead to one folder, the first by name wins, whatever order the disk lists them in.
+            urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+
+            let items = try urls.compactMap { url -> VaultItem? in
+                let path = pathPrefix + url.lastPathComponent
+                let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                let isLink = values?.isSymbolicLink == true
+                // A link whose target is gone shows nothing, as in the Finder's sidebar.
+                if isLink, !FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+                    return nil
+                }
+                // A link is never a directory itself, so for one this asks about its target.
+                let isFolder = isLink ? Self.isFolder(url.resolvingSymlinksInPath()) : values?.isDirectory == true
+                if isFolder {
+                    if isLink, !claimFolder(of: url) {
+                        return nil
+                    }
+                    do {
+                        let children = try items(in: url, pathPrefix: path + "/", isLink: isLink)
+                        return VaultItem(url: url, path: path, kind: .folder, children: children)
+                    } catch CocoaError.fileReadNoSuchFile {
+                        // Moved or deleted since its parent was listed. The scan after that change finds it.
+                        return nil
+                    } catch where isLink {
+                        return nil
+                    }
+                }
+                if !showsUnsupportedFiles, !FileFormat.isAccepted(url.lastPathComponent) {
+                    return nil
+                }
+                let kind: VaultItem.Kind = switch url.pathExtension.lowercased() {
+                case "md": .note
+                case "base": .base
+                case "canvas": .canvas
+                default: .attachment
+                }
+                return VaultItem(url: url, path: path, kind: kind, children: nil)
+            }
+
+            return items.sorted { lhs, rhs in
+                if (lhs.kind == .folder) != (rhs.kind == .folder) {
+                    return lhs.kind == .folder
+                }
+                return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
+            }
+        }
+
+        /// Whether the scan may follow `link`: Obsidian wants a link's folder kept apart from the vault and from
+        /// the folders other links lead to, with neither inside the other. When it is, the folder is claimed.
+        private func claimFolder(of link: URL) -> Bool {
+            let target = Self.resolvedComponents(link)
+            let overlaps = claimedFolders.contains { claimed in
+                target.starts(with: claimed) || claimed.starts(with: target)
+            }
+            if !overlaps {
+                claimedFolders.append(target)
+            }
+            return !overlaps
+        }
+
+        private static func resolvedComponents(_ url: URL) -> [String] {
+            url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        }
+
+        private static func isFolder(_ url: URL) -> Bool {
+            (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
         }
     }
 }

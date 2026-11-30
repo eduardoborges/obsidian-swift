@@ -30,7 +30,7 @@ struct NoteView: View {
                     text: $note.text, isComposing: $note.isComposing,
                     selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
                     onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus,
-                    session: note
+                    session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .editing:
@@ -40,7 +40,8 @@ struct NoteView: View {
                     onEmbedsChange: { editorEmbeds = $0 }, onEmbedSelection: { selectedEmbed = $0 },
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
                     anchor: anchor, onAnchor: clearAnchor, session: note, properties: properties,
-                    propertiesDisplay: propertySettings.display
+                    propertiesDisplay: propertySettings.display, readableLineLength: vault.config.readableLineLength,
+                    spellcheck: vault.config.spellcheck
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }

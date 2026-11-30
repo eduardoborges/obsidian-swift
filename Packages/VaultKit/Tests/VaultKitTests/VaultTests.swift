@@ -43,6 +43,32 @@ func copyOfSampleVault() throws -> URL {
         #expect(!files.contains { $0.kind == .folder })
     }
 
+    @Test func leavesOutFilesObsidianDoesNotAccept() throws {
+        let files = try VaultScanner.scan(sampleVault, showsUnsupportedFiles: false).allFiles.map(\.path)
+        #expect(!files.contains("Anexos/dados.csv"))
+        // Images, PDFs, video and audio stay, whatever the case of their extension.
+        #expect(files.contains("Anexos/grafico-cargas.png"))
+        #expect(files.contains("Anexos/manual.pdf"))
+        #expect(files.contains("Anexos/clipe.mkv"))
+        #expect(files.contains("Anexos/nota de voz.m4a"))
+        #expect(files.contains("Leituras.base"))
+        #expect(files.contains("Projetos/Mapa do app.canvas"))
+        #expect(files.count == 35)
+
+        #expect(try VaultScanner.scan(sampleVault).allFiles.map(\.path).contains("Anexos/dados.csv"))
+    }
+
+    @Test func readsExtensionsInAnyCaseAndSkipsFilesWithout() throws {
+        let vault = FileManager.default.temporaryDirectory.appending(path: "Unsupported-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+        for name in ["Foto.JPG", "Nota.MD", "LEIA-ME", "lista.txt", "dados.json", "feed.xml"] {
+            try Data().write(to: vault.appending(path: name))
+        }
+        let tree = try VaultScanner.scan(vault, showsUnsupportedFiles: false)
+        #expect(tree.map(\.path) == ["Foto.JPG", "Nota.MD"])
+        #expect(tree.item(atPath: "Nota.MD")?.kind == .note)
+    }
+
     @Test func skipsAFolderThatMovesDuringTheScan() async throws {
         let vault = try copyOfSampleVault()
         // Renames a folder back and forth, as a sync or a git checkout might while the app scans.
@@ -333,5 +359,98 @@ func copyOfSampleVault() throws -> URL {
         defer { try? FileManager.default.removeItem(at: file) }
         try Data([0xFF, 0xFE, 0x41]).write(to: file)
         #expect(throws: NoteStoreError.notUTF8) { try NoteStore.loadUncoordinated(file) }
+    }
+}
+
+@Suite struct SymlinkScanTests {
+    /// A vault with `Notas/Dia.md`, next to a folder outside it that holds `Fora.md`.
+    private func makeVault() throws -> (root: URL, vault: URL, outside: URL) {
+        let root = FileManager.default.temporaryDirectory.appending(path: "SymlinkScan-\(UUID().uuidString)")
+        let vault = root.appending(path: "Cofre")
+        let outside = root.appending(path: "Externo")
+        try FileManager.default.createDirectory(at: vault.appending(path: "Notas"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("dia".utf8).write(to: vault.appending(path: "Notas/Dia.md"))
+        try Data("fora".utf8).write(to: outside.appending(path: "Fora.md"))
+        return (root, vault, outside)
+    }
+
+    @Test func followsALinkToAFolder() throws {
+        let (_, vault, outside) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ligada"), withDestinationURL: outside)
+
+        let tree = try VaultScanner.scan(vault)
+        let folder = try #require(tree.item(atPath: "Ligada"))
+        #expect(folder.kind == .folder)
+        let note = try #require(tree.item(atPath: "Ligada/Fora.md"))
+        #expect(note.kind == .note)
+        #expect(try String(contentsOf: note.url, encoding: .utf8) == "fora")
+        // Folders sort before files, links included.
+        #expect(tree.map(\.path) == ["Ligada", "Notas"])
+    }
+
+    @Test func leavesOutLinksThatLeadBackUp() throws {
+        let (_, vault, _) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Cofre"), withDestinationURL: vault)
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Eu"), withDestinationURL: vault.appending(path: "Notas"))
+
+        let tree = try VaultScanner.scan(vault)
+        #expect(tree.allFiles.map(\.path) == ["Notas/Dia.md"])
+        #expect(tree.item(atPath: "Notas/Cofre") == nil)
+        #expect(tree.item(atPath: "Notas/Eu") == nil)
+    }
+
+    @Test func leavesOutLinksBetweenTheVaultsOwnFolders() throws {
+        let (_, vault, _) = try makeVault()
+        // Obsidian ignores these, so `[[Dia]]` can't resolve to a second copy of the note.
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Atalho"), withDestinationURL: vault.appending(path: "Notas"))
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Irmã"), withDestinationURL: URL(filePath: "../Atalho"))
+
+        let tree = try VaultScanner.scan(vault)
+        #expect(tree.allFiles.map(\.path) == ["Notas/Dia.md"])
+        #expect(LinkResolver(tree: tree).resolve(WikiLink(target: "Dia"), from: "Atalho.md")?.path == "Notas/Dia.md")
+    }
+
+    @Test func leavesOutALinkToAFolderThatHoldsTheVault() throws {
+        let (root, vault, _) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Acima"), withDestinationURL: root)
+
+        let tree = try VaultScanner.scan(vault)
+        // Following it would list the vault again and the folders beside it, like `Externo`.
+        #expect(tree.allFiles.map(\.path) == ["Notas/Dia.md"])
+    }
+
+    @Test func followsOnlyTheFirstOfLinksThatOverlap() throws {
+        let (_, vault, outside) = try makeVault()
+        try FileManager.default.createDirectory(at: outside.appending(path: "Sub"), withIntermediateDirectories: false)
+        try Data("sub".utf8).write(to: outside.appending(path: "Sub/Dentro.md"))
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "B"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "A"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/C"), withDestinationURL: outside.appending(path: "Sub"))
+
+        let paths = try VaultScanner.scan(vault).allFiles.map(\.path)
+        // `A` comes first by name, so `B`, to the same folder, and `Notas/C`, to a folder inside it, are left out.
+        #expect(paths == ["A/Sub/Dentro.md", "A/Fora.md", "Notas/Dia.md"])
+    }
+
+    @Test func stopsAtLoopsThroughLinks() throws {
+        let (root, vault, outside) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ida"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: outside.appending(path: "Volta"), withDestinationURL: root)
+        try FileManager.default.createSymbolicLink(at: outside.appending(path: "Eco"), withDestinationURL: outside)
+
+        let paths = try VaultScanner.scan(vault).allFiles.map(\.path)
+        #expect(paths == ["Ida/Fora.md", "Notas/Dia.md"])
+    }
+
+    @Test func skipsBrokenAndUnreadableLinks() throws {
+        let (root, vault, outside) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Sumiu"), withDestinationURL: root.appending(path: "Nada"))
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Trancada"), withDestinationURL: outside)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: outside.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: outside.path(percentEncoded: false)) }
+
+        let tree = try VaultScanner.scan(vault)
+        #expect(tree.map(\.path) == ["Notas"])
     }
 }
