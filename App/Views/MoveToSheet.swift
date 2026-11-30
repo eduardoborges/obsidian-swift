@@ -9,6 +9,8 @@ struct MoveToSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var selection: String?
+    /// Set once the item is on its way, since Return reaches both the search field and the Move button.
+    @State private var hasMoved = false
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
@@ -76,7 +78,8 @@ struct MoveToSheet: View {
     }
 
     private func moveItem() {
-        guard let folder = selection else { return }
+        guard !hasMoved, let folder = selection else { return }
+        hasMoved = true
         dismiss()
         Task { await vault.move(item, toFolder: folder) }
     }
