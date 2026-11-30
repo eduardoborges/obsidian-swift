@@ -5,7 +5,8 @@ import Foundation
 /// From the note that holds it, a link resolves in this order:
 /// 1. An empty target, as in `[[#Heading]]`, is the note itself.
 /// 2. A target that starts with `./` or `../` is relative to the note's folder, and no other match is tried.
-/// 3. A vault path, as in `[[Projetos/Roteiro do app]]`, wins over any other match, as it does in Obsidian.
+/// 3. A vault path, as in `[[Projetos/Roteiro do app]]`, wins over any other match. An Obsidian developer said so
+///    on its forum, and the help pages don't cover it.
 /// 4. Otherwise any file whose path ends with the target. When several do, the one whose folder shares the
 ///    most folders with the note's folder wins, then the shortest path, then the first in alphabetical order.
 ///    Obsidian doesn't document how it breaks that tie. This order keeps `[[2026-10-09]]` written in one

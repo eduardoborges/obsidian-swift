@@ -5,8 +5,8 @@ extension AppSettings {
     ///
     /// Reads the file again, applies `change` to what it holds, and writes only the keys whose values changed.
     /// Keys this app doesn't know, and anything Obsidian changed in the meantime, stay as they were. Setting
-    /// `alwaysUpdateLinks` to nil takes its key out. The file and its folder are created when the vault has
-    /// none. Returns the settings as written.
+    /// `alwaysUpdateLinks` to nil takes its key out. Creates the file and its folder when the vault has none.
+    /// Returns the settings as written.
     @discardableResult
     public static func update(inVault root: URL, _ change: (inout AppSettings) -> Void) throws -> AppSettings {
         let url = file(inVault: root)

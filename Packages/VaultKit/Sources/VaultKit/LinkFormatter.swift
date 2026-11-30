@@ -80,8 +80,9 @@ public struct LinkFormatter: Sendable {
         return (up + target.dropFirst(shared).map(String.init)).joined(separator: "/")
     }
 
-    /// Percent-encodes everything a Markdown link destination can't hold as is, and non-ASCII text, which is how
-    /// Obsidian writes it: `Roteiro do app.md` becomes `Roteiro%20do%20app.md`. Folders keep their slashes.
+    /// Percent-encodes non-ASCII text and everything a Markdown link destination can't hold as is. help.obsidian.md
+    /// asks for URL-encoded destinations: `Roteiro do app.md` becomes `Roteiro%20do%20app.md`. Folders keep their
+    /// slashes.
     static func encoded(_ path: some StringProtocol) -> String {
         String(path).addingPercentEncoding(withAllowedCharacters: destinationCharacters) ?? String(path)
     }

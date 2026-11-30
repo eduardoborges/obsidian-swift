@@ -79,7 +79,7 @@ public struct VaultConfig: Equatable, Sendable {
 ///
 /// Obsidian writes a key there only once it differs from the default, so most vaults hold few of them. The
 /// key names and defaults come from obsidian-typings, a third-party description of Obsidian's internals.
-/// help.obsidian.md describes each setting but states only some defaults; those are marked "Help:" below, and
+/// help.obsidian.md describes each setting but states only some defaults. Those are marked "Help:" below, and
 /// the others are unconfirmed.
 public struct AppSettings: Equatable, Sendable {
     public enum NewFileLocation: String, CaseIterable, Sendable {
@@ -434,8 +434,8 @@ public struct CorePlugins: Equatable, Sendable {
         return listsOnlyEnabled ? false : Self.enabledByDefault.contains(id)
     }
 
-    /// The plugins on in a new vault, per obsidian-typings. Unconfirmed for Bases, which it leaves open; the
-    /// Unique note creator and the plugins it doesn't list are off.
+    /// The plugins on in a new vault, per obsidian-typings. It leaves Bases open, so that one is unconfirmed.
+    /// The Unique note creator and the plugins it doesn't list are off.
     static let enabledByDefault: Set<String> = [
         "backlink", "bases", "bookmarks", "canvas", "command-palette", "daily-notes", "editor-status",
         "file-explorer", "file-recovery", "global-search", "graph", "note-composer", "outgoing-link", "outline",

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The kinds of file Obsidian accepts, from help.obsidian.md's Accepted file formats. Obsidian adds only these
-/// to a vault as attachments, and shows other files only when Detect all file extensions is on.
+/// to a vault as attachments, and shows other files only when Show all file types is on.
 public enum FileFormat: String, CaseIterable, Sendable {
     case markdown, base, canvas, image, video, audio, pdf
 
