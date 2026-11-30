@@ -48,6 +48,8 @@ final class BaseDocument {
     var viewIndex = 0 {
         didSet {
             guard viewIndex != oldValue else { return }
+            // The card that had the keyboard was on the other view's board.
+            focusedCard = nil
             // Obsidian draws new numbers for `random()` each time a view loads.
             query?.drawRandomNumbers()
             updateTable()
