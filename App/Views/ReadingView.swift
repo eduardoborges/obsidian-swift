@@ -190,6 +190,7 @@ private struct BlockView: View {
         case .heading(let level, let runs):
             inline(runs)
                 .font(.system(size: Typography.headingSize(level: level), weight: .bold))
+                .environment(\.mathFontSize, Typography.headingSize(level: level))
                 .foregroundStyle(level >= 6 ? .secondary : .primary)
                 .padding(.top, isFirst ? 0 : (level <= 2 ? 12 : 6))
                 .id(HeadingID(runs.plainText))
@@ -239,10 +240,8 @@ private struct BlockView: View {
                 .font(.system(size: Typography.codeSize, design: .monospaced))
                 .foregroundStyle(.secondary)
 
-        case .math(let source):
-            Text(source)
-                .font(.system(size: Typography.codeSize, design: .monospaced))
-                .frame(maxWidth: .infinity)
+        case .math(let tex):
+            MathBlockView(tex: tex)
 
         case .anchored(let id, let block):
             // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
@@ -261,7 +260,7 @@ struct InlineText: View {
     let context: BlockContext
 
     var body: some View {
-        if runs.contains(where: { context.imageLocation(for: $0) != nil }) {
+        if runs.contains(where: { context.imageLocation(for: $0) != nil || $0.isMath }) {
             InlineImageText(runs: runs, context: context)
         } else {
             Text(Self.attributed(runs, context: context))
