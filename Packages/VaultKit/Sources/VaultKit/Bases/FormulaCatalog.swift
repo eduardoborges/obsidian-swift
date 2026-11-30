@@ -6,7 +6,7 @@ public struct FormulaCatalog: Sendable {
     public struct Entry: Equatable, Sendable {
         /// The values a method or field works on.
         public enum Receiver: Sendable {
-            case any, string, number, list, date, file, link, object, regex
+            case any, string, number, list, date, duration, file, link, object, regex
         }
 
         public let name: String
@@ -45,15 +45,15 @@ public struct FormulaCatalog: Sendable {
             Entry("if(condition, then, else)", "The second value when the condition is true, otherwise the third"),
             Entry("today()", "Today's date"),
             Entry("now()", "The date and time now"),
-            Entry("date(text)", "The date a text like 2026-11-30 names"),
+            Entry("date(text)", "The date a text like 2026-11-30, 2026-11-30T14:30 or 20261130 names, or nothing if it names none"),
             Entry("duration(text)", "A length of time, like \"1 week\" or \"3d\""),
-            Entry("number(value)", "The value as a number. A date gives its milliseconds"),
+            Entry("number(value)", "The value as a number. Empty text is 0, and a date gives its milliseconds"),
             Entry("min(numbers…)", "The smallest of the numbers"),
             Entry("max(numbers…)", "The largest of the numbers"),
             Entry("list(value)", "The value as a list"),
             Entry("link(path)", "A link to the note at the path"),
             Entry("file(path)", "The file a path or link names"),
-            Entry("random()", "A random number from 0 up to 1"),
+            Entry("random()", "A random number from 0 up to 1, the same for a note until the view loads again"),
             Entry("html(text)", "Shows the text as HTML"),
         ],
         members: [
@@ -106,6 +106,16 @@ public struct FormulaCatalog: Sendable {
             Entry("minute", "The date's minute", on: [.date]),
             Entry("second", "The date's second", on: [.date]),
             Entry("millisecond", "The date's millisecond", on: [.date]),
+            Entry("timestamp", "Milliseconds since 1 January 1970", on: [.date]),
+
+            Entry("years", "The whole duration in years, so (today() - birthday).years.floor() is an age", on: [.duration]),
+            Entry("months", "The whole duration in months", on: [.duration]),
+            Entry("weeks", "The whole duration in weeks", on: [.duration]),
+            Entry("days", "The whole duration in days, like 1.5", on: [.duration]),
+            Entry("hours", "The whole duration in hours", on: [.duration]),
+            Entry("minutes", "The whole duration in minutes", on: [.duration]),
+            Entry("seconds", "The whole duration in seconds", on: [.duration]),
+            Entry("milliseconds", "The whole duration in milliseconds", on: [.duration]),
 
             Entry("hasTag(tags…)", "Whether the note has one of the tags, nested tags included", on: [.file]),
             Entry("inFolder(folder)", "Whether the file is in the folder or one inside it", on: [.file]),

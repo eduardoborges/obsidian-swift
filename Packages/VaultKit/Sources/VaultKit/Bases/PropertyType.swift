@@ -82,6 +82,30 @@ public enum PropertyType: String, Sendable {
         }
     }
 
+    /// The value as a property of this type holds it. Obsidian goes by the declared type, so text that spells
+    /// a date, a number, or true or false counts as one even when the YAML quotes it. Anything else stays as
+    /// it is.
+    func reading(_ value: BaseValue) -> BaseValue {
+        guard case .string(let text) = value else { return value }
+        switch self {
+        case .date, .dateTime:
+            return BaseDates.parse(text).map(BaseValue.date) ?? value
+        case .number:
+            // Blank text stays blank rather than turning into 0, as JavaScript's `Number()` would.
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let number = BaseValue.javaScriptNumber(text), number.isFinite else { return value }
+            return .number(number)
+        case .checkbox:
+            switch text.lowercased() {
+            case "true": return .bool(true)
+            case "false": return .bool(false)
+            default: return value
+            }
+        case .text, .list, .tags:
+            return value
+        }
+    }
+
     private static func textOrLink(_ text: String) -> BaseValue {
         BaseValue(yaml: text)
     }

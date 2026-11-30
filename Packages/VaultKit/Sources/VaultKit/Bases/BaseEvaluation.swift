@@ -4,7 +4,7 @@ import Foundation
 /// through the rest of the formula, so one bad cell doesn't take down the table.
 final class RowEvaluation {
     private let query: BaseQuery
-    private let record: BaseRecord?
+    let record: BaseRecord?
     private var formulas: [String: BaseValue] = [:]
     /// Formulas can use other formulas; this catches a formula that ends up using itself.
     private var formulasInProgress: Set<String> = []
@@ -124,7 +124,9 @@ final class RowEvaluation {
         case .string(let string) where name == "length": return .number(Double(string.count))
         case .list(let list) where name == "length": return .number(Double(list.count))
         case .date(let date):
-            let parts = BaseDates.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: date)
+            guard let milliseconds = MomentFormat.wholeMilliseconds(of: date) else { return .error(BaseDates.outOfRange) }
+            if name == "timestamp" { return .number(Double(milliseconds)) }
+            let parts = BaseDates.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
             let field: Int? = switch name {
             case "year": parts.year
             case "month": parts.month
@@ -132,10 +134,18 @@ final class RowEvaluation {
             case "hour": parts.hour
             case "minute": parts.minute
             case "second": parts.second
-            case "millisecond": (parts.nanosecond ?? 0) / 1_000_000
+            // From the time stamp, since `nanosecond` reads .123 as .122999.
+            case "millisecond": Int((milliseconds % 1_000 + 1_000) % 1_000)
             default: nil
             }
             return field.map { .number(Double($0)) } ?? .null
+        case .duration(let duration):
+            // Each field is the whole duration in that unit, so `(date(due) - today()).days` counts every day
+            // until `due`. Obsidian measures it from now to now plus the duration, so a month is as long as the
+            // month ahead.
+            let now = BaseDates.now()
+            guard let end = BaseDates.adding(duration, to: now) else { return .error("The duration is too long") }
+            return MomentDuration.difference(from: now, to: end, in: name, calendar: BaseDates.calendar).map(BaseValue.number) ?? .null
         default: return .null
         }
     }
@@ -165,6 +175,13 @@ final class RowEvaluation {
     private func binary(_ operation: String, _ left: BaseValue, _ right: BaseValue) -> BaseValue {
         if case .error = left { return left }
         if case .error = right { return right }
+        // Like Obsidian, `<` and friends read text to the right of a date as a date, and of a duration as a duration.
+        let right: BaseValue = switch (operation, left, right) {
+        case ("==", _, _), ("!=", _, _): right
+        case (_, .date, .string(let text)): BaseDates.parseDateText(text).map(BaseValue.date) ?? right
+        case (_, .duration, .string(let text)): BaseDuration(text).map(BaseValue.duration) ?? right
+        default: right
+        }
         switch operation {
         case "==": return .bool(left.equals(right))
         case "!=": return .bool(!left.equals(right))
@@ -181,32 +198,50 @@ final class RowEvaluation {
         if case .error = right { return right }
 
         switch (operation, left, right) {
-        case ("+", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration, to: date))
-        case ("-", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration.multiplied(by: -1), to: date))
+        case ("+", .date(let date), .duration(let duration)): return Self.shifted(date, by: duration)
+        case ("-", .date(let date), .duration(let duration)): return Self.shifted(date, by: duration.negated)
         case ("+", .date(let date), .string(let text)):
-            return BaseDuration(text).map { .date(BaseDates.adding($0, to: date)) } ?? .string(left.text + text)
+            return BaseDuration(text).map { Self.shifted(date, by: $0) } ?? .string(left.text + text)
         case ("-", .date(let date), .string(let text)):
-            return BaseDuration(text).map { .date(BaseDates.adding($0.multiplied(by: -1), to: date)) } ?? .error("Can't subtract \"\(text)\" from a date")
+            return BaseDuration(text).map { Self.shifted(date, by: $0.negated) } ?? .error("Can't subtract \"\(text)\" from a date")
         case ("-", .date(let lhs), .date(let rhs)): return .duration(BaseDuration(seconds: lhs.timeIntervalSince(rhs)))
-        case ("+", .duration(let lhs), .duration(let rhs)): return .duration(BaseDuration(months: lhs.months + rhs.months, seconds: lhs.seconds + rhs.seconds))
-        case ("*", .duration(let duration), .number(let factor)): return .duration(duration.multiplied(by: factor))
+        case ("+", .duration(let lhs), .duration(let rhs)): return Self.checked(lhs + rhs)
+        case ("-", .duration(let lhs), .duration(let rhs)): return Self.checked(lhs + rhs.negated)
+        case ("*", .duration(let duration), .number(let factor)): return Self.checked(duration.multiplied(by: factor))
+        case ("/", .duration(let duration), .number(let divisor)):
+            guard divisor != 0 else { return .error("Can't divide a duration by 0") }
+            return Self.checked(duration.multiplied(by: 1 / divisor))
         case ("+", .list(let lhs), .list(let rhs)): return .list(lhs + rhs)
         case ("+", .string, _), ("+", _, .string): return .string(left.text + right.text)
+        // As in Obsidian, arithmetic with a missing value gives nothing, so a row without the property shows an
+        // empty cell.
+        case (_, .null, _), (_, _, .null): return .null
         default: break
         }
 
-        // As in JavaScript, a missing value counts as 0 in arithmetic.
-        guard let lhs = Self.number(left), let rhs = Self.number(right) else {
-            return .error("Can't use \(operation) on \(left.text.isEmpty ? "an empty value" : left.text) and \(right.text.isEmpty ? "an empty value" : right.text)")
-        }
+        let problem = "Can't use \(operation) on \(left.text.isEmpty ? "an empty value" : left.text) and \(right.text.isEmpty ? "an empty value" : right.text)"
+        guard let lhs = Self.number(left), let rhs = Self.number(right) else { return .error(problem) }
+        let result: BaseValue
         switch operation {
-        case "+": return .number(lhs + rhs)
-        case "-": return .number(lhs - rhs)
-        case "*": return .number(lhs * rhs)
-        case "/": return .number(lhs / rhs)
-        case "%": return .number(lhs.truncatingRemainder(dividingBy: rhs))
+        case "+": result = .number(lhs + rhs)
+        case "-": result = .number(lhs - rhs)
+        case "*": result = .number(lhs * rhs)
+        case "/": result = .number(lhs / rhs)
+        case "%": result = .number(lhs.truncatingRemainder(dividingBy: rhs))
         default: return .error("Unknown operator \(operation)")
         }
+        return result.replacingNaN(with: problem)
+    }
+
+    private static func shifted(_ date: Date, by duration: BaseDuration) -> BaseValue {
+        BaseDates.adding(duration, to: date).map(BaseValue.date) ?? .error(BaseDates.outOfRange)
+    }
+
+    /// A duration that's too long to measure, like one multiplied by Infinity, is an error here rather than
+    /// a NaN in the fields read from it later.
+    private static func checked(_ duration: BaseDuration?) -> BaseValue {
+        guard let duration, duration.milliseconds.isFinite else { return .error("The duration is too long") }
+        return .duration(duration)
     }
 
     private static func number(_ value: BaseValue) -> Double? {
@@ -236,18 +271,24 @@ final class RowEvaluation {
 
         switch name {
         case "today": return .date(BaseDates.today())
-        case "now": return .date(Date())
+        case "now": return .date(BaseDates.now())
         case "date":
-            if case .date = first { return first }
-            return BaseDates.parse(first.text).map(BaseValue.date) ?? .error("\"\(first.text)\" isn't a date")
+            switch first {
+            case .date, .null: return first
+            // Obsidian leaves the cell empty for text that isn't a date, so `(date(due) - today()).days` is empty too.
+            case .string(let text): return BaseDates.parse(text).map(BaseValue.date) ?? .null
+            default: return .error("date() reads text, not a \(Self.typeName(first))")
+            }
         case "duration":
             if case .duration = first { return first }
             return BaseDuration(first.text).map(BaseValue.duration) ?? .error("\"\(first.text)\" isn't a duration")
         case "number":
             switch first {
+            case .null: return .null
             case .date(let date): return .number(date.timeIntervalSince1970 * 1000)
-            case .string(let string): return .number(Double(string.trimmingCharacters(in: .whitespaces)) ?? .nan)
-            default: return Self.number(first).map(BaseValue.number) ?? .number(.nan)
+            // Empty text is 0, as in JavaScript, so a formula that gives "" adds nothing to a total.
+            case .string(let string): return BaseValue.javaScriptNumber(string).map(BaseValue.number) ?? .error("\"\(string)\" isn't a number")
+            default: return Self.number(first).map(BaseValue.number) ?? .error("A \(Self.typeName(first)) isn't a number")
             }
         case "min", "max":
             let numbers = values.compactMap(Self.number)
@@ -265,7 +306,7 @@ final class RowEvaluation {
             if case .file = first { return first }
             if query.recordsByPath[first.text] != nil { return .file(first.text) }
             return query.resolver.resolve(WikiLink(target: first.text)).map { .file($0.path) } ?? .null
-        case "random": return .number(Double.random(in: 0..<1))
+        case "random": return .number(query.randomNumber(for: record?.item.path))
         case "html": return .html(first.text)
         default: return .error("Unknown function \(name)()")
         }
@@ -398,7 +439,7 @@ final class RowEvaluation {
         case "round":
             let scale = pow(10, Double(digits))
             return .number((number * scale).rounded() / scale)
-        case "toFixed": return .string(String(format: "%.\(digits)f", number))
+        case "toFixed": return .string(number.isFinite ? String(format: "%.\(digits)f", number) : BaseValue.plain(number))
         default: return .error("Unknown method \(name)() on number")
         }
     }
@@ -419,11 +460,13 @@ final class RowEvaluation {
             return .list(seen)
         case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
         case "sum":
-            return .number(list.compactMap { if case .number(let number) = $0 { number } else { nil } }.reduce(0, +))
+            return BaseValue.number(list.compactMap { if case .number(let number) = $0 { number } else { nil } }.reduce(0, +))
+                .replacingNaN(with: "The sum isn't a number")
         case "mean":
             // Not in the function list, but the docs' own custom summary example uses it.
             let numbers = list.compactMap { if case .number(let number) = $0 { number } else { nil } }
-            return numbers.isEmpty ? .null : .number(numbers.reduce(0, +) / Double(numbers.count))
+            return numbers.isEmpty ? .null : BaseValue.number(numbers.reduce(0, +) / Double(numbers.count))
+                .replacingNaN(with: "The mean isn't a number")
         default: return .error("Unknown method \(name)() on list")
         }
     }
@@ -433,11 +476,19 @@ final class RowEvaluation {
         func scope(_ value: BaseValue, _ index: Int) -> [String: BaseValue] {
             locals.merging(["value": value, "index": .number(Double(index))]) { _, new in new }
         }
+        // When one item fails, the whole call fails, so a total over `map` can't skip a value it couldn't read.
         switch name {
         case "map":
-            return .list(list.enumerated().map { evaluate(body, locals: scope($1, $0)) })
+            let mapped = list.enumerated().map { evaluate(body, locals: scope($1, $0)) }
+            return mapped.first(where: \.isError) ?? .list(mapped)
         case "filter":
-            return .list(list.enumerated().filter { evaluate(body, locals: scope($1, $0)).isTruthy }.map(\.element))
+            var kept: [BaseValue] = []
+            for (index, value) in list.enumerated() {
+                let keep = evaluate(body, locals: scope(value, index))
+                if keep.isError { return keep }
+                if keep.isTruthy { kept.append(value) }
+            }
+            return .list(kept)
         default:
             var accumulator = arguments.count > 1 ? evaluate(arguments[1], locals: locals) : .null
             for (index, value) in list.enumerated() {
@@ -452,9 +503,7 @@ final class RowEvaluation {
         case "date": return .date(BaseDates.calendar.startOfDay(for: date))
         case "time": return .string(BaseDates.format(date, "HH:mm:ss"))
         case "format": return .string(BaseDates.format(date, values.first?.text ?? "YYYY-MM-DD"))
-        case "relative":
-            let formatter = RelativeDateTimeFormatter()
-            return .string(formatter.localizedString(for: date, relativeTo: Date()))
+        case "relative": return .string(MomentDuration.fromNow(date, now: BaseDates.now(), calendar: BaseDates.calendar))
         default: return .error("Unknown method \(name)() on date")
         }
     }

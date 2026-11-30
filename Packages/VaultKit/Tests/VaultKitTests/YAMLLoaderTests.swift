@@ -42,13 +42,37 @@ import Yams
         #expect(try BaseFile.parse("filters: 'valor > 0'\nviews:\n  - type: table\n    name: {{title}}\n").views.count == 1)
     }
 
-    /// Every other note reads exactly as `Yams.load` reads it.
+    /// Every other note reads exactly as `Yams.load` reads it. Yams reads dates in UTC, so the check runs there.
     @Test func matchesYamsOnTheSampleVault() throws {
-        for item in try VaultScanner.scan(sampleVault).allFiles where item.kind == .note {
-            let text = try String(contentsOf: item.url, encoding: .utf8)
-            guard let frontmatter = Frontmatter.find(in: text) else { continue }
-            let yaml = String(text[frontmatter.yamlRange])
-            #expect(BaseValue(yaml: try YAMLLoader.load(yaml)) == BaseValue(yaml: try Yams.load(yaml: yaml)), "\(item.path)")
+        try inZone("UTC") {
+            for item in try VaultScanner.scan(sampleVault).allFiles where item.kind == .note {
+                let text = try String(contentsOf: item.url, encoding: .utf8)
+                guard let frontmatter = Frontmatter.find(in: text) else { continue }
+                let yaml = String(text[frontmatter.yamlRange])
+                #expect(BaseValue(yaml: try YAMLLoader.load(yaml)) == BaseValue(yaml: try Yams.load(yaml: yaml)), "\(item.path)")
+            }
+        }
+    }
+
+    @Test(arguments: testZones) func readsDatesInLocalTime(zone: String) throws {
+        try inZone(zone) {
+            let loaded = try YAMLLoader.load("dia: 2026-11-30\nhora: 2026-11-30 14:30:00\nzona: 2026-11-30T14:30:00-03:00\ntexto: '2026-11-30'\n") as? [String: Any]
+            #expect(loaded?["dia"] as? Date == instant("2026-11-30", in: zone))
+            #expect(loaded?["hora"] as? Date == instant("2026-11-30 14:30", in: zone))
+            #expect(loaded?["zona"] as? Date == instant("2026-11-30 17:30", in: "UTC"))
+            #expect(loaded?["texto"] as? String == "2026-11-30")
+        }
+    }
+
+    /// A timestamp YAML accepts but a JavaScript date doesn't stays text, instead of a UTC date on another day.
+    @Test(arguments: testZones) func keepsTimestampsItCantReadAsText(zone: String) {
+        inZone(zone) {
+            let record = note("a: 2026-02-30\nb: 2026-11-30T14:30:00.\nc: 2026-11-30 24:00:00\nd: 2026-13-45")
+            #expect(evaluate("a.toString()", on: record) == .string("2026-03-02"))
+            #expect(PropertyType.inferred(forKey: "a", from: [record.properties["a"]!]) == .date)
+            #expect(record.properties["b"] == .string("2026-11-30T14:30:00."))
+            #expect(evaluate("c.toString()", on: record) == .string("2026-12-01"))
+            #expect(record.properties["d"] == .string("2026-13-45"))
         }
     }
 }

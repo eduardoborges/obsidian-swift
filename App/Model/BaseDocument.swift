@@ -19,7 +19,12 @@ final class BaseDocument {
     private(set) var table: BaseTable?
     private(set) var loadError: String?
     var viewIndex = 0 {
-        didSet { if viewIndex != oldValue { updateTable() } }
+        didSet {
+            guard viewIndex != oldValue else { return }
+            // Obsidian draws new numbers for `random()` each time a view loads.
+            query?.drawRandomNumbers()
+            updateTable()
+        }
     }
 
     /// The cell being edited and its text. They live here rather than in the cell, so a reload of the
@@ -77,7 +82,11 @@ final class BaseDocument {
 
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
         self.base = base
-        let query = BaseQuery(base: base, basePath: item.path, records: records, resolver: vault.resolver)
+        let query = BaseQuery(base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes)
+        // Reading the notes again, after an edit or when the app comes back to the front, isn't loading the view.
+        if let previous = self.query {
+            query.keepRandomNumbers(of: previous)
+        }
         for write in writesDuringLoads where write.serial > startSerial {
             query.replace(BaseRecord.load(write.item))
         }

@@ -157,7 +157,7 @@ import Testing
         let (_, query) = try query()
         let preview = query.preview("paginas * 2", key: "dobro", rows: rows)
         #expect(preview.problem == nil)
-        #expect(preview.values == [.number(1360), .number(928), .number(0), .null])
+        #expect(preview.values == [.number(1360), .number(928), .null, .null])
     }
 
     @Test func usesTheOtherFormulas() throws {
