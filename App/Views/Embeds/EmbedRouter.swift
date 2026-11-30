@@ -12,6 +12,18 @@ struct EmbedRequest {
     /// The heading, `^block` or PDF fragment after `#`.
     var subpath: String? { embed.subpath }
 
+    /// The heading or block a note embed shows, as `Plan › Week 1` or `^summary`. Nil for the whole note, and for
+    /// other kinds of file, whose fragment, like a PDF's `#page=3`, doesn't name a part of the file to list.
+    var notePart: String? {
+        guard kind == .note else { return nil }
+        return subpath.flatMap(LinkSubpath.init)?.displayText
+    }
+
+    /// The file's name, and the heading or block when the embed shows one.
+    var title: String {
+        notePart.map { "\(file.url.lastPathComponent) › \($0)" } ?? file.url.lastPathComponent
+    }
+
     func open() {
         context.vault?.openEmbedded(file, subpath: subpath)
     }
