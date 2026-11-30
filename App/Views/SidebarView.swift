@@ -98,6 +98,7 @@ extension VaultItem {
         case .folder: "folder"
         case .note: "doc.text"
         case .base: "tablecells"
+        case .canvas: "rectangle.3.group"
         case .attachment: UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true ? "photo" : "doc"
         }
     }

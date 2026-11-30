@@ -190,11 +190,11 @@ final class DocumentMatcher {
         }
     }
 
-    /// Where a plain word looks besides the text: a note's path without `.md`, as in Obsidian, and the
-    /// name of any other file.
+    /// Where a plain word looks besides the text: a note's path without `.md`, as in Obsidian, a base's
+    /// name, and any other file's whole file name, so `canvas` finds canvases.
     private var wordTarget: String {
         let item = document.item
-        guard item.kind == .note else { return item.name }
+        guard item.kind == .note else { return item.kind == .base ? item.name : item.url.lastPathComponent }
         return String(item.path.dropLast(item.url.lastPathComponent.count)) + item.name
     }
 

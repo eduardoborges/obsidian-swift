@@ -39,7 +39,7 @@ public struct QuickOpenCatalog: Sendable {
         let path: FuzzyText
         /// Where the name starts in `path`.
         let nameOffset: Int
-        /// A base's name and path with `.base`, for a query that types its file name.
+        /// A base's or canvas's name and path with its extension, for a query that types its file name.
         let withExtension: (name: FuzzyText, path: FuzzyText)?
         let aliases: [(text: String, fuzzy: FuzzyText)]
     }
@@ -79,7 +79,8 @@ public struct QuickOpenCatalog: Sendable {
                 name: FuzzyText(item.name),
                 path: FuzzyText(path),
                 nameOffset: path.count - item.name.count,
-                withExtension: item.kind == .base ? (FuzzyText(item.url.lastPathComponent), FuzzyText(item.path)) : nil,
+                withExtension: item.kind == .base || item.kind == .canvas
+                    ? (FuzzyText(item.url.lastPathComponent), FuzzyText(item.path)) : nil,
                 aliases: aliases.map { ($0, FuzzyText($0)) }
             ))
             takenNames.formUnion(([item.name, path, item.path] + aliases).map(LinkResolver.normalized))

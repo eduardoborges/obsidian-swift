@@ -219,6 +219,7 @@ struct QuickOpenPanel: View {
             let kind = switch file.item.kind {
             case .note: "note"
             case .base: "base"
+            case .canvas: "canvas"
             case .folder: "folder"
             case .attachment: "file"
             }
