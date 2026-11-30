@@ -386,7 +386,13 @@ final class BaseDocument {
             if let location { revealed = Revealed(location: location) }
             editError = nil
         } catch NoteStoreError.changedOnDisk {
-            editError = "The base changed on disk, so “\(actionName)” wasn't \(undone)."
+            editError = "The base changed on disk, so “\(actionName)” wasn't \(undone). The table now shows the base as it is."
+            // Each step of this base runs only over bytes the app wrote, and the file now holds someone else's,
+            // so the steps go too. They go after this undo returns, since clearing the stack while it runs breaks it.
+            Task {
+                undoManager?.removeAllActions(withTarget: self)
+                await load()
+            }
         } catch let error as BaseError {
             editError = error.message
         } catch {
