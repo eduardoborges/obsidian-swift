@@ -302,11 +302,13 @@ import Testing
         #expect(EditingRules.indent(in: "- b\n\t- c", at: 8, outdent: false) == nil)
     }
 
-    @Test func threeDashesInAnEmptyNoteStartProperties() {
+    @Test func threeDashesAtTheStartOfANoteStartProperties() {
         #expect(EditingRules.startsProperties(in: "--", at: 2, typing: "-") == TextEdit(range: NSRange(location: 0, length: 2), replacement: "", caret: 0))
         #expect(EditingRules.startsProperties(in: "--\n", at: 2, typing: "-")?.range == NSRange(location: 0, length: 3))
+        // At the start of a note with text, only the dashes go, and the text stays below the new frontmatter.
+        #expect(EditingRules.startsProperties(in: "--\nTexto", at: 2, typing: "-") == TextEdit(range: NSRange(location: 0, length: 2), replacement: "", caret: 0))
         // Anywhere else, `---` is a rule or a fence.
-        #expect(EditingRules.startsProperties(in: "--\nTexto", at: 2, typing: "-") == nil)
+        #expect(EditingRules.startsProperties(in: "--Texto", at: 2, typing: "-") == nil)
         #expect(EditingRules.startsProperties(in: "Texto\n--", at: 8, typing: "-") == nil)
         #expect(EditingRules.startsProperties(in: "-", at: 1, typing: "-") == nil)
         #expect(EditingRules.startsProperties(in: "--", at: 2, typing: " ") == nil)

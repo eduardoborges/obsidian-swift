@@ -300,7 +300,7 @@ struct VisualEditor: NSViewRepresentable {
             textView.undoManager?.setActionName(edit.undoName)
         }
 
-        /// Edit › Add Property, and `---` typed in an empty note.
+        /// Edit › Add Property, and `---` typed at the start of the note.
         func addProperty() {
             panel.addProperty()
             updateHeader()
