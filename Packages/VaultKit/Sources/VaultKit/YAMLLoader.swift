@@ -11,7 +11,11 @@ enum YAMLLoader {
 
     private static func value(of node: Node) -> Any {
         switch node {
-        case .scalar:
+        case .scalar(let scalar):
+            // Yams reads a date and time written without a zone as UTC. Obsidian reads it as local time.
+            if node.tag.rawValue == Tag.Name.timestamp.rawValue, let date = BaseDates.parse(scalar.string) {
+                return date
+            }
             return node.any
         case .sequence(let sequence):
             return sequence.map(value)

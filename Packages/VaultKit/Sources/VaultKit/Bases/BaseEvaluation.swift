@@ -124,7 +124,7 @@ final class RowEvaluation {
         case .string(let string) where name == "length": return .number(Double(string.count))
         case .list(let list) where name == "length": return .number(Double(list.count))
         case .date(let date):
-            let parts = BaseDates.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: date)
+            let parts = BaseDates.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
             let field: Int? = switch name {
             case "year": parts.year
             case "month": parts.month
@@ -132,7 +132,8 @@ final class RowEvaluation {
             case "hour": parts.hour
             case "minute": parts.minute
             case "second": parts.second
-            case "millisecond": (parts.nanosecond ?? 0) / 1_000_000
+            // From the time stamp, since `nanosecond` reads .123 as .122999.
+            case "millisecond": (Int((date.timeIntervalSince1970 * 1000).rounded()) % 1000 + 1000) % 1000
             default: nil
             }
             return field.map { .number(Double($0)) } ?? .null
@@ -236,7 +237,7 @@ final class RowEvaluation {
 
         switch name {
         case "today": return .date(BaseDates.today())
-        case "now": return .date(Date())
+        case "now": return .date(BaseDates.now())
         case "date":
             if case .date = first { return first }
             return BaseDates.parse(first.text).map(BaseValue.date) ?? .error("\"\(first.text)\" isn't a date")
@@ -454,7 +455,9 @@ final class RowEvaluation {
         case "format": return .string(BaseDates.format(date, values.first?.text ?? "YYYY-MM-DD"))
         case "relative":
             let formatter = RelativeDateTimeFormatter()
-            return .string(formatter.localizedString(for: date, relativeTo: Date()))
+            formatter.locale = BaseDates.context.locale
+            formatter.calendar = BaseDates.calendar
+            return .string(formatter.localizedString(for: date, relativeTo: BaseDates.now()))
         default: return .error("Unknown method \(name)() on date")
         }
     }

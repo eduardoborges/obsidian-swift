@@ -7,7 +7,7 @@ public enum BaseValue: Equatable, Sendable {
     case bool(Bool)
     case number(Double)
     case string(String)
-    /// Dates from properties have no time zone, so they're kept as UTC midnight.
+    /// A date property is local midnight, as in Obsidian. See `BaseDates`.
     case date(Date)
     case duration(BaseDuration)
     case list([BaseValue])
@@ -158,22 +158,44 @@ public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
     }
 }
 
-/// Dates in bases are calendar dates, so the math runs in UTC to keep `2026-11-01` from turning into the 31st.
+/// Dates in bases are read in local time, as Obsidian reads them with Moment: a date property is local
+/// midnight, and `now().hour` is the hour the Mac's clock shows.
 enum BaseDates {
-    static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        return calendar
-    }()
+    /// The time zone and locale dates are read in, and the clock `now()` reads. The app uses the Mac's.
+    struct Context: Sendable {
+        /// Gregorian, as Moment's is, in the local time zone.
+        let calendar: Calendar
+        let locale: Locale
+        let now: @Sendable () -> Date
 
-    static func isMidnight(_ date: Date) -> Bool {
-        calendar.dateComponents([.hour, .minute, .second], from: date) == DateComponents(hour: 0, minute: 0, second: 0)
+        init(timeZone: TimeZone, locale: Locale, now: @escaping @Sendable () -> Date) {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            self.calendar = calendar
+            self.locale = locale
+            self.now = now
+        }
+
+        /// Follows the Mac when its time zone or language changes.
+        static let system = Context(timeZone: .autoupdatingCurrent, locale: .autoupdatingCurrent, now: { Date() })
     }
 
-    /// Today's local date, at UTC midnight like the dates read from properties.
+    /// Tests run with their own time zone and clock through `$context.withValue`. A task-local value doesn't
+    /// reach `DispatchQueue` workers, so the records `VaultIndex` builds always read dates in the Mac's zone.
+    @TaskLocal static var context = Context.system
+
+    static var calendar: Calendar { context.calendar }
+
+    static func now() -> Date { context.now() }
+
+    /// Compared with the start of the day rather than 00:00: where daylight saving time starts at midnight,
+    /// that day begins at 01:00.
+    static func isMidnight(_ date: Date) -> Bool {
+        calendar.startOfDay(for: date) == date
+    }
+
     static func today() -> Date {
-        let local = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        return calendar.date(from: local) ?? Date()
+        calendar.startOfDay(for: now())
     }
 
     /// `"2026-11-01"` or `"2026-11-01 14:30:00"`, read as a local date and time.
@@ -194,6 +216,6 @@ enum BaseDates {
 
     /// A Moment.js format string, like `YYYY-MM-DD`. See `MomentFormat`.
     static func format(_ date: Date, _ format: String) -> String {
-        MomentFormat.string(from: date, format: format, calendar: calendar, locale: .autoupdatingCurrent)
+        MomentFormat.string(from: date, format: format, calendar: calendar, locale: context.locale)
     }
 }

@@ -5,9 +5,7 @@ import Yams
 
 /// Reads a note's properties the way bases do.
 private func properties(_ note: String) throws -> [String: BaseValue] {
-    guard let frontmatter = Frontmatter.find(in: note) else { return [:] }
-    let yaml = try Yams.load(yaml: String(note[frontmatter.yamlRange])) as? [String: Any] ?? [:]
-    return yaml.mapValues { BaseValue(yaml: $0) }
+    BaseRecord.properties(in: note).values
 }
 
 /// Sets `key` and checks what matters for compatibility: the key reads back as `value`, every other

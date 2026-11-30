@@ -331,12 +331,8 @@ struct BaseValueView: View {
         }
     }
 
-    /// Dates from properties are calendar dates kept at UTC midnight, so they're shown in UTC too.
-    static let dateStyle: Date.FormatStyle = {
-        var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
-        style.timeZone = .gmt
-        return style
-    }()
+    /// In local time, where the base reads its dates. A date property is local midnight.
+    static let dateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
 }
 
 /// `html()` output: a colored label when it styles a span, as bases made in Obsidian do, or its text.
