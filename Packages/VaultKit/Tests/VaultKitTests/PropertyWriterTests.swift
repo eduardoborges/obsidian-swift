@@ -128,7 +128,8 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
     @Test func editingTextReadsBackToTheSameValue() throws {
         let values: [(BaseValue, PropertyType)] = [
             (.number(412), .number), (.number(4.5), .number), (.date(BaseDates.parse("2026-08-15")!), .date),
-            (.date(BaseDates.parse("2026-08-15 09:05")!), .dateTime), (.link("Duna"), .text), (.string("Frank Herbert"), .text),
+            (.date(BaseDates.parse("2026-08-15 09:05")!), .dateTime), (.link("Duna"), .text),
+            (.link(BaseLink(target: "Duna", subpath: "Enredo", display: .text("o livro"))), .text), (.string("Frank Herbert"), .text),
             (.list([.string("ficcao"), .string("classico")]), .tags), (.bool(true), .checkbox),
         ]
         for (value, type) in values {
@@ -145,10 +146,11 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         #expect(!BaseValue.object(["a": .number(1)]).survivesEditing(forKey: "meta"))
         #expect(BaseValue.date(BaseDates.parse("2026-11-29 10:30:15")!).survivesEditing(forKey: "inicio"))
 
-        // A link keeps only its target, so one with a heading or an alias can't be written back.
+        // A link is written back with its heading and alias, but not with blanks inside its brackets.
         #expect(BaseValue.writesBackExactly(["[[A]]", "texto", 3, true]))
-        #expect(!BaseValue.writesBackExactly("[[Nota#Seção|Apelido]]"))
-        #expect(!BaseValue.writesBackExactly(["[[A|x]]", "Tolkien, J.R.R.", 3]))
+        #expect(BaseValue.writesBackExactly("[[Nota#Seção|Apelido]]"))
+        #expect(!BaseValue.writesBackExactly("[[ Nota | Apelido ]]"))
+        #expect(!BaseValue.writesBackExactly(["[[A |x]]", "Tolkien, J.R.R.", 3]))
     }
 
     @Test func infersTheTypeFromValues() {

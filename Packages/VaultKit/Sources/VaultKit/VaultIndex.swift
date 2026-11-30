@@ -109,15 +109,10 @@ public actor VaultIndex {
                 readFailed = true
             }
         }
-        let record = BaseRecord(item: file, text: text, size: stamp.size, created: stamp.created, modified: stamp.modified)
-        var metadata: NoteMetadata?
+        let (record, bodyScan, metadata) = BaseRecord.read(file, text: text, size: stamp.size, created: stamp.created, modified: stamp.modified)
         var scan: NoteScan?
-        if let text {
-            var bodyScan = BodyScan(note: ParsedNote(text))
-            bodyScan.run()
-            let noteMetadata = NoteMetadata(scan: bodyScan, properties: record.properties)
-            metadata = noteMetadata
-            scan = NoteScan(bodyScan, propertyLinks: noteMetadata.links.filter(\.isProperty))
+        if let bodyScan, let metadata {
+            scan = NoteScan(bodyScan, propertyLinks: metadata.links.filter(\.isProperty))
         }
         return Entry(
             record: record,

@@ -4,15 +4,18 @@ import Foundation
 public struct BaseRecord: Sendable {
     public let item: VaultItem
     let properties: [String: BaseValue]
-    /// With their `#`: `#ficcao`.
+    /// With their `#`: `#ficcao`. From the frontmatter and the text, but not from code.
     let tags: [String]
-    /// Wikilink targets as written.
-    let links: [String]
+    /// Wikilinks, Markdown links to files in the vault and links in properties. Embeds and links inside code
+    /// don't count.
+    let links: [IndexedLink]
+    /// `![[capa.png]]` and `![](capa.png)`.
+    var embeds: [IndexedLink] = []
     let size: Int
     let created: Date?
     let modified: Date?
-    /// Properties whose value can't be written back exactly, like a link with an alias, since the value
-    /// keeps only the link's target. The table doesn't let you edit them.
+    /// Properties whose value can't be written back exactly, like a link with blanks inside its brackets,
+    /// which would come back without them. The table doesn't let you edit them.
     var inexactKeys: Set<String> = []
 
     /// Reads the file. Notes get their frontmatter, tags and links; other files only their file info.
@@ -39,42 +42,37 @@ public struct BaseRecord: Sendable {
 extension BaseRecord {
     /// For a note, `text` is what the file holds. Other files pass `nil` and get only their file info.
     init(item: VaultItem, text: String?, size: Int, created: Date?, modified: Date?) {
-        var properties: [String: BaseValue] = [:]
-        var inexactKeys: Set<String> = []
-        var tags: [String] = []
-        var links: [String] = []
+        self = Self.read(item, text: text, size: size, created: created, modified: modified).record
+    }
 
-        if let text {
-            (properties, inexactKeys) = Self.properties(in: text)
-            for (key, value) in properties where key.lowercased() != "tags" {
-                properties[key] = value.readingDateText()
-            }
-            switch properties["tags"] {
-            case .string(let tag): tags.append(tag)
-            case .list(let list): tags += list.map(\.text)
-            default: break
-            }
-            for match in InlineScanner.matches(in: String(Frontmatter.body(of: text))) {
-                switch match.kind {
-                case .tag(let tag): tags.append(tag)
-                case .wikiLink(let link): links.append(link.target)
-                }
-            }
-            for case .link(let target) in properties.values.flatMap({ if case .list(let list) = $0 { list } else { [$0] } }) {
-                links.append(target)
-            }
+    /// Reads a note once for its record and for the metadata the index keeps, whose scan finds its links and
+    /// tags outside code. Other files pass `nil` for `text` and get only their file info.
+    static func read(
+        _ item: VaultItem, text: String?, size: Int, created: Date?, modified: Date?
+    ) -> (record: BaseRecord, scan: BodyScan?, metadata: NoteMetadata?) {
+        guard let text else {
+            let record = BaseRecord(item: item, properties: [:], tags: [], links: [], size: size, created: created, modified: modified)
+            return (record, nil, nil)
         }
-
-        self.init(
+        var (properties, inexactKeys) = Self.properties(in: text)
+        for (key, value) in properties where key.lowercased() != "tags" {
+            properties[key] = value.readingDateText()
+        }
+        var scan = BodyScan(note: ParsedNote(text))
+        scan.run()
+        let metadata = NoteMetadata(scan: scan, properties: properties)
+        let record = BaseRecord(
             item: item,
             properties: properties,
-            tags: tags.map { $0.hasPrefix("#") ? $0 : "#" + $0 },
-            links: links,
+            tags: metadata.tags.map { "#" + $0 },
+            links: metadata.links.filter { !$0.isEmbed },
+            embeds: metadata.links.filter(\.isEmbed),
             size: size,
             created: created,
             modified: modified,
             inexactKeys: inexactKeys
         )
+        return (record, scan, metadata)
     }
 }
 
@@ -88,8 +86,8 @@ extension BaseRecord {
             if let type = types[key] { properties[key] = type.reading(value) }
         }
         return BaseRecord(
-            item: item, properties: properties, tags: tags, links: links, size: size, created: created, modified: modified,
-            inexactKeys: inexactKeys
+            item: item, properties: properties, tags: tags, links: links, embeds: embeds, size: size, created: created,
+            modified: modified, inexactKeys: inexactKeys
         )
     }
 }
@@ -151,6 +149,10 @@ public final class BaseQuery {
     let types: [String: PropertyType]
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
+    /// The files that link to or embed each file. Worked out the first time a formula reads `file.backlinks`,
+    /// since that resolves every link in the vault. The queries `with` makes have the same notes, so they
+    /// share it, and a formula's preview doesn't work it out again at each keystroke.
+    private(set) var backlinkMap = BacklinkMap()
     /// What `random()` gives each note, by path. Obsidian draws new numbers each time a view loads, so a
     /// note's number is the same in its filters, sort, group and cells until then.
     private var randomNumbers = RandomNumbers()
@@ -159,6 +161,11 @@ public final class BaseQuery {
     /// the table shows once the formula is saved.
     private final class RandomNumbers {
         var byPath: [String: Double] = [:]
+    }
+
+    final class BacklinkMap {
+        /// The paths of the files that link to each file, by its path.
+        var sourcesByPath: [String: [String]]?
     }
 
     public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver, types: [String: PropertyType] = [:]) {
@@ -268,6 +275,7 @@ public final class BaseQuery {
     public func with(_ base: BaseFile) -> BaseQuery {
         let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver, types: types)
         query.keepRandomNumbers(of: self)
+        query.backlinkMap = backlinkMap
         return query
     }
 
@@ -295,12 +303,34 @@ public final class BaseQuery {
     /// whole vault again.
     public func replace(_ record: BaseRecord) {
         let record = record.typed(types)
+        let previous = recordsByPath[record.item.path]
         if let index = records.firstIndex(where: { $0.item.path == record.item.path }) {
             records[index] = record
         } else {
             records.append(record)
         }
         recordsByPath[record.item.path] = record
+        // Other queries may share the map and still need it for their own notes, so this one gets a new map
+        // instead of clearing it.
+        if previous?.links ?? [] != record.links || previous?.embeds ?? [] != record.embeds {
+            backlinkMap = BacklinkMap()
+        }
+    }
+
+    /// The paths of the files with a link to or an embed of the file at `path`, as the backlinks pane finds
+    /// them. A file's links to itself don't count.
+    func backlinks(to path: String) -> [String] {
+        if backlinkMap.sourcesByPath == nil {
+            var sources: [String: Set<String>] = [:]
+            for record in records {
+                for link in record.links + record.embeds {
+                    guard let target = resolver.resolve(link, from: record.item.path)?.path, target != record.item.path else { continue }
+                    sources[target, default: []].insert(record.item.path)
+                }
+            }
+            backlinkMap.sourcesByPath = sources.mapValues { $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+        }
+        return backlinkMap.sourcesByPath?[path] ?? []
     }
 
     func reportFilterProblem(_ problem: String) {
@@ -319,6 +349,12 @@ public final class BaseQuery {
     // MARK: Summaries
 
     func summary(_ name: String, of values: [BaseValue]) -> BaseValue {
+        // A summary the base defines wins over a built-in one of the same name, so a base can define its own
+        // `Earliest`.
+        if let formula = base.summaries[name] {
+            let evaluation = RowEvaluation(query: self, record: nil)
+            return evaluation.evaluate(formula, locals: ["values": .list(values)])
+        }
         let numbers = values.compactMap { if case .number(let number) = $0 { number } else { nil } }
         let dates = values.compactMap { if case .date(let date) = $0 { date } else { nil } }
         let mean = numbers.isEmpty ? nil : numbers.reduce(0, +) / Double(numbers.count)
@@ -350,10 +386,7 @@ public final class BaseQuery {
         case "Empty": return .number(Double(values.filter(\.isEmpty).count))
         case "Filled": return .number(Double(values.filter { !$0.isEmpty }.count))
         case "Unique": return .number(Double(Set(values.filter { !$0.isEmpty }.map(\.text)).count))
-        default:
-            guard let formula = base.summaries[name] else { return .error("Unknown summary \(name)") }
-            let evaluation = RowEvaluation(query: self, record: nil)
-            return evaluation.evaluate(formula, locals: ["values": .list(values)])
+        default: return .error("Unknown summary \(name)")
         }
     }
 }

@@ -11,10 +11,17 @@ public enum BaseValue: Equatable, Sendable {
     case date(Date)
     case duration(BaseDuration)
     case list([BaseValue])
-    /// A wikilink target, as written: `Ideias soltas`.
-    case link(String)
+    /// A wikilink, with the heading and display text it was written with.
+    case link(BaseLink)
+    /// A web address, from `link("https://obsidian.md")` or a property that holds one. Text methods work on
+    /// it, as on the address.
+    case url(String, display: BaseLink.Display? = nil)
     /// A file in the vault, by path.
     case file(String)
+    /// An image from `image()`: a file's path in the vault, or a web address.
+    case image(String)
+    /// An icon from `icon()`, by its Lucide name: `arrow-right`.
+    case icon(String)
     case object([String: BaseValue])
     /// A regular expression written in a formula, like `/\./g`.
     case regex(pattern: String, flags: String)
@@ -33,9 +40,12 @@ public enum BaseValue: Equatable, Sendable {
         case let double as Double: self = double.isNaN ? .error("Not a number") : .number(double)
         case let date as Date: self = .date(date)
         case let string as String:
+            // Only a value that is one whole link: `[[A]] and [[B]]` is text.
             if string.hasPrefix("[["), string.hasSuffix("]]"), let link = InlineScanner.matches(in: string).first,
-               case .wikiLink(let wikiLink) = link.kind {
-                self = .link(wikiLink.target)
+               link.range == string.startIndex..<string.endIndex, case .wikiLink(let wikiLink) = link.kind {
+                self = .link(BaseLink(wikiLink))
+            } else if Self.isWebAddress(string) {
+                self = .url(string)
             } else {
                 self = .string(string)
             }
@@ -80,14 +90,25 @@ public enum BaseValue: Equatable, Sendable {
         case .date(let date): BaseDates.isMidnight(date) ? BaseDates.format(date, "YYYY-MM-DD") : BaseDates.format(date, "YYYY-MM-DD HH:mm")
         case .duration(let duration): duration.description
         case .list(let list): list.map(\.text).joined(separator: ", ")
-        case .link(let target): target
+        case .link(let link): link.target
+        case .url(let address, _): address
         case .file(let path): (path as NSString).lastPathComponent
+        case .image(let source): source
+        case .icon(let name): name
         case .object(let object): object.keys.sorted().map { "\($0): \(object[$0]!.text)" }.joined(separator: ", ")
         case .regex(let pattern, let flags): "/\(pattern)/\(flags)"
         case .html(let source): HTMLLabel.plainText(source)
         case .error(let message): message
         }
     }
+
+    /// Whether the text is a web address, like `https://obsidian.md`: a scheme, `://`, and no blanks. Obsidian
+    /// reads a property that holds one as a URL.
+    static func isWebAddress(_ text: String) -> Bool {
+        text.contains("://") && text.wholeMatch(of: webAddressPattern) != nil
+    }
+
+    nonisolated(unsafe) private static let webAddressPattern = /[A-Za-z][A-Za-z0-9+.-]*:\/\/\S+/
 
     /// What JavaScript's `Number()` reads in `text`: a decimal number, `0x`, `0o` or `0b` digits, or
     /// `Infinity`, with blanks around it allowed. Blank text is 0. Anything else gives `nil`, where JavaScript
@@ -136,11 +157,37 @@ public enum BaseValue: Equatable, Sendable {
         return String(number)
     }
 
-    /// `==` in formulas. Numbers compare by value, everything else structurally.
-    func equals(_ other: BaseValue) -> Bool {
+    /// The file a value stands for: a file, or `this`, an object that holds one under `file`.
+    var filePath: String? {
+        switch self {
+        case .file(let path): path
+        case .object(let object): if case .file(let path)? = object["file"] { path } else { nil }
+        default: nil
+        }
+    }
+
+    /// `==` in formulas. Numbers compare by value, everything else structurally, except links: as in Obsidian,
+    /// two links are equal when they point to the same file, or when neither points anywhere and they're
+    /// written the same, and a link equals a file, or `this`, when it points to it. `resolve` gives the path
+    /// of the file a link points to.
+    func equals(_ other: BaseValue, resolve: (BaseLink) -> String?) -> Bool {
         switch (self, other) {
-        case (.link(let lhs), .string(let rhs)), (.string(let lhs), .link(let rhs)):
-            return LinkResolver.normalized(lhs) == LinkResolver.normalized(rhs)
+        case (.link(let lhs), .link(let rhs)):
+            switch (resolve(lhs), resolve(rhs)) {
+            case (let lhs?, let rhs?): return lhs == rhs
+            case (nil, nil): return lhs.writtenTarget == rhs.writtenTarget
+            default: return false
+            }
+        case (.link(let link), .file), (.link(let link), .object), (.file, .link(let link)), (.object, .link(let link)):
+            let path = filePath ?? other.filePath
+            return path != nil && resolve(link) == path
+        case (.file, .object), (.object, .file):
+            return filePath != nil && filePath == other.filePath
+        // A URL compares by its address, with text too, whatever it shows.
+        case (.url(let lhs, _), .url(let rhs, _)), (.url(let lhs, _), .string(let rhs)), (.string(let lhs), .url(let rhs, _)):
+            return lhs == rhs
+        case (.link(let link), .string(let text)), (.string(let text), .link(let link)):
+            return LinkResolver.normalized(link.target) == LinkResolver.normalized(text)
         case (.date(let date), .string(let text)), (.string(let text), .date(let date)):
             // Obsidian reads the text as a date, and a date without a time matches any time on that day.
             guard let other = BaseDates.parseDateText(text) else { return false }
@@ -153,9 +200,12 @@ public enum BaseValue: Equatable, Sendable {
         }
     }
 
-    /// `<` and friends. Values of different types don't compare, so every comparison is false.
+    /// `<` and friends. Values of different types don't compare, so every comparison is false. A URL compares
+    /// as its address.
     func compare(_ other: BaseValue) -> ComparisonResult? {
         switch (self, other) {
+        case (.url(let address, _), _): BaseValue.string(address).compare(other)
+        case (_, .url(let address, _)): compare(.string(address))
         case (.number(let lhs), .number(let rhs)): lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
         case (.string(let lhs), .string(let rhs)): lhs.localizedStandardCompare(rhs)
         case (.date(let lhs), .date(let rhs)): lhs.compare(rhs)

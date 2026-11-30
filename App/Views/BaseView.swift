@@ -251,7 +251,7 @@ private struct BaseCell: View {
         } else if !document.isEditable(value, column: column, row: row) {
             BaseValueView(value: value, vault: vault)
                 .help(column.isProperty
-                    ? "This value can't be written back exactly from here (a link with an alias, say, or a list item with a comma). Edit it in the note."
+                    ? "This value can't be written back exactly from here (a list item with a comma, say). Edit it in the note."
                     : "The base works this out, so it can't be edited here.")
         } else if document.columnTypes[column.key] == .checkbox {
             let isOn = value == .bool(true)
@@ -317,9 +317,27 @@ struct BaseValueView: View {
         case .list(let items):
             Text(items.map(\.text).joined(separator: ", "))
                 .lineLimit(1)
-        case .link(let target):
-            Button(target) { vault.follow(WikiLink(target: target)) }
+        case .link(let link):
+            Button(link.label) { vault.follow(link.wikiLink) }
                 .buttonStyle(.link)
+                .help("Open \(link.target)")
+        case .url(let address, let display):
+            if let url = URL(string: address) {
+                Link(Self.text(of: display) ?? address, destination: url)
+                    .lineLimit(1)
+                    .help(address)
+            } else {
+                Text(address)
+                    .lineLimit(1)
+            }
+        case .image(let source):
+            // Shown as its path or address until the table draws images.
+            Label(source, systemImage: "photo")
+                .lineLimit(1)
+        case .icon(let name):
+            // A Lucide name; the table doesn't draw these yet.
+            Text(name)
+                .lineLimit(1)
         case .html(let source):
             HTMLLabelView(label: HTMLLabel(source))
         case .error(let message):
@@ -332,17 +350,26 @@ struct BaseValueView: View {
         }
     }
 
+    private static func text(of display: BaseLink.Display?) -> String? {
+        switch display {
+        case .text(let text): text
+        case .icon(let name): name
+        case nil: nil
+        }
+    }
+
     /// In local time, where the base reads its dates. A date property is local midnight.
     static let dateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
 }
 
-/// `html()` output: a colored label when it styles a span, as bases made in Obsidian do, or its text.
+/// `html()` output: a colored label when a span with a background wraps it, as bases made in Obsidian do,
+/// and styled text inside or without one.
 private struct HTMLLabelView: View {
     let label: HTMLLabel
 
     var body: some View {
         if let background = label.background.flatMap(Self.color) {
-            Text(label.text)
+            Text(Self.attributed(label.markup))
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
@@ -350,8 +377,23 @@ private struct HTMLLabelView: View {
                 .foregroundStyle(label.foreground.flatMap(Self.color) ?? .primary)
                 .background(Capsule().fill(background))
         } else {
-            Text(label.text)
-                .lineLimit(1)
+            Text(Self.attributed(label.markup))
+                // `<br>` breaks the line.
+                .lineLimit(label.markup.plainText.contains("\n") ? nil : 1)
+        }
+    }
+
+    private static func attributed(_ markup: HTMLMarkup) -> AttributedString {
+        markup.runs.reduce(into: AttributedString()) { result, run in
+            var piece = AttributedString(run.text)
+            var intent: InlinePresentationIntent = []
+            if run.isBold { intent.insert(.stronglyEmphasized) }
+            if run.isItalic { intent.insert(.emphasized) }
+            if !intent.isEmpty { piece.inlinePresentationIntent = intent }
+            if let foreground = run.foreground.flatMap(color) { piece.foregroundColor = foreground }
+            if let background = run.background.flatMap(color) { piece.backgroundColor = background }
+            piece.link = run.link
+            result += piece
         }
     }
 

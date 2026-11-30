@@ -156,7 +156,7 @@ enum YAMLText {
         case .bool(let bool): bool ? "true" : "false"
         case .number(let number): self.number(number)
         case .date(let date): BaseDates.format(date, BaseDates.isMidnight(date) ? "YYYY-MM-DD" : "YYYY-MM-DDTHH:mm:ss")
-        case .link(let target): quoted("[[\(target)]]")
+        case .link(let link): quoted(link.wikiText)
         case .string(let string): self.string(string)
         case .list(let items): "[" + items.map(scalar).joined(separator: ", ") + "]"
         default: string(value.text)

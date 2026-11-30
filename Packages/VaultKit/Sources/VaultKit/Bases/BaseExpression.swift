@@ -4,6 +4,8 @@ import Foundation
 indirect enum BaseExpression: Equatable, Sendable {
     case literal(BaseValue)
     case list([BaseExpression])
+    /// `{'name': value}`.
+    case object([String: BaseExpression])
     case identifier(String)
     case member(BaseExpression, String)
     case index(BaseExpression, BaseExpression)
@@ -52,7 +54,7 @@ private enum Token: Equatable, CustomStringConvertible {
 }
 
 private enum Lexer {
-    static let symbols = ["==", "!=", ">=", "<=", "&&", "||", "(", ")", "[", "]", ",", ".", "+", "-", "*", "/", "%", "!", ">", "<"]
+    static let symbols = ["==", "!=", ">=", "<=", "&&", "||", "(", ")", "[", "]", "{", "}", ":", ",", ".", "+", "-", "*", "/", "%", "!", ">", "<"]
 
     static func tokens(in source: String) throws(BaseError) -> [Token] {
         var tokens: [Token] = []
@@ -109,7 +111,7 @@ private enum Lexer {
     private static func expectsOperand(after token: Token?) -> Bool {
         switch token {
         case nil: true
-        case .symbol(let symbol): symbol != ")" && symbol != "]"
+        case .symbol(let symbol): ![")", "]", "}"].contains(symbol)
         default: false
         }
     }
@@ -216,8 +218,34 @@ private struct Parser {
             return inner
         case .symbol("["):
             return .list(try arguments(closing: "]"))
+        case .symbol("{"):
+            return .object(try entries())
         case let token:
             throw .syntax("Unexpected \(token)")
+        }
+    }
+
+    /// The entries of an object literal after its `{`. A key is quoted or a bare name, and a key written twice
+    /// takes its last value, as in JavaScript.
+    mutating func entries() throws(BaseError) -> [String: BaseExpression] {
+        var entries: [String: BaseExpression] = [:]
+        if peek == .symbol("}") {
+            position += 1
+            return entries
+        }
+        while true {
+            let key: String
+            switch next() {
+            case .string(let name), .identifier(let name): key = name
+            case let token: throw .syntax("Expected a key in an object, not \(token)")
+            }
+            try expect(":")
+            entries[key] = try expression()
+            switch next() {
+            case .symbol(","): continue
+            case .symbol("}"): return entries
+            default: throw .syntax("Expected ',' or '}'")
+            }
         }
     }
 

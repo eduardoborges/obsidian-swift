@@ -194,7 +194,8 @@ final class BaseDocument {
 
     // MARK: Summaries
 
-    /// The summaries that fit a column's type, then the ones the base defines itself.
+    /// The summaries that fit a column's type, then the ones the base defines itself. One the base defines
+    /// with a built-in name takes the built-in's place.
     func summaryChoices(for column: BaseTable.Column) -> [String] {
         let typed: [String] = switch columnTypes[column.key] {
         case .number: ["Sum", "Average", "Median", "Min", "Max", "Range", "Stddev"]
@@ -202,7 +203,8 @@ final class BaseDocument {
         case .checkbox: ["Checked", "Unchecked"]
         default: []
         }
-        return typed + ["Empty", "Filled", "Unique"] + (base?.summaries.keys.sorted() ?? [])
+        var seen: Set<String> = []
+        return (typed + ["Empty", "Filled", "Unique"] + (base?.summaries.keys.sorted() ?? [])).filter { seen.insert($0).inserted }
     }
 
     /// Picks the summary under a column, or removes it with `nil`. The choice is saved in the `.base`

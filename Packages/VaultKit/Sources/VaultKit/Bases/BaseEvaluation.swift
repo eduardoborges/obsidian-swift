@@ -65,12 +65,20 @@ final class RowEvaluation {
             return value
         case .list(let items):
             return .list(items.map { evaluate($0, locals: locals) })
+        case .object(let entries):
+            return .object(entries.mapValues { evaluate($0, locals: locals) })
         case .identifier(let name):
             return identifier(name, locals: locals)
         case .member(.identifier("formula"), let name) where locals["formula"] == nil:
             return formula(name)
         case .member(let base, let name):
             return member(name, of: evaluate(base, locals: locals))
+        // `formula['Type icon']` names a formula whose key a dot can't reach.
+        case .index(.identifier("formula"), let index) where locals["formula"] == nil:
+            switch evaluate(index, locals: locals) {
+            case .error(let message): return .error(message)
+            case let name: return formula(name.text)
+            }
         case .index(let base, let index):
             switch (evaluate(base, locals: locals), evaluate(index, locals: locals)) {
             case (.list(let list), .number):
@@ -78,6 +86,8 @@ final class RowEvaluation {
                 return list.indices.contains(position) ? list[position] : .null
             case (.object(let object), .string(let key)):
                 return object[key] ?? .null
+            case (.file(let path), .string(let field)):
+                return fileField(field, path: path)
             case (.error(let message), _), (_, .error(let message)):
                 return .error(message)
             default:
@@ -121,7 +131,8 @@ final class RowEvaluation {
         case .error: return value
         case .file(let path): return fileField(name, path: path)
         case .object(let object): return object[name] ?? .null
-        case .string(let string) where name == "length": return .number(Double(string.count))
+        case .string(let string) where name == "length", .url(let string, _) where name == "length":
+            return .number(Double(string.count))
         case .list(let list) where name == "length": return .number(Double(list.count))
         case .date(let date):
             guard let milliseconds = MomentFormat.wholeMilliseconds(of: date) else { return .error(BaseDates.outOfRange) }
@@ -163,7 +174,9 @@ final class RowEvaluation {
         case "ctime": return file?.created.map(BaseValue.date) ?? .null
         case "mtime": return file?.modified.map(BaseValue.date) ?? .null
         case "tags": return .list(file?.tags.map(BaseValue.string) ?? [])
-        case "links": return .list(file?.links.map(BaseValue.link) ?? [])
+        case "links": return .list(file?.links.map { .link(BaseLink($0, in: path)) } ?? [])
+        case "embeds": return .list(file?.embeds.map { .link(BaseLink($0, in: path)) } ?? [])
+        case "backlinks": return .list(query.backlinks(to: path).map(BaseValue.file))
         case "properties": return .object(file?.properties ?? [:])
         case "file": return .file(path)
         default: return .null
@@ -183,8 +196,8 @@ final class RowEvaluation {
         default: right
         }
         switch operation {
-        case "==": return .bool(left.equals(right))
-        case "!=": return .bool(!left.equals(right))
+        case "==": return .bool(equal(left, right))
+        case "!=": return .bool(!equal(left, right))
         case "<": return .bool(left.compare(right) == .orderedAscending)
         case ">": return .bool(left.compare(right) == .orderedDescending)
         case "<=": return .bool([.orderedAscending, .orderedSame].contains(left.compare(right)))
@@ -212,7 +225,7 @@ final class RowEvaluation {
             guard divisor != 0 else { return .error("Can't divide a duration by 0") }
             return Self.checked(duration.multiplied(by: 1 / divisor))
         case ("+", .list(let lhs), .list(let rhs)): return .list(lhs + rhs)
-        case ("+", .string, _), ("+", _, .string): return .string(left.text + right.text)
+        case ("+", .string, _), ("+", _, .string), ("+", .url, _), ("+", _, .url): return .string(left.text + right.text)
         // As in Obsidian, arithmetic with a missing value gives nothing, so a row without the property shows an
         // empty cell.
         case (_, .null, _), (_, _, .null): return .null
@@ -298,16 +311,53 @@ final class RowEvaluation {
             if case .list = first { return first }
             return .list([first])
         case "link":
+            let display = values.count > 1 ? Self.linkDisplay(values[1]) : nil
+            // A file, or `this`.
+            if let path = first.filePath {
+                return .link(BaseLink(target: Self.linkTarget(ofPath: path), display: display))
+            }
             switch first {
-            case .file(let path): return .link((path as NSString).deletingPathExtension)
-            default: return .link(first.text)
+            case .null: return .null
+            case .link(var link):
+                link.display = display ?? link.display
+                return .link(link)
+            case .url(let address, let shown): return .url(address, display: display ?? shown)
+            default:
+                let text = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { return .null }
+                if BaseValue.isWebAddress(text) { return .url(text, display: display) }
+                return .link(Self.link(fromText: text, display: display))
             }
         case "file":
-            if case .file = first { return first }
-            if query.recordsByPath[first.text] != nil { return .file(first.text) }
-            return query.resolver.resolve(WikiLink(target: first.text)).map { .file($0.path) } ?? .null
+            if let path = first.filePath { return .file(path) }
+            switch first {
+            case .null: return first
+            case .link(let link): return resolve(link).map { .file($0.path) } ?? .null
+            // A web address isn't a file in the vault.
+            case .url: return .null
+            default:
+                if query.recordsByPath[first.text] != nil { return .file(first.text) }
+                return resolve(Self.link(fromText: first.text)).map { .file($0.path) } ?? .null
+            }
         case "random": return .number(query.randomNumber(for: record?.item.path))
         case "html": return .html(first.text)
+        case "escapeHTML": return first == .null ? .null : .string(Self.escapingHTML(first.text))
+        case "image":
+            switch first {
+            case .null, .image: return first
+            case .file(let path): return .image(path)
+            case .url(let address, _): return .image(address)
+            case .link(let link): return .image(resolve(link)?.path ?? link.target)
+            default:
+                // A path, a web address, or a link as text, like the `![[capa.png]]` an image property holds.
+                var text = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { return .null }
+                if BaseValue.isWebAddress(text) || query.recordsByPath[text] != nil { return .image(text) }
+                if text.hasPrefix("!") { text.removeFirst() }
+                let link = Self.link(fromText: text)
+                return .image(resolve(link)?.path ?? link.target)
+            }
+        case "icon": return first == .null ? .null : .icon(first.text)
         default: return .error("Unknown function \(name)()")
         }
     }
@@ -335,17 +385,17 @@ final class RowEvaluation {
         }
 
         switch receiver {
-        case .string(let string): return stringMethod(name, string, values)
+        case .string(let string), .url(let string, _): return stringMethod(name, string, values)
         case .number(let number): return numberMethod(name, number, values)
         case .list(let list): return listMethod(name, list, values)
         case .date(let date): return dateMethod(name, date, values)
         case .file(let path): return fileMethod(name, path: path, values)
-        case .link(let target):
+        case .link(let link):
             switch name {
-            case "asFile": return query.resolver.resolve(WikiLink(target: target)).map { .file($0.path) } ?? .null
+            case "asFile": return resolve(link).map { .file($0.path) } ?? .null
             case "linksTo":
                 // Whether the note the link points to has a link to the file, as Obsidian defines it.
-                guard let linked = query.resolver.resolve(WikiLink(target: target)) else { return .bool(false) }
+                guard let linked = resolve(link) else { return .bool(false) }
                 return fileMethod("hasLink", path: linked.path, values)
             default: break
             }
@@ -377,7 +427,7 @@ final class RowEvaluation {
         case "startsWith": return .bool(string.hasPrefix(first))
         case "endsWith": return .bool(string.hasSuffix(first))
         case "lower": return .string(string.lowercased())
-        case "title": return .string(string.capitalized)
+        case "title": return .string(Self.titleCased(string))
         case "trim": return .string(string.trimmingCharacters(in: .whitespacesAndNewlines))
         case "reverse": return .string(String(string.reversed()))
         case "repeat":
@@ -400,12 +450,8 @@ final class RowEvaluation {
                 let replacement = regex.replacementString(for: match, in: string, offset: 0, template: template)
                 return .string(string.replacingCharacters(in: range, with: replacement))
             }
-            if name == "replaceAll" {
-                return .string(string.replacingOccurrences(of: texts[0], with: texts[1]))
-            }
-            // A text pattern replaces only the first match, as in JavaScript.
-            guard let range = string.range(of: texts[0]) else { return .string(string) }
-            return .string(string.replacingCharacters(in: range, with: texts[1]))
+            // Unlike JavaScript's, Obsidian's `replace` replaces every match of a text pattern.
+            return .string(string.replacingOccurrences(of: texts[0], with: texts[1]))
         case "slice":
             let characters = Array(string)
             return .string(String(Self.slice(characters, values)))
@@ -447,18 +493,19 @@ final class RowEvaluation {
     private func listMethod(_ name: String, _ list: [BaseValue], _ values: [BaseValue]) -> BaseValue {
         let first = values.first ?? .null
         switch name {
-        case "contains": return .bool(list.contains { $0.equals(first) })
-        case "containsAll": return .bool(values.allSatisfy { value in list.contains { $0.equals(value) } })
-        case "containsAny": return .bool(values.contains { value in list.contains { $0.equals(value) } })
+        case "contains": return .bool(contains(first, in: list))
+        case "containsAll": return .bool(values.allSatisfy { contains($0, in: list) })
+        case "containsAny": return .bool(values.contains { contains($0, in: list) })
         case "join": return .string(list.map(\.text).joined(separator: first.text))
         case "reverse": return .list(list.reversed())
         case "slice": return .list(Array(Self.slice(list, values)))
         case "sort": return .list(list.sorted { $0.compare($1) == .orderedAscending })
-        case "unique":
-            var seen: [BaseValue] = []
-            for value in list where !seen.contains(value) { seen.append(value) }
-            return .list(seen)
+        case "unique": return .list(unique(list))
         case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
+        case "earliest", "latest":
+            // Like the summaries of the same name, which custom summaries call as `values.earliest()`.
+            let dates = list.compactMap { if case .date(let date) = $0 { date } else { nil } }
+            return (name == "earliest" ? dates.min() : dates.max()).map(BaseValue.date) ?? .null
         case "sum":
             return BaseValue.number(list.compactMap { if case .number(let number) = $0 { number } else { nil } }.reduce(0, +))
                 .replacingNaN(with: "The sum isn't a number")
@@ -523,20 +570,135 @@ final class RowEvaluation {
             return .bool(file?.properties[values.first?.text ?? ""] != nil)
         case "hasLink":
             let targetPath: String? = switch values.first {
-            case .file(let other): other
-            case .link(let target), .string(let target): query.resolver.resolve(WikiLink(target: target))?.path
-            default: nil
+            case .link(let link): resolve(link)?.path
+            case .string(let text): query.recordsByPath[text] != nil ? text : resolve(Self.link(fromText: text))?.path
+            case let value?: value.filePath
+            case nil: nil
             }
-            guard let targetPath else { return .bool(false) }
-            return .bool((file?.links ?? []).contains { query.resolver.resolve(WikiLink(target: $0))?.path == targetPath })
+            guard let targetPath, let file else { return .bool(false) }
+            // Embeds count, as in the backlinks pane, which `file.hasLink(this.file)` stands in for in Obsidian's
+            // help. The file's own links resolve from where they're written.
+            return .bool((file.links + file.embeds).contains { query.resolver.resolve($0, from: path)?.path == targetPath })
         case "asLink":
-            return .link((path as NSString).deletingPathExtension)
+            return .link(BaseLink(target: Self.linkTarget(ofPath: path), display: values.first.flatMap(Self.linkDisplay)))
         default:
             return .error("Unknown method \(name)() on file")
         }
     }
 
+    // MARK: Links
+
+    /// The file a link points to, the way a click on the link goes in the note it's written in, or else in
+    /// the row's note. A link with no target points to its own note only when it names a heading, as
+    /// `[[#Enredo]]` does, so a property a template left empty points nowhere.
+    func resolve(_ link: BaseLink) -> VaultItem? {
+        if let indexed = link.indexed, let source = link.source { return query.resolver.resolve(indexed, from: source) }
+        if link.subpath == nil, link.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+        guard let source = link.source ?? record?.item.path else { return query.resolver.resolve(link.wikiLink) }
+        return query.resolver.resolve(link.wikiLink, from: source)
+    }
+
+    /// The items, minus each one that `==` finds equal to an earlier item. Each link resolves once, since
+    /// `file.links` or a summary over a column of links would otherwise resolve both sides of every pair.
+    private func unique(_ items: [BaseValue]) -> [BaseValue] {
+        let paths = items.map { item -> String? in if case .link(let link) = item { resolve(link)?.path } else { nil } }
+
+        // Links and files are equal exactly when they point to the same file, or, for links that point
+        // nowhere, when they're written the same, so a set finds the repeats.
+        let keys = zip(items, paths).compactMap { item, path -> String? in
+            switch item {
+            case .link(let link): path.map { "file:" + $0 } ?? "link:" + link.writtenTarget
+            case .file(let path): "file:" + path
+            default: nil
+            }
+        }
+        if keys.count == items.count {
+            var seen: Set<String> = []
+            return zip(items, keys).filter { seen.insert($1).inserted }.map(\.0)
+        }
+
+        var kept: [Int] = []
+        for (index, item) in items.enumerated() {
+            let isRepeated = kept.contains { keptIndex in
+                // `equals` asks for the path of one of the two links it compares.
+                items[keptIndex].equals(item) { link in items[keptIndex] == .link(link) ? paths[keptIndex] : paths[index] }
+            }
+            if !isRepeated { kept.append(index) }
+        }
+        return kept.map { items[$0] }
+    }
+
+    /// Whether an item in `items` equals `value`. A link in `value` is the same for every item, so it
+    /// resolves once.
+    private func contains(_ value: BaseValue, in items: [BaseValue]) -> Bool {
+        guard case .link(let wanted) = value else { return items.contains { equal($0, value) } }
+        let wantedPath = resolve(wanted)?.path
+        return items.contains { $0.equals(value) { $0 == wanted ? wantedPath : resolve($0)?.path } }
+    }
+
+    /// `==`, where a link stands for the file it points to.
+    private func equal(_ lhs: BaseValue, _ rhs: BaseValue) -> Bool {
+        lhs.equals(rhs) { resolve($0)?.path }
+    }
+
+    /// What `link()` reads: a path like `Leituras/Duna`, with a heading after `#` if it has one, or a whole
+    /// wikilink, `[[Duna|o livro]]`, whose brackets go.
+    static func link(fromText text: String, display: BaseLink.Display? = nil) -> BaseLink {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var link: BaseLink
+        if let match = InlineScanner.matches(in: text).first, match.range == text.startIndex..<text.endIndex,
+           case .wikiLink(let wikiLink) = match.kind {
+            link = BaseLink(wikiLink)
+        } else {
+            link = BaseLink(WikiLink(inner: text[...], isEmbed: false))
+        }
+        link.display = display ?? link.display
+        return link
+    }
+
+    /// The target a link to the file at `path` gets: notes without `.md`, attachments with their extension.
+    static func linkTarget(ofPath path: String) -> String {
+        path.lowercased().hasSuffix(".md") ? String(path.dropLast(3)) : path
+    }
+
+    /// The text a link shows instead of its target. Without one, as with `null`, it shows its target.
+    static func linkDisplay(_ value: BaseValue) -> BaseLink.Display? {
+        switch value {
+        case .null: nil
+        case .icon(let name): .icon(name)
+        default: .text(value.text)
+        }
+    }
+
     // MARK: Helpers
+
+    /// Each word's first letter in uppercase and the rest as written, so "hello wORLD" becomes "Hello WORLD".
+    /// A word starts after a blank, at its first letter, so "(olá) são-paulo" becomes "(Olá) São-paulo".
+    static func titleCased(_ string: String) -> String {
+        var result = ""
+        var atWordStart = true
+        for character in string {
+            if character.isWhitespace {
+                atWordStart = true
+            } else if atWordStart, character.isLetter {
+                result += character.uppercased()
+                atWordStart = false
+                continue
+            } else if character.isLetter || character.isNumber {
+                atWordStart = false
+            }
+            result.append(character)
+        }
+        return result
+    }
+
+    /// The text with the characters HTML reads as markup escaped, so it shows as written inside `html()`.
+    static func escapingHTML(_ text: String) -> String {
+        let entities: [Character: String] = ["&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"]
+        return text.reduce(into: "") { escaped, character in
+            escaped += entities[character] ?? String(character)
+        }
+    }
 
     /// JavaScript's `i`, `m` and `s` flags as options. `replace` reads the `g` flag itself.
     static func regularExpression(_ pattern: String, _ flags: String) -> NSRegularExpression? {
@@ -574,7 +736,10 @@ final class RowEvaluation {
         case .duration: "duration"
         case .list: "list"
         case .link: "link"
+        case .url: "url"
         case .file: "file"
+        case .image: "image"
+        case .icon: "icon"
         case .object: "object"
         case .regex: "regexp"
         case .html: "html"
