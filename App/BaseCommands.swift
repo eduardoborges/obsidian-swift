@@ -51,10 +51,40 @@ struct BaseCommands: Commands {
                 Button("Copy Results") { document.copyResults() }
                 Button("Export Results as CSV…") { document.exportCSV() }
             } else {
+                // The same items, disabled, so the menu keeps its shape. A base with no views can still add one.
                 Menu("Show View") {}.disabled(true)
-                Menu("Add View") {}.disabled(true)
-                Button("Results…") {}.disabled(true)
-                Button("New Note in View") {}.disabled(true)
+                Menu("Add View") {
+                    if let document = baseWithoutViews {
+                        ForEach(BaseViewKind.allCases) { kind in
+                            Button(kind.title, systemImage: kind.symbol) { document.addView(kind) }
+                        }
+                    }
+                }
+                .disabled(baseWithoutViews == nil)
+                Group {
+                    Button("Duplicate View") {}
+                    Button("Rename View…") {}
+                    Menu("View Type") {}
+                    Divider()
+                    Button("Move View Up") {}
+                    Button("Move View Down") {}
+                    Divider()
+                    Button("Delete View") {}
+                    Divider()
+                    Button("Results…") {}
+                    Button("Sort…") {}
+                    Button("Group…") {}
+                    Button("Filter…") {}
+                    Button("Properties…") {}
+                    Button("Search Rows") {}
+                        .keyboardShortcut("f", modifiers: [.command, .option])
+                    Divider()
+                    Button("New Note in View") {}
+                        .keyboardShortcut("n", modifiers: [.command, .control])
+                    Button("Copy Results") {}
+                    Button("Export Results as CSV…") {}
+                }
+                .disabled(true)
             }
             Divider()
             Button("Insert New Base") { vault.insertNewBase() }
@@ -65,6 +95,12 @@ struct BaseCommands: Commands {
     /// The base open on its own, whose view the toolbar commands change. Its table is on screen, not its source.
     private var toolbarDocument: BaseDocument? {
         guard let document = vault.openBase, document.canChangeBase, document.table != nil, !vault.showsBaseSource else { return nil }
+        return document
+    }
+
+    /// The base open on its own when it has no views yet, so the only thing to do with it is add one.
+    private var baseWithoutViews: BaseDocument? {
+        guard let document = vault.openBase, document.canChangeBase, document.base?.views.isEmpty == true, !vault.showsBaseSource else { return nil }
         return document
     }
 
