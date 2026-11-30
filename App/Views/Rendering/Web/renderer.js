@@ -96,6 +96,9 @@ window.renderMath = (tex, display, fontSize, color) => serially(async () => {
   } catch (error) {
     return { error: errorMessage(error) };
   } finally {
+    // TeX keeps labels and equation numbers from one formula to the next, and the same formula comes back at
+    // another size or appearance, where its \label would then count as defined twice.
+    MathJax.texReset?.();
     MathJax.startup.document?.clear();
   }
 });
