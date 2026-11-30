@@ -37,6 +37,9 @@ final class VaultModel {
     private(set) var recentFiles = RecentFiles()
     /// Where Go › Back and Forward lead. The app has one window, so this is the window's history.
     var history = NavigationHistory()
+    /// The vault's Obsidian settings, read when it opens and each time the app becomes active, so menus don't
+    /// read files to decide what they show.
+    private(set) var config = VaultConfig()
 
     var mode: NoteMode = .editing {
         didSet { saveWorkspace() }
@@ -51,6 +54,8 @@ final class VaultModel {
         didSet { saveWorkspace() }
     }
     var isChoosingVault = false
+    /// Shows Insert Template's list of templates.
+    var isChoosingTemplate = false
     var isShowingQuickOpen = false
     var errorMessage: String?
     /// Set when following `[[Note#Heading]]`, or a link to the note already open, and cleared once the editor or
@@ -61,6 +66,8 @@ final class VaultModel {
     /// The path of a file whose view takes the keyboard once it appears, as after the quick switcher opens it:
     /// a note's editor, a note in reading view, a base's table or an attachment.
     var pendingFocus: String?
+    /// Text for the sidebar's search field, as an `obsidian://search` link asks. The window takes it and clears it.
+    var searchRequest: String?
 
     // MARK: File operations in progress
 
@@ -93,6 +100,8 @@ final class VaultModel {
     @ObservationIgnored var keepsWorkspace = false
     /// Whether the open vault's folder could be read when it opened. An empty vault counts.
     @ObservationIgnored private(set) var hasReadVault = false
+    /// Links that arrived before the vault opened at launch, run once it has.
+    @ObservationIgnored var waitingLinks: [URL]? = []
 
     var selection: String? {
         didSet {
@@ -106,6 +115,7 @@ final class VaultModel {
     }
 
     func start() {
+        defer { runWaitingLinks() }
         #if DEBUG
         if Snapshot.configure(self) { return }
         #endif
@@ -141,6 +151,7 @@ final class VaultModel {
         root?.stopAccessingSecurityScopedResource()
 
         root = url
+        config = VaultConfig(vault: url)
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil
@@ -168,10 +179,20 @@ final class VaultModel {
 
     /// Picks up changes made in Obsidian or by iCloud that FSEvents missed. Runs when the app becomes active.
     func refreshFromDisk() {
+        reloadConfig()
         reportsScanError = true
         updateIndex(rescanning: true)
         // The index reports a change only once, and the note may have skipped that reload for edits since undone.
         openNote?.reloadIfUntouched()
+    }
+
+    /// Reads the vault's settings again, which Obsidian may have changed while this app was in the background.
+    func reloadConfig() {
+        guard let root else { return }
+        let fresh = VaultConfig(vault: root)
+        if fresh != config {
+            config = fresh
+        }
     }
 
     /// Call after the app writes a file in the vault, so the index and an open base catch up right away.

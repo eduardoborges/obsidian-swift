@@ -82,4 +82,22 @@ extension Array where Element == VaultItem {
         }
         return nil
     }
+
+    /// `path` with its folders spelled as they are on disk, where a folder of that name exists. The Mac's file
+    /// system ignores case, so a file written to `projetos/Nota.md` lands in `Projetos`, and only this spelling
+    /// finds it in the tree afterwards. The file's own name, and folders that don't exist yet, stay as given.
+    public func spelledOnDisk(_ path: String) -> String {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        var items = self
+        var spelled: [String] = []
+        for part in parts.dropLast() {
+            let key = LinkResolver.normalized(part)
+            guard let folder = items.first(where: { $0.kind == .folder && LinkResolver.normalized($0.url.lastPathComponent) == key }) else {
+                break
+            }
+            spelled.append(folder.url.lastPathComponent)
+            items = folder.children ?? []
+        }
+        return (spelled + parts.dropFirst(spelled.count)).joined(separator: "/")
+    }
 }

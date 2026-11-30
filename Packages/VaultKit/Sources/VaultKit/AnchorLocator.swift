@@ -28,21 +28,51 @@ public enum AnchorLocator {
     /// heading does, as after the outer heading was renamed, the first heading named like the last one counts,
     /// the way reading view matches a heading.
     private static func heading(at path: [String], in note: ParsedNote) -> Range<String.Index>? {
-        let path = path.map(Self.key)
         let headings = headings(in: note)
+        return index(of: path, in: headings).map { headings[$0].range }
+    }
+
+    private static func index(of path: [String], in headings: [Heading]) -> Int? {
+        let path = path.map(Self.key)
         // The levels of the headings of `path` found so far, outermost first.
         var levels: [Int] = []
-        for heading in headings {
+        for (index, heading) in headings.enumerated() {
             while let level = levels.last, heading.level <= level {
                 levels.removeLast()
             }
             guard heading.keys.contains(path[levels.count]) else { continue }
             levels.append(heading.level)
-            if levels.count == path.count { return heading.range }
+            if levels.count == path.count { return index }
         }
         guard path.count > 1, let last = path.last else { return nil }
-        return headings.first { $0.keys.contains(last) }?.range
+        return headings.firstIndex { $0.keys.contains(last) }
     }
+
+    /// The text under the heading `path` names: from the line after the heading to the next heading at its level
+    /// or above, or the end of the note. Subheadings belong to it. Nil when the note has no such heading.
+    public static func section(under path: [String], in text: String) -> Range<String.Index>? {
+        guard !path.isEmpty else { return nil }
+        let note = ParsedNote(text)
+        let headings = headings(in: note)
+        guard let index = index(of: path, in: headings) else { return nil }
+        let heading = headings[index]
+        let last = lastLine(ofHeadingOn: note.map.line(of: heading.range.lowerBound), in: note.map)
+        let lineEnd = note.map.contentRange(ofLine: last).upperBound
+        let start = lineEnd < text.endIndex ? text.index(after: lineEnd) : text.endIndex
+        let next = headings[(index + 1)...].first { $0.level <= heading.level }
+        let end = next.map { note.map.lineStart(of: $0.range.lowerBound) } ?? text.endIndex
+        return start..<max(start, end)
+    }
+
+    /// The last line of the heading that starts on `first`: that line for `## Plan`, or the `===` or `---` line
+    /// under a setext heading. The parser's range for a setext heading followed by text runs into the next line.
+    private static func lastLine(ofHeadingOn first: Int, in map: SourceMap) -> Int {
+        let text = map.text
+        guard text[map.contentRange(ofLine: first)].drop(while: { $0 == " " }).first != "#" else { return first }
+        return (first..<map.lineCount).first { text[map.contentRange(ofLine: $0)].wholeMatch(of: setextUnderline) != nil } ?? first
+    }
+
+    nonisolated(unsafe) private static let setextUnderline = /\ {0,3}(=+|-+)[ \t]*/
 
     private struct Heading {
         let level: Int

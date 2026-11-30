@@ -25,4 +25,26 @@ import Testing
         #expect(url.scheme == "https")
         #expect(NoteLink(url: url) == nil)
     }
+
+    @Test func obsidianLinksStayInTheApp() throws {
+        let url = try #require(NoteLink.url(forMarkdownDestination: "obsidian://open?vault=Notas&file=Treino"))
+        #expect(NoteLink(url: url) == .uri(url))
+        #expect(NoteLink.uri(url).url == url)
+        let own = try #require(URL(string: "OBSIDIAN-SWIFT://search?query=x"))
+        #expect(NoteLink(url: own) == .uri(own))
+    }
+
+    @Test func keepsTheEscapesOfALinkWrittenByHand() throws {
+        // A raw accent next to an escape, as typed in a note.
+        let url = try #require(NoteLink.url(forMarkdownDestination: "obsidian://open?vault=Notas&file=Diário%2FNota%23Plano"))
+        let uri = try ObsidianURI(parsing: url.absoluteString)
+        #expect(uri.action == .open(.file("Diário/Nota#Plano")))
+        let brackets = try #require(NoteLink.url(forMarkdownDestination: "obsidian://open?vault=Notas&file=Diário%2F[x]"))
+        #expect(try ObsidianURI(parsing: brackets.absoluteString).action == .open(.file("Diário/[x]")))
+        let web = try #require(NoteLink.url(forMarkdownDestination: "https://example.com/a b?q=100%"))
+        #expect(web.scheme == "https")
+        // A web host with an accent stays the punycode one the browser needs.
+        #expect(NoteLink.url(forMarkdownDestination: "https://pão.example/á b")?.absoluteString
+            == "https://xn--po-sia.example/%C3%A1%20b")
+    }
 }

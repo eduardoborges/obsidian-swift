@@ -8,6 +8,8 @@ Links para conferir onde cada clique abre a nota.
 - [[#Título que não existe|Título que falta]]
 - [[Rascunhos/Nota criada por link|Nota que ainda não existe]]
 - [[foto-que-falta.png|Imagem que falta]]
+- [Treino pelo obsidian://](obsidian://open?file=Treino%23Semana%20atual)
+- [Nota de hoje pelo obsidian-swift://](obsidian-swift://daily)
 
 ## Plano
 

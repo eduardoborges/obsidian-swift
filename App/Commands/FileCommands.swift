@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// File › New Folder, Rename, Move To… and Delete, for the item selected in the sidebar. F2 renames, as in Obsidian and
-/// Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while the file list has the keyboard: the editor
-/// and text fields use it to delete to the start of the line.
+/// File › New Folder, Rename, Move To…, Copy Obsidian URL and Delete, for the item selected in the sidebar. F2
+/// renames, as in Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while the file list has
+/// the keyboard: the editor and text fields use it to delete to the start of the line.
 struct FileCommands: Commands {
     let vault: VaultModel
     @FocusedValue(\.fileListHasFocus) private var listHasFocus
@@ -19,6 +19,10 @@ struct FileCommands: Commands {
                     .disabled(hasNoSelection)
                 Button("Move To…") { vault.movingItem = vault.selectedItem }
                     .disabled(hasNoSelection || vault.selectedItem.map(vault.canMove) == false)
+                Button("Copy Obsidian URL") {
+                    if let item = vault.selectedItem { vault.copyObsidianURL(for: item) }
+                }
+                .disabled(hasNoSelection || vault.selectedItem?.kind == .folder)
                 Button("Delete") {
                     if let item = vault.selectedItem { vault.requestDelete(item) }
                 }

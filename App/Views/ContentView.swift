@@ -40,6 +40,16 @@ struct ContentView: View {
             }
         }
         .fileDialogs(vault)
+        .sheet(isPresented: $vault.isChoosingTemplate) {
+            TemplatePicker(vault: vault)
+        }
+        .onChange(of: vault.searchRequest) {
+            // An `obsidian://search` link fills the sidebar's search field.
+            guard let query = vault.searchRequest else { return }
+            vault.searchRequest = nil
+            search = query
+            focusSearch()
+        }
         .onChange(of: vault.renamingPath) {
             // A row is renamed in place, so the sidebar has to show, with the file tree rather than search results.
             guard vault.renamingPath != nil else { return }
@@ -100,6 +110,9 @@ private struct DetailView: View {
                     Button("Rename…") { vault.isRenamingTitle = true }
                     Button("Move To…") { vault.movingItem = item }
                         .disabled(!vault.canMove(item))
+                    if item.kind != .folder {
+                        Button("Copy Obsidian URL") { vault.copyObsidianURL(for: item) }
+                    }
                     Divider()
                     Button("Delete", role: .destructive) { vault.requestDelete(item) }
                 }

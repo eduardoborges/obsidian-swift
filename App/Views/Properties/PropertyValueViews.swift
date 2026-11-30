@@ -135,10 +135,17 @@ private struct LinkTextField: View {
                 if let link {
                     LinkPill(link: link, model: model)
                 } else if let address {
-                    Button(text) { NSWorkspace.shared.open(address) }
+                    Button(text) {
+                        // An `obsidian://` link runs in the app, like one in the note's text.
+                        if let link = NoteLink(url: address) {
+                            model.follow(link)
+                        } else {
+                            NSWorkspace.shared.open(address)
+                        }
+                    }
                         .buttonStyle(.link)
                         .lineLimit(1)
-                        .help("Open \(text) in the browser")
+                        .help(NoteLink(url: address) == nil ? "Open \(text) in the browser" : "Run this link in Obsidian Swift")
                 }
             }
         }
