@@ -81,7 +81,9 @@ public struct ListBlock: Equatable, Sendable {
 public struct Callout: Equatable, Sendable {
     public let kind: String
     public let title: [InlineRun]
-    public let blocks: [Block]
+    public var blocks: [Block]
+    /// The sign after the type, `+` or `-`, which makes the callout foldable.
+    public var fold: CalloutFold? = nil
 }
 
 public struct TableBlock: Equatable, Sendable {
@@ -218,7 +220,7 @@ public enum ReadingModel {
         guard let first = quote.child(at: 0) as? Paragraph else { return nil }
         var runs = runs(in: first)
         guard let head = runs.first, head.kind == .text,
-              let match = head.text.prefixMatch(of: /\[!(?<kind>[A-Za-z][\w-]*)\][+-]?[ \t]*/) else { return nil }
+              let match = head.text.prefixMatch(of: /\[!(?<kind>[A-Za-z][\w-]*)\](?<sign>[+-]?)[ \t]*/) else { return nil }
 
         runs[0].text = String(head.text[match.range.upperBound...])
         let lineEnd = runs.firstIndex { $0.kind == .lineBreak } ?? runs.endIndex
@@ -234,7 +236,8 @@ public enum ReadingModel {
             body = anchoringLast(anchoringFirst(paragraphBlocks(lines), to: id), before: quote.child(at: 1))
         }
         body += quote.children.dropFirst().flatMap(blocks(from:))
-        return (Callout(kind: match.output.kind.lowercased(), title: title, blocks: body), titleID)
+        let fold = CalloutFold(rawValue: String(match.output.sign))
+        return (Callout(kind: match.output.kind.lowercased(), title: title, blocks: body, fold: fold), titleID)
     }
 
     private static func tableBlock(from table: Markdown.Table) -> TableBlock {
@@ -390,7 +393,9 @@ extension Block {
         case .quote(let blocks):
             return .quote(blocks.map { $0.movingLines(by: offset) })
         case .callout(let callout):
-            return .callout(Callout(kind: callout.kind, title: callout.title, blocks: callout.blocks.map { $0.movingLines(by: offset) }))
+            var moved = callout
+            moved.blocks = callout.blocks.map { $0.movingLines(by: offset) }
+            return .callout(moved)
         case .anchored(let id, let block):
             return .anchored(id: id, block: block.movingLines(by: offset))
         default:

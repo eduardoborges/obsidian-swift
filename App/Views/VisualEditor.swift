@@ -749,7 +749,7 @@ enum LiveStyles {
             case .quote:
                 setIndent(quoteIndent, on: block.range, in: storage)
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: block.range)
-            case .callout(let kind):
+            case .callout(let kind, _):
                 setIndent(calloutIndent, on: block.range, in: storage, trailing: -14, spacing: 2)
                 storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: block.range)
                 let titleLine = text.lineRange(for: NSRange(location: block.range.location, length: 0))
@@ -946,7 +946,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             case .codeBlock:
                 NSColor.quaternarySystemFill.setFill()
                 NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -6), xRadius: 8, yRadius: 8).fill()
-            case .callout(let kind):
+            case .callout(let kind, _):
                 CalloutAppearance(kind: kind).color.withAlphaComponent(0.1).setFill()
                 NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -8), xRadius: 10, yRadius: 10).fill()
             case .quote:
@@ -979,7 +979,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 let symbol = isDone ? "checkmark.square.fill" : "square"
                 let color = isDone ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
                 drawSymbol(symbol, color: color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
-            case .callout(let kind):
+            case .callout(let kind, _):
                 guard let rect = markerRect(for: block) else { continue }
                 let appearance = CalloutAppearance(kind: kind)
                 drawSymbol(appearance.symbol, color: appearance.color, in: rect.offsetBy(dx: origin.x, dy: origin.y))

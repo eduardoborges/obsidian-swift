@@ -47,7 +47,8 @@ public struct LivePreview: Equatable, Sendable {
             case task(isDone: Bool)
             case ordered
             case quote
-            case callout(kind: String)
+            /// `fold` is the sign after the type, which makes the callout foldable.
+            case callout(kind: String, fold: CalloutFold? = nil)
             case codeBlock(language: String?)
             case rule
             case table
@@ -314,7 +315,8 @@ struct Analyzer {
             // Lazy continuation lines have no `>` of their own.
             guard var marker = match(Patterns.quoteMarker, at: line.location, limit: NSMaxRange(line))?.range else { continue }
             if isFirstLine, let callout = match(Patterns.calloutMarker, at: NSMaxRange(marker), limit: NSMaxRange(line)) {
-                kind = .callout(kind: nsText.substring(with: callout.range(at: 1)).lowercased())
+                let sign = callout.range(at: 2).length > 0 ? CalloutFold(rawValue: nsText.substring(with: callout.range(at: 2))) : nil
+                kind = .callout(kind: nsText.substring(with: callout.range(at: 1)).lowercased(), fold: sign)
                 marker = NSUnionRange(marker, callout.range)
             }
             if isFirstLine { firstMarker = marker }
@@ -472,7 +474,8 @@ struct Analyzer {
 private enum Patterns {
     static let headingMarker = regex("#{1,6}[ \t]*")
     static let quoteMarker = regex("[ \t]{0,3}(?:>[ \t]?)+")
-    static let calloutMarker = regex("\\[!([A-Za-z][\\w-]*)\\][+-]?[ \t]*")
+    /// The type is group 1 and the fold sign group 2.
+    static let calloutMarker = regex("\\[!([A-Za-z][\\w-]*)\\]([+-]?)[ \t]*")
     /// The character in a task's box is group 1.
     static let orderedMarker = regex("\\d{1,9}[.)][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
     static let bulletMarker = regex("[-*+][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
