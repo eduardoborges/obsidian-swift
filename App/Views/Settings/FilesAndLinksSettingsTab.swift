@@ -114,7 +114,7 @@ struct FilesAndLinksSettingsTab: View {
                             .font(.body.monospaced())
                         Spacer()
                         Button("Remove", systemImage: "minus.circle") {
-                            settings[\.userIgnoreFilters].wrappedValue.removeAll { $0 == filter }
+                            vault.changeSettings { $0.userIgnoreFilters.removeAll { $0 == filter } }
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
@@ -216,12 +216,16 @@ struct FilesAndLinksSettingsTab: View {
 
     // MARK: Excluded files
 
+    /// Adds to the list in `app.json` as it is now, so a filter added there since the window read it stays.
     private func addFilter() {
         let filter = newFilter.trimmingCharacters(in: .whitespaces)
         guard !filter.isEmpty else { return }
         newFilter = ""
-        guard !settings.current.userIgnoreFilters.contains(filter) else { return }
-        settings[\.userIgnoreFilters].wrappedValue.append(filter)
+        vault.changeSettings { settings in
+            if !settings.userIgnoreFilters.contains(filter) {
+                settings.userIgnoreFilters.append(filter)
+            }
+        }
     }
 
     private func change(_ action: @escaping () async throws -> Void) {
