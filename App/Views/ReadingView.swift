@@ -203,7 +203,7 @@ struct InlineText: View {
                     piece = AttributedString(embed.linkText)
                     piece.foregroundColor = Color.accentColor.opacity(0.55)
                 }
-                piece.link = embed.linkURL
+                piece.link = context.linkURL(for: embed)
             }
 
             if !intent.isEmpty {
