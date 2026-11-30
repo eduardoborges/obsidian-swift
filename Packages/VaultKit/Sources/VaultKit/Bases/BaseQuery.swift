@@ -18,7 +18,7 @@ public struct BaseRecord: Sendable {
     /// Reads the file. Notes get their frontmatter, tags and links; other files only their file info.
     public static func load(_ item: VaultItem) -> BaseRecord {
         let attributes = try? item.url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
-        let text = item.kind == .note ? try? NoteStore.load(item.url).text : nil
+        let text = item.kind == .note ? try? NoteStore.loadUncoordinated(item.url).text : nil
         return BaseRecord(
             item: item,
             text: text,

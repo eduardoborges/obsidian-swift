@@ -102,7 +102,7 @@ public actor VaultIndex {
         var readFailed = false
         if file.kind == .note {
             do {
-                text = try NoteStore.load(file.url).text
+                text = try NoteStore.loadUncoordinated(file.url).text
             } catch NoteStoreError.notUTF8 {
                 // The same bytes would fail the same way.
             } catch {

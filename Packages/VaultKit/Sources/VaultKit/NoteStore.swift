@@ -13,7 +13,17 @@ public enum NoteStoreError: Error, Equatable {
 
 public enum NoteStore {
     public static func load(_ url: URL) throws -> NoteSnapshot {
-        let data = try coordinatedRead(url)
+        try snapshot(of: coordinatedRead(url))
+    }
+
+    /// Reads like `load` but skips the file coordinator. Meant for passes over every note, like building the
+    /// index, where a coordinated read costs about 0.7 ms and the read itself a few microseconds. Edits go
+    /// through `load` and `save`, which coordinate.
+    public static func loadUncoordinated(_ url: URL) throws -> NoteSnapshot {
+        try snapshot(of: Data(contentsOf: url))
+    }
+
+    private static func snapshot(of data: Data) throws -> NoteSnapshot {
         guard let text = String(data: data, encoding: .utf8) else {
             throw NoteStoreError.notUTF8
         }

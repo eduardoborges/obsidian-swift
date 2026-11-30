@@ -286,3 +286,19 @@ func copyOfSampleVault() throws -> URL {
         #expect(resolver.resolve(markdownPath: "#Semana%20atual", from: "Bem-vindo.md") == nil)
     }
 }
+
+@Suite struct UncoordinatedLoadTests {
+    @Test func readsTheSameSnapshotAsACoordinatedLoad() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "uncoordinated-\(UUID().uuidString).md")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("\u{FEFF}# Nota\r\nTexto\r\n".utf8).write(to: file)
+        #expect(try NoteStore.loadUncoordinated(file) == NoteStore.load(file))
+    }
+
+    @Test func rejectsBytesThatArentUTF8() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "uncoordinated-\(UUID().uuidString).md")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data([0xFF, 0xFE, 0x41]).write(to: file)
+        #expect(throws: NoteStoreError.notUTF8) { try NoteStore.loadUncoordinated(file) }
+    }
+}
