@@ -162,12 +162,17 @@ struct InlineText: View {
     let context: BlockContext
 
     var body: some View {
-        Text(attributed)
-            .lineSpacing(Typography.lineSpacing)
-            .fixedSize(horizontal: false, vertical: true)
+        if runs.contains(where: { context.imageFile(for: $0) != nil }) {
+            InlineImageText(runs: runs, context: context)
+        } else {
+            Text(Self.attributed(runs, context: context))
+                .lineSpacing(Typography.lineSpacing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
-    private var attributed: AttributedString {
+    /// Also used for the text around images in a line.
+    static func attributed(_ runs: [InlineRun], context: BlockContext) -> AttributedString {
         runs.reduce(into: AttributedString()) { result, run in
             var piece = AttributedString(run.text)
             var intent: InlinePresentationIntent = []
@@ -339,6 +344,7 @@ private struct TableView: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
+        .environment(\.inlineImageWidthLimit, Typography.readableWidth / 2)
         .clipShape(.rect(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
     }

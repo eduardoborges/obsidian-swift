@@ -1,0 +1,92 @@
+import SwiftUI
+import VaultKit
+
+extension EnvironmentValues {
+    /// How wide an image in a line of text can get. `nil` lets it fill the text's column. A table sets a width,
+    /// since its columns grow to fit what's in them.
+    @Entry var inlineImageWidthLimit: CGFloat?
+}
+
+extension BlockContext {
+    /// The vault image an embed in a line of text shows.
+    func imageFile(for run: InlineRun) -> VaultItem? {
+        guard case .embed(let embed) = run.kind, embed.kind == .image,
+              let file = file(for: embed), EmbedKind(file: file) == .image else { return nil }
+        return file
+    }
+}
+
+/// Text with images in its lines. An image inside `Text` can't be resized, so each one goes in already scaled:
+/// to the size its link asks for, or its own width, no wider than the text's column.
+struct InlineImageText: View {
+    let runs: [InlineRun]
+    let context: BlockContext
+    @Environment(\.inlineImageWidthLimit) private var widthLimit
+    @State private var images: [URL: Phase] = [:]
+    @State private var columnWidth: CGFloat?
+
+    private enum Phase {
+        case loaded(LoadedImage)
+        /// Shows as a link to the file.
+        case failed
+    }
+
+    /// The index's generation goes up when a file in the vault changes, so an edited image loads again.
+    private struct Reload: Hashable {
+        let urls: [URL]
+        let generation: Int
+    }
+
+    var body: some View {
+        let urls = runs.compactMap { context.imageFile(for: $0)?.url }
+        composed
+            .lineSpacing(Typography.lineSpacing)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: widthLimit == nil ? .infinity : nil, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
+            .task(id: Reload(urls: urls, generation: context.vault?.indexGeneration ?? 0)) {
+                for url in urls {
+                    let image = await EmbedImageLoader.shared.image(at: url)
+                    images[url] = image.map(Phase.loaded) ?? .failed
+                }
+            }
+    }
+
+    private var composed: Text {
+        var text = Text(verbatim: "")
+        var pending: [InlineRun] = []
+        func flushText() {
+            guard !pending.isEmpty else { return }
+            text = Text("\(text)\(InlineText.attributed(pending, context: context))")
+            pending = []
+        }
+
+        for run in runs {
+            guard case .embed(let embed) = run.kind, let file = context.imageFile(for: run) else {
+                pending.append(run)
+                continue
+            }
+            switch images[file.url] {
+            case .loaded(let image):
+                flushText()
+                text = Text("\(text)\(Image(nsImage: scaled(image, for: embed)))")
+            case .failed:
+                pending.append(run)
+            case nil:
+                // Still loading.
+                continue
+            }
+        }
+        flushText()
+        return text
+    }
+
+    private func scaled(_ image: LoadedImage, for embed: Embed) -> NSImage {
+        // A table's width limit stands on its own: the cell is only as wide as what's in it.
+        let maxWidth = min(widthLimit ?? columnWidth ?? Typography.readableWidth, Typography.readableWidth)
+        guard let copy = image.image.copy() as? NSImage else { return image.image }
+        copy.size = EmbedSize.displaySize(natural: image.naturalSize, requested: embed.size, maxWidth: maxWidth)
+        copy.accessibilityDescription = embed.displayText
+        return copy
+    }
+}
