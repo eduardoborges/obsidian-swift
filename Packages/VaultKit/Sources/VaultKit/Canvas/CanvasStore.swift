@@ -37,4 +37,12 @@ public enum CanvasStore {
         let file = try NoteStore.save(text, to: url, replacing: snapshot.file)
         return CanvasSnapshot(canvas: canvas, file: file)
     }
+
+    /// Writes the canvas over whatever the file holds now. Only for when someone chose to keep the app's
+    /// version over one changed on disk.
+    public static func overwrite(_ canvas: CanvasFile, at url: URL) throws -> CanvasSnapshot {
+        guard canvas.canBeSaved else { throw CanvasStoreError.wouldLoseData }
+        let file = try NoteStore.overwrite(canvas.text, at: url)
+        return CanvasSnapshot(canvas: canvas, file: file)
+    }
 }
