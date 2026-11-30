@@ -610,17 +610,17 @@ extension YAMLLines {
         }
     }
 
-    /// Adds a key with its lines to `mapping`, after the keys that come before it in `order`, the order they
-    /// are usually written in. Without one of those, it goes before the first key that comes after it, and
-    /// without either, last.
+    /// Adds a key with its lines to `mapping`, after the last key in the file that comes before it in `order`,
+    /// the order they are usually written in. Without one of those, it goes before the first key in the file
+    /// that comes after it, and without either, last.
     func inserting(_ newLines: [String], key: String, into mapping: Mapping, order: [String]) -> Edit {
         guard let last = mapping.entries.last else { return appending(newLines) }
         if let rank = order.firstIndex(of: key) {
             let ranked = mapping.entries.compactMap { entry in order.firstIndex(of: entry.key).map { (entry: entry, rank: $0) } }
-            if let previous = ranked.filter({ $0.rank < rank }).max(by: { $0.rank < $1.rank }) {
+            if let previous = ranked.last(where: { $0.rank < rank }) {
                 return inserting(newLines, after: previous.entry.lastLine)
             }
-            if let next = ranked.filter({ $0.rank > rank }).min(by: { $0.rank < $1.rank }), next.entry.startsLine {
+            if let next = ranked.first(where: { $0.rank > rank }), next.entry.startsLine {
                 return inserting(newLines, before: firstLine(of: next.entry))
             }
         }

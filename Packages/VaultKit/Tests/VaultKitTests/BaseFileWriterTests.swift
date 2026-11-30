@@ -468,6 +468,12 @@ let trickyScalars = [
             == base.replacingOccurrences(of: "direction: ASC\n", with: "direction: ASC\n    order:\n      - file.name\n      - autor\n"))
         #expect(try summary("Sum", "nota", in: base)
             == base.replacingOccurrences(of: "limit: 10\n", with: "limit: 10\n    summaries:\n      nota: Sum\n"))
+
+        // In a view written in the order of Obsidian's help, a new key goes after the last key that comes before it.
+        let help = "views:\n  - type: table\n    name: T\n    limit: 10\n    groupBy:\n      property: autor\n    filters: 'nota > 3'\n"
+        #expect(try column("autor", in: help) == help + "    order:\n      - file.name\n      - autor\n")
+        #expect(try summary("Sum", "nota", in: help + "    order:\n      - nota\n")
+            == help + "    order:\n      - nota\n    summaries:\n      nota: Sum\n")
     }
 
     @Test func leavesAColumnThatsThere() throws {
