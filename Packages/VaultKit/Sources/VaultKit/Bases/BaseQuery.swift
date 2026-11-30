@@ -153,7 +153,13 @@ public final class BaseQuery {
     private var filterProblems: [String] = []
     /// What `random()` gives each note, by path. Obsidian draws new numbers each time a view loads, so a
     /// note's number is the same in its filters, sort, group and cells until then.
-    private var randomNumbers: [String: Double] = [:]
+    private var randomNumbers = RandomNumbers()
+
+    /// Shared by a query and the ones `with` makes from it, so a number a formula's preview draws is the one
+    /// the table shows once the formula is saved.
+    private final class RandomNumbers {
+        var byPath: [String: Double] = [:]
+    }
 
     public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver, types: [String: PropertyType] = [:]) {
         self.base = base
@@ -265,22 +271,23 @@ public final class BaseQuery {
         return query
     }
 
-    /// Gives `random()` the numbers `other` gave each note, for notes read again under the same view.
+    /// Gives `random()` the numbers `other` gave each note, and the ones it gives later, for notes read again
+    /// under the same view.
     public func keepRandomNumbers(of other: BaseQuery) {
         randomNumbers = other.randomNumbers
     }
 
     /// Draws new numbers for `random()`, as Obsidian does when a view loads.
     public func drawRandomNumbers() {
-        randomNumbers = [:]
+        randomNumbers = RandomNumbers()
     }
 
     /// The note's number for `random()`. Without a note, as in a summary, every call draws a new one.
     func randomNumber(for path: String?) -> Double {
         guard let path else { return Double.random(in: 0..<1) }
-        if let number = randomNumbers[path] { return number }
+        if let number = randomNumbers.byPath[path] { return number }
         let number = Double.random(in: 0..<1)
-        randomNumbers[path] = number
+        randomNumbers.byPath[path] = number
         return number
     }
 

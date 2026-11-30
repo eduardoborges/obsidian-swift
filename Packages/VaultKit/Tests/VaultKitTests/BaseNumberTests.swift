@@ -144,4 +144,20 @@ import Testing
         query.drawRandomNumbers()
         #expect(numbers(query.table(for: base.views[1])) != first)
     }
+
+    /// The first `random()` formula's preview draws the numbers, and the table shows them once it's saved.
+    @Test func previewsTheNumbersTheTableShows() throws {
+        let plain = try BaseFile.parse("views:\n  - type: table\n    name: Table\n    order: [file.name]\n")
+        let query = BaseQuery(base: plain, basePath: "Random.base", records: notes, resolver: LinkResolver(tree: []))
+        _ = query.table(for: plain.views[0])
+        let paths = notes.prefix(3).map(\.item.path)
+        let preview = query.preview("random()", key: "r", rows: paths)
+        #expect(query.preview("random()", key: "r", rows: paths).values == preview.values)
+
+        var saved = plain
+        saved.formulas["r"] = "random()"
+        saved.views[0].order.append("formula.r")
+        let table = query.with(saved).table(for: saved.views[0])
+        #expect(Array(table.rows.prefix(3).map { $0.cells[1] }) == preview.values)
+    }
 }
