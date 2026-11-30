@@ -28,6 +28,13 @@ import Testing
         #expect(preview.isInsideCode(block.location + 10))
     }
 
+    @Test func drawsAQueryBlockInPlaceOfItsText() throws {
+        let note = "```query\ntag:#livro\n```\n"
+        let span = try #require(LivePreview.analyze(note).renderedCodeBlocks.first)
+        #expect(span.language == "query")
+        #expect(span.code(in: note as NSString) == "tag:#livro\n")
+    }
+
     @Test func leavesOtherCodeBlocksAsCode() {
         let preview = LivePreview.analyze("```swift\nlet a = 1\n```\n    base\n> ```base\n> views: []\n> ```\n")
         #expect(preview.renderedCodeBlocks.isEmpty)

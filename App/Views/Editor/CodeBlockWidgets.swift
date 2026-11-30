@@ -8,6 +8,7 @@ enum EditorCodeBlockWidgets {
     static let registered: [String: (_ code: String, _ context: BlockContext) -> any EditorWidgetContent] = [
         "base": { HostedWidgetContent(rootView: BaseEmbedView.view(forCodeBlock: $0, context: $1)) },
         "mermaid": { HostedWidgetContent(rootView: MermaidView(source: $0, context: $1)) },
+        "query": { HostedWidgetContent(rootView: QueryBlockView(query: $0, context: $1)) },
     ]
 }
 
