@@ -576,10 +576,11 @@ extension EditorWidgetHost {
         }
 
         guard let file = context.file(for: embed) else {
+            // A block keeps its line, so its text lines up with the list item it's under.
             return EmbedWidgetPlan(
-                identity: EmbedIdentity(embed: embed, target: nil, isBlock: false),
-                placement: .inline,
-                indent: 0,
+                identity: EmbedIdentity(embed: embed, target: nil, isBlock: span.isAlone),
+                placement: span.isAlone ? .block : .inline,
+                indent: span.isAlone ? indent(for: span, in: storage) : 0,
                 label: "\(embed.linkText), not in the vault",
                 help: "There's no file named “\(embed.displayText)” in the vault. Double-click to edit the link.",
                 isImage: false,
