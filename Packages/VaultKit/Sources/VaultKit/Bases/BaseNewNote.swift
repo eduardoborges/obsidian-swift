@@ -23,7 +23,8 @@ extension BaseFile {
             guard let condition = BaseFilterCondition.reading(expression), let value = condition.value else { continue }
             switch (condition.op, condition.property) {
             case (.inFolder, _), (.equals, "file.folder"):
-                if case .text(let folder) = value {
+                // `..` would put the note outside the vault, where the view can't show it.
+                if case .text(let folder) = value, !folder.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) {
                     let folder = folder.split(separator: "/").joined(separator: "/")
                     folders.append(condition.op == .inFolder ? .within(folder) : .exactly(folder))
                 }

@@ -178,6 +178,12 @@ import Testing
         #expect(newNoteShows(in: base, view: 1))
     }
 
+    /// A folder that climbs out of the vault isn't one New can use.
+    @Test func ignoresAFolderOutsideTheVault() throws {
+        let base = try BaseFile.parse("filters: 'file.inFolder(\"../../etc\")'\nviews:\n  - type: table\n")
+        #expect(base.newNote(forView: 0).folder == nil)
+    }
+
     @Test func takesTheFolderFromAFolderEquality() throws {
         let base = try BaseFile.parse("filters: 'file.folder == \"Leituras\"'\nviews:\n  - type: table\n")
         #expect(base.newNote(forView: 0).folder == "Leituras")

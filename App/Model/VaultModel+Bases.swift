@@ -34,9 +34,15 @@ extension VaultModel {
         guard let root, let base = document.base else { return }
         let template = base.newNote(forView: document.viewIndex)
         let folder = template.folder ?? NewNoteLocation(vault: root).folder(currentFile: document.item.path, in: tree)
+        let folderURL = folder.isEmpty ? root : root.appending(path: folder)
+        let rootPath = root.standardizedFileURL.path(percentEncoded: false)
+        let folderPath = folderURL.standardizedFileURL.path(percentEncoded: false)
+        guard folderPath == rootPath || folderPath.hasPrefix(rootPath.hasSuffix("/") ? rootPath : rootPath + "/") else {
+            errorMessage = "Couldn't create the note: “\(folder)” isn't a folder in this vault."
+            return
+        }
         let url: URL
         do {
-            let folderURL = folder.isEmpty ? root : root.appending(path: folder)
             // A folder a filter names may not exist yet.
             try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
             url = try NoteStore.createUntitledNote(in: folderURL)
