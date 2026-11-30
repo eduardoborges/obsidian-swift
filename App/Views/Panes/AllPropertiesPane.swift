@@ -5,7 +5,8 @@ import VaultKit
 /// have it. A click searches the vault for the notes with the property.
 struct AllPropertiesPane: View {
     let vault: VaultModel
-    @AppStorage("propertiesPaneOrder") private var order = PaneSortOrder.frequency
+    static let orderKey = "propertiesPaneOrder"
+    @AppStorage(orderKey) private var order = PaneSortOrder.frequency
     @State private var properties: [PropertyUsage]?
     @State private var selection: PropertyUsage.ID?
 

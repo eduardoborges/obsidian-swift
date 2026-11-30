@@ -5,8 +5,10 @@ import VaultKit
 /// click searches the vault for the tag, as a click on a tag in a note does.
 struct TagsPane: View {
     let vault: VaultModel
-    @AppStorage("tagsPaneOrder") private var order = PaneSortOrder.frequency
-    @AppStorage("tagsPaneShowsNested") private var showsNested = true
+    static let orderKey = "tagsPaneOrder"
+    static let showsNestedKey = "tagsPaneShowsNested"
+    @AppStorage(orderKey) private var order = PaneSortOrder.frequency
+    @AppStorage(showsNestedKey) private var showsNested = true
     @State private var nodes: [TagNode]?
     @State private var selection: TagNode.ID?
     /// Folded by hand, so a tag found again after an edit keeps its place.
