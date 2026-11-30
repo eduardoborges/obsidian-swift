@@ -1,0 +1,45 @@
+name: ObsidianSwift
+
+options:
+  bundleIdPrefix: dev.obsidianswift
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  VaultKit:
+    path: Packages/VaultKit
+
+targets:
+  ObsidianSwift:
+    type: application
+    platform: macOS
+    sources:
+      - App
+    dependencies:
+      - package: VaultKit
+    entitlements:
+      path: App/ObsidianSwift.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
+    settings:
+      base:
+        PRODUCT_NAME: ObsidianSwift
+        PRODUCT_BUNDLE_IDENTIFIER: dev.obsidianswift.app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Obsidian Swift
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
