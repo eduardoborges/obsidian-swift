@@ -514,7 +514,8 @@ private enum LiveStyles {
             }
             var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.linkColor]
             if let url { attributes[.link] = url }
-            if case .wiki(let wikiLink) = link.target, resolver.resolve(wikiLink) == nil {
+            // `[[#Heading]]` points into this note, which is there.
+            if case .wiki(let wikiLink) = link.target, !wikiLink.target.isEmpty, resolver.resolve(wikiLink) == nil {
                 attributes[.foregroundColor] = NSColor.linkColor.withAlphaComponent(0.55)
             }
             storage.addAttributes(attributes, range: link.range)

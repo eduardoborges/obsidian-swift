@@ -203,7 +203,8 @@ struct InlineText: View {
                 piece.link = NoteLink.url(forMarkdownDestination: destination)
             case .wikiLink(let link):
                 piece.link = NoteLink.wiki(link).url
-                if context.resolver.resolve(link) == nil {
+                // `[[#Heading]]` points into this note, which is there.
+                if !link.target.isEmpty, context.resolver.resolve(link) == nil {
                     piece.foregroundColor = Color.accentColor.opacity(0.55)
                 }
             case .tag:
