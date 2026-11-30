@@ -22,6 +22,7 @@ struct ObsidianSwiftApp: App {
             PropertyCommands()
             PDFCommands()
             AttachmentCommands(vault: vault)
+            TableCommands(vault: vault)
         }
     }
 }
