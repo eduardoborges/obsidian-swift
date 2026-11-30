@@ -79,9 +79,16 @@ final class CanvasViewer {
     var sheet: CanvasSheet?
     /// Where the bar that adds cards sits on the board, so a click there doesn't reach the canvas.
     @ObservationIgnored var toolbarFrame: CGRect = .zero
-    /// Canvas › Read-Only, kept for each canvas between launches.
+    /// Canvas › Read-Only, kept for each canvas between launches. Turning it on ends an edit in place and drops
+    /// the steps Undo and Redo could take, since running them would change the canvas and save it.
     var isReadOnly = false {
-        didSet { CanvasSettings.setReadOnly(isReadOnly, for: document.item.url) }
+        didSet {
+            CanvasSettings.setReadOnly(isReadOnly, for: document.item.url)
+            if isReadOnly, !oldValue {
+                endEditing()
+                undoManager?.removeAllActions(withTarget: self)
+            }
+        }
     }
     /// Canvas › Snap to Grid and Snap to Objects, kept for every canvas between launches.
     var snapsToGrid = CanvasSettings.snapsToGrid {
