@@ -121,4 +121,15 @@ import Testing
         #expect(resolver.resolve(Embed(markdownDestination: "https://example.com/grafico-cargas.png", alt: ""), from: "") == nil)
         #expect(resolver.resolve(Embed(markdownDestination: "Anexos/faltando.png", alt: ""), from: "") == nil)
     }
+
+    @Test func resolvesMarkdownPathsRelativeToTheNote() throws {
+        let resolver = LinkResolver(tree: try VaultScanner.scan(sampleVault))
+        let resolve = { (destination: String, note: String) in
+            resolver.resolve(Embed(markdownDestination: destination, alt: ""), from: note)?.path
+        }
+        #expect(resolve("../Anexos/icone.png", "Projetos/Nota.md") == "Anexos/icone.png")
+        #expect(resolve("./Anexos/icone.png", "Nota.md") == "Anexos/icone.png")
+        #expect(resolve("./icone.png", "Anexos/Nota.md") == "Anexos/icone.png")
+        #expect(resolve("../../Anexos/grafico%2Dcargas.png", "Projetos/Fase 1/Nota.md") == "Anexos/grafico-cargas.png")
+    }
 }

@@ -129,7 +129,7 @@ public struct Embed: Hashable, Sendable {
 extension LinkResolver {
     /// The vault file an embed shows. A Markdown path is tried relative to the note and to the vault root,
     /// then by file name the way a wikilink is, since the "Shortest path when possible" link format can leave
-    /// just the name.
+    /// just the name. `./` and `../` start from the note's folder.
     public func resolve(_ embed: Embed, from notePath: String) -> VaultItem? {
         switch embed.source {
         case .wiki(let link):
@@ -141,7 +141,27 @@ extension LinkResolver {
             }
             let (path, _) = destination[...].splitOnce("#")
             guard let decoded = path.removingPercentEncoding else { return nil }
-            return resolve(WikiLink(target: decoded))
+            return resolve(WikiLink(target: Self.vaultPath(of: decoded, from: notePath) ?? decoded))
         }
+    }
+
+    /// `../Anexos/x.png` from `Projetos/Nota.md` is `Anexos/x.png`. `nil` when the path has no `.` or `..`
+    /// folders, or climbs above the vault folder.
+    private static func vaultPath(of path: String, from notePath: String) -> String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
+
+        var folders = notePath.split(separator: "/").dropLast()
+        for part in parts {
+            switch part {
+            case ".", "":
+                continue
+            case "..":
+                guard folders.popLast() != nil else { return nil }
+            default:
+                folders.append(part)
+            }
+        }
+        return folders.joined(separator: "/")
     }
 }
