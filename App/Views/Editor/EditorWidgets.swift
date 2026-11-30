@@ -122,6 +122,31 @@ extension LiveTextView {
         guard rect.height > height + 4 else { return rect }
         return NSRect(x: rect.minX, y: rect.maxY - height, width: rect.width, height: height)
     }
+
+    // A text view lists none of its subviews for accessibility and answers hit tests itself, so without these
+    // VoiceOver never reaches a widget.
+
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + shownWidgets
+    }
+
+    // AppKit asks on the main thread, as it does for the rest of the view's accessibility.
+    nonisolated override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        let widget = MainActor.assumeIsolated { shownWidget(atScreenPoint: point) }
+        return widget?.accessibilityHitTest(point) ?? super.accessibilityHitTest(point)
+    }
+
+    private func shownWidget(atScreenPoint point: NSPoint) -> EditorWidgetView? {
+        guard let window else { return nil }
+        return shownWidgets.last { window.convertToScreen($0.convert($0.bounds, to: nil)).contains(point) }
+    }
+
+    /// In the order of the note.
+    private var shownWidgets: [EditorWidgetView] {
+        subviews.compactMap { $0 as? EditorWidgetView }
+            .filter { !$0.isHidden }
+            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+    }
 }
 
 // MARK: - Widgets
