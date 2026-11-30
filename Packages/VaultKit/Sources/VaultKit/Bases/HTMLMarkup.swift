@@ -127,7 +127,12 @@ public struct HTMLMarkup: Equatable, Sendable {
             var body = source.trimmingCharacters(in: .whitespaces)[...]
             isClosing = body.hasPrefix("/")
             if isClosing { body = body.dropFirst() }
-            closesItself = body.hasSuffix("/")
+            // `<br/>`, `<br />` and `<span style="x"/>` close themselves. In `<a href=https://a.com/>` the slash
+            // belongs to the address.
+            let beforeSlash = body.dropLast()
+            let isBareName = beforeSlash.allSatisfy { $0.isLetter || $0.isNumber }
+            let endsAttribute = beforeSlash.last.map { $0.isWhitespace || $0 == "\"" || $0 == "'" } ?? false
+            closesItself = body.hasSuffix("/") && (isBareName || endsAttribute)
             if closesItself { body = body.dropLast() }
             name = String(body.prefix { $0.isLetter || $0.isNumber }).lowercased()
             var attributes: [String: String] = [:]

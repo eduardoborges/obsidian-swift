@@ -18,6 +18,13 @@ import Testing
         #expect(HTMLMarkup("<strong><i>os dois</i></strong>").runs == [Run(text: "os dois", isBold: true, isItalic: true)])
     }
 
+    /// A slash at the end of an unquoted value is part of it, so `<a href=https://a.com/>` still opens a link.
+    @Test func readsASlashAfterAnUnquotedValueAsPartOfIt() {
+        #expect(HTMLMarkup("<a href=https://a.com/>x</a>").runs == [Run(text: "x", link: URL(string: "https://a.com/"))])
+        #expect(HTMLMarkup("a<br/>b<br />c").plainText == "a\nb\nc")
+        #expect(HTMLMarkup("<b>a<span style='color:#fff'/>b</b>").runs == [Run(text: "ab", isBold: true)])
+    }
+
     @Test func nestsSpansWithColors() {
         let markup = HTMLMarkup("<span style='background:#eee'>Vence <span style=\"color: #CC092F\">hoje</span>!</span>")
         #expect(markup.runs == [
