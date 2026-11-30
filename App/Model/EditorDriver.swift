@@ -33,7 +33,7 @@ import VaultKit
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files. `embedsmenu` prints that menu as the menu bar shows it, in the editor
-/// too (see `driveEmbeds`).
+/// too, and `menuitem=TITLE` whether a menu bar item is enabled (see `driveEmbeds`).
 ///
 /// In the editor, `widgets` prints where each embed's widget is and whether it shows, and `pick=NAME` and
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
@@ -142,7 +142,7 @@ enum EditorDriver {
                 guard await editBase(command, argument) else { return }
                 continue
             }
-            if ["embed", "replace", "embeds", "embedsmenu"].contains(command) {
+            if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {
                 guard driveEmbeds(command, argument) else { return }
                 continue
             }

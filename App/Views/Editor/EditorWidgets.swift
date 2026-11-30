@@ -196,6 +196,8 @@ final class EditorWidgetHost {
     var pendingEdit: () -> LivePreviewTracker.Edit? = { nil }
     /// Gets the note's embeds in order whenever they change, for File › Embedded Files.
     var onEmbedsChange: ([Embed]) -> Void = { _ in }
+    /// Gets the selected widget's embed whenever the selection changes, for Edit › Edit Embed Link.
+    var onSelectionChange: (SelectedEmbed?) -> Void = { _ in }
     /// `nil` until the first list goes out, so a new editor always sends one, even an empty one, in place of the
     /// list the last note's editor sent.
     private var publishedEmbeds: [Embed]?
@@ -253,6 +255,8 @@ final class EditorWidgetHost {
         self.layout = layout
         layout.onLayout = { [weak self] in self?.setNeedsPositioning() }
         publishEmbeds()
+        // In place of a widget the last note's editor had selected.
+        selectionDidChange(to: nil)
 
         let center = NotificationCenter.default
         textView.postsFrameChangedNotifications = true
@@ -338,6 +342,16 @@ final class EditorWidgetHost {
         DispatchQueue.main.async { [weak self] in
             guard let self, let publishedEmbeds else { return }
             onEmbedsChange(publishedEmbeds)
+        }
+    }
+
+    /// Called by a widget as it gains or loses the keyboard. Waits a turn, as `publishEmbeds` does.
+    func selectionDidChange(to id: Int?) {
+        let selected = id.map { id in
+            SelectedEmbed(host: ObjectIdentifier(self), widgetID: id) { [weak self] in self?.editSource(of: id) }
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onSelectionChange(selected)
         }
     }
 

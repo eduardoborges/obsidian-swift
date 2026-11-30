@@ -6,6 +6,8 @@ struct NoteView: View {
     let vault: VaultModel
     /// What the editor embeds, for File › Embedded Files.
     @State private var editorEmbeds: [Embed] = []
+    /// The embed selected in the editor, for Edit › Edit Embed Link.
+    @State private var selectedEmbed: SelectedEmbed?
 
     var body: some View {
         Group {
@@ -20,7 +22,7 @@ struct NoteView: View {
                 VisualEditor(
                     text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver,
                     notePath: note.item.path, vault: vault, indexGeneration: vault.indexGeneration,
-                    onEmbedsChange: { editorEmbeds = $0 },
+                    onEmbedsChange: { editorEmbeds = $0 }, onEmbedSelection: { selectedEmbed = $0 },
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus
                 ) { link in
                     switch link {
@@ -32,6 +34,7 @@ struct NoteView: View {
                     embeds: editorEmbeds,
                     context: BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
                 ))
+                .focusedSceneValue(\.selectedEmbed, selectedEmbed)
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:

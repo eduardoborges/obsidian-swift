@@ -43,11 +43,13 @@ final class EditorWidgetView: NSView {
 
     override func becomeFirstResponder() -> Bool {
         noteFocusRingMaskChanged()
+        host?.selectionDidChange(to: widgetID)
         return true
     }
 
     override func resignFirstResponder() -> Bool {
         noteFocusRingMaskChanged()
+        host?.selectionDidChange(to: nil)
         return true
     }
 

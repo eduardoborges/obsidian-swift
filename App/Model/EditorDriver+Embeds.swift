@@ -8,8 +8,21 @@ extension EditorDriver {
     /// copies one vault file over another, so an embedded image can be seen loading its new version. `embeds`
     /// prints the files File › Embedded Files lists for the open note, one `drive=embedded` line each.
     /// `embedsmenu` prints what that menu shows in the menu bar right now, one `drive=menu` line per item, which in
-    /// the editor comes from the editor's own list.
+    /// the editor comes from the editor's own list. `menuitem=TITLE` prints whether the menu bar item with that title,
+    /// such as `Edit Embed Link`, is enabled.
     static func driveEmbeds(_ command: String, _ argument: String) -> Bool {
+        if command == "menuitem" {
+            func find(in menu: NSMenu) -> NSMenuItem? {
+                menu.items.lazy.compactMap { $0.title == argument ? $0 : $0.submenu.flatMap(find) }.first
+            }
+            guard let menu = NSApp.mainMenu, let item = find(in: menu) else {
+                print("drive=error no menu item: \(argument)")
+                return false
+            }
+            item.menu?.update()
+            print("drive=menuitem \(argument) \(item.isEnabled ? "enabled" : "disabled")")
+            return true
+        }
         if command == "embedsmenu" {
             let menu = NSApp.mainMenu?.items.lazy.compactMap(\.submenu).first { $0.item(withTitle: "Embedded Files") != nil }
             guard let item = menu?.item(withTitle: "Embedded Files") else {

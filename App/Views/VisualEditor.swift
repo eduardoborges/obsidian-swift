@@ -33,6 +33,8 @@ struct VisualEditor: NSViewRepresentable {
     var indexGeneration = 0
     /// Gets the note's embeds whenever they change.
     var onEmbedsChange: ([Embed]) -> Void = { _ in }
+    /// Gets the embed whose widget is selected whenever that changes.
+    var onEmbedSelection: (SelectedEmbed?) -> Void = { _ in }
     /// Text to select and scroll to, like a mention picked in the backlinks inspector.
     var selection: NSRange?
     /// Runs once `selection` is handled, so it can be cleared.
@@ -83,6 +85,7 @@ struct VisualEditor: NSViewRepresentable {
 
         context.coordinator.widgets.context = BlockContext(resolver: resolver, notePath: notePath, vault: vault)
         context.coordinator.widgets.onEmbedsChange = onEmbedsChange
+        context.coordinator.widgets.onSelectionChange = onEmbedSelection
         context.coordinator.attach(textView, layout: layout, resolver: resolver)
         context.coordinator.load(text)
         #if DEBUG
@@ -99,6 +102,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.update(resolver)
         coordinator.widgets.reload(generation: indexGeneration)
         coordinator.widgets.onEmbedsChange = onEmbedsChange
+        coordinator.widgets.onSelectionChange = onEmbedSelection
         if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
             coordinator.load(text)
         }
