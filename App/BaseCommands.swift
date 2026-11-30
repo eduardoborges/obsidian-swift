@@ -11,20 +11,24 @@ struct BaseCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(vault.openBase?.canEditFormulas != true)
             Menu("Edit Formula") {
-                ForEach(formulaColumns) { column in
-                    Button("\(column.title)…") {
-                        vault.openBase?.openFormulaEditor(.formula(String(column.key.dropFirst("formula.".count))))
-                    }
+                ForEach(formulas, id: \.key) { formula in
+                    Button("\(formula.title)…") { vault.openBase?.openFormulaEditor(.formula(formula.key)) }
                 }
             }
-            .disabled(formulaColumns.isEmpty)
+            .disabled(formulas.isEmpty)
+            Menu("Delete Formula") {
+                ForEach(formulas, id: \.key) { formula in
+                    Button(formula.title, role: .destructive) { vault.openBase?.deleteFormula(formula.key) }
+                }
+            }
+            .disabled(formulas.isEmpty)
         }
     }
 
-    /// The formula columns of the view on screen. The editor opens from a column's header, so a formula
-    /// the view doesn't show isn't listed.
-    private var formulaColumns: [BaseTable.Column] {
+    /// The formula columns of the view on screen. Their headers edit and delete them, so a formula the view
+    /// doesn't show isn't listed.
+    private var formulas: [(key: String, title: String)] {
         guard let document = vault.openBase, document.canEditFormulas else { return [] }
-        return document.table?.columns.filter { $0.key.hasPrefix("formula.") } ?? []
+        return document.table?.columns.compactMap { column in column.formulaKey.map { ($0, column.title) } } ?? []
     }
 }

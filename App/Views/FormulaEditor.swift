@@ -1,15 +1,16 @@
 import SwiftUI
 import VaultKit
 
-/// A column's title. A formula's title opens its editor, and so does Edit Formula in its context menu.
+/// A column's title. A formula's title opens its editor, and so does Edit Formula in its context menu,
+/// which can also delete the formula.
 struct ColumnHeader: View {
     let column: BaseTable.Column
     let document: BaseDocument
     let vault: VaultModel
 
     var body: some View {
-        if column.key.hasPrefix("formula.") {
-            let target = BaseDocument.FormulaTarget.formula(String(column.key.dropFirst("formula.".count)))
+        if let key = column.formulaKey {
+            let target = BaseDocument.FormulaTarget.formula(key)
             Button {
                 document.openFormulaEditor(target)
             } label: {
@@ -19,8 +20,11 @@ struct ColumnHeader: View {
             .buttonStyle(.plain)
             .help("Edit Formula")
             .accessibilityHint("Edits the formula")
+            .accessibilityAction(named: "Delete Formula") { document.deleteFormula(key) }
             .contextMenu {
                 Button("Edit Formula…") { document.openFormulaEditor(target) }
+                Divider()
+                Button("Delete Formula", role: .destructive) { document.deleteFormula(key) }
             }
             .formulaEditor(for: target, document: document, vault: vault)
         } else {
@@ -42,6 +46,13 @@ struct AddFormulaButton: View {
         .buttonStyle(.borderless)
         .help("Add Formula")
         .formulaEditor(for: .new, document: document, vault: vault)
+    }
+}
+
+extension BaseTable.Column {
+    /// The formula's key for a formula column, like `restantes` for `formula.restantes`.
+    var formulaKey: String? {
+        key.hasPrefix("formula.") ? String(key.dropFirst("formula.".count)) : nil
     }
 }
 

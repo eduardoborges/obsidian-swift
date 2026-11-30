@@ -20,8 +20,9 @@ import VaultKit
 /// `slowload=SECONDS` starts a reload that waits that long after reading the notes, and `value=NOTE/KEY`
 /// prints what a cell shows. `formula=KEY` opens the editor on a formula column (`formula=+` on a new
 /// one), `fname=TEXT` and `fexpr=TEXT` type its name and formula and print the preview, and `fsave`,
-/// `fcancel` and `fclose` press Save, press Cancel and click outside the popover. A formula here can't
-/// hold `|`. `bundo` and `bredo` run Undo and Redo on the window's stack, where the base's changes go.
+/// `fcancel` and `fclose` press Save, press Cancel and click outside the popover, and `fdelete=KEY`
+/// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
+/// window's stack, where the base's changes go.
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -33,7 +34,7 @@ enum EditorDriver {
                 try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
                 continue
             }
-            if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "bundo", "bredo"].contains(command) {
+            if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
                 continue
             }
@@ -207,7 +208,7 @@ enum EditorDriver {
                 print("drive=edit-error \(error)")
             }
             return true
-        case "formula", "fname", "fexpr", "fsave", "fcancel", "fclose":
+        case "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete":
             editFormula(command, argument, in: document)
             return true
         case "bundo", "bredo":
@@ -254,6 +255,7 @@ enum EditorDriver {
         case "fsave": document.saveFormula()
         case "fcancel": document.cancelFormula()
         case "fclose": document.closeFormulaEditor()
+        case "fdelete": document.deleteFormula(argument)
         default:
             guard let target = document.formulaEditor, document.formulaDrafts[target] != nil else {
                 print("drive=error no formula editor")
