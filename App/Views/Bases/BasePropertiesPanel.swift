@@ -62,6 +62,9 @@ private struct PropertyRow: View {
     let canHide: Bool
 
     @State private var name = ""
+    /// The name as last loaded or saved. Leaving the field saves only a change from it, so a field left alone
+    /// doesn't put back a name that Undo took away while the popover was open.
+    @State private var savedName = ""
     @FocusState private var isNaming: Bool
 
     var body: some View {
@@ -73,10 +76,10 @@ private struct PropertyRow: View {
             TextField(key, text: $name, prompt: Text(key))
                 .textFieldStyle(.plain)
                 .focused($isNaming)
-                .onSubmit { document.renameColumn(key, to: name) }
+                .onSubmit(saveName)
                 // A name typed and left, by a click elsewhere or by closing the popover, is kept too.
-                .onChange(of: isNaming) { _, isNaming in if !isNaming { document.renameColumn(key, to: name) } }
-                .onDisappear { document.renameColumn(key, to: name) }
+                .onChange(of: isNaming) { _, isNaming in if !isNaming { saveName() } }
+                .onDisappear(perform: saveName)
                 .help("The name the column's header shows. Clear it for the default.")
                 .accessibilityLabel("Name of \(title)")
             Text(key)
@@ -84,6 +87,15 @@ private struct PropertyRow: View {
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
         }
-        .onAppear { name = document.base?.title(for: key) ?? key }
+        .onAppear {
+            name = document.base?.title(for: key) ?? key
+            savedName = name
+        }
+    }
+
+    private func saveName() {
+        guard name != savedName else { return }
+        document.renameColumn(key, to: name)
+        savedName = name
     }
 }

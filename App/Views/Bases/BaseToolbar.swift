@@ -217,6 +217,9 @@ private struct BaseViewsPanel: View {
 private struct BaseResultsPanel: View {
     let document: BaseDocument
     @State private var limit = "10"
+    /// The limit as last loaded or saved. Leaving the field saves only a change from it, so a field left alone
+    /// doesn't put back a limit that Undo took away while the popover was open.
+    @State private var savedLimit = "10"
     @State private var isLimited = false
     @FocusState private var isEditingLimit: Bool
 
@@ -234,7 +237,7 @@ private struct BaseResultsPanel: View {
                     .focused($isEditingLimit)
                     .onSubmit(saveLimit)
                     // A number typed and left, by a click elsewhere or by closing the popover, is kept too.
-                    .onChange(of: isEditingLimit) { _, isEditing in if !isEditing { saveLimit() } }
+                    .onChange(of: isEditingLimit) { _, isEditing in if !isEditing, limit != savedLimit { saveLimit() } }
                     .disabled(!isLimited)
                 Stepper("Limit", value: Binding(get: { typedLimit ?? 10 }, set: { limit = String($0); saveLimit() }), in: 1...100_000)
                     .labelsHidden()
@@ -257,9 +260,10 @@ private struct BaseResultsPanel: View {
         .frame(width: 280, alignment: .leading)
         .onAppear {
             limit = String(document.currentView?.limit ?? 10)
+            savedLimit = limit
             isLimited = document.currentView?.limit != nil
         }
-        .onDisappear(perform: saveLimit)
+        .onDisappear { if limit != savedLimit { saveLimit() } }
     }
 
     /// The limit typed, when it's a whole number above 0.
@@ -268,7 +272,9 @@ private struct BaseResultsPanel: View {
     }
 
     private func saveLimit() {
-        if isLimited, let typedLimit { document.setLimit(typedLimit) }
+        guard isLimited, let typedLimit else { return }
+        document.setLimit(typedLimit)
+        savedLimit = limit
     }
 }
 
