@@ -160,7 +160,8 @@ import Testing
         let resolver = LinkResolver(tree: tree)
         #expect(Templates.file(named: "Modelos/Diário", resolver: resolver)?.path == "Modelos/Diário.md")
         #expect(Templates.file(named: "Modelos/Diário.md", resolver: resolver)?.path == "Modelos/Diário.md")
-        #expect(Templates.file(named: "Projeto", resolver: resolver)?.path == "Modelos/Sub/Projeto.md")
+        // Obsidian takes the setting as a path only.
+        #expect(Templates.file(named: "Projeto", resolver: resolver) == nil)
         #expect(Templates.file(named: "Modelos/imagem.png", resolver: resolver) == nil)
         #expect(Templates.file(named: "", resolver: resolver) == nil)
     }

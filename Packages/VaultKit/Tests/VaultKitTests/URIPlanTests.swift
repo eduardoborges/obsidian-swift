@@ -198,6 +198,29 @@ import Testing
         ), opens: true))
     }
 
+    @Test func fillsADailyTemplateWithTheDefaultFormats() throws {
+        var plans = self
+        plans.config.dailyNotes.format = "YYYY/MM/YYYY-MM-DD dddd"
+        plans.config.dailyNotes.template = "Modelos/Hoje"
+        plans.config.templates.dateFormat = "DD.MM.YY"
+        plans.config.templates.timeFormat = "h:mm A"
+        plans.notes["Modelos/Hoje.md"] = "---\ndata: {{date}}\n---\n# {{title}}\nàs {{time}}\n"
+        // `{{date}}` stays a date the properties can read, and `{{title}}` is the whole name the format gives.
+        #expect(try plans.plan("obsidian://daily") == .write(NoteWrite(
+            path: "2026/11/2026-11-30 Monday.md", original: nil,
+            text: "---\ndata: 2026-11-30\n---\n# 2026/11/2026-11-30 Monday\nàs 23:30\n"
+        ), opens: true))
+    }
+
+    @Test func makesNoNoteFromATemplateThatIsGone() throws {
+        var plans = self
+        plans.config.dailyNotes.template = "Modelos/Sumiu"
+        #expect(throws: URIProblem.templateNotFound("Modelos/Sumiu")) { try plans.plan("obsidian://daily") }
+        plans.config.corePlugins = CorePlugins(json: ["zk-prefixer": true])
+        plans.config.uniqueNotes.template = "Diário"
+        #expect(throws: URIProblem.templateNotFound("Diário")) { try plans.plan("obsidian://unique") }
+    }
+
     @Test func opensOrChangesTodaysNoteWhenItExists() throws {
         var plans = self
         plans.config.dailyNotes.folder = "Diário"

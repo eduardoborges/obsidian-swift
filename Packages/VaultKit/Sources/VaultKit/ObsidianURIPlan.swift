@@ -43,6 +43,8 @@ public enum URIProblem: Error, Equatable, LocalizedError {
     /// The core plugin's name, as Obsidian's settings show it.
     case pluginOff(String)
     case unreadable(String)
+    /// The Daily notes or Unique note creator settings name a template the vault doesn't have.
+    case templateNotFound(String)
     /// `heading` names a heading the note doesn't have. The heading, then the note's path.
     case headingNotFound(String, path: String)
 
@@ -66,6 +68,8 @@ public enum URIProblem: Error, Equatable, LocalizedError {
             "\(plugin) is turned off in this vault's core plugins."
         case .unreadable(let path):
             "Couldn't read “\(path)”."
+        case .templateNotFound(let template):
+            "The template “\(template)” isn't in the vault, so no note was made. Check the template in Obsidian's settings."
         case .headingNotFound(let heading, let path):
             "“\(path)” has no heading “\(heading)”, so nothing was added to it."
         }
@@ -234,7 +238,8 @@ extension ObsidianURI {
     private func planDaily(_ request: NoteRequest, in context: URIContext) throws(URIProblem) -> URIPlan {
         guard context.config.corePlugins.isEnabled(CorePlugins.dailyNotes) else { throw .pluginOff("Daily notes") }
         let settings = context.config.dailyNotes
-        let path = CoreNotes.dailyNotePath(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
+        let name = CoreNotes.dailyNoteName(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
+        let path = CoreNotes.path(name, in: settings.folder)
         _ = try Self.noteName(path)
         let content = content(of: request, in: context)
         // Obsidian's daily handler ignores `overwrite`: the content goes at the start with `prepend`, and at the
@@ -245,11 +250,10 @@ extension ObsidianURI {
         if let existing = context.resolver.file(atPath: path) {
             return try change(existing, with: content, request, in: context)
         }
-        let variables = TemplateVariables(
-            title: Self.title(of: path), date: context.now, dateFormat: settings.format,
-            timeFormat: context.config.templates.timeFormat, timeZone: context.timeZone, locale: context.locale
-        )
-        let text = Self.newNote(from: settings.template, variables: variables, adding: content, request, in: context)
+        // Obsidian fills in a daily or unique note's template with the default formats, whatever the Templates
+        // settings say.
+        let variables = TemplateVariables(title: name, date: context.now, timeZone: context.timeZone, locale: context.locale)
+        let text = try Self.newNote(from: settings.template, variables: variables, adding: content, request, in: context)
         return .write(NoteWrite(path: path, original: nil, text: text), opens: !request.isSilent)
     }
 
@@ -260,26 +264,26 @@ extension ObsidianURI {
         _ = try Self.noteName(wanted)
         // Obsidian's help doesn't say what a second note in the same minute is called. A number keeps both.
         let path = CoreNotes.freePath(for: wanted) { context.resolver.file(atPath: $0) != nil }
-        let variables = TemplateVariables(
-            title: Self.title(of: path), date: context.now, settings: context.config.templates,
-            timeZone: context.timeZone, locale: context.locale
-        )
+        let variables = TemplateVariables(title: Self.title(of: path), date: context.now, timeZone: context.timeZone, locale: context.locale)
         var added = request
         added.placement = .append
         added.heading = nil
-        let text = Self.newNote(from: settings.template, variables: variables, adding: content(of: request, in: context), added, in: context)
+        let text = try Self.newNote(from: settings.template, variables: variables, adding: content(of: request, in: context), added, in: context)
         return .write(NoteWrite(path: path, original: nil, text: text), opens: !request.isSilent)
     }
 
-    /// A new note's text: the template with its variables filled in, if the setting names one that can be read,
-    /// and the link's content added as `append` or `prepend` would.
+    /// A new note's text: the template with its variables filled in, when the setting names one, and the link's
+    /// content added as `append` or `prepend` would. Like Obsidian, a template that isn't there stops the note
+    /// from being made.
     private static func newNote(
         from template: String, variables: TemplateVariables, adding content: String, _ request: NoteRequest, in context: URIContext
-    ) -> String {
-        // Like Obsidian, a template that's gone still leaves a new note, just an empty one.
-        let base = Templates.file(named: template, resolver: context.resolver)
-            .flatMap { context.readNote($0.path) }
-            .map(variables.expand) ?? ""
+    ) throws(URIProblem) -> String {
+        var base = ""
+        if !template.trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let file = Templates.file(named: template, resolver: context.resolver) else { throw .templateNotFound(template) }
+            guard let text = context.readNote(file.path) else { throw .unreadable(file.path) }
+            base = variables.expand(text)
+        }
         guard !content.isEmpty || request.heading != nil else { return base }
         return NoteInsertion.inserting(
             content, into: base, at: request.placement == .prepend ? .start : .end,

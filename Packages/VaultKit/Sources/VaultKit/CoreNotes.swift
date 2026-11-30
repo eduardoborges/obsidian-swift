@@ -8,8 +8,16 @@ public enum CoreNotes {
     public static func dailyNotePath(
         for date: Date, settings: DailyNoteSettings, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent
     ) -> String {
-        let name = MomentFormat.string(from: date, format: settings.format, timeZone: timeZone, locale: locale)
-        return path(name, in: settings.folder)
+        path(dailyNoteName(for: date, settings: settings, timeZone: timeZone, locale: locale), in: settings.folder)
+    }
+
+    /// The daily note's name for `date`, without `.md`: the date in the settings' format, trimmed as Obsidian
+    /// trims it. It's also the template's `{{title}}`, folders and all.
+    public static func dailyNoteName(
+        for date: Date, settings: DailyNoteSettings, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        MomentFormat.string(from: date, format: settings.format, timeZone: timeZone, locale: locale)
+            .trimmingCharacters(in: .whitespaces)
     }
 
     /// The vault path a unique note made at `date` takes, before any number that makes it free: the settings'
@@ -21,7 +29,8 @@ public enum CoreNotes {
         return path(name, in: settings.folder)
     }
 
-    private static func path(_ name: String, in folder: String) -> String {
+    /// The vault path of the note `name` in `folder`, `""` being the vault folder.
+    public static func path(_ name: String, in folder: String) -> String {
         let name = name.split(separator: "/").joined(separator: "/")
         return (folder.isEmpty ? name : "\(folder)/\(name)") + ".md"
     }

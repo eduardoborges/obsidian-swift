@@ -72,11 +72,12 @@ public enum Templates {
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
-    /// The note a template setting names: a vault path with or without `.md`, or a name a link would find.
+    /// The note a template setting names: a vault path, `.md` optional. Obsidian takes only the path, so a bare
+    /// name finds nothing.
     public static func file(named setting: String, resolver: LinkResolver) -> VaultItem? {
         let setting = setting.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !setting.isEmpty else { return nil }
-        let file = resolver.file(atPath: setting) ?? resolver.file(atPath: setting + ".md") ?? resolver.resolve(WikiLink(target: setting))
+        let file = resolver.file(atPath: setting) ?? resolver.file(atPath: setting + ".md")
         return file?.kind == .note ? file : nil
     }
 
