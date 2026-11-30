@@ -1,0 +1,163 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct NoteInsertionTests {
+    private func append(_ content: String, to text: String, heading: String? = nil, spacing: ObsidianURI.Spacing = .auto) -> String {
+        NoteInsertion.inserting(content, into: text, at: .end, heading: heading, spacing: spacing)
+    }
+
+    private func prepend(_ content: String, to text: String, heading: String? = nil, spacing: ObsidianURI.Spacing = .auto) -> String {
+        NoteInsertion.inserting(content, into: text, at: .start, heading: heading, spacing: spacing)
+    }
+
+    // MARK: The whole note
+
+    @Test func appendsWithTheSpacingAsked() {
+        #expect(append("b", to: "a\n") == "a\n\nb\n")
+        #expect(append("b", to: "a\n", spacing: .newline) == "a\nb\n")
+        #expect(append("b", to: "a\n", spacing: .inline) == "ab\n")
+        #expect(append("b", to: "a") == "a\n\nb")
+        // Blank lines at the end stay at the end.
+        #expect(append("b", to: "a\n\n\n", spacing: .newline) == "a\nb\n\n\n")
+        #expect(append("b", to: "") == "b")
+    }
+
+    @Test func prependsAfterTheProperties() {
+        #expect(prepend("b", to: "a\n") == "b\n\na\n")
+        #expect(prepend("b", to: "a\n", spacing: .newline) == "b\na\n")
+        #expect(prepend("b", to: "a\n", spacing: .inline) == "ba\n")
+        #expect(prepend("b", to: "---\ntags: [x]\n---\na\n") == "---\ntags: [x]\n---\nb\n\na\n")
+        #expect(prepend("b", to: "---\ntags: [x]\n---\n") == "---\ntags: [x]\n---\nb\n")
+        #expect(append("b", to: "---\ntags: [x]\n---\n") == "---\ntags: [x]\n---\nb\n")
+    }
+
+    // MARK: A heading's section
+
+    private let note = """
+        # Dia
+
+        ## Tasks
+        - a
+
+        ## Log
+        - 9h café
+        ### Detalhe
+        texto
+
+        ## Fim
+        """
+
+    @Test func appendsAtTheEndOfTheSection() {
+        let appended = append("- b", to: note, heading: "Tasks", spacing: .newline)
+        #expect(appended.contains("## Tasks\n- a\n- b\n\n## Log"))
+        // A subheading belongs to its section, so the text goes after it.
+        let log = append("- 10h reunião", to: note, heading: "Log", spacing: .newline)
+        #expect(log.contains("### Detalhe\ntexto\n- 10h reunião\n\n## Fim"))
+    }
+
+    @Test func prependsRightUnderTheHeading() {
+        let prepended = prepend("- primeiro", to: note, heading: "Log", spacing: .newline)
+        #expect(prepended.contains("## Log\n- primeiro\n- 9h café"))
+        let auto = prepend("- primeiro", to: note, heading: "Tasks")
+        #expect(auto.contains("## Tasks\n- primeiro\n\n- a\n"))
+    }
+
+    @Test func findsTheHeadingAsLinksDo() {
+        // Case and punctuation don't count, as for `[[Note#tasks]]`.
+        #expect(append("- b", to: note, heading: "tasks", spacing: .newline).contains("- a\n- b\n"))
+    }
+
+    @Test func fillsAnEmptySection() {
+        #expect(append("x", to: "## Log\n## Next\n", heading: "Log") == "## Log\nx\n## Next\n")
+        #expect(append("x", to: "## Log\n", heading: "Log") == "## Log\nx\n")
+        #expect(append("x", to: "## Log", heading: "Log") == "## Log\nx")
+        #expect(prepend("x", to: "## Log\n", heading: "Log") == "## Log\nx\n")
+    }
+
+    @Test func addsAMissingHeadingAtTheEnd() {
+        #expect(append("x", to: "texto\n", heading: "Log") == "texto\n\n## Log\nx\n")
+        #expect(prepend("x", to: "texto\n", heading: "Log") == "texto\n\n## Log\nx\n")
+        #expect(append("x", to: "", heading: "Log") == "## Log\nx")
+    }
+
+    @Test func ignoresHeadingsInCode() {
+        let text = "```\n## Log\n```\n"
+        #expect(append("x", to: text, heading: "Log") == text + "\n## Log\nx\n")
+    }
+
+    // MARK: Properties
+
+    @Test func mergesTheContentsProperties() {
+        let merged = append("---\ntags: [b]\nstatus: novo\n---\nTexto", to: "---\ntags:\n  - a\n---\nCorpo\n")
+        #expect(merged == "---\ntags:\n  - a\n  - b\nstatus: novo\n---\nCorpo\n\nTexto\n")
+    }
+
+    @Test func givesANoteWithoutPropertiesTheContentsBlock() {
+        let merged = prepend("---\nstatus: novo\n---\nTexto", to: "Corpo\n")
+        #expect(merged == "---\nstatus: novo\n---\nTexto\n\nCorpo\n")
+    }
+}
+
+@Suite struct PropertyMergeTests {
+    private func merge(_ template: String, into note: String) -> String {
+        PropertyMerge.merging(template, into: note)
+    }
+
+    @Test func addsMissingPropertiesAsTheTemplateWritesThem() {
+        let template = "---\ndata: 2026-11-30\ntributo: \nobs:\n---\n"
+        #expect(merge(template, into: "---\ntitulo: X\n---\nTexto") == "---\ntitulo: X\ndata: 2026-11-30\ntributo: \nobs:\n---\nTexto")
+    }
+
+    @Test func keepsTheNotesValues() {
+        #expect(merge("---\nstatus: novo\n---\n", into: "---\nstatus: feito\n---\n") == "---\nstatus: feito\n---\n")
+    }
+
+    @Test func fillsEmptyValues() {
+        #expect(merge("---\nstatus: novo\n---\n", into: "---\nstatus:\n---\n") == "---\nstatus: novo\n---\n")
+    }
+
+    @Test func addsNewListItems() {
+        let note = "---\ntags:\n  - a\n  - b\n---\n"
+        #expect(merge("---\ntags: [b, c]\n---\n", into: note) == "---\ntags:\n  - a\n  - b\n  - c\n---\n")
+        #expect(merge("---\ntags: c\n---\n", into: note) == "---\ntags:\n  - a\n  - b\n  - c\n---\n")
+    }
+
+    @Test func putsTheBlockOnTopOfANoteWithout() {
+        let template = "---\n# comentário\nstatus: \n---\n"
+        #expect(merge(template, into: "Texto") == "---\n# comentário\nstatus: \n---\nTexto")
+        #expect(merge("---\na: 1\n---", into: "Texto") == "---\na: 1\n---\nTexto")
+    }
+
+    @Test func leavesFrontmatterItCantReadAlone() {
+        #expect(merge("---\n: [\n---\n", into: "---\na: 1\n---\n") == "---\na: 1\n---\n")
+        #expect(merge("---\nb: 2\n---\n", into: "---\n{\"a\": 1}\n---\n") == "---\n{\"a\": 1}\n---\n")
+        #expect(merge("Sem propriedades", into: "---\na: 1\n---\n") == "---\na: 1\n---\n")
+    }
+}
+
+@Suite struct TextEditChangeTests {
+    private func apply(_ edit: TextEdit?, to text: String) -> String {
+        guard let edit else { return text }
+        return (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+    }
+
+    @Test func coversOnlyWhatChanged() {
+        let edit = TextEdit.change(from: "abc def", to: "abc XYZ def")
+        #expect(edit?.range == NSRange(location: 4, length: 0))
+        #expect(edit?.replacement == "XYZ ")
+        #expect(TextEdit.change(from: "same", to: "same") == nil)
+        #expect(apply(TextEdit.change(from: "", to: "new"), to: "") == "new")
+        #expect(apply(TextEdit.change(from: "old", to: ""), to: "old") == "")
+    }
+
+    @Test func keepsSurrogatePairsWhole() {
+        for (old, new) in [("a😀b", "a😃b"), ("😀", "😀😀"), ("x😀", "x😃"), ("😀y", "😃y")] {
+            let edit = TextEdit.change(from: old, to: new)
+            #expect(apply(edit, to: old) == new)
+            if let edit {
+                #expect(String((old as NSString).substring(with: edit.range)).unicodeScalars.allSatisfy { $0.value != 0xFFFD })
+            }
+        }
+    }
+}
