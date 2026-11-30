@@ -342,7 +342,8 @@ extension BaseFileWriter {
     public static func removingFilter(at item: [Int], scope: BaseFilterScope, of original: String) throws(BaseError) -> String {
         let filters = try BaseFilterItem.filters(in: original, scope: scope)
         let removesAll: Bool = switch filters {
-        case .condition: item == [0]
+        // Filters the popover can't read show as the only item of the top group.
+        case .condition, .unreadable: item == [0]
         case .group(_, let items): item.count == 1 && items.count == 1 && item[0] == 0
         default: false
         }

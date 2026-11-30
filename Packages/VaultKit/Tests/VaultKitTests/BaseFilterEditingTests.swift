@@ -214,6 +214,10 @@ import Testing
         // An inner group left empty stays, as an empty group.
         let nested = "filters:\n  and:\n    - x == 1\n    - or:\n        - a == 1\n"
         #expect(try BaseFileWriter.removingFilter(at: [1, 0], scope: .allViews, of: nested) == "filters:\n  and:\n    - x == 1\n    - or: []\n")
+        // Filters in a shape the popover can't read go as a whole.
+        for unreadable in ["filters: {}\n", "filters: []\n", "filters:\n  and: [a]\n  or: [b]\n"] {
+            #expect(try BaseFileWriter.removingFilter(at: [0], scope: .allViews, of: unreadable + "views: []\n") == "views: []\n")
+        }
     }
 
     @Test func changesAGroupsConjunction() throws {

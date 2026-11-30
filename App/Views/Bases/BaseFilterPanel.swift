@@ -33,7 +33,19 @@ struct BaseFilterPanel: View {
         let filters = document.filters(scope)
         return VStack(alignment: .leading, spacing: 6) {
             header()
-            FilterGroupEditor(conjunction: conjunction(of: filters), items: items(of: filters), path: [], scope: scope, document: document)
+            if case .unreadable(let text)? = filters {
+                // Nothing can go into filters of another shape, so they can only be removed or edited in the source.
+                HStack {
+                    Label(text, systemImage: "exclamationmark.triangle")
+                        .font(.body.monospaced())
+                        .foregroundStyle(.secondary)
+                        .help("These filters aren't a condition or a group. Edit them in the source (⇧⌘E).")
+                    Spacer()
+                    RemoveFilterButton(path: [0], scope: scope, document: document)
+                }
+            } else {
+                FilterGroupEditor(conjunction: conjunction(of: filters), items: items(of: filters), path: [], scope: scope, document: document)
+            }
         }
     }
 
@@ -46,8 +58,8 @@ struct BaseFilterPanel: View {
     private func items(of filters: BaseFilterItem?) -> [BaseFilterItem] {
         switch filters {
         case .group(_, let items)?: items
-        case let item?: [item]
-        case nil: []
+        case .condition(let expression)?: [.condition(expression)]
+        case .unreadable?, nil: []
         }
     }
 }
