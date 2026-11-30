@@ -1,0 +1,294 @@
+import AppKit
+import VaultKit
+
+/// Folding in the visual editor: what the note has folded, the `.liveHidden` attribute that takes the folded lines
+/// out of the layout, and the controls around the text. Only the view changes, so folding never touches the file.
+@MainActor
+final class EditorFolds: NSObject {
+    typealias Fold = FoldRanges.Fold
+
+    /// Shows the syntax in `range` again as the caret has it now, after a fold there opened. The folds still in the
+    /// range go back on through `applyAttributes(in:to:)`.
+    var restoreSyntax: (NSRange) -> Void = { _ in }
+    /// The note's folds as reading view shares them, and the View menu's commands for this editor.
+    var folding: NoteFolding?
+    let gutter = FoldGutter()
+    private(set) var state = FoldState()
+    /// From the vault's Fold heading and Fold indent settings. A callout with a sign always folds.
+    private(set) var kinds = FoldRanges.Kinds.all
+
+    private weak var textView: LiveTextView?
+    private var tracker: LivePreviewTracker?
+    private var cachedRanges: FoldRanges?
+    /// The first line of the fold the pointer is over, which shows a chevron while it's there.
+    private var hovered: Int?
+    private var pendingSave: Task<Void, Never>?
+    private var needsGutterUpdate = false
+    /// Until a note loads, there are no folds to keep, and saving would forget the ones stored for it.
+    private var isLoaded = false
+
+    func attach(_ textView: LiveTextView, layout: LiveLayoutManager, tracker: LivePreviewTracker) {
+        self.textView = textView
+        self.tracker = tracker
+        gutter.attach(textView, layout: layout, tracker: tracker)
+        gutter.onToggle = { [weak self] fold in self?.toggle(fold) }
+        textView.onHover = { [weak self] point in self?.hover(at: point) }
+        let positionWidgets = layout.onLayout
+        layout.onLayout = { [weak gutter] in
+            positionWidgets?()
+            gutter?.setNeedsPositioning()
+        }
+        // An edit's new fold lines wait a moment to be saved, and quitting shouldn't lose them.
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationWillTerminate), name: NSApplication.willTerminateNotification, object: nil)
+    }
+
+    @objc private func applicationWillTerminate(_ notification: Notification) {
+        save()
+    }
+
+    /// What can fold in the note as it is now, worked out once for each version of the text.
+    var ranges: FoldRanges {
+        if let cachedRanges { return cachedRanges }
+        guard let tracker, let text = textView?.textStorage?.mutableString else { return FoldRanges("", kinds: []) }
+        let ranges = FoldRanges(text, blocks: tracker.blocks(in: NSRange(location: 0, length: tracker.length)), kinds: kinds)
+        cachedRanges = ranges
+        return ranges
+    }
+
+    private var text: NSString {
+        textView?.textStorage?.mutableString ?? ""
+    }
+
+    // MARK: Loading and settings
+
+    /// Folds what was folded when the note last showed, in this editor or reading view, and the callouts whose `-`
+    /// says they start folded.
+    func load() {
+        isLoaded = true
+        cachedRanges = nil
+        hovered = nil
+        let lines = folding?.lines(for: text) ?? []
+        var restored = FoldState(lines: lines, of: ranges, in: text)
+        restored.removeAll { $0.isCallout }
+        for fold in ranges.folds where fold.kind == .callout(startsFolded: true) {
+            restored.insert(fold)
+        }
+        state = restored
+        if let storage = textView?.textStorage, !state.isEmpty {
+            storage.beginEditing()
+            applyAttributes(in: NSRange(location: 0, length: storage.length), to: storage)
+            storage.endEditing()
+        }
+        setNeedsGutterUpdate()
+    }
+
+    /// Takes the vault's Fold heading and Fold indent settings, and unfolds what they no longer let fold.
+    func update(_ kinds: FoldRanges.Kinds) {
+        guard kinds != self.kinds else { return }
+        self.kinds = kinds
+        cachedRanges = nil
+        let unfolded = state.keepOnly(foldsIn: ranges)
+        unfolded.forEach { restoreSyntax($0.body) }
+        if !unfolded.isEmpty { save() }
+        setNeedsGutterUpdate()
+    }
+
+    // MARK: Edits
+
+    /// Moves the folds along with an edit that made the current text, and unfolds the ones it reached into and the
+    /// ones whose first line no longer starts a fold. Returns the lines those hid, whose syntax has to show again.
+    func textDidChange(_ edit: LivePreviewTracker.Edit) -> [NSRange] {
+        cachedRanges = nil
+        setNeedsGutterUpdate()
+        guard !state.isEmpty else { return [] }
+        var unfolded = state.apply(edit, in: text)
+        if !state.isEmpty {
+            unfolded += state.keepOnly(foldsIn: ranges)
+        }
+        scheduleSave()
+        return unfolded.map(\.body)
+    }
+
+    /// Puts the attribute that folds lines back on the folded lines in `range`, which a restyle or the caret just
+    /// rewrote.
+    func applyAttributes(in range: NSRange, to storage: NSTextStorage) {
+        for fold in state.folds where NSMaxRange(fold.body) <= storage.length {
+            let overlap = NSIntersectionRange(fold.body, range)
+            if overlap.length > 0 {
+                storage.addAttribute(.liveHidden, value: LiveHidden.folded.rawValue, range: overlap)
+            }
+        }
+    }
+
+    // MARK: Folding
+
+    func toggle(_ fold: Fold) {
+        if state.fold(withHeaderAt: fold.header.location) != nil {
+            unfold(fold)
+        } else {
+            self.fold([fold])
+        }
+    }
+
+    /// View › Toggle Fold: the fold that starts on the caret's line, or else the innermost one around the caret.
+    func toggleAtCaret() {
+        guard let textView else { return }
+        let caret = textView.selectedRange().location
+        let ranges = ranges
+        guard let fold = ranges.fold(onLineAt: caret) ?? ranges.innermostFold(containing: caret) else {
+            NSSound.beep()
+            return
+        }
+        toggle(fold)
+    }
+
+    /// View › Fold All Headings and Lists, nested ones included, as in Obsidian.
+    func foldAll() {
+        fold(ranges.folds.filter { !$0.isCallout && state.fold(withHeaderAt: $0.header.location) == nil })
+    }
+
+    /// View › Unfold All, callouts included.
+    func unfoldAll() {
+        let folds = state.folds
+        guard !folds.isEmpty else { return }
+        state = FoldState()
+        // Outer folds hold the inner ones, so showing their lines shows everything.
+        for fold in folds where !folds.contains(where: { $0 != fold && NSLocationInRange(fold.header.location, $0.body) }) {
+            restoreSyntax(fold.body)
+        }
+        didChange()
+    }
+
+    /// Unfolds every fold that hides part of `range`, as when a link or a search result goes to a line inside one.
+    func reveal(_ range: NSRange) {
+        var unfolded: [Fold] = []
+        for location in [range.location, NSMaxRange(range)] {
+            while let fold = state.fold(hiding: location, in: text) {
+                state.remove(headerAt: fold.header.location)
+                unfolded.append(fold)
+            }
+        }
+        guard !unfolded.isEmpty else { return }
+        unfolded.forEach { restoreSyntax($0.body) }
+        didChange()
+    }
+
+    /// Whether a fold hides where `range` starts, as for a match Find selected.
+    func isInsideFolds(_ range: NSRange) -> Bool {
+        !state.isEmpty && state.fold(hiding: range.location, in: text) != nil
+    }
+
+    /// Where a caret going to `location` lands, outside every fold.
+    func snappedCaret(_ location: Int, movingBackward: Bool) -> Int {
+        state.isEmpty ? location : state.snappedCaret(location, movingBackward: movingBackward, in: text)
+    }
+
+    private func fold(_ folds: [Fold]) {
+        guard let textView, let storage = textView.textStorage, !folds.isEmpty else { return }
+        storage.beginEditing()
+        for fold in folds where NSMaxRange(fold.body) <= storage.length {
+            state.insert(fold)
+            storage.addAttribute(.liveHidden, value: LiveHidden.folded.rawValue, range: fold.body)
+        }
+        storage.endEditing()
+        // The caret goes to the end of the line that stays, rather than into what folded away.
+        let selection = textView.selectedRange()
+        if selection.length == 0, state.fold(hiding: selection.location, in: text) != nil {
+            textView.setSelectedRange(NSRange(location: snappedCaret(selection.location, movingBackward: true), length: 0))
+        }
+        didChange()
+    }
+
+    private func unfold(_ fold: Fold) {
+        guard state.remove(headerAt: fold.header.location) != nil else { return }
+        restoreSyntax(fold.body)
+        didChange()
+    }
+
+    private func didChange() {
+        save()
+        setNeedsGutterUpdate()
+    }
+
+    // MARK: Controls
+
+    private func hover(at point: NSPoint?) {
+        let header = point.flatMap(header(at:))
+        guard header != hovered else { return }
+        hovered = header
+        setNeedsGutterUpdate()
+    }
+
+    /// The first line of a fold, other than a callout's, that `point`, in the text view's coordinates, is on.
+    private func header(at point: NSPoint) -> Int? {
+        guard let textView, let layout = textView.layoutManager, let container = textView.textContainer else { return nil }
+        let origin = textView.textContainerOrigin
+        let inContainer = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+        let glyph = layout.glyphIndex(for: inContainer, in: container)
+        guard glyph < layout.numberOfGlyphs else { return nil }
+        let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        guard line.height > 0, inContainer.y >= line.minY, inContainer.y < line.maxY else { return nil }
+        let fold = ranges.fold(onLineAt: layout.characterIndexForGlyph(at: glyph))
+        return fold.flatMap { $0.isCallout ? nil : $0.header.location }
+    }
+
+    private func setNeedsGutterUpdate() {
+        guard !needsGutterUpdate else { return }
+        needsGutterUpdate = true
+        DispatchQueue.main.async { [weak self] in self?.updateGutter() }
+    }
+
+    /// A chevron and an ellipsis for each folded line, a chevron on the line under the pointer, and one after each
+    /// callout's title.
+    private func updateGutter() {
+        needsGutterUpdate = false
+        // Most of the time nothing is folded and the pointer is elsewhere, and then only callouts have controls,
+        // which a keystroke can find without going through every list.
+        let ranges = state.isEmpty && hovered == nil ? calloutRanges : ranges
+        var controls: [FoldGutter.Control] = []
+        for fold in ranges.folds {
+            let folded = state.fold(withHeaderAt: fold.header.location)
+            guard fold.isCallout || folded != nil || fold.header.location == hovered else { continue }
+            controls.append(.init(fold: folded ?? fold, isFolded: folded != nil, title: title(of: fold)))
+        }
+        gutter.show(controls)
+    }
+
+    private var calloutRanges: FoldRanges {
+        if let cachedRanges { return cachedRanges }
+        guard let tracker else { return FoldRanges("", kinds: []) }
+        let callouts = tracker.blocks(in: NSRange(location: 0, length: tracker.length)).filter { block in
+            if case .callout(_, _?) = block.kind { true } else { false }
+        }
+        return FoldRanges(text, blocks: callouts, kinds: .callouts)
+    }
+
+    /// The text of a fold's first line without its Markdown marks.
+    private func title(of fold: Fold) -> String {
+        let line = text.substring(with: NSRange(location: fold.header.location, length: FoldRanges.lineContentEnd(fold.header, in: text) - fold.header.location))
+        return line.replacing(/^[ \t>]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[.\][ \t]+)?|\[![^\]]*\][+-]?[ \t]*)?/, with: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: Saving
+
+    /// Hands the folded headings and list items, by line, to the note's model, which keeps them for reading view
+    /// and the next launch.
+    func save() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard isLoaded, let folding else { return }
+        let kept = FoldState(state.folds.filter { !$0.isCallout })
+        folding.update(lines: kept.headerLines(in: text), in: text)
+    }
+
+    /// An edit moves the folds' lines. Saving a moment after the last keystroke keeps typing fast.
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
+    }
+}

@@ -218,7 +218,8 @@ public struct FoldRanges: Equatable, Sendable {
         return NSRange(location: range.location, length: end - range.location)
     }
 
-    static func lineContentEnd(_ line: NSRange, in text: NSString) -> Int {
+    /// Where the text of `line` ends, before its line break.
+    public static func lineContentEnd(_ line: NSRange, in text: NSString) -> Int {
         var end = NSMaxRange(line)
         while end > line.location, isLineBreak(text.character(at: end - 1)) {
             end -= 1

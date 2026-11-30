@@ -12,6 +12,8 @@ struct NoteView: View {
     @State private var propertySettings: PropertySettings
     /// The properties panel, shared by the editor and reading view so a row being added survives switching.
     @State private var properties: PropertiesPanelModel
+    /// What's folded, shared by the editor and reading view.
+    @State private var folding: NoteFolding
 
     init(note: NoteSession, vault: VaultModel) {
         _note = Bindable(note)
@@ -19,6 +21,7 @@ struct NoteView: View {
         let settings = PropertySettings(root: vault.root)
         _propertySettings = State(initialValue: settings)
         _properties = State(initialValue: PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver))
+        _folding = State(initialValue: NoteFolding(path: note.item.path, vault: vault))
     }
 
     var body: some View {
@@ -42,7 +45,7 @@ struct NoteView: View {
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
                     anchor: anchor, onAnchor: clearAnchor, session: note, properties: properties,
                     propertiesDisplay: propertySettings.display, readableLineLength: vault.config.readableLineLength,
-                    spellcheck: vault.config.spellcheck
+                    spellcheck: vault.config.spellcheck, folding: folding, foldKinds: foldKinds
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }
@@ -86,6 +89,11 @@ struct NoteView: View {
     /// shows properties.
     private var canAddProperty: Bool {
         propertySettings.display == .visible && (vault.mode == .reading || !vault.showsMarkdownSource)
+    }
+
+    /// What folds, from the vault's Fold heading and Fold indent settings.
+    private var foldKinds: FoldRanges.Kinds {
+        FoldRanges.Kinds(foldHeading: vault.config.foldHeading, foldIndent: vault.config.foldIndent)
     }
 
     private var hasBanner: Bool {
