@@ -72,6 +72,8 @@ import Testing
         #expect(BaseCellClipboard(text: "a\nb\n", onRows: 3).cells == [["a"], ["b"]])
         #expect(BaseCellClipboard(text: "a\nb", onRows: 1).cells == nil)
         #expect(BaseCellClipboard(text: "a", onRows: 3).cells == nil)
+        // An empty cell in a copied column keeps the rows below it in place.
+        #expect(BaseCellClipboard(text: "a\n\nb", onRows: 3).cells == [["a"], [""], ["b"]])
     }
 
     // MARK: Paste
