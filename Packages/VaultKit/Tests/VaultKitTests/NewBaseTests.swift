@@ -14,8 +14,7 @@ import Testing
         #expect(second.lastPathComponent == "Untitled 1.base")
 
         let base = try BaseFile.parse(try String(contentsOf: first, encoding: .utf8))
-        #expect(base.views.map(\.name) == ["Table"])
-        #expect(base.views.map(\.type) == ["table"])
+        #expect(try base.views == BaseFile.parse("").withDefaultView().views)
         #expect(base.filters == nil)
         #expect(base.problems.isEmpty)
     }
