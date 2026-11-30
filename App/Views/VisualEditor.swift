@@ -26,6 +26,10 @@ struct VisualEditor: NSViewRepresentable {
     /// True while an accent or IME text is being composed, which `text` doesn't hold yet.
     @Binding var isComposing: Bool
     let resolver: LinkResolver
+    /// Text to select and scroll to, like a mention picked in the backlinks inspector.
+    var selection: NSRange?
+    /// Runs once `selection` is handled, so it can be cleared.
+    var onSelect: () -> Void = {}
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -83,6 +87,17 @@ struct VisualEditor: NSViewRepresentable {
         if let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() {
             coordinator.load(text)
         }
+        if selection != coordinator.shownSelection {
+            coordinator.shownSelection = selection
+            if let selection, let textView = scrollView.documentView as? NSTextView {
+                // After `load`, which puts the caret at the top. Clearing the selection right here would
+                // change state in the middle of a view update.
+                Task { [onSelect] in
+                    textView.reveal(selection)
+                    onSelect()
+                }
+            }
+        }
     }
 
     /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
@@ -96,6 +111,8 @@ struct VisualEditor: NSViewRepresentable {
         var isComposing: Binding<Bool>
         var onFollow: (NoteLink) -> Void
         var resolver = LinkResolver(tree: [])
+        /// The last `selection` handled, so each one is shown once.
+        var shownSelection: NSRange?
 
         private weak var textView: LiveTextView?
         private var layout: LiveLayoutManager?

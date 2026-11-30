@@ -10,7 +10,7 @@ struct ReadingView: View {
 
         ScrollViewReader { proxy in
             ScrollView {
-                BlockStack(blocks: blocks, context: context)
+                BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
                     .font(.system(size: Typography.bodySize))
                     .frame(maxWidth: Typography.readableWidth, alignment: .leading)
                     .padding(.horizontal, Typography.horizontalMargin)
@@ -18,7 +18,13 @@ struct ReadingView: View {
                     .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
             }
-            .onAppear { scrollToPendingAnchor(with: proxy) }
+            .onAppear {
+                scrollToPendingAnchor(with: proxy)
+                scrollToPendingSelection(with: proxy)
+            }
+            .onChange(of: vault.pendingSelection) {
+                scrollToPendingSelection(with: proxy)
+            }
         }
         .environment(\.openURL, OpenURLAction { url in
             guard let destination = NoteLink(url: url) else { return .systemAction }
@@ -39,6 +45,15 @@ struct ReadingView: View {
         vault.pendingAnchor = nil
         proxy.scrollTo(HeadingID(anchor.heading), anchor: .top)
     }
+
+    private func scrollToPendingSelection(with proxy: ScrollViewProxy) {
+        guard let selection = vault.pendingSelection, selection.path == note.item.path else { return }
+        vault.pendingSelection = nil
+        guard let index = ReadingModel.blockIndex(containingLine: selection.line, in: note.text) else { return }
+        withAnimation {
+            proxy.scrollTo(BlockID(index: index), anchor: .center)
+        }
+    }
 }
 
 struct BlockContext {
@@ -53,15 +68,28 @@ struct HeadingID: Hashable {
     }
 }
 
+/// A top-level block in reading view, by its index in `ReadingModel.blocks(for:)`.
+struct BlockID: Hashable {
+    let index: Int
+}
+
 private struct BlockStack: View {
     let blocks: [Block]
     let context: BlockContext
     var spacing: CGFloat = 14
+    /// Tags each block with a `BlockID`, for the top level of a note.
+    var identifiesBlocks = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                BlockView(block: block, isFirst: index == 0, context: context)
+                if identifiesBlocks {
+                    // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
+                    BlockView(block: block, isFirst: index == 0, context: context)
+                        .background { Color.clear.id(BlockID(index: index)) }
+                } else {
+                    BlockView(block: block, isFirst: index == 0, context: context)
+                }
             }
         }
     }

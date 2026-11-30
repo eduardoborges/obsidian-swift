@@ -7,6 +7,10 @@ struct MarkdownEditor: NSViewRepresentable {
     @Binding var text: String
     /// True while an accent or IME text is being composed, which `text` doesn't hold yet.
     @Binding var isComposing: Bool
+    /// Text to select and scroll to, like a mention picked in the backlinks inspector.
+    var selection: NSRange?
+    /// Runs once `selection` is handled, so it can be cleared.
+    var onSelect: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -55,10 +59,22 @@ struct MarkdownEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.text = $text
         context.coordinator.isComposing = $isComposing
+        guard let textView = scrollView.documentView as? NSTextView else { return }
         // The binding lags behind while an accent is being composed, so don't push it back mid-composition.
-        guard let textView = scrollView.documentView as? NSTextView, textView.string != text, !textView.hasMarkedText() else { return }
-        textView.string = text
-        textView.undoManager?.removeAllActions()
+        if textView.string != text, !textView.hasMarkedText() {
+            textView.string = text
+            textView.undoManager?.removeAllActions()
+        }
+        if selection != context.coordinator.shownSelection {
+            context.coordinator.shownSelection = selection
+            if let selection {
+                // Clearing the selection right here would change state in the middle of a view update.
+                Task { [onSelect] in
+                    textView.reveal(selection)
+                    onSelect()
+                }
+            }
+        }
     }
 
     /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
@@ -70,6 +86,8 @@ struct MarkdownEditor: NSViewRepresentable {
         var text: Binding<String>
         var isComposing: Binding<Bool>
         weak var textView: NSTextView?
+        /// The last `selection` handled, so each one is shown once.
+        var shownSelection: NSRange?
         private var skippedRestyle = false
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {

@@ -9,10 +9,13 @@ struct NoteView: View {
         Group {
             switch vault.mode {
             case .editing where vault.showsMarkdownSource:
-                MarkdownEditor(text: $note.text, isComposing: $note.isComposing)
+                MarkdownEditor(text: $note.text, isComposing: $note.isComposing, selection: selection, onSelect: clearSelection)
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .editing:
-                VisualEditor(text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver) { link in
+                VisualEditor(
+                    text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver,
+                    selection: selection, onSelect: clearSelection
+                ) { link in
                     switch link {
                     case .wiki(let wikiLink): vault.follow(wikiLink)
                     case .path(let path): vault.follow(markdownPath: path)
@@ -40,6 +43,17 @@ struct NoteView: View {
 
     private var hasBanner: Bool {
         note.hasConflict || note.saveError != nil
+    }
+
+    private var selection: NSRange? {
+        guard let pending = vault.pendingSelection, pending.path == note.item.path else { return nil }
+        return pending.range
+    }
+
+    private func clearSelection() {
+        if vault.pendingSelection?.path == note.item.path {
+            vault.pendingSelection = nil
+        }
     }
 }
 

@@ -11,6 +11,15 @@ struct NoteAnchor: Equatable {
     let heading: String
 }
 
+/// Text to select in a note once it shows, like a mention picked in the backlinks inspector.
+struct NoteSelection: Equatable {
+    let path: String
+    /// In UTF-16 units, the way `NSTextView` counts.
+    let range: NSRange
+    /// Zero-based. Reading view scrolls to the block that holds it.
+    let line: Int
+}
+
 @Observable
 final class VaultModel {
     private(set) var root: URL?
@@ -31,6 +40,8 @@ final class VaultModel {
     var errorMessage: String?
     /// Set when following `[[Note#Heading]]`, cleared once reading view scrolls there.
     var pendingAnchor: NoteAnchor?
+    /// Cleared once the editor or reading view shows it.
+    var pendingSelection: NoteSelection?
 
     @ObservationIgnored private var watcher: VaultWatcher?
     @ObservationIgnored private var indexing: Task<Void, Never>?
@@ -182,6 +193,12 @@ final class VaultModel {
             expandedFolders.insert(folder)
         }
         selection = item.path
+    }
+
+    /// Opens `item` with `range` of its text selected and in view.
+    func reveal(_ item: VaultItem, selecting range: NSRange, line: Int) {
+        pendingSelection = NoteSelection(path: item.path, range: range, line: line)
+        reveal(item)
     }
 
     func follow(_ link: WikiLink) {
