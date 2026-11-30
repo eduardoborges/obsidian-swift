@@ -6,11 +6,10 @@ extension FocusedValues {
 }
 
 /// The PDF menu, for the PDF in its own pane or the embedded one that has the keyboard. The shortcuts exist only
-/// while there's a PDF to act on, so ⌘F and ⌘G never take a key from the editor, and Zoom In and Zoom Out leave
-/// ⌘+ and ⌘- to a canvas on screen.
+/// while there's a PDF to act on, so ⌘F and ⌘G never take a key from the editor. Zoom In and Zoom Out are in the
+/// View menu, which `CanvasCommands` makes.
 struct PDFCommands: Commands {
     @FocusedValue(\.pdfViewer) private var pdf
-    @FocusedValue(\.canvasViewer) private var canvas
 
     var body: some Commands {
         CommandMenu("PDF") {
@@ -36,12 +35,6 @@ struct PDFCommands: Commands {
 
             Divider()
 
-            Button("Zoom In") { pdf?.zoomIn() }
-                .keyboardShortcut(canvas == nil ? shortcut("+") : nil)
-                .disabled(!isLoaded || !(pdf?.canZoomIn ?? false))
-            Button("Zoom Out") { pdf?.zoomOut() }
-                .keyboardShortcut(canvas == nil ? shortcut("-") : nil)
-                .disabled(!isLoaded || !(pdf?.canZoomOut ?? false))
             Button("Fit Width") { pdf?.fitWidth() }
                 .disabled(!isLoaded)
             Button("Fit Height") { pdf?.fitHeight() }

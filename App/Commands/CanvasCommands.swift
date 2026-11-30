@@ -7,7 +7,8 @@ extension FocusedValues {
 }
 
 /// File › Canvas Card, with the selected card's context menu, and View › Zoom In, Zoom Out, Reset Zoom, Zoom to
-/// Fit, Zoom to Selection and Show Canvas Problems, for the canvas on screen.
+/// Fit, Zoom to Selection and Show Canvas Problems, for the canvas on screen. Zoom In and Zoom Out work on a PDF
+/// too, when no canvas shows.
 ///
 /// The shortcuts exist only while a canvas shows, so they never take a key from another view. Zoom to Fit (⇧1)
 /// and Zoom to Selection (⇧2) have no menu shortcut: a menu matches Shift and a digit by the character typed,
@@ -15,6 +16,7 @@ extension FocusedValues {
 /// by their position instead.
 struct CanvasCommands: Commands {
     @FocusedValue(\.canvasViewer) private var viewer
+    @FocusedValue(\.pdfViewer) private var pdf
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
@@ -28,12 +30,16 @@ struct CanvasCommands: Commands {
         }
         CommandGroup(after: .toolbar) {
             Section {
-                Button("Zoom In") { viewer?.zoomIn() }
-                    .keyboardShortcut(viewer == nil ? nil : KeyboardShortcut("+"))
-                    .disabled(!(viewer?.canZoomIn ?? false))
-                Button("Zoom Out") { viewer?.zoomOut() }
-                    .keyboardShortcut(viewer == nil ? nil : KeyboardShortcut("-"))
-                    .disabled(!(viewer?.canZoomOut ?? false))
+                Button("Zoom In") {
+                    if let viewer { viewer.zoomIn() } else { pdf?.zoomIn() }
+                }
+                .keyboardShortcut(viewer == nil && pdf == nil ? nil : KeyboardShortcut("+"))
+                .disabled(!(viewer?.canZoomIn ?? pdfCanZoom(in: true)))
+                Button("Zoom Out") {
+                    if let viewer { viewer.zoomOut() } else { pdf?.zoomOut() }
+                }
+                .keyboardShortcut(viewer == nil && pdf == nil ? nil : KeyboardShortcut("-"))
+                .disabled(!(viewer?.canZoomOut ?? pdfCanZoom(in: false)))
                 Button("Reset Zoom") { viewer?.resetZoom() }
                     .keyboardShortcut(viewer == nil ? nil : KeyboardShortcut("0"))
                     .disabled(viewer == nil)
@@ -45,5 +51,10 @@ struct CanvasCommands: Commands {
                     .disabled(viewer?.scene?.canvas.problems.isEmpty ?? true)
             }
         }
+    }
+
+    private func pdfCanZoom(in zoomsIn: Bool) -> Bool {
+        guard let pdf, pdf.state == .loaded else { return false }
+        return zoomsIn ? pdf.canZoomIn : pdf.canZoomOut
     }
 }
