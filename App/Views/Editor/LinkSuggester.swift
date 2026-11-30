@@ -328,16 +328,17 @@ final class LinkSuggester {
     /// handles as usual.
     func handle(_ selector: Selector) -> Bool {
         guard context != nil, panel.isVisible else { return false }
+        // With only a message on show, the keys that act on rows go to the editor.
+        if suggestions.isEmpty, Self.rowKeys.contains(selector) {
+            close()
+            return false
+        }
         switch selector {
         case #selector(NSResponder.moveUp(_:)):
             moveSelection(by: -1)
         case #selector(NSResponder.moveDown(_:)):
             moveSelection(by: 1)
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
-            guard !suggestions.isEmpty else {
-                close()
-                return false
-            }
             pick(list.selection)
         case #selector(NSResponder.cancelOperation(_:)), #selector(NSTextView.complete(_:)):
             close()
@@ -346,6 +347,11 @@ final class LinkSuggester {
         }
         return true
     }
+
+    private static let rowKeys: Set<Selector> = [
+        #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)),
+        #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)),
+    ]
 
     /// Wraps around at either end, as Obsidian's list does.
     private func moveSelection(by offset: Int) {
