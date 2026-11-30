@@ -1,6 +1,6 @@
 import Foundation
 
-public struct VaultItem: Identifiable, Sendable {
+public struct VaultItem: Identifiable, Hashable, Sendable {
     public enum Kind: Sendable {
         /// `base` is an Obsidian base: a `.base` file that shows notes as a table.
         case folder, note, base, attachment
@@ -21,7 +21,8 @@ public struct VaultItem: Identifiable, Sendable {
 }
 
 public enum VaultScanner {
-    /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`.
+    /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`. Throws when the
+    /// vault or one of its folders can't be listed, but not for a folder that goes away mid-scan.
     public static func scan(_ root: URL) throws -> [VaultItem] {
         try items(in: root, pathPrefix: "")
     }
@@ -33,12 +34,17 @@ public enum VaultScanner {
             options: [.skipsHiddenFiles]
         )
 
-        let items = try urls.map { url in
+        let items = try urls.compactMap { url -> VaultItem? in
             let path = pathPrefix + url.lastPathComponent
             let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             if isFolder {
-                let children = try items(in: url, pathPrefix: path + "/")
-                return VaultItem(url: url, path: path, kind: .folder, children: children)
+                do {
+                    let children = try items(in: url, pathPrefix: path + "/")
+                    return VaultItem(url: url, path: path, kind: .folder, children: children)
+                } catch CocoaError.fileReadNoSuchFile {
+                    // Moved or deleted since its parent was listed. The scan after that change finds it.
+                    return nil
+                }
             }
             let kind: VaultItem.Kind = switch url.pathExtension.lowercased() {
             case "md": .note

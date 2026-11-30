@@ -38,8 +38,38 @@ func copyOfSampleVault() throws -> URL {
 
     @Test func flattensFiles() throws {
         let files = try VaultScanner.scan(sampleVault).allFiles
-        #expect(files.count == 14)
+        #expect(files.count == 15)
         #expect(!files.contains { $0.kind == .folder })
+    }
+
+    @Test func skipsAFolderThatMovesDuringTheScan() async throws {
+        let vault = try copyOfSampleVault()
+        // Renames a folder back and forth, as a sync or a git checkout might while the app scans.
+        let renaming = Task.detached {
+            var (from, to) = (vault.appending(path: "Leituras"), vault.appending(path: "Leituras movida"))
+            while !Task.isCancelled {
+                if (try? FileManager.default.moveItem(at: from, to: to)) != nil {
+                    swap(&from, &to)
+                }
+            }
+        }
+        defer { renaming.cancel() }
+
+        var failures = 0
+        for _ in 0..<500 {
+            do {
+                _ = try VaultScanner.scan(vault)
+            } catch {
+                failures += 1
+            }
+        }
+        #expect(failures == 0)
+    }
+
+    @Test func failsWhenTheVaultIsGone() {
+        #expect(throws: (any Error).self) {
+            try VaultScanner.scan(FileManager.default.temporaryDirectory.appending(path: "No vault \(UUID().uuidString)"))
+        }
     }
 }
 
@@ -248,5 +278,11 @@ func copyOfSampleVault() throws -> URL {
         #expect(resolver.resolve(markdownPath: "Projetos/Roteiro%20do%20app.md", from: "Bem-vindo.md")?.path
             == "Projetos/Roteiro do app.md")
         #expect(resolver.resolve(markdownPath: "https://obsidian.md", from: "Bem-vindo.md") == nil)
+    }
+
+    @Test func resolvesAMarkdownPathToAHeading() {
+        #expect(resolver.resolve(markdownPath: "Áreas/Saúde/Treino.md#Semana%20atual", from: "Bem-vindo.md")?.path
+            == "Áreas/Saúde/Treino.md")
+        #expect(resolver.resolve(markdownPath: "#Semana%20atual", from: "Bem-vindo.md") == nil)
     }
 }

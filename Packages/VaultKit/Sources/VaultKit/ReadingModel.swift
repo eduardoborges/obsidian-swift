@@ -88,6 +88,25 @@ public enum ReadingModel {
         return document.children.flatMap(blocks(from:))
     }
 
+    /// The index in `blocks(for:)` of the top-level block that holds a zero-based line of `note`, counting
+    /// the frontmatter, so reading view can scroll to a line found in the note's text. A blank line between
+    /// two blocks gives one of them, and a line in the frontmatter the first. `nil` for a note with no blocks.
+    public static func blockIndex(containingLine line: Int, in note: String) -> Int? {
+        let document = Document(parsing: String(Frontmatter.body(of: note)))
+        // The parser counts lines from 1, after the frontmatter.
+        let bodyLine = line - (Frontmatter.find(in: note)?.lineCount ?? 0) + 1
+        var index = 0
+        for child in document.children {
+            let count = blocks(from: child).count
+            guard count > 0 else { continue }
+            if let end = child.range?.upperBound.line, end >= bodyLine {
+                return index
+            }
+            index += count
+        }
+        return index > 0 ? index - 1 : nil
+    }
+
     private static func blocks(from markup: Markup) -> [Block] {
         switch markup {
         case let heading as Heading:

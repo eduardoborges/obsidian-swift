@@ -18,17 +18,34 @@ public struct BaseRecord: Sendable {
     /// Reads the file. Notes get their frontmatter, tags and links; other files only their file info.
     public static func load(_ item: VaultItem) -> BaseRecord {
         let attributes = try? item.url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
+        let text = item.kind == .note ? try? NoteStore.load(item.url).text : nil
+        return BaseRecord(
+            item: item,
+            text: text,
+            size: attributes?.fileSize ?? 0,
+            created: attributes?.creationDate,
+            modified: attributes?.contentModificationDate
+        )
+    }
+
+    /// The frontmatter as base values, and the keys whose values can't be written back exactly.
+    static func properties(in text: String) -> (values: [String: BaseValue], inexactKeys: Set<String>) {
+        guard let frontmatter = Frontmatter.find(in: text),
+              let yaml = try? YAMLLoader.load(String(text[frontmatter.yamlRange])) as? [String: Any] else { return ([:], []) }
+        return (yaml.mapValues { BaseValue(yaml: $0) }, Set(yaml.filter { !BaseValue.writesBackExactly($0.value) }.keys))
+    }
+}
+
+extension BaseRecord {
+    /// For a note, `text` is what the file holds. Other files pass `nil` and get only their file info.
+    init(item: VaultItem, text: String?, size: Int, created: Date?, modified: Date?) {
         var properties: [String: BaseValue] = [:]
         var inexactKeys: Set<String> = []
         var tags: [String] = []
         var links: [String] = []
 
-        if item.kind == .note, let text = try? NoteStore.load(item.url).text {
-            if let frontmatter = Frontmatter.find(in: text),
-               let yaml = try? YAMLLoader.load(String(text[frontmatter.yamlRange])) as? [String: Any] {
-                properties = yaml.mapValues { BaseValue(yaml: $0) }
-                inexactKeys = Set(yaml.filter { !BaseValue.writesBackExactly($0.value) }.keys)
-            }
+        if let text {
+            (properties, inexactKeys) = Self.properties(in: text)
             switch properties["tags"] {
             case .string(let tag): tags.append(tag)
             case .list(let list): tags += list.map(\.text)
@@ -45,14 +62,14 @@ public struct BaseRecord: Sendable {
             }
         }
 
-        return BaseRecord(
+        self.init(
             item: item,
             properties: properties,
             tags: tags.map { $0.hasPrefix("#") ? $0 : "#" + $0 },
             links: links,
-            size: attributes?.fileSize ?? 0,
-            created: attributes?.creationDate,
-            modified: attributes?.contentModificationDate,
+            size: size,
+            created: created,
+            modified: modified,
             inexactKeys: inexactKeys
         )
     }

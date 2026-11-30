@@ -7,8 +7,9 @@ import VaultKit
 /// `OS_VAULT` is the vault folder, which has to sit inside the sandbox container, or `none` for the
 /// empty state. Optional: `OS_OPEN` (note path), `OS_MODE` (`editing`, `source` or `reading`),
 /// `OS_APPEARANCE` (`light` or `dark`), `OS_EXPAND` (`all` opens every folder), `OS_CONFLICT` (puts the
-/// open note in conflict), `OS_DRIVE` (edits to replay, see `EditorDriver`) and `OS_PRINT_WINDOW` (prints
-/// the window number for `screencapture -l`). Empty values count as unset.
+/// open note in conflict), `OS_QUICK_OPEN` (shows the quick switcher), `OS_DRIVE` (edits to replay, see
+/// `EditorDriver`) and `OS_PRINT_WINDOW` (prints the window number for `screencapture -l`). Empty values
+/// count as unset.
 enum Snapshot {
     static func configure(_ vault: VaultModel) -> Bool {
         let environment = ProcessInfo.processInfo.environment.filter { !$0.value.isEmpty }
@@ -33,6 +34,9 @@ enum Snapshot {
         case "reading": vault.mode = .reading
         case "source": vault.showsMarkdownSource = true
         default: break
+        }
+        if environment["OS_QUICK_OPEN"] != nil {
+            vault.isShowingQuickOpen = true
         }
         if environment["OS_CONFLICT"] != nil, let note = vault.openNote {
             note.text += "\nEdited here."

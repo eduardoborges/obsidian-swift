@@ -16,7 +16,11 @@ public struct WikiLink: Equatable, Hashable, Sendable {
 
     /// Parses what sits between the brackets.
     init(inner: Substring, isEmbed: Bool) {
-        let (destination, alias) = inner.splitOnce("|")
+        var (destination, alias) = inner.splitOnce("|")
+        // Inside a table the pipe is escaped, `[[Note\|alias]]`, so the table doesn't split the cell there.
+        if alias != nil, destination.hasSuffix("\\") {
+            destination = destination.dropLast()
+        }
         let (target, heading) = destination.splitOnce("#")
         self.init(
             target: target.trimmingCharacters(in: .whitespaces),

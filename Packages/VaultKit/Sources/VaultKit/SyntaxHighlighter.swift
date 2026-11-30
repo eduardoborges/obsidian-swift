@@ -173,6 +173,33 @@ struct SourceMap {
         return lower..<upper
     }
 
+    var lineCount: Int {
+        lineStarts.count
+    }
+
+    /// The zero-based line that `index` is on.
+    func line(of index: String.Index) -> Int {
+        // Binary search for the last line that starts at or before `index`.
+        var low = 0
+        var high = lineStarts.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if lineStarts[middle] <= index {
+                low = middle
+            } else {
+                high = middle - 1
+            }
+        }
+        return low
+    }
+
+    /// The text of a zero-based line, without its line break.
+    func contentRange(ofLine line: Int) -> Range<String.Index> {
+        let start = lineStarts[line]
+        let end = line + 1 < lineStarts.count ? text.index(before: lineStarts[line + 1]) : text.endIndex
+        return start..<end
+    }
+
     private func index(of location: SourceLocation) -> String.Index? {
         guard location.line >= 1, location.line <= lineStarts.count else { return nil }
         return text.utf8.index(lineStarts[location.line - 1], offsetBy: location.column - 1, limitedBy: text.endIndex)

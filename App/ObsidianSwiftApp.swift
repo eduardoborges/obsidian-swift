@@ -13,6 +13,8 @@ struct ObsidianSwiftApp: App {
         .commands {
             VaultCommands(vault: vault)
             BaseCommands(vault: vault)
+            BacklinksCommands()
+            SearchCommands()
         }
     }
 }
@@ -24,6 +26,9 @@ private struct VaultCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Note") { vault.createNote() }
                 .keyboardShortcut("n")
+                .disabled(vault.root == nil)
+            Button("Quick Open…") { vault.isShowingQuickOpen = true }
+                .keyboardShortcut("o")
                 .disabled(vault.root == nil)
             Button("Open Vault…") { vault.isChoosingVault = true }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
@@ -42,6 +47,9 @@ private struct VaultCommands: Commands {
             Toggle("Show Markdown Source", isOn: $vault.showsMarkdownSource)
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(vault.openNote == nil || vault.mode != .editing)
+            Button(vault.isShowingBacklinks ? "Hide Backlinks" : "Show Backlinks") { vault.isShowingBacklinks.toggle() }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(vault.root == nil)
             Divider()
         }
     }

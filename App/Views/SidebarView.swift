@@ -7,29 +7,17 @@ struct SidebarView: View {
     let search: String
 
     var body: some View {
-        List(selection: $vault.selection) {
-            if search.isEmpty {
+        if search.allSatisfy(\.isWhitespace) {
+            List(selection: $vault.selection) {
                 if let root = vault.root {
                     Section(root.lastPathComponent) {
                         FolderContents(items: vault.tree, vault: vault)
                     }
                 }
-            } else {
-                ForEach(searchResults) { item in
-                    ItemRow(item: item, showsFolder: true)
-                        .tag(item.path)
-                }
             }
+        } else {
+            SearchResultsView(vault: vault, text: search)
         }
-        .overlay {
-            if !search.isEmpty, searchResults.isEmpty {
-                ContentUnavailableView.search(text: search)
-            }
-        }
-    }
-
-    private var searchResults: [VaultItem] {
-        vault.tree.allFiles.filter { $0.name.localizedStandardContains(search) }
     }
 }
 
@@ -67,7 +55,7 @@ private struct FolderContents: View {
     }
 }
 
-private struct ItemRow: View {
+struct ItemRow: View {
     let item: VaultItem
     var showsFolder = false
 
@@ -87,7 +75,7 @@ private struct ItemRow: View {
             if let emoji {
                 Text(emoji.emoji)
             } else {
-                Image(systemName: symbol)
+                Image(systemName: item.symbolName)
             }
         }
     }
@@ -101,13 +89,16 @@ private struct ItemRow: View {
         let components = item.path.split(separator: "/").dropLast()
         return components.isEmpty ? nil : components.joined(separator: " › ")
     }
+}
 
-    private var symbol: String {
-        switch item.kind {
+extension VaultItem {
+    /// The SF Symbol for the item's kind, with a photo for images.
+    var symbolName: String {
+        switch kind {
         case .folder: "folder"
         case .note: "doc.text"
         case .base: "tablecells"
-        case .attachment: UTType(filenameExtension: item.url.pathExtension)?.conforms(to: .image) == true ? "photo" : "doc"
+        case .attachment: UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true ? "photo" : "doc"
         }
     }
 }

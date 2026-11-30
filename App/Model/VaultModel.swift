@@ -11,6 +11,15 @@ struct NoteAnchor: Equatable {
     let heading: String
 }
 
+/// Text to select in a note once it shows, like a mention picked in the backlinks inspector.
+struct NoteSelection: Equatable {
+    let path: String
+    /// In UTF-16 units, the way `NSTextView` counts.
+    let range: NSRange
+    /// Zero-based. Reading view scrolls to the block that holds it.
+    let line: Int
+}
+
 @Observable
 final class VaultModel {
     private(set) var root: URL?
@@ -18,15 +27,40 @@ final class VaultModel {
     private(set) var resolver = LinkResolver(tree: [])
     private(set) var openNote: NoteSession?
     private(set) var openBase: BaseDocument?
+    /// Every file's base record, links, tags, headings and text, kept current as files change.
+    @ObservationIgnored private(set) var index = VaultIndex()
+    /// Goes up each time the index sees a file change, so an open base can show the new values.
+    private(set) var indexGeneration = 0
+    /// The files opened last in this vault, kept for it between launches.
+    private(set) var recentFiles = RecentFiles()
 
     var mode: NoteMode = .editing
     /// Edit the raw Markdown instead of the visual editor.
     var showsMarkdownSource = false
+    /// The backlinks inspector, open or closed as it was at the last launch.
+    var showsBacklinks = UserDefaults.standard.bool(forKey: "showsBacklinks") {
+        didSet { UserDefaults.standard.set(showsBacklinks, forKey: "showsBacklinks") }
+    }
     var expandedFolders: Set<String> = []
     var isChoosingVault = false
+    var isShowingQuickOpen = false
     var errorMessage: String?
     /// Set when following `[[Note#Heading]]`, cleared once reading view scrolls there.
     var pendingAnchor: NoteAnchor?
+    /// Cleared once the editor or reading view shows it.
+    var pendingSelection: NoteSelection?
+    /// The path of a note whose editor takes the keyboard once it shows, as after the quick switcher opens it.
+    var pendingEditorFocus: String?
+
+    @ObservationIgnored private var watcher: VaultWatcher?
+    @ObservationIgnored private var indexing: Task<Void, Never>?
+    @ObservationIgnored private var needsIndexing = false
+    @ObservationIgnored private var needsRescan = false
+    /// Only a rescan at activation says when it fails. A folder that can't be read would otherwise bring the
+    /// same alert back after every file change.
+    @ObservationIgnored private var reportsScanError = false
+    /// Counts tree updates, so a background scan that finishes after a newer one is dropped.
+    @ObservationIgnored private var treeSerial = 0
 
     var selection: String? {
         didSet {
@@ -67,31 +101,93 @@ final class VaultModel {
     func open(_ url: URL) {
         closeOpenNote()
         openNote = nil
+        // The stream needs the folder's access, so it stops first.
+        watcher?.stop()
         root?.stopAccessingSecurityScopedResource()
 
         root = url
+        recentFiles = RecentFiles(storedFor: url)
+        index = VaultIndex()
         selection = nil
         expandedFolders = []
         reloadTree()
+        watcher = VaultWatcher(root: url) { [weak self] in
+            self?.updateIndex(rescanning: true)
+        }
     }
 
     func reloadTree() {
         guard let root else { return }
         do {
-            tree = try VaultScanner.scan(root)
-            resolver = LinkResolver(tree: tree)
+            show(try VaultScanner.scan(root))
+            updateIndex()
         } catch {
             errorMessage = "Couldn't read the vault: \(error.localizedDescription)"
         }
     }
 
-    /// Picks up changes made in Obsidian or by iCloud while the app was in the background.
+    /// Picks up changes made in Obsidian or by iCloud that FSEvents missed. Runs when the app becomes active.
     func refreshFromDisk() {
-        reloadTree()
+        reportsScanError = true
+        updateIndex(rescanning: true)
+        // The index reports a change only once, and the note may have skipped that reload for edits since undone.
+        openNote?.reloadIfUntouched()
+    }
+
+    /// Call after the app writes a file in the vault, so the index and an open base catch up right away.
+    func didWriteFile() {
+        updateIndex()
+    }
+
+    private func show(_ scanned: [VaultItem]) {
+        treeSerial += 1
+        // Each assignment redraws the sidebar, and most scans find the same files.
+        guard scanned != tree else { return }
+        tree = scanned
+        resolver = LinkResolver(tree: scanned)
+    }
+
+    /// Scans and indexes off the main thread, one pass at a time. Calls made during a pass add one more pass.
+    private func updateIndex(rescanning: Bool = false) {
+        needsIndexing = true
+        needsRescan = needsRescan || rescanning
+        guard indexing == nil else { return }
+        indexing = Task {
+            while needsIndexing {
+                needsIndexing = false
+                if needsRescan {
+                    needsRescan = false
+                    let reportsError = reportsScanError
+                    reportsScanError = false
+                    await rescanTree(reportingError: reportsError)
+                }
+                let changed = await index.update(files: tree.allFiles)
+                guard !changed.isEmpty else { continue }
+                indexGeneration += 1
+                if let note = openNote, changed.contains(note.item.path) {
+                    note.reloadIfUntouched()
+                }
+            }
+            indexing = nil
+        }
+    }
+
+    private func rescanTree(reportingError: Bool) async {
+        guard let root else { return }
+        let serial = treeSerial
+        let scan = await Task.detached { Result { try VaultScanner.scan(root) } }.value
+        // A scan on the main thread, or another vault, replaced the tree in the meantime.
+        guard serial == treeSerial else { return }
+        do {
+            show(try scan.get())
+        } catch {
+            if reportingError {
+                errorMessage = "Couldn't read the vault: \(error.localizedDescription)"
+            }
+        }
         if selection != nil, selectedItem == nil {
             selection = nil
         }
-        openNote?.reloadIfUntouched()
     }
 
     // MARK: Notes
@@ -107,6 +203,12 @@ final class VaultModel {
             expandedFolders.insert(folder)
         }
         selection = item.path
+    }
+
+    /// Opens `item` with `range` of its text selected and in view.
+    func reveal(_ item: VaultItem, selecting range: NSRange, line: Int) {
+        pendingSelection = NoteSelection(path: item.path, range: range, line: line)
+        reveal(item)
     }
 
     func follow(_ link: WikiLink) {
@@ -168,6 +270,10 @@ final class VaultModel {
         openBase?.close()
         openBase = nil
 
+        if let root, let item = selectedItem, item.kind != .folder {
+            recentFiles.add(item.path)
+            recentFiles.store(for: root)
+        }
         if let item = selectedItem, item.kind == .base {
             openNote = nil
             openBase = BaseDocument(item: item, vault: self)
@@ -178,7 +284,9 @@ final class VaultModel {
             return
         }
         do {
-            openNote = try NoteSession(item: item)
+            let note = try NoteSession(item: item)
+            note.onSave = { [weak self] in self?.didWriteFile() }
+            openNote = note
         } catch NoteStoreError.notUTF8 {
             openNote = nil
             errorMessage = "“\(item.name)” isn't UTF-8 text, so it can't be opened."
