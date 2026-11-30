@@ -228,7 +228,7 @@ import UniformTypeIdentifiers
         #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 12, length: 1), changeInLength: 1)) == caret)
         // Deleting the characters right before it.
         #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 8, length: 0), changeInLength: -2)) == NSRange(location: 8, length: 0))
-        // A reload from disk replaces the text around it.
+        // Replacing the text around it.
         #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 0, length: 30), changeInLength: 5)) == nil)
 
         let selection = NSRange(location: 10, length: 4)

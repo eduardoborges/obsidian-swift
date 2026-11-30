@@ -198,7 +198,8 @@ public struct AttachmentImporter: Sendable {
     }
 
     /// Where `target` is after `edit`. The target is the place a paste or drop goes once its files are copied. Nil
-    /// when the edit replaced text inside it, as a reload from disk does.
+    /// when the edit replaced text around it or inside it. A caret at either end of the replaced text stays, so the
+    /// editor drops its targets itself when it loads the whole note again.
     public static func target(_ target: NSRange, after edit: LivePreviewTracker.Edit) -> NSRange? {
         let replaced = NSRange(location: edit.range.location, length: edit.range.length - edit.changeInLength)
         let isCut = target.length > 0

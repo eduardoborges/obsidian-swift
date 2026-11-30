@@ -290,6 +290,12 @@ final class AttachmentInserter {
         guard !targets.isEmpty else { return }
         targets = targets.compactMapValues { AttachmentImporter.target($0, after: edit) }
     }
+
+    /// The note was loaded again, as after a change on disk. Pastes and drops still copying lose their place, so
+    /// their files are left unlinked and listed in an alert, even when the place was the start or the end.
+    func textWasReplaced() {
+        targets.removeAll()
+    }
 }
 
 extension LiveTextView {

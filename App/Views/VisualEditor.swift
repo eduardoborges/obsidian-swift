@@ -365,6 +365,7 @@ struct VisualEditor: NSViewRepresentable {
             guard let textView else { return }
             suggester.close()
             textView.string = text
+            attachments.textWasReplaced()
             // Undo steps from the old text point at ranges that no longer mean anything.
             textView.undoManager?.removeAllActions()
             restyle()
