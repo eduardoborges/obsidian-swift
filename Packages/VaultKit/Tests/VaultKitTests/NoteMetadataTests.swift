@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct NoteMetadataTests {
+    func metadata(_ path: String) throws -> NoteMetadata {
+        NoteMetadata(text: try NoteStore.load(sampleVault.appending(path: path)).text)
+    }
+
+    @Test func findsWikilinksMarkdownLinksAndEmbeds() throws {
+        #expect(try metadata("Bem-vindo.md").links == [
+            IndexedLink(source: .wikiLink, target: "Roteiro do app"),
+            IndexedLink(source: .wikiLink, target: "2026-11-29"),
+            IndexedLink(source: .wikiLink, target: "Saúde/Treino", subpath: "Semana atual"),
+            IndexedLink(source: .wikiLink, target: "Ideias soltas"),
+            IndexedLink(source: .markdownLink, target: "Projetos/Roteiro%20do%20app.md"),
+        ])
+        #expect(try metadata("Áreas/Saúde/Treino.md").links == [
+            IndexedLink(source: .wikiLink, target: "2026-11-29"),
+            IndexedLink(source: .wikiLink, target: "grafico-cargas.png", isEmbed: true),
+        ])
+    }
+
+    @Test func skipsWebLinksAndAddsLinksInProperties() throws {
+        #expect(try metadata("Projetos/Referências.md").links == [
+            IndexedLink(source: .wikiLink, target: "Roteiro do app", subpath: "Fase 2"),
+            IndexedLink(source: .markdownLink, target: "Leituras/Clean%20Code.md"),
+            IndexedLink(source: .markdownLink, target: "Anexos/grafico-cargas.png", isEmbed: true),
+            IndexedLink(source: .property(key: "relacionado"), target: "Roteiro do app"),
+        ])
+    }
+
+    @Test func ignoresLinksAndTagsInCode() throws {
+        let ideias = try metadata("Ideias soltas.md")
+        #expect(ideias.links == [IndexedLink(source: .wikiLink, target: "Nota que não existe")])
+        #expect(ideias.tags == ["ideia", "ideia/visual"])
+    }
+
+    @Test func readsTagsFromFrontmatterAndText() throws {
+        #expect(try metadata("Bem-vindo.md").tags == ["inicio", "guia", "guia/inicio"])
+        #expect(try metadata("Diário/2026-11-29.md").tags == ["diario", "diario/novembro"])
+        #expect(try metadata("Projetos/Roteiro do app.md").tags == ["projeto", "gpui", "tags"])
+        #expect(NoteMetadata(text: "---\ntags: \"#um, dois tres\"\n---\n#Um de novo").tags == ["um", "dois", "tres"])
+    }
+
+    @Test func nestedTagsCountTheirParents() throws {
+        #expect(try metadata("Projetos/Referências.md").nestedTags == ["projeto", "projeto/pesquisa", "leitura", "leitura/tecnica"])
+    }
+
+    @Test func listsHeadings() throws {
+        #expect(try metadata("Projetos/Roteiro do app.md").headings == [
+            .init(level: 1, text: "Roteiro do app"),
+            .init(level: 2, text: "Fase 1"),
+            .init(level: 2, text: "Fase 2"),
+        ])
+        #expect(try metadata("Rascunho vazio.md").headings == [])
+    }
+
+    @Test func findsBlockIDsOutsideCode() throws {
+        #expect(try metadata("Projetos/Referências.md").blockIDs == ["apoio", "clean-code", "citacao"])
+        #expect(NoteMetadata(text: "a^b no\nsim ^ok  \n`x ^codigo`").blockIDs == ["ok"])
+    }
+
+    @Test func readsAliasesAsListOrText() throws {
+        #expect(try metadata("Bem-vindo.md").aliases == ["Home", "Início"])
+        #expect(try metadata("Áreas/Saúde/Treino.md").aliases == ["Academia"])
+        #expect(try metadata("Projetos/Referências.md").aliases == ["Fontes", "Bibliografia"])
+    }
+}
