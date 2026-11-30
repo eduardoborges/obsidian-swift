@@ -205,7 +205,8 @@ extension VaultModel {
         let newFolder = move.destination.split(separator: "/").dropLast().joined(separator: "/")
         let newName = move.destination.split(separator: "/").last.map(String.init) ?? move.destination
         if oldFolder == newFolder {
-            let shown = item.kind == .folder ? newName : (newName as NSString).deletingPathExtension
+            // Named as the sidebar names them: notes, bases and canvases without their extension.
+            let shown = [.note, .base, .canvas].contains(item.kind) ? (newName as NSString).deletingPathExtension : newName
             return "“\(item.name)” is now “\(shown)”."
         }
         let folder = newFolder.isEmpty ? "the vault folder" : "“" + newFolder.split(separator: "/").joined(separator: " › ") + "”"

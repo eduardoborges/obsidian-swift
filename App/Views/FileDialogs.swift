@@ -44,7 +44,7 @@ private struct FileDialogs: ViewModifier {
                     .keyboardShortcut(.defaultAction)
                 Button("Don’t Update", role: .cancel) {}
             } message: { request in
-                Text("\(request.summary) Updating changes \(request.linkCount == 1 ? "1 link" : "\(request.linkCount) links") so they keep pointing to it.")
+                Text("\(request.summary) \(request.linkCount == 1 ? "Updating changes 1 link so it still reaches the same file." : "Updating changes \(request.linkCount) links so they still reach the same files.")")
             }
     }
 
