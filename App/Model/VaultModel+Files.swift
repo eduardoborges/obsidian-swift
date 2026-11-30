@@ -79,8 +79,10 @@ extension VaultModel {
     /// and updates the links the move broke, asking first unless the vault always updates them.
     /// `action` names it for an error: `rename` or `move`.
     private func relocate(_ item: VaultItem, action: String, perform: () throws -> String) async {
-        // The plan compares each file with what it holds now, so the open note's edits go to disk first.
+        // The plan compares each file with what it holds now, so the open note's and canvas's edits go to disk
+        // first. A canvas's edits left unsaved would end in a conflict, where Keep Mine undoes the update.
         openNote?.saveIfNeeded()
+        openCanvas?.document.saveIfNeeded()
         if let note = openNote, note.isDirty, note.item.path == item.path || note.item.path.hasPrefix(item.path + "/") {
             errorMessage = "“\(note.item.name)” has edits that couldn't be saved. Use the banner above the note to keep or drop them first."
             return
