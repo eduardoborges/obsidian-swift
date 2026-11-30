@@ -30,6 +30,8 @@ struct CanvasEmbedView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        // Reading view makes its text selectable, which would take the click on the canvas's name.
+        .textSelection(.disabled)
         .frame(maxWidth: fillsFrame ? .infinity : request.embed.size.map { CGFloat($0.width) } ?? .infinity, alignment: .leading)
         .background(fillsFrame ? AnyShapeStyle(.clear) : AnyShapeStyle(.quaternary.opacity(0.35)), in: .rect(cornerRadius: 10))
         .overlay {
