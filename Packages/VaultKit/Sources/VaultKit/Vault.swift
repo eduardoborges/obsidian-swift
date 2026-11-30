@@ -23,17 +23,21 @@ public struct VaultItem: Identifiable, Hashable, Sendable {
 }
 
 public enum VaultScanner {
-    /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`. Throws when the vault
-    /// or one of its folders can't be listed, but not for a folder that goes away mid-scan.
+    /// Folders first, then files, in Finder order. Skips hidden entries such as `.obsidian`, and files in a format
+    /// Obsidian doesn't accept unless `showsUnsupportedFiles` is on, as Obsidian's Detect all file extensions
+    /// setting asks. Such a file is left out of the vault, so a link to it doesn't resolve either. Throws when the
+    /// vault or one of its folders can't be listed, but not for a folder that goes away mid-scan.
     ///
     /// A symbolic link to a folder is followed, and its files get paths through the link, as in Obsidian. A link
     /// that leads back to a folder the scan is inside is left out, so a loop can't go on forever, and so is a
     /// linked folder that can't be listed, as one outside the app's sandbox.
-    public static func scan(_ root: URL) throws -> [VaultItem] {
-        try Scan().items(in: root, pathPrefix: "", ancestors: [root])
+    public static func scan(_ root: URL, showsUnsupportedFiles: Bool = true) throws -> [VaultItem] {
+        try Scan(showsUnsupportedFiles: showsUnsupportedFiles).items(in: root, pathPrefix: "", ancestors: [root])
     }
 
     private struct Scan {
+        let showsUnsupportedFiles: Bool
+
         /// `ancestors` are the folders from the vault folder down to `folder`, as listed. `folder` can be a link
         /// to a folder, whose files keep their URLs through the link.
         func items(in folder: URL, pathPrefix: String, ancestors: [URL], isLink: Bool = false) throws -> [VaultItem] {
@@ -70,6 +74,9 @@ public enum VaultScanner {
                     } catch where isLink {
                         return nil
                     }
+                }
+                if !showsUnsupportedFiles, !FileFormat.isAccepted(url.lastPathComponent) {
+                    return nil
                 }
                 let kind: VaultItem.Kind = switch url.pathExtension.lowercased() {
                 case "md": .note

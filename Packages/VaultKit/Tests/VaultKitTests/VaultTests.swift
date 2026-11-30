@@ -43,6 +43,32 @@ func copyOfSampleVault() throws -> URL {
         #expect(!files.contains { $0.kind == .folder })
     }
 
+    @Test func leavesOutFilesObsidianDoesNotAccept() throws {
+        let files = try VaultScanner.scan(sampleVault, showsUnsupportedFiles: false).allFiles.map(\.path)
+        #expect(!files.contains("Anexos/dados.csv"))
+        // Images, PDFs, video and audio stay, whatever the case of their extension.
+        #expect(files.contains("Anexos/grafico-cargas.png"))
+        #expect(files.contains("Anexos/manual.pdf"))
+        #expect(files.contains("Anexos/clipe.mkv"))
+        #expect(files.contains("Anexos/nota de voz.m4a"))
+        #expect(files.contains("Leituras.base"))
+        #expect(files.contains("Projetos/Mapa do app.canvas"))
+        #expect(files.count == 35)
+
+        #expect(try VaultScanner.scan(sampleVault).allFiles.map(\.path).contains("Anexos/dados.csv"))
+    }
+
+    @Test func readsExtensionsInAnyCaseAndSkipsFilesWithout() throws {
+        let vault = FileManager.default.temporaryDirectory.appending(path: "Unsupported-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+        for name in ["Foto.JPG", "Nota.MD", "LEIA-ME", "lista.txt", "dados.json", "feed.xml"] {
+            try Data().write(to: vault.appending(path: name))
+        }
+        let tree = try VaultScanner.scan(vault, showsUnsupportedFiles: false)
+        #expect(tree.map(\.path) == ["Foto.JPG", "Nota.MD"])
+        #expect(tree.item(atPath: "Nota.MD")?.kind == .note)
+    }
+
     @Test func skipsAFolderThatMovesDuringTheScan() async throws {
         let vault = try copyOfSampleVault()
         // Renames a folder back and forth, as a sync or a git checkout might while the app scans.

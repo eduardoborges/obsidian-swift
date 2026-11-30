@@ -174,7 +174,7 @@ final class VaultModel {
     func reloadTree() {
         guard let root else { return }
         do {
-            show(try VaultScanner.scan(root))
+            show(try VaultScanner.scan(root, showsUnsupportedFiles: config.showUnsupportedFiles))
             hasReadVault = true
             updateIndex()
         } catch {
@@ -196,8 +196,11 @@ final class VaultModel {
     func reloadConfig() {
         guard let root else { return }
         let fresh = VaultConfig(vault: root)
-        if fresh != config {
-            config = fresh
+        guard fresh != config else { return }
+        let showsOtherFiles = fresh.showUnsupportedFiles != config.showUnsupportedFiles
+        config = fresh
+        if showsOtherFiles {
+            updateIndex(rescanning: true)
         }
     }
 
@@ -245,7 +248,8 @@ final class VaultModel {
     private func rescanTree(reportingError: Bool) async {
         guard let root else { return }
         let serial = treeSerial
-        let scan = await Task.detached { Result { try VaultScanner.scan(root) } }.value
+        let showsUnsupportedFiles = config.showUnsupportedFiles
+        let scan = await Task.detached { Result { try VaultScanner.scan(root, showsUnsupportedFiles: showsUnsupportedFiles) } }.value
         // A scan on the main thread, or another vault, replaced the tree in the meantime.
         guard serial == treeSerial else { return }
         do {
