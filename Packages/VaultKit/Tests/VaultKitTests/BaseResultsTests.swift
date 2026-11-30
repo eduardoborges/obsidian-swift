@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+/// The toolbar's search, the Results menu's Copy and Export CSV, and what New puts in a note, over the books in
+/// the sample vault: Clean Code, Duna, Neuromancer, O Hobbit and Sapiens.
+@Suite struct BaseResultsTests {
+    let tree = try! VaultScanner.scan(sampleVault)
+
+    func table(_ view: String = "", search: String = "") throws -> BaseTable {
+        let base = try BaseFile.parse("""
+            filters: 'file.inFolder("Leituras") && tipo == "livro"'
+            views:
+              - type: table
+                name: T
+                order: [file.name, autor, paginas]
+                summaries:
+                  paginas: Sum
+            \(view.split(separator: "\n").map { "    " + $0 }.joined(separator: "\n"))
+            """)
+        let query = BaseQuery(base: base, basePath: "T.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        return query.table(for: base.views[0], search: search)
+    }
+
+    // MARK: Search
+
+    @Test func keepsTheRowsWhoseShownValuesMatch() throws {
+        #expect(try table(search: "herbert").rows.map(\.item.name) == ["Duna"])
+        // Accents and case don't count, and every word has to be in some cell.
+        #expect(try table(search: "TOLKIEN hobbit").rows.map(\.item.name) == ["O Hobbit"])
+        #expect(try table(search: "tolkien duna").rows.isEmpty)
+        #expect(try table(search: "   ").rows.count == 5)
+    }
+
+    /// A property the view doesn't show isn't searched.
+    @Test func searchesOnlyTheShownColumns() throws {
+        #expect(try table(search: "livro").rows.isEmpty)
+    }
+
+    @Test func totalsOnlyTheRowsFound() throws {
+        let found = try table(search: "herbert")
+        #expect(found.summaries[2]?.value == .number(680))
+        let grouped = try table("groupBy:\n  property: lido", search: "a")
+        #expect(grouped.groups?.flatMap(\.rows).map(\.item.name) == grouped.rows.map(\.item.name))
+    }
+
+    // MARK: Copy and export
+
+    let sample = BaseTable(
+        columns: [.init(key: "file.name", title: "Name"), .init(key: "autor", title: "Autor"), .init(key: "obs", title: "Obs")],
+        rows: [
+            .init(item: VaultItem(url: URL(filePath: "/v/Duna.md"), path: "Duna.md", kind: .note), cells: [.string("Duna"), .string("Frank Herbert"), .string("a, \"b\" | c")], readOnlyKeys: []),
+            .init(item: VaultItem(url: URL(filePath: "/v/Sapiens.md"), path: "Sapiens.md", kind: .note), cells: [.string("Sapiens"), .list([.string("Yuval"), .number(2)]), .string("linha 1\nlinha 2\tfim")], readOnlyKeys: []),
+        ],
+        groups: nil, summaries: [nil, nil, nil], problems: []
+    )
+
+    @Test func copiesTabSeparatedValues() {
+        #expect(sample.tabSeparated == "Name\tAutor\tObs\nDuna\tFrank Herbert\ta, \"b\" | c\nSapiens\tYuval, 2\tlinha 1 linha 2 fim\n")
+    }
+
+    @Test func copiesAMarkdownTable() {
+        #expect(sample.markdownTable == """
+            | Name | Autor | Obs |
+            | --- | --- | --- |
+            | Duna | Frank Herbert | a, "b" \\| c |
+            | Sapiens | Yuval, 2 | linha 1 linha 2\tfim |
+
+            """)
+    }
+
+    @Test func exportsCSV() {
+        #expect(sample.csv == "Name,Autor,Obs\nDuna,Frank Herbert,\"a, \"\"b\"\" | c\"\nSapiens,\"Yuval, 2\",\"linha 1\nlinha 2\tfim\"\n")
+    }
+
+    @Test func exportsTheViewAsShown() throws {
+        let text = try table("sort:\n  - property: paginas\n    direction: DESC\nlimit: 2").csv
+        #expect(text == "Name,autor,paginas\nDuna,Frank Herbert,680\nSapiens,Yuval Noah Harari,464\n")
+    }
+
+    // MARK: New
+
+    @Test func fillsTheFolderAndPropertiesTheFiltersAskFor() throws {
+        let base = try BaseFile.parse("""
+            filters:
+              and:
+                - file.inFolder("🏠 Pessoal/Tarefas/")
+                - or:
+                    - prioridade == "alta"
+                    - prioridade == "média"
+            views:
+              - type: table
+                name: Abertas
+                filters:
+                  and:
+                    - status == 'todo'
+                    - pontos == 3
+                    - feito == false
+                    - prazo == date("2026-12-01")
+                    - status == "outro"
+                    - formula.atraso == 1
+                    - file.name == "X"
+                    - not:
+                        - arquivada == true
+              - type: table
+                name: Todas
+            """)
+        let note = base.newNote(forView: 0)
+        #expect(note.folder == "🏠 Pessoal/Tarefas")
+        #expect(note.properties.map(\.key) == ["status", "pontos", "feito", "prazo"])
+        #expect(note.properties.map(\.value).prefix(3) == [.string("todo"), .number(3), .bool(false)])
+        if case .date = note.properties[3].value {} else { Issue.record("prazo isn't a date") }
+        #expect(base.newNote(forView: 1) == BaseNewNote(folder: "🏠 Pessoal/Tarefas", properties: []))
+    }
+
+    @Test func takesTheFolderFromAFolderEquality() throws {
+        let base = try BaseFile.parse("filters: 'file.folder == \"Leituras\"'\nviews:\n  - type: table\n")
+        #expect(base.newNote(forView: 0).folder == "Leituras")
+        #expect(try BaseFile.parse("views:\n  - type: table\n").newNote(forView: 0) == BaseNewNote(folder: nil, properties: []))
+    }
+}

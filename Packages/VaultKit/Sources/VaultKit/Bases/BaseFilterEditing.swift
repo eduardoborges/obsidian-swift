@@ -175,9 +175,13 @@ public struct BaseFilterCondition: Equatable, Sendable {
 
     /// The condition `expression` writes, when this prints it back exactly. `nil` for anything else.
     public init?(parsing expression: String) {
-        guard let parsed = try? BaseExpression.parse(expression), let condition = Self.condition(in: parsed),
-              condition.expression == expression else { return nil }
+        guard let condition = Self.reading(expression), condition.expression == expression else { return nil }
         self = condition
+    }
+
+    /// The condition `expression` has, written any way: `status == 'todo'` as well as `status == "todo"`.
+    static func reading(_ expression: String) -> BaseFilterCondition? {
+        (try? BaseExpression.parse(expression)).flatMap(condition)
     }
 
     public var expression: String {

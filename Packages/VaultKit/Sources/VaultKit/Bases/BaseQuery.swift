@@ -186,6 +186,12 @@ public final class BaseQuery {
     }
 
     public func table(for view: BaseFile.View) -> BaseTable {
+        table(for: view, search: "")
+    }
+
+    /// The view's table. `search` keeps the rows whose shown values contain each of its words, as the
+    /// toolbar's search field does without saving anything.
+    public func table(for view: BaseFile.View, search: String) -> BaseTable {
         filterProblems = []
         let keys = view.order.isEmpty ? ["file.name"] : view.order
         // One evaluation per note serves the filters, the sort, the groups and the cells, so each formula runs
@@ -207,9 +213,16 @@ public final class BaseQuery {
         var rows = matching.map { record, row in
             BaseTable.Row(item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys)
         }
+        var evaluations = matching.map(\.row)
+        let terms = BaseTable.searchTerms(in: search)
+        if !terms.isEmpty {
+            let found = rows.indices.filter { rows[$0].matches(terms) }
+            rows = found.map { rows[$0] }
+            evaluations = found.map { evaluations[$0] }
+        }
         var groups: [BaseTable.Group]?
         if let groupBy = view.groupBy {
-            groups = grouped(rows, evaluations: matching.map(\.row), by: groupBy, order: view.groupOrder).map { value, rows in
+            groups = grouped(rows, evaluations: evaluations, by: groupBy, order: view.groupOrder).map { value, rows in
                 BaseTable.Group(value: value, rows: rows, summaries: summaries(of: rows, keys: keys, view: view))
             }
             rows = groups?.flatMap(\.rows) ?? rows
