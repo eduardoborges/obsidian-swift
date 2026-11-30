@@ -238,11 +238,17 @@ final class CanvasViewer {
 
     // MARK: Actions
 
-    /// Return or a double-click: opens a file card's file and loads a link card's page.
+    /// Return or a double-click: opens a file card's file, and loads a link card's page in the card or, when it
+    /// can't load there, in the browser.
     func activate(_ node: CanvasNode) {
         switch node.content {
         case .file: open(node)
-        case .link: setLive(node.id, true)
+        case .link(let address):
+            if Self.loadableURL(address) != nil {
+                setLive(node.id, true)
+            } else {
+                openInBrowser(address)
+            }
         case .group: zoomToGroup(node)
         case .text, .unknown: break
         }
@@ -279,6 +285,13 @@ final class CanvasViewer {
         let location = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(line)
             .reduce(0) { $0 + $1.utf16.count + 1 }
         vault.reveal(note, selecting: NSRange(location: location, length: 0), line: line)
+    }
+
+    /// The page a link card can load in place. Only https pages load: App Transport Security blocks plain http
+    /// in the app, so those, like `mailto:` and other addresses, open in their own app.
+    static func loadableURL(_ address: String) -> URL? {
+        guard let url = URL(string: address), url.scheme?.lowercased() == "https" else { return nil }
+        return url
     }
 
     func openInBrowser(_ address: String) {

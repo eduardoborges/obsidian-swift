@@ -11,15 +11,13 @@ struct CanvasLinkContent: View {
     @State private var metadata: WebPageMetadata?
     @State private var icon: LoadedImage?
 
-    /// Only web pages load in the card. Other addresses, like `mailto:`, open in their app.
     private var webURL: URL? {
-        guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-        return url
+        CanvasViewer.loadableURL(address)
     }
 
     var body: some View {
         if isLive, let url = webURL {
-            CanvasWebView(url: url)
+            CanvasLivePage(url: url, address: address, viewer: viewer)
         } else {
             Button {
                 if webURL != nil {
@@ -83,9 +81,55 @@ struct CanvasLinkContent: View {
     }
 }
 
+/// A loaded page with a spinner until it starts to show, or what went wrong when it can't load.
+struct CanvasLivePage: View {
+    let url: URL
+    let address: String
+    let viewer: CanvasViewer
+    @State private var state = CanvasWebView.LoadState.loading
+    /// Goes up with Try Again, which loads the page anew.
+    @State private var attempt = 0
+
+    var body: some View {
+        ZStack {
+            CanvasWebView(url: url, attempt: attempt, state: $state)
+            switch state {
+            case .loading:
+                ProgressView()
+                    .controlSize(.small)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel("Loading the page")
+            case .shown:
+                EmptyView()
+            case .failed(let message):
+                ContentUnavailableView {
+                    Label("Can't Load This Page", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Try Again") {
+                        state = .loading
+                        attempt += 1
+                    }
+                    Button("Open in Browser") { viewer.openInBrowser(address) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CanvasMetrics.background)
+            }
+        }
+    }
+}
+
 /// The live page in a link card. Links that open a new window open in the browser instead.
 struct CanvasWebView: NSViewRepresentable {
+    enum LoadState: Equatable {
+        case loading, shown
+        case failed(String)
+    }
+
     let url: URL
+    let attempt: Int
+    @Binding var state: LoadState
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -94,24 +138,60 @@ struct CanvasWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         view.uiDelegate = context.coordinator
+        view.navigationDelegate = context.coordinator
         view.setAccessibilityLabel("Web page, \(url.host() ?? url.absoluteString)")
+        context.coordinator.state = $state
         load(url, in: view, context: context)
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        if context.coordinator.requested != url {
+        context.coordinator.state = $state
+        if context.coordinator.requested != url || context.coordinator.attempt != attempt {
             load(url, in: view, context: context)
         }
     }
 
     private func load(_ url: URL, in view: WKWebView, context: Context) {
         context.coordinator.requested = url
+        context.coordinator.attempt = attempt
         view.load(URLRequest(url: url))
     }
 
-    final class Coordinator: NSObject, WKUIDelegate {
+    final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
         var requested: URL?
+        var attempt = 0
+        var state: Binding<LoadState>?
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            state?.wrappedValue = .loading
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            state?.wrappedValue = .shown
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+            fail(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+            fail(error)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            state?.wrappedValue = .failed("The page stopped working.")
+        }
+
+        private func fail(_ error: any Error) {
+            let error = error as NSError
+            // A load that another one replaced, or a link that started a download, isn't a failure.
+            let interrupted = (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled)
+                || (error.domain == "WebKitErrorDomain" && error.code == 102)
+            if !interrupted {
+                state?.wrappedValue = .failed(error.localizedDescription)
+            }
+        }
 
         func webView(
             _ webView: WKWebView,

@@ -64,7 +64,7 @@ struct CanvasCard: View, Equatable {
     private var actionName: String {
         switch node.content {
         case .file: "Open"
-        case .link: "Load Page"
+        case .link(let address): CanvasViewer.loadableURL(address) == nil ? "Open in Browser" : "Load Page"
         default: "Select"
         }
     }
@@ -116,7 +116,7 @@ struct CanvasCard: View, Equatable {
         case .link(let address):
             if isLive {
                 Button("Show Page Title") { viewer.setLive(node.id, false) }
-            } else {
+            } else if CanvasViewer.loadableURL(address) != nil {
                 Button("Load Page") { viewer.setLive(node.id, true) }
             }
             Button("Open in Browser") { viewer.openInBrowser(address) }
