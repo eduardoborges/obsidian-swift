@@ -37,7 +37,13 @@ struct EmbedImageView: View {
         content
             .task(id: reload) {
                 let image = await EmbedImageLoader.shared.image(at: reload.location)
+                guard !Task.isCancelled else { return }
                 phase = image.map(Phase.loaded) ?? .failed
+            }
+            // A note changed on disk can put another embed in this view. A new generation alone keeps the
+            // picture on screen while it reloads.
+            .onChange(of: reload.location) {
+                phase = .loading
             }
     }
 
