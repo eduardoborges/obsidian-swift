@@ -206,10 +206,41 @@ func copyOfSampleVault() throws -> URL {
         ])
     }
 
-    @Test func showsHeadingLinksLikeObsidian() {
-        #expect(WikiLink(target: "Treino", heading: "Semana atual").displayText == "Treino > Semana atual")
+    @Test func showsTheSubpathAfterTheTarget() {
+        #expect(WikiLink(target: "Treino", heading: "Semana atual").displayText == "Treino › Semana atual")
+        #expect(WikiLink(target: "Treino", heading: "Plano#Semana 1").displayText == "Treino › Plano › Semana 1")
+        #expect(WikiLink(target: "Treino", heading: "^resumo").displayText == "Treino › ^resumo")
+        #expect(WikiLink(target: "", heading: "Plano#Semana 1").displayText == "Plano › Semana 1")
+        #expect(WikiLink(target: "Treino", heading: "").displayText == "Treino")
         #expect(WikiLink(target: "Treino").displayText == "Treino")
         #expect(WikiLink(target: "Treino", alias: "academia").displayText == "academia")
+    }
+
+    @Test func keepsTheRawHeadingAndParsesItsSubpath() throws {
+        let link = try #require(wikiLink(in: "[[Treino#Plano # Semana 1|semana]]"))
+        #expect(link.heading == "Plano # Semana 1")
+        #expect(link.subpath == .headings(["Plano", "Semana 1"]))
+        #expect(link.alias == "semana")
+
+        #expect(wikiLink(in: "[[Treino#^resumo]]")?.subpath == .block("resumo"))
+        #expect(wikiLink(in: "[[#^resumo]]")?.subpath == .block("resumo"))
+        #expect(wikiLink(in: "[[Treino#Plano#^resumo]]")?.subpath == .block("resumo"))
+        #expect(wikiLink(in: "[[#Plano]]")?.subpath == .headings(["Plano"]))
+        #expect(wikiLink(in: "[[Treino#]]")?.subpath == nil)
+        #expect(wikiLink(in: "[[Treino#^]]")?.subpath == nil)
+        #expect(wikiLink(in: "[[Treino]]")?.subpath == nil)
+    }
+
+    @Test func readsAnEscapedPipeAsTheAliasSeparator() {
+        // Inside a table the pipe is escaped, and the backslash belongs to neither side.
+        #expect(wikiLink(in: "| [[Treino\\|academia]] |") == WikiLink(target: "Treino", alias: "academia"))
+        #expect(wikiLink(in: "| [[Treino#Plano\\|plano]] |") == WikiLink(target: "Treino", heading: "Plano", alias: "plano"))
+    }
+
+    private func wikiLink(in text: String) -> WikiLink? {
+        InlineScanner.matches(in: text).lazy.compactMap { match in
+            if case .wikiLink(let link) = match.kind { link } else { nil }
+        }.first
     }
 
     @Test func findsEmbeds() {
