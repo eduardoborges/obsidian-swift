@@ -159,6 +159,12 @@ struct SyntheticVault {
         #expect(places.evaluate(#"[link("Cafés"), link("Cafés|café"), "a", "a"].unique().length"#, at: cafe) == .number(2))
     }
 
+    @Test func makesALinkOrAFileFromThis() {
+        #expect(places.evaluate("link(this)", at: nil, this: "Lugares.md") == .link(BaseLink(target: "Lugares")))
+        #expect(places.evaluate(#"link(this, "aqui")"#, at: nil, this: "Lugares.md") == .link(BaseLink(target: "Lugares", display: .text("aqui"))))
+        #expect(places.evaluate("file(this)", at: nil, this: "Lugares.md") == .file("Lugares.md"))
+    }
+
     @Test func comparesALinkWithAFileOrThis() {
         let cafe = "Lugares/Café Girondino.md"
         #expect(places.evaluate(#"perto == file("Lugares/Praça.md")"#, at: cafe) == .bool(true))

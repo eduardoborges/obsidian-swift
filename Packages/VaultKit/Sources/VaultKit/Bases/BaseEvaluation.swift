@@ -312,9 +312,12 @@ final class RowEvaluation {
             return .list([first])
         case "link":
             let display = values.count > 1 ? Self.linkDisplay(values[1]) : nil
+            // A file, or `this`.
+            if let path = first.filePath {
+                return .link(BaseLink(target: Self.linkTarget(ofPath: path), display: display))
+            }
             switch first {
             case .null: return .null
-            case .file(let path): return .link(BaseLink(target: Self.linkTarget(ofPath: path), display: display))
             case .link(var link):
                 link.display = display ?? link.display
                 return .link(link)
@@ -326,8 +329,9 @@ final class RowEvaluation {
                 return .link(Self.link(fromText: text, display: display))
             }
         case "file":
+            if let path = first.filePath { return .file(path) }
             switch first {
-            case .file, .null: return first
+            case .null: return first
             case .link(let link): return resolve(link).map { .file($0.path) } ?? .null
             // A web address isn't a file in the vault.
             case .url: return .null
