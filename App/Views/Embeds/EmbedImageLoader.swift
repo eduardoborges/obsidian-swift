@@ -34,8 +34,15 @@ final class EmbedImageLoader {
         }
     }
 
+    /// A decode in flight. A file's date is part of it, so a load that starts after the file changed doesn't
+    /// wait for the old bytes and cache them under the new date.
+    private struct Load: Hashable {
+        let url: URL
+        let modified: Date?
+    }
+
     private let cache = NSCache<NSURL, Entry>()
-    private var loading: [URL: Task<DecodedImage?, Never>] = [:]
+    private var loading: [Load: Task<DecodedImage?, Never>] = [:]
 
     private init() {
         // A few dozen screenshots at the readable width.
@@ -58,12 +65,13 @@ final class EmbedImageLoader {
         }
 
         // Several views can ask for the same file at once, as when a note shows it twice.
-        let task = loading[url] ?? Task.detached(priority: .userInitiated) {
+        let load = Load(url: url, modified: modified)
+        let task = loading[load] ?? Task.detached(priority: .userInitiated) {
             (try? Data(contentsOf: url, options: .mappedIfSafe)).flatMap(DecodedImage.init)
         }
-        loading[url] = task
+        loading[load] = task
         let decoded = await task.value
-        loading[url] = nil
+        loading[load] = nil
         if let entry = cache.object(forKey: url as NSURL), entry.modified == modified {
             return entry.image
         }
@@ -77,14 +85,15 @@ final class EmbedImageLoader {
         if let entry = cache.object(forKey: url as NSURL) {
             return entry.image
         }
-        let task = loading[url] ?? Task.detached(priority: .userInitiated) {
+        let load = Load(url: url, modified: nil)
+        let task = loading[load] ?? Task.detached(priority: .userInitiated) {
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else { return nil }
             return DecodedImage(data)
         }
-        loading[url] = task
+        loading[load] = task
         let decoded = await task.value
-        loading[url] = nil
+        loading[load] = nil
         if let entry = cache.object(forKey: url as NSURL) {
             return entry.image
         }
