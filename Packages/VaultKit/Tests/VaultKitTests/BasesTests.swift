@@ -101,6 +101,17 @@ import Testing
         #expect(base.filters == .and([.expression(#"file.inFolder("Leituras")"#), .expression(#"tipo == "livro""#)]))
     }
 
+    @Test func namesFilePropertiesAsObsidianDoes() throws {
+        let base = try BaseFile.parse("properties:\n  file.mtime:\n    displayName: Changed\n")
+        #expect(base.title(for: "file.ctime") == "created time")
+        #expect(base.title(for: "file.ext") == "file extension")
+        #expect(base.title(for: "file.folder") == "folder")
+        #expect(base.title(for: "file.backlinks") == "file backlinks")
+        #expect(base.title(for: "file.mtime") == "Changed")
+        // A field Obsidian has no label for keeps its name.
+        #expect(base.title(for: "file.properties") == "properties")
+    }
+
     @Test func buildsTheTableWithTotals() throws {
         let (base, query) = try query()
         let table = query.table(for: base.views[0])

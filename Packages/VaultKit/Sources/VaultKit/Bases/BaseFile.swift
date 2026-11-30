@@ -159,13 +159,33 @@ public struct BaseFile: Equatable, Sendable {
         views.indices.contains(index) && views[index].name == name ? index : viewIndex(named: name)
     }
 
-    /// The header for a column: its display name, or the key without its `formula.` or `file.` prefix.
+    /// The header for a column: its display name, Obsidian's label for a file property, or the key without its
+    /// `formula.` or `file.` prefix.
     public func title(for key: String) -> String {
         if let name = displayNames[key] { return name }
         if key == "file.name" { return "Name" }
+        if let label = Self.fileLabels[key] { return label }
         for prefix in ["formula.", "file."] where key.hasPrefix(prefix) {
             return String(key.dropFirst(prefix.count))
         }
         return key
     }
+
+    /// The labels Obsidian gives file properties without a display name, in lowercase as it writes them (its
+    /// `labelFileProp…` strings, as of 1.15).
+    static let fileLabels = [
+        "file.file": "file",
+        "file.basename": "file base name",
+        "file.fullname": "file full name",
+        "file.path": "file path",
+        "file.folder": "folder",
+        "file.ext": "file extension",
+        "file.ctime": "created time",
+        "file.mtime": "modified time",
+        "file.size": "file size",
+        "file.links": "file links",
+        "file.backlinks": "file backlinks",
+        "file.embeds": "file embeds",
+        "file.tags": "file tags",
+    ]
 }
