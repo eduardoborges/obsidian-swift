@@ -16,6 +16,16 @@ extension EditorDriver {
     /// `key:NAME` sends `tab`, `shift-tab`, `control-tab`, `escape` or `return` to the window as the keyboard
     /// would, to whatever has the keyboard, so `click` the board first.
     /// `stress:COUNT` writes `Stress.canvas` with that many cards and edges at the vault's root and opens it.
+    ///
+    /// Editing: `add` adds a text card in the middle of the view as the toolbar does (`click:X,Y,2` on empty
+    /// canvas does it through a double-click), `type:TEXT` types into the card being edited and `end` ends the
+    /// edit. `drag:X1,Y1,X2,Y2` drags the mouse between two points of the window through the board's own
+    /// handling, which moves a card, resizes it from its border, connects from a side's handle or draws a
+    /// selection box; a fifth value `shift`, `option` or `command` holds that key. `selectall`, `delete`,
+    /// `duplicate`, `group`, `color:N` (0 for none), `align:left|center|right|top|middle|bottom`, `undo`, `redo`
+    /// and `save` do what the menus do, `readonly:on|off` sets Read-Only, `snap:grid|objects|none` sets snapping,
+    /// and `label:EDGE,TEXT` gives a connection a label. `nodes` prints every node's id, type and frame, and
+    /// every edge's ends, as the canvas holds them now.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
     /// in a card, `KeyViewProxy` for the board).
@@ -29,6 +39,12 @@ extension EditorDriver {
         guard let viewer = canvas, let scene = viewer.scene else {
             print("drive=error no canvas")
             return false
+        }
+        if let handled = driveCanvasEditing(viewer, action: action, value: value) {
+            guard handled else { return fail(argument) }
+            try? await Task.sleep(for: .milliseconds(300))
+            printCanvasState()
+            return true
         }
         switch action {
         case "fit": viewer.zoomToFit()
@@ -90,6 +106,13 @@ extension EditorDriver {
         let visible = viewer.visible
         let viewport = viewer.viewport
         let live = viewer.liveLinks.sorted().joined(separator: ",")
+        let selection = (viewer.selectedNodes.sorted() + viewer.selectedEdges.sorted().map { "edge:" + $0 }).joined(separator: ",")
+        let editing = switch viewer.editing {
+        case .card(let id): "card:\(id)"
+        case .edgeLabel(let id): "label:\(id)"
+        case .groupLabel(let id): "group:\(id)"
+        case nil: "none"
+        }
         let window = CanvasInputView.current?.window
         let windowSize = window.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "none"
         let minimum = window.map { "\(Int($0.contentMinSize.width))x\(Int($0.contentMinSize.height))" } ?? "none"
@@ -98,7 +121,9 @@ extension EditorDriver {
                 + " size=\(Int(viewer.size.width))x\(Int(viewer.size.height)) window=\(windowSize) window-min=\(minimum)"
                 + " center=\(Int(viewport.center.x)),\(Int(viewport.center.y))"
                 + " cards=\(visible.cards.count) groups=\(visible.groups.count) edges=\(visible.edges.count)"
-                + " content=\(visible.showsContent) selection=\(viewer.selection ?? "none") live=\(live.isEmpty ? "none" : live)"
+                + " content=\(visible.showsContent) selection=\(selection.isEmpty ? "none" : selection) live=\(live.isEmpty ? "none" : live)"
+                + " editing=\(editing) editable=\(viewer.isEditable) dirty=\(viewer.document.isDirty) conflict=\(viewer.document.hasConflict)"
+                + " undo=\(viewer.undoManager?.undoActionName ?? "none")"
                 + " problems=\(viewer.scene?.canvas.problems.count ?? 0) keyboard=\(keyboardOwner(in: window))"
         )
     }
@@ -165,6 +190,92 @@ extension EditorDriver {
             window.sendEvent(event)
         }
         return true
+    }
+
+    /// The editing steps. `nil` for a step that isn't one of them, `false` for one that couldn't run.
+    private static func driveCanvasEditing(_ viewer: CanvasViewer, action: String, value: String) -> Bool? {
+        let parts = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        switch action {
+        case "add":
+            viewer.addTextCard()
+        case "type":
+            guard let textView = CanvasInputView.current?.window?.firstResponder as? NSTextView, viewer.editing != nil else { return false }
+            for character in value {
+                textView.insertText(String(character), replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+        case "end":
+            viewer.endEditing()
+        case "drag":
+            let numbers = parts.prefix(4).compactMap { Double($0) }
+            guard numbers.count == 4 else { return false }
+            let flags: NSEvent.ModifierFlags = switch parts.count > 4 ? parts[4] : "" {
+            case "shift": .shift
+            case "option": .option
+            case "command": .command
+            default: []
+            }
+            drag(from: CGPoint(x: numbers[0], y: numbers[1]), to: CGPoint(x: numbers[2], y: numbers[3]), flags: flags)
+        case "selectall": viewer.selectAll()
+        case "delete": viewer.removeSelection()
+        case "duplicate": viewer.duplicateSelection()
+        case "group": viewer.groupSelection()
+        case "color":
+            guard let number = Int(value) else { return false }
+            viewer.setColor(CanvasColor.Preset(rawValue: number).map(CanvasColor.preset))
+        case "align":
+            guard let alignment = ["left": CanvasAlignment.left, "center": .center, "right": .right, "top": .top, "middle": .middle, "bottom": .bottom][value] else { return false }
+            viewer.align(alignment)
+        case "undo":
+            guard viewer.undoManager?.canUndo == true else { return false }
+            viewer.undoManager?.undo()
+        case "redo":
+            guard viewer.undoManager?.canRedo == true else { return false }
+            viewer.undoManager?.redo()
+        case "save":
+            viewer.endEditing()
+            viewer.document.saveIfNeeded()
+        case "readonly":
+            viewer.isReadOnly = value == "on"
+        case "snap":
+            viewer.snapsToGrid = value == "grid"
+            viewer.snapsToObjects = value == "objects"
+        case "label":
+            guard parts.count >= 2 else { return false }
+            viewer.beginEditing(.edgeLabel(parts[0]))
+            viewer.labelDraft = parts.dropFirst().joined(separator: ",")
+            viewer.endEditing()
+        case "nodes":
+            guard let canvas = viewer.document.canvas else { return false }
+            for node in canvas.nodes {
+                print("drive=canvas-node \(node.id) \(node.type) \(node.x),\(node.y) \(node.width)x\(node.height) color=\(node.color?.rawValue ?? "none")")
+            }
+            for edge in canvas.edges {
+                print("drive=canvas-edge \(edge.id) \(edge.from.node):\(edge.from.side?.rawValue ?? "auto") -> \(edge.to.node):\(edge.to.side?.rawValue ?? "auto") label=\(edge.label ?? "none")")
+            }
+        default:
+            return nil
+        }
+        return true
+    }
+
+    /// A mouse drag between two points of the window, counted from its top left, through the board's handling
+    /// as a real drag goes, and to the window for what the board passes on.
+    private static func drag(from start: CGPoint, to end: CGPoint, flags: NSEvent.ModifierFlags) {
+        guard let board = CanvasInputView.current, let window = board.window else { return }
+        let height = window.contentView?.frame.height ?? 0
+        let steps: [(NSEvent.EventType, CGPoint)] = [(.leftMouseDown, start)]
+            + (1...10).map { (.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * Double($0) / 10, y: start.y + (end.y - start.y) * Double($0) / 10)) }
+            + [(.leftMouseUp, end)]
+        for (type, point) in steps {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: point.x, y: height - point.y), modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            ) else { continue }
+            if let remaining = board.handle(event) {
+                window.sendEvent(remaining)
+            }
+        }
     }
 
     /// A grid of text cards, each joined to the next one in its row, to check that a large board stays fast.
