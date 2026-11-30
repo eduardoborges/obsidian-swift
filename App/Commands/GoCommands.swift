@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The Go menu: Back and Forward through the files the window opened, with the shortcuts Safari and Finder use.
+/// The Go menu: Back and Forward through the files the window opened, with the shortcuts Safari and Finder use,
+/// and Follow Link, with Obsidian's shortcut for following the link under the cursor.
 struct GoCommands: Commands {
     let vault: VaultModel
 
@@ -13,7 +14,20 @@ struct GoCommands: Commands {
             Button("Forward") { vault.goForward() }
                 .keyboardShortcut("]")
                 .disabled(!vault.canGoForward || vault.isShowingQuickOpen)
+            Divider()
+            Button("Follow Link") {
+                // Only the visual editor, when it has the keyboard, has a caret on a link to follow.
+                if !NSApp.sendAction(#selector(LiveTextView.followLinkAtCaret(_:)), to: nil, from: nil) {
+                    NSSound.beep()
+                }
+            }
+            .keyboardShortcut(.return, modifiers: .option)
+            .disabled(!canFollowLink)
         }
+    }
+
+    private var canFollowLink: Bool {
+        vault.openNote != nil && vault.mode == .editing && !vault.showsMarkdownSource && !vault.isShowingQuickOpen
     }
 }
 

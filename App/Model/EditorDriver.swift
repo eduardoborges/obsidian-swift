@@ -30,8 +30,9 @@ import VaultKit
 /// sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
 ///
-/// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `back` and `forward` move through the
-/// history, and `top` prints the editor's top line (see `driveNavigation`).
+/// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
+/// `back` and `forward` move through the history, and `top` prints the editor's top line (see
+/// `driveNavigation`).
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files (see `driveEmbeds`).
@@ -136,7 +137,7 @@ enum EditorDriver {
                 guard await editBase(command, argument) else { return }
                 continue
             }
-            if ["follow", "back", "forward", "top"].contains(command) {
+            if ["follow", "followlink", "back", "forward", "top"].contains(command) {
                 guard await driveNavigation(command, argument) else { return }
                 continue
             }

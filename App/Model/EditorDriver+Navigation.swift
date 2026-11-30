@@ -5,7 +5,8 @@ import VaultKit
 extension EditorDriver {
     /// Steps for links and the history, in either view. `follow=TEXT` clicks the first link that shows `TEXT`: in
     /// the visual editor through the text view, as a click does, and otherwise through `VaultModel.follow`, as
-    /// reading view's links do. `back` and `forward` run Go › Back and Forward. Each prints
+    /// reading view's links do. `followlink` runs Go › Follow Link on the editor's caret, as after `after=TEXT`.
+    /// `back` and `forward` run Go › Back and Forward. Each prints
     /// `drive=at PATH#SUBPATH back=N forward=N` once the window settles. `top` prints the line at the top of the
     /// editor, below the toolbar, to check where a link scrolled.
     static func driveNavigation(_ command: String, _ argument: String) async -> Bool {
@@ -16,6 +17,12 @@ extension EditorDriver {
         switch command {
         case "follow":
             guard follow(argument, in: vault) else { return false }
+        case "followlink":
+            guard let textView else {
+                print("drive=error no editor")
+                return false
+            }
+            textView.followLinkAtCaret(nil)
         case "back":
             vault.goBack()
         case "forward":
