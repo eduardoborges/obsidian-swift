@@ -86,7 +86,7 @@ struct FilesAndLinksSettingsTab: View {
                 switch attachmentLocation.wrappedValue {
                 case .folder:
                     SettingTextField(
-                        title: "Attachment folder path", prompt: "Anexos",
+                        title: "Attachment folder path", prompt: "Attachments",
                         value: AttachmentLocation.folderValue(settings.current.attachmentFolderPath)
                     ) { path in
                         guard !path.isEmpty else { return }
@@ -123,7 +123,7 @@ struct FilesAndLinksSettingsTab: View {
                     }
                 }
                 HStack {
-                    TextField("New filter", text: $newFilter, prompt: Text("Arquivo/ or /\\.excalidraw/"))
+                    TextField("New filter", text: $newFilter, prompt: Text("Archive/ or /\\.excalidraw/"))
                         .labelsHidden()
                         .onSubmit(addFilter)
                     Button("Add", action: addFilter)
