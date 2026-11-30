@@ -69,6 +69,13 @@ private func context(_ text: String) -> LinkCompletionContext? {
         let open = try #require(context("[[‸some words"))
         #expect(open.ending == .open)
         #expect(open.range == NSRange(location: 0, length: 2))
+
+        // A tag or a table cell later on the line isn't the rest of the link.
+        let beforeTag = try #require(context("Reunião [[Tre‸ sobre #saude"))
+        #expect(beforeTag.ending == .open)
+        #expect(beforeTag.range == NSRange(location: 8, length: 5))
+        #expect(context("| a | [[Tre‸ | b |")?.ending == .open)
+        #expect(context("[[Tre‸ | b [[Outra]]")?.ending == .open)
     }
 
     @Test func countsUTF16() throws {
@@ -132,6 +139,8 @@ private func context(_ text: String) -> LinkCompletionContext? {
         #expect(try pick(LinkSuggestion(kind: .file(treino)), in: "[[Tr‸eino velho]]") == "[[Treino]]")
         #expect(try pick(LinkSuggestion(kind: .file(treino)), in: "[[Tr‸e|academia]]") == "[[Treino|academia]]")
         #expect(try pick(LinkSuggestion(kind: .file(treino)), in: "[[Tr‸e#Semana]]") == "[[Treino#Semana]]")
+        #expect(try pick(LinkSuggestion(kind: .file(treino)), in: "Reunião [[Tre‸ sobre #saude") == "Reunião [[Treino]] sobre #saude")
+        #expect(try pick(LinkSuggestion(kind: .alias("Academia", file: treino)), in: "| a | [[Tre‸ | b |") == "| a | [[Treino\\|Academia]] | b |")
     }
 
     @Test func followsTheLinkSettings() throws {

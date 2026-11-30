@@ -99,7 +99,7 @@ public enum LinkCompletion {
         if rest.hasPrefix("]]") {
             ending = .closed
             end += tail.utf16.count + 2
-        } else if rest.first == "|" || rest.first == "#" {
+        } else if rest.first == "|" || rest.first == "#", closesLater(rest.dropFirst()) {
             ending = .continued
             end += tail.utf16.count
         } else {
@@ -113,6 +113,13 @@ public enum LinkCompletion {
             ending: ending,
             inTable: inTable
         )
+    }
+
+    /// Whether a `]]` closes the link further on the line, before another link starts. A `#` or `|` with none after
+    /// it, as in a tag or a table cell later on the line, isn't part of this link.
+    private static func closesLater(_ text: Substring) -> Bool {
+        guard let close = text.range(of: "]]") else { return false }
+        return !text[..<close.lowerBound].contains("[")
     }
 
     private static func kind(of inner: Substring) -> LinkCompletionContext.Kind {
