@@ -48,6 +48,37 @@ import Testing
         #expect(groups == [nil, nil, "Fase 1", "Fase 1", "Fase 1", "Referências", "Referências", nil, nil, nil])
     }
 
+    /// The second sample canvas holds what the first leaves out: PDF, base, GIF and missing file cards, a block
+    /// subpath, a node of a type the app doesn't know, cover and repeat backgrounds, and edges without sides.
+    @Test func readsTheSampleVaultsSecondCanvas() throws {
+        let tree = try VaultScanner.scan(sampleVault)
+        let item = try #require(tree.item(atPath: "Projetos/Painel de anexos.canvas"))
+        let canvas = try CanvasStore.load(item.url).canvas
+        #expect(canvas.text == (try String(contentsOf: item.url, encoding: .utf8)))
+        #expect(canvas.nodes.map(\.type) == ["group", "group", "group", "file", "file", "file", "file", "file", "text", "sticker", "link"])
+        #expect(canvas.problems == [
+            .unknownNodeType(node: "d09fab10ced2e3f9", type: "sticker"),
+            .missingNode(edge: "c5e4fa65b3c7d84e", node: "0000000000000000"),
+        ])
+        #expect(canvas.canBeSaved)
+
+        let styles = canvas.nodes.compactMap { node -> CanvasBackgroundStyle? in
+            if case .group(_, _, let style) = node.content { style } else { nil }
+        }
+        #expect(styles == [.cover, .repeat])
+        #expect(canvas.edges.contains { $0.from.side == nil && $0.to.side == nil })
+        #expect(canvas.edges.contains { $0.from.shape == .arrow && $0.to.shape == .arrow })
+        #expect(canvas.edges.contains { $0.to.shape == .none })
+
+        let missing = canvas.nodes.compactMap { node -> String? in
+            guard case .file(let path, _) = node.content, tree.item(atPath: path) == nil else { return nil }
+            return path
+        }
+        #expect(missing == ["Anexos/sumiu.png"])
+        // Every card sits in a group.
+        #expect(canvas.nodes.filter { !$0.isGroup }.allSatisfy { canvas.group(containing: $0) != nil })
+    }
+
     @Test func linksNeedTheCanvasExtension() {
         let canvas = item("Projetos/Mapa.canvas", .canvas)
         let note = item("Mapa.md", .note)

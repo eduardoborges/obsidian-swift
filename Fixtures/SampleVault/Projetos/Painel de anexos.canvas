@@ -1,0 +1,21 @@
+{
+	"nodes":[
+		{"id":"a90c1e2f3d4b5a60","type":"group","x":-40,"y":-80,"width":700,"height":460,"color":"5","label":"Capa","background":"Anexos/paisagem.png","backgroundStyle":"cover"},
+		{"id":"b81d2f3e4c5a6b71","type":"group","x":720,"y":-80,"width":520,"height":460,"label":"Ícones repetidos","background":"Anexos/icone.png","backgroundStyle":"repeat"},
+		{"id":"c72e3a4f5d6b7c82","type":"group","x":-40,"y":460,"width":1280,"height":420},
+		{"id":"d63f4b5a6e7c8d93","type":"file","file":"Anexos/exame.pdf","x":0,"y":0,"width":280,"height":200},
+		{"id":"e54a5c6b7f8d9ea4","type":"file","file":"Leituras.base","x":340,"y":0,"width":280,"height":200,"color":"4"},
+		{"id":"f45b6d7c8a9eafb5","type":"file","file":"Anexos/animacao.gif","x":800,"y":0,"width":200,"height":200},
+		{"id":"a36c7e8d9bafb0c6","type":"file","file":"Anexos/sumiu.png","x":1020,"y":0,"width":180,"height":200,"color":"1"},
+		{"id":"b27d8f9eacb0c1d7","type":"file","file":"Projetos/Referências.md","subpath":"#^citacao","x":0,"y":500,"width":360,"height":220,"color":"6"},
+		{"id":"c18e9a0fbdc1d2e8","type":"text","text":"# Notas da reunião\n\nUm cartão de texto longo, que **rola** dentro do cartão quando está selecionado. Veja [[Bem-vindo]] e [[Roteiro do app#Fase 2|a fase 2]].\n\n- [x] Desenhar os grupos\n- [ ] Conferir as setas\n  - Com os dois lados\n\n> [!tip] Dica\n> Selecione o cartão antes de rolar.\n\n```swift\nlet canvas = try CanvasFile(parsing: text)\nprint(canvas.nodes.count)\n```\n\n| Cartão | Tipo |\n| --- | --- |\n| exame.pdf | arquivo |\n| example.com | página |\n\n## Fim\n\nÚltima linha do cartão.","x":400,"y":500,"width":360,"height":340},
+		{"id":"d09fab10ced2e3f9","type":"sticker","emoji":"🧭","x":800,"y":500,"width":160,"height":160},
+		{"id":"e1a0bc21dfe3f40a","type":"link","url":"https://example.com","x":1000,"y":500,"width":220,"height":160,"color":"#2f80ed"}
+	],
+	"edges":[
+		{"id":"f2b1cd32e0f4a51b","fromNode":"d63f4b5a6e7c8d93","toNode":"e54a5c6b7f8d9ea4"},
+		{"id":"a3c2de43f1a5b62c","fromNode":"e54a5c6b7f8d9ea4","fromSide":"bottom","toNode":"c18e9a0fbdc1d2e8","toSide":"top","fromEnd":"arrow","color":"2","label":"ida e volta"},
+		{"id":"b4d3ef54a2b6c73d","fromNode":"f45b6d7c8a9eafb5","toNode":"d09fab10ced2e3f9","toEnd":"none"},
+		{"id":"c5e4fa65b3c7d84e","fromNode":"e1a0bc21dfe3f40a","toNode":"0000000000000000"}
+	]
+}
