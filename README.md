@@ -51,3 +51,5 @@ To check editing without touching the keyboard, `OS_DRIVE` replays edits inside 
 ```sh
 OS_DRIVE="after=Quick switcher|newline|type=Sync" scripts/snapshot.sh out.png "Projetos/Roteiro do app.md"
 ```
+
+`Imagens e anexos.md` in the sample vault has one embed of each kind, for checking reading view.

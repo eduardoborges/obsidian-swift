@@ -109,4 +109,45 @@ import Testing
         let note = "Antes\n![[tela.png]]\n\nDepois"
         #expect(ReadingModel.blockIndex(containingLine: 3, in: note) == 2)
     }
+
+    @Test func readsEveryCaseInTheFixtureNote() throws {
+        let path = "Imagens e anexos.md"
+        let blocks = ReadingModel.blocks(for: try NoteStore.load(sampleVault.appending(path: path)).text)
+        var blockEmbeds: [Embed] = []
+        var inlineEmbeds: [Embed] = []
+        collectEmbeds(in: blocks, blocks: &blockEmbeds, inline: &inlineEmbeds)
+
+        #expect(blockEmbeds.map(\.displayText) == [
+            "paisagem.png", "paisagem.png", "paisagem.png", "paisagem.png", "exame.pdf", "animacao.gif", "icone.png",
+            "Transparência", "Duna", "Duna > Duna", "Leituras.base", "faltando.png", "sumiu.pdf",
+        ])
+        #expect(blockEmbeds.map(\.size) == [
+            nil, EmbedSize(width: 320), EmbedSize(width: 240, height: 80), EmbedSize(width: 360), nil, nil, nil,
+            EmbedSize(width: 200), nil, nil, nil, nil, nil,
+        ])
+        #expect(inlineEmbeds.map(\.displayText) == ["icone.png", "Ícone", "paisagem", "icone.png", "exame.pdf"])
+
+        let resolver = LinkResolver(tree: try VaultScanner.scan(sampleVault))
+        let missing = (blockEmbeds + inlineEmbeds).filter { $0.remoteURL == nil && resolver.resolve($0, from: path) == nil }
+        #expect(missing.map(\.displayText) == ["faltando.png", "sumiu.pdf"])
+    }
+
+    private func collectEmbeds(in blocks: [Block], blocks blockEmbeds: inout [Embed], inline inlineEmbeds: inout [Embed]) {
+        func addRuns(_ runs: [InlineRun]) {
+            for run in runs {
+                if case .embed(let embed) = run.kind { inlineEmbeds.append(embed) }
+            }
+        }
+        for block in blocks {
+            switch block {
+            case .embed(let embed): blockEmbeds.append(embed)
+            case .paragraph(let runs), .heading(_, let runs): addRuns(runs)
+            case .list(let list): list.items.forEach { collectEmbeds(in: $0.blocks, blocks: &blockEmbeds, inline: &inlineEmbeds) }
+            case .quote(let children): collectEmbeds(in: children, blocks: &blockEmbeds, inline: &inlineEmbeds)
+            case .callout(let callout): collectEmbeds(in: callout.blocks, blocks: &blockEmbeds, inline: &inlineEmbeds)
+            case .table(let table): (table.header + table.rows.flatMap { $0 }).forEach(addRuns)
+            case .code, .rule, .html: break
+            }
+        }
+    }
 }
