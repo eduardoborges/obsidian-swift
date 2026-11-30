@@ -26,6 +26,12 @@ final class ReadingPropertyWriter {
         record(TextRevision(change, in: note.text), actionName: "Toggle Task")
     }
 
+    /// Makes the callout that starts on a zero-based line of the note one of `type`, as its Callout Type menu does.
+    func setCalloutType(_ type: String, onLine line: Int) {
+        guard let change = CalloutType.edit(setting: type, ofCalloutOnLine: line, in: note.text) else { return }
+        record(TextRevision(change, in: note.text), actionName: "Change Callout Type")
+    }
+
     /// Drops this writer's Undo steps once the note's text changes some other way, as a rename's link update or a
     /// reload from disk does, since none of them can apply anymore.
     func noteTextDidChange() {

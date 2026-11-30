@@ -12,6 +12,8 @@ struct NoteView: View {
     @State private var propertySettings: PropertySettings
     /// The properties panel, shared by the editor and reading view so a row being added survives switching.
     @State private var properties: PropertiesPanelModel
+    /// What's folded, shared by the editor and reading view.
+    @State private var folding: NoteFolding
 
     init(note: NoteSession, vault: VaultModel) {
         _note = Bindable(note)
@@ -19,6 +21,7 @@ struct NoteView: View {
         let settings = PropertySettings(root: vault.root)
         _propertySettings = State(initialValue: settings)
         _properties = State(initialValue: PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver))
+        _folding = State(initialValue: NoteFolding(path: note.item.path, vault: vault))
     }
 
     var body: some View {
@@ -34,6 +37,8 @@ struct NoteView: View {
                     pairing: EditingRules.Pairing(vault.config.app)
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
+                    // Stores the folds' lines, which typing here moved, once rather than on every keystroke.
+                    .onDisappear { folding.keep(note.text) }
             case .editing:
                 VisualEditor(
                     text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver,
@@ -42,7 +47,8 @@ struct NoteView: View {
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus,
                     anchor: anchor, onAnchor: clearAnchor, session: note, properties: properties,
                     propertiesDisplay: propertySettings.display, readableLineLength: vault.config.readableLineLength,
-                    spellcheck: vault.config.spellcheck
+                    spellcheck: vault.config.spellcheck, folding: folding, foldKinds: vault.foldKinds,
+                    gutter: GutterOptions(showsLineNumbers: vault.config.showLineNumber, showsIndentGuides: vault.config.showIndentGuide)
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }
@@ -54,14 +60,16 @@ struct NoteView: View {
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:
-                ReadingView(note: note, vault: vault, properties: properties)
+                ReadingView(note: note, vault: vault, properties: properties, folding: folding)
             }
         }
         .focusedSceneValue(\.propertiesPanel, canAddProperty ? properties : nil)
+        .focusedSceneValue(\.noteFolding, canFold ? folding : nil)
         .onAppear {
             propertySettings.readFiles()
             #if DEBUG
             EditorDriver.properties = properties
+            EditorDriver.folding = folding
             #endif
         }
         // A change anywhere in the vault can bring a property name to suggest, or change a property's type.
@@ -86,6 +94,11 @@ struct NoteView: View {
     /// shows properties.
     private var canAddProperty: Bool {
         propertySettings.display == .visible && (vault.mode == .reading || !vault.showsMarkdownSource)
+    }
+
+    /// The source editor shows the note's text as it is, with nothing folded.
+    private var canFold: Bool {
+        vault.mode == .reading || !vault.showsMarkdownSource
     }
 
     private var hasBanner: Bool {

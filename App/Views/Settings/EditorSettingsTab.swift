@@ -43,19 +43,19 @@ struct EditorSettingsTab: View {
                 }
                 Toggle(isOn: settings[\.foldHeading]) {
                     Text("Fold heading")
-                    ObsidianOnlyNote()
+                    Text("Fold a heading's section with the chevron beside it, in the editor and reading view.")
                 }
                 Toggle(isOn: settings[\.foldIndent]) {
                     Text("Fold indent")
-                    ObsidianOnlyNote()
+                    Text("Fold the items nested under a list item.")
                 }
                 Toggle(isOn: settings[\.showLineNumber]) {
                     Text("Line numbers")
-                    ObsidianOnlyNote()
+                    Text("Show each line's number left of the text in the visual editor.")
                 }
                 Toggle(isOn: settings[\.showIndentGuide]) {
                     Text("Indentation guides")
-                    ObsidianOnlyNote()
+                    Text("Draw a line beside the items nested under a bullet in the visual editor.")
                 }
             }
 

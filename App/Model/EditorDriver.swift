@@ -80,6 +80,10 @@ import VaultKit
 /// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command,
 /// `cmdkey=KEYS` presses a ⌘ shortcut and `pasteboard` prints the pasteboard (see `driveFormatting`).
 ///
+/// `fold=TEXT`, `foldcmd=NAME` and `folds` fold lines and print the folds, in the editor or reading view,
+/// `callouttype=NAME>TEXT` changes a callout's type and `gutter=numbers` turns on the line numbers (see
+/// `driveFolding`).
+///
 /// `renders` waits for formulas and Mermaid diagrams to render and prints them, `diagramlinks` prints the nodes that
 /// link to notes and `diagramfollow=TARGET` opens one (see `driveRendering`).
 ///
@@ -239,6 +243,10 @@ enum EditorDriver {
             }
             if explorerSteps.contains(command) {
                 guard await driveExplorer(command, argument) else { return }
+                continue
+            }
+            if foldingSteps.contains(command) {
+                guard await driveFolding(command, argument) else { return }
                 continue
             }
             if formattingSteps.contains(command) {

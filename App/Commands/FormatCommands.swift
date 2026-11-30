@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VaultKit
 
 /// The Format menu's Markdown commands, as in Obsidian's editor menu, and Edit › Delete Line. They go down the
 /// responder chain to the note editor that has the keyboard, in either view of the text. Their shortcuts exist only
@@ -34,6 +35,11 @@ struct FormatCommands: Commands {
             }
             Section {
                 item("Insert Callout", #selector(MarkdownTextView.insertCallout(_:)))
+                Menu("Callout Type") {
+                    ForEach(Array(CalloutType.menu.enumerated()), id: \.offset) { index, type in
+                        item(type.capitalized, #selector(MarkdownTextView.setCalloutType(_:)), tag: index)
+                    }
+                }
                 item("Insert Horizontal Rule", #selector(MarkdownTextView.insertHorizontalRule(_:)))
             }
         }

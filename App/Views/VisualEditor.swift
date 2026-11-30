@@ -59,6 +59,12 @@ struct VisualEditor: NSViewRepresentable {
     var readableLineLength = true
     /// The vault's Spellcheck setting.
     var spellcheck = true
+    /// The note's folds, which reading view shares, and the View menu's fold commands.
+    var folding: NoteFolding?
+    /// What folds, from the vault's Fold heading and Fold indent settings.
+    var foldKinds = FoldRanges.Kinds.all
+    /// The vault's Line numbers and Indentation guides settings.
+    var gutter = GutterOptions()
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -106,6 +112,10 @@ struct VisualEditor: NSViewRepresentable {
         context.coordinator.attach(textView, layout: layout, resolver: resolver)
         context.coordinator.suggester.vault = vault
         context.coordinator.suggester.notePath = notePath
+        context.coordinator.folds.update(foldKinds)
+        context.coordinator.takeFoldCommands(from: folding)
+        layout.gutter = gutter
+        textView.showsLineNumbers = gutter.showsLineNumbers
         context.coordinator.load(text)
         #if DEBUG
         EditorDriver.textView = textView
@@ -127,7 +137,14 @@ struct VisualEditor: NSViewRepresentable {
         }
         coordinator.update(resolver)
         coordinator.updateDisplay()
+        coordinator.folds.update(foldKinds)
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
+        if let textView = scrollView.documentView as? LiveTextView, let layout = textView.layoutManager as? LiveLayoutManager,
+           layout.gutter != gutter {
+            layout.gutter = gutter
+            textView.showsLineNumbers = gutter.showsLineNumbers
+            textView.needsDisplay = true
+        }
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
         if spellcheck != coordinator.appliedSpellcheck, let textView = scrollView.documentView as? NSTextView {
             coordinator.appliedSpellcheck = spellcheck
@@ -145,6 +162,7 @@ struct VisualEditor: NSViewRepresentable {
                 // After `load`, which puts the caret at the top. Clearing the selection right here would
                 // change state in the middle of a view update.
                 Task { [onSelect] in
+                    coordinator.folds.reveal(selection)
                     textView.reveal(selection)
                     onSelect()
                 }
@@ -172,6 +190,8 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.isComposing.wrappedValue = false
         coordinator.suggester.close()
         coordinator.pagePreview.close()
+        // Before reading view, which may show the note next, reads the folds.
+        coordinator.folds.save()
     }
 
     @MainActor
@@ -217,6 +237,8 @@ struct VisualEditor: NSViewRepresentable {
         let attachments = AttachmentInserter()
         /// Shows a linked note in a popover while ⌘ is held over its link.
         let pagePreview = EditorPagePreview()
+        /// Folded headings, list items and callouts, and their controls.
+        let folds = EditorFolds()
 
         init(text: Binding<String>, isComposing: Binding<Bool>, panel: PropertiesPanelModel, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
@@ -237,6 +259,9 @@ struct VisualEditor: NSViewRepresentable {
             layout.tracker = tracker
             widgets.attach(textView, layout: layout)
             widgets.pendingEdit = { [weak self] in self?.pendingEdit }
+            folds.attach(textView, layout: layout, tracker: tracker)
+            folds.pendingEdit = { [weak self] in self?.pendingEdit }
+            folds.restoreSyntax = { [weak self] range in self?.restoreSyntax(in: range) }
             suggester.attach(textView)
             attachments.attach(textView, widgets: widgets)
             pagePreview.attach(textView)
@@ -282,7 +307,18 @@ struct VisualEditor: NSViewRepresentable {
 
         /// Scrolls the anchor's first line to the top and flashes its lines, or scrolls to the top of the note.
         func show(_ anchor: EditorAnchor) {
+            if let range = anchor.range {
+                folds.reveal(range)
+            }
             textView?.show(anchor)
+        }
+
+        /// Hands the View menu's fold commands to this editor.
+        func takeFoldCommands(from folding: NoteFolding?) {
+            folds.folding = folding
+            folding?.toggleFold = { [weak self] in self?.folds.toggleAtCaret() }
+            folding?.foldAll = { [weak self] in self?.folds.foldAll() }
+            folding?.unfoldAll = { [weak self] in self?.folds.unfoldAll() }
         }
 
         // MARK: Properties
@@ -398,13 +434,17 @@ struct VisualEditor: NSViewRepresentable {
             guard let textView else { return }
             suggester.close()
             pagePreview.close()
+            // The folds of the text going away, by line, which the new text gets back when its lines are the same.
+            folds.save()
             textView.string = text
             attachments.textWasReplaced()
             // Undo steps from the old text point at ranges that no longer mean anything.
             textView.undoManager?.removeAllActions()
             restyle()
+            folds.load()
             let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
-            textView.setSelectedRange(NSRange(location: tracker.snappedCaret(start, movingBackward: false), length: 0))
+            let caret = folds.snappedCaret(tracker.snappedCaret(start, movingBackward: false), movingBackward: false)
+            textView.setSelectedRange(NSRange(location: caret, length: 0))
             updateHiddenSyntax()
         }
 
@@ -561,10 +601,16 @@ struct VisualEditor: NSViewRepresentable {
             if let frontmatter = tracker.frontmatter, snapped < NSMaxRange(frontmatter.range), isHidden(frontmatter, for: old) {
                 snapped = tracker.snappedCaret(NSMaxRange(frontmatter.range), movingBackward: false)
             }
+            // Nor can it go into what a fold hides.
+            snapped = folds.snappedCaret(snapped, movingBackward: new.location < old.location)
             return NSRange(location: snapped, length: 0)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
+            // A selection made from elsewhere, like a match Find picked, opens the folds it's in.
+            if let textView, !isEditing, pendingEdit == nil, folds.isInsideFolds(textView.selectedRange()) {
+                folds.reveal(textView.selectedRange())
+            }
             updateHiddenSyntax()
             if !isEditing, pendingEdit == nil {
                 suggester.selectionDidChange(isInCode: tracker.isInsideCode)
@@ -574,9 +620,15 @@ struct VisualEditor: NSViewRepresentable {
             }
         }
 
-        /// Insert Table, as in Obsidian's editor menu.
+        /// Insert Table, as in Obsidian's editor menu, and on a callout's first line its Callout Type.
         func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
             menu.addItem(.separator())
+            if let textView, pendingEdit == nil, let storage = textView.textStorage,
+               let calloutType = CalloutTypeMenu.item(
+                   at: charIndex, blocks: tracker.blocks(in: NSRange(location: charIndex, length: 0)), in: storage.mutableString, for: textView
+               ) {
+                menu.addItem(calloutType)
+            }
             menu.addItem(NSMenuItem(title: "Insert Table", action: #selector(LiveTextView.insertTable(_:)), keyEquivalent: ""))
             return menu
         }
@@ -616,6 +668,7 @@ struct VisualEditor: NSViewRepresentable {
             let selection = textView.selectedRange()
             // Whether the frontmatter reads as properties decides whether it folds.
             readProperties()
+            let reopened = folds.textDidChange(edit)
 
             storage.beginEditing()
             LiveStyles.apply(changed, resolver: resolver, to: storage, in: range)
@@ -623,10 +676,33 @@ struct VisualEditor: NSViewRepresentable {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
             showHiddenSyntax(for: selection, outside: range, in: storage)
+            folds.applyAttributes(in: range, to: storage)
             widgets.restyle(changed, in: range, after: edit, storage: storage)
             storage.endEditing()
+            reopened.forEach(restoreSyntax(in:))
+            // An edit from elsewhere, like Undo, can leave the caret where a fold hides it.
+            folds.reveal(NSRange(location: textView.selectedRange().location, length: 0))
             updateHeader()
             colorLinks()
+        }
+
+        /// Shows the syntax in `range` again as the caret has it, after a fold there opened, and puts back the folds
+        /// still inside it.
+        private func restoreSyntax(in range: NSRange) {
+            guard !isEditing, pendingEdit == nil, let storage = textView?.textStorage else { return }
+            let range = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+            guard range.length > 0 else { return }
+            storage.beginEditing()
+            storage.removeAttribute(.liveHidden, range: range)
+            for syntax in tracker.preview(in: range).hidden where isHidden(syntax, for: appliedSelection) {
+                let overlap = NSIntersectionRange(syntax.range, range)
+                if overlap.length > 0 {
+                    storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: overlap)
+                }
+            }
+            folds.applyAttributes(in: range, to: storage)
+            storage.endEditing()
+            widgets.setNeedsPositioning()
         }
 
         /// Takes the resolver from a new scan of the vault. A file created, renamed or deleted can change whether a
@@ -691,6 +767,10 @@ struct VisualEditor: NSViewRepresentable {
                     }
                 }
             }
+            // A selection across a fold leaves it folded.
+            for range in changed {
+                folds.applyAttributes(in: range, to: storage)
+            }
         }
     }
 }
@@ -708,6 +788,7 @@ extension VisualEditor.Coordinator {
         for syntax in preview.hidden where isHidden(syntax, for: textView.selectedRange()) {
             copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
         }
+        folds.applyAttributes(in: NSRange(location: 0, length: copy.length), to: copy)
         widgets.addAnchors(for: preview.embeds, to: copy)
         copy.endEditing()
 
@@ -740,20 +821,22 @@ private extension LinkResolver {
 }
 
 enum LiveStyles {
-    static let listIndent: CGFloat = 26
-    static let quoteIndent: CGFloat = 20
-    static let calloutIndent: CGFloat = 36
+    nonisolated static let listIndent: CGFloat = 26
+    /// How far left of a quote's or callout's text the lists inside it start, so their bullets line up with it.
+    static let listInsetInQuote: CGFloat = 8
 
     /// Restyles `range`, which has to hold whole blocks: everything in `preview` falls inside it.
     static func apply(_ preview: LivePreview, resolver: LinkResolver, to storage: NSTextStorage, in range: NSRange) {
         MarkdownStyles.apply(preview.styles, to: storage, in: range)
         let text = storage.mutableString
+        let nesting = BlockNesting(preview.blocks)
 
-        for block in preview.blocks {
+        for (index, block) in preview.blocks.enumerated() {
             switch block.kind {
             case .bullet, .ordered, .task:
-                let indent = listIndent * CGFloat(block.depth + 1)
-                setIndent(indent, on: block.range, in: storage)
+                let container = nesting.containers[index]
+                let indent = listIndent * CGFloat(block.depth + 1) + (container.map { $0.textIndent - listInsetInQuote } ?? 0)
+                setIndent(indent, on: block.range, in: storage, trailing: -(container?.textTrailing ?? 0), spacing: container?.isCallout == true ? 2 : 0)
                 if case .task(isDone: true) = block.kind {
                     let content = NSRange(location: NSMaxRange(block.markerRange), length: NSMaxRange(block.range) - NSMaxRange(block.markerRange))
                     storage.addAttributes([
@@ -762,10 +845,12 @@ enum LiveStyles {
                     ], range: content)
                 }
             case .quote:
-                setIndent(quoteIndent, on: block.range, in: storage)
+                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: false, inside: nil)
+                setIndent(frame.textIndent, on: block.range, in: storage, trailing: -frame.textTrailing)
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: block.range)
-            case .callout(let kind):
-                setIndent(calloutIndent, on: block.range, in: storage, trailing: -14, spacing: 2)
+            case .callout(let kind, _):
+                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: true, inside: nil)
+                setIndent(frame.textIndent, on: block.range, in: storage, trailing: -frame.textTrailing, spacing: 2)
                 storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: block.range)
                 let titleLine = text.lineRange(for: NSRange(location: block.range.location, length: 0))
                 storage.addAttributes([
@@ -849,10 +934,27 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     var tracker: LivePreviewTracker?
     /// Runs when a pass of layout is done, so the editor's widgets can move with their text.
     var onLayout: (@MainActor () -> Void)?
+    /// Line numbers and indentation guides.
+    var gutter = GutterOptions()
+    /// Where each line starts, for the line numbers, until the text changes.
+    var cachedLineStarts: [Int]?
 
     override init() {
         super.init()
         delegate = self
+    }
+
+    override func processEditing(
+        for textStorage: NSTextStorage,
+        edited editMask: NSTextStorageEditActions,
+        range newCharRange: NSRange,
+        changeInLength delta: Int,
+        invalidatedRange invalidatedCharRange: NSRange
+    ) {
+        if editMask.contains(.editedCharacters) {
+            cachedLineStarts = nil
+        }
+        super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta, invalidatedRange: invalidatedCharRange)
     }
 
     required init?(coder: NSCoder) {
@@ -960,7 +1062,12 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let container = textContainers.first else { return }
 
-        for block in blocks(forGlyphRange: glyphsToShow) {
+        let blocks = blocks(forGlyphRange: glyphsToShow)
+        let nesting = BlockNesting(blocks)
+        if gutter.showsIndentGuides {
+            drawIndentGuides(for: blocks, glyphsToShow: glyphsToShow, at: origin)
+        }
+        for (index, block) in blocks.enumerated() {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
             guard NSIntersectionRange(glyphs, glyphsToShow).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
             let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
@@ -969,12 +1076,20 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             case .codeBlock:
                 NSColor.quaternarySystemFill.setFill()
                 NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -6), xRadius: 8, yRadius: 8).fill()
-            case .callout(let kind):
+            case .callout(let kind, _):
+                let nested = nesting.frames[index]
+                let box = NSRect(
+                    x: frame.minX + (nested?.boxInset ?? 0), y: frame.minY,
+                    width: frame.width - (nested?.boxInset ?? 0) - (nested?.boxTrailing ?? 0), height: frame.height
+                )
+                // A box inside another stays clear of the outer one's edges, above and below.
+                let overhang: CGFloat = block.depth > 0 ? 4 : 8
                 CalloutAppearance(kind: kind).color.withAlphaComponent(0.1).setFill()
-                NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -8), xRadius: 10, yRadius: 10).fill()
+                NSBezierPath(roundedRect: box.insetBy(dx: 0, dy: -overhang), xRadius: 10, yRadius: 10).fill()
             case .quote:
+                let x = frame.minX + (nesting.frames[index]?.boxInset ?? 0) + 4
                 NSColor.controlAccentColor.setFill()
-                NSBezierPath(roundedRect: NSRect(x: frame.minX + 4, y: frame.minY, width: 3, height: frame.height), xRadius: 1.5, yRadius: 1.5).fill()
+                NSBezierPath(roundedRect: NSRect(x: x, y: frame.minY, width: 3, height: frame.height), xRadius: 1.5, yRadius: 1.5).fill()
             case .rule:
                 NSColor.separatorColor.setFill()
                 NSRect(x: frame.minX, y: frame.midY, width: frame.width, height: 1).fill()
@@ -990,6 +1105,8 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         for block in blocks(forGlyphRange: glyphsToShow) {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
             guard NSIntersectionRange(glyphs, glyphsToShow).length > 0 else { continue }
+            // Nothing draws on a folded line. A code block's fence folds on its own, and its label goes by its lines.
+            if case .codeBlock = block.kind {} else if isFolded(at: block.range.location) { continue }
 
             switch block.kind {
             case .bullet:
@@ -1002,10 +1119,14 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 let symbol = isDone ? "checkmark.square.fill" : "square"
                 let color = isDone ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
                 drawSymbol(symbol, color: color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
-            case .callout(let kind):
+            case .callout(let kind, _):
                 guard let rect = markerRect(for: block) else { continue }
                 let appearance = CalloutAppearance(kind: kind)
-                drawSymbol(appearance.symbol, color: appearance.color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
+                let icon = rect.offsetBy(dx: origin.x, dy: origin.y)
+                drawSymbol(appearance.symbol, color: appearance.color, in: icon)
+                if let placeholder = calloutPlaceholder(for: block) {
+                    placeholder.draw(at: NSPoint(x: icon.maxX + 8, y: icon.midY - placeholder.size().height / 2))
+                }
             case .codeBlock(let language?):
                 guard let container = textContainers.first,
                       let rect = bounds(of: glyphs, in: container) else { continue }
@@ -1087,6 +1208,14 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 /// Keeps lines at a readable width and turns clicks on a checkbox into a task toggle.
 final class LiveTextView: MarkdownTextView {
     var onToggleTask: ((Int) -> Void)?
+    /// Gets where the pointer is as it moves over the text, or nil once it leaves.
+    var onHover: ((NSPoint?) -> Void)?
+    /// Widens the margin, when the window leaves too little of one, so the line numbers fit in it.
+    var showsLineNumbers = false {
+        didSet {
+            if showsLineNumbers != oldValue { layoutHeader() }
+        }
+    }
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
     var onResignFirstResponder: (() -> Void)?
@@ -1113,12 +1242,15 @@ final class LiveTextView: MarkdownTextView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        onPointerMove?(convert(event.locationInWindow, from: nil), event.modifierFlags)
+        let point = convert(event.locationInWindow, from: nil)
+        onHover?(point)
+        onPointerMove?(point, event.modifierFlags)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         if event.trackingArea === pointerArea {
+            onHover?(nil)
             onPointerMove?(nil, event.modifierFlags)
         }
     }
@@ -1210,7 +1342,7 @@ final class LiveTextView: MarkdownTextView {
     /// The inset is the same at the top and the bottom, so the header's room also shows up as extra space
     /// after the last line. Harmless, and simpler than moving the text container by hand.
     func layoutHeader() {
-        let side = Typography.sideInset(forWidth: bounds.width, readable: readableLineLength)
+        let side = max(Typography.sideInset(forWidth: bounds.width, readable: readableLineLength), showsLineNumbers ? 72 : 0)
         let padding = textContainer?.lineFragmentPadding ?? 0
         var headerHeight: CGFloat = 0
         if let header {
@@ -1227,6 +1359,22 @@ final class LiveTextView: MarkdownTextView {
         }
     }
 
+    /// The line numbers sit in the margin, outside the text container, where a redraw of just the margin wouldn't
+    /// reach them through the layout manager's own drawing.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let layout = layoutManager as? LiveLayoutManager, layout.gutter.showsLineNumbers, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        let band = NSRect(x: 0, y: dirtyRect.minY - origin.y, width: container.size.width, height: dirtyRect.height)
+        layout.drawLineNumbers(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), at: origin)
+    }
+
+    /// A change to some lines redraws them, and with line numbers on, the margin beside them too.
+    override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        let widened = showsLineNumbers ? NSRect(x: bounds.minX, y: rect.minY, width: bounds.width, height: rect.height) : rect
+        super.setNeedsDisplay(widened, avoidAdditionalLayout: flag)
+    }
+
     override func mouseDown(with event: NSEvent) {
         onPointerInterrupt?()
         let point = convert(event.locationInWindow, from: nil)
@@ -1236,7 +1384,7 @@ final class LiveTextView: MarkdownTextView {
             // Only the lines around the click can hold the checkbox under it.
             let band = NSRect(x: 0, y: inContainer.y - 20, width: container.size.width, height: 40)
             let characters = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), actualGlyphRange: nil)
-            for block in tracker.blocks(in: characters) {
+            for block in tracker.blocks(in: characters) where !layout.isFolded(at: block.range.location) {
                 guard case .task = block.kind, let rect = layout.markerRect(for: block),
                       rect.insetBy(dx: -4, dy: -4).contains(inContainer) else { continue }
                 onToggleTask?(block.range.location)

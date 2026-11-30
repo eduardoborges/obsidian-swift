@@ -39,10 +39,11 @@ nonisolated extension LiveLayoutManager {
     /// Space above and below a block.
     static let blockPadding: CGFloat = 6
 
-    /// The widget anchored at `index`, while its text is hidden.
+    /// The widget anchored at `index`, while its text is hidden. A folded line hides its widgets too.
     func widgetAnchor(at index: Int) -> LiveWidgetAnchor? {
         guard let storage = textStorage, index < storage.length,
-              storage.attribute(.liveHidden, at: index, effectiveRange: nil) != nil else { return nil }
+              let hidden = storage.attribute(.liveHidden, at: index, effectiveRange: nil) as? Int,
+              hidden != LiveHidden.folded.rawValue else { return nil }
         return storage.attribute(.liveWidget, at: index, effectiveRange: nil) as? LiveWidgetAnchor
     }
 
@@ -184,10 +185,9 @@ extension LiveTextView {
         }
     }
 
-    /// In the order of the note.
-    private var shownWidgets: [EditorWidgetView] {
-        subviews.compactMap { $0 as? EditorWidgetView }
-            .filter { !$0.isHidden }
+    /// In the order of the note, with the fold controls among them.
+    private var shownWidgets: [NSView] {
+        subviews.filter { ($0 is EditorWidgetView || $0 is FoldButton) && !$0.isHidden }
             .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
     }
 }
