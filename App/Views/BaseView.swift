@@ -117,11 +117,8 @@ struct BaseTableView: View {
     @FocusState private var focusedCell: BaseDocument.Cell?
     /// Groups folded shut, by `BaseTable.Group.id`.
     @State private var collapsed: Set<String> = []
-    /// How tall the rows are, which an embed grows to fit.
+    /// How tall the rows are, which an embed takes as its height.
     @State private var contentHeight: CGFloat = 0
-
-    /// An embed grows with its rows up to about this height, then scrolls inside.
-    static let embedMaxHeight: CGFloat = 400
 
     init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
@@ -137,9 +134,10 @@ struct BaseTableView: View {
 
     var body: some View {
         if document.isEmbedded {
-            // The note around an embed scrolls with the keyboard, so the table doesn't take it.
+            // An embed is as tall as its rows, as in Obsidian, so the note around it does the vertical scrolling,
+            // keyboard included.
             scrollingGrid
-                .frame(height: min(contentHeight, Self.embedMaxHeight))
+                .frame(height: contentHeight)
         } else {
             scrollingGrid
                 .scrollsWithKeyboard(takingFocusFor: document.item.path, in: vault)
@@ -147,8 +145,7 @@ struct BaseTableView: View {
     }
 
     private var scrollingGrid: some View {
-        // An embed whose rows all fit scrolls only sideways, so the note around it keeps the vertical scrolling.
-        ScrollView(document.isEmbedded && contentHeight <= Self.embedMaxHeight ? .horizontal : [.horizontal, .vertical]) {
+        ScrollView(document.isEmbedded ? .horizontal : [.horizontal, .vertical]) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(table.columns) { column in
