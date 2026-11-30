@@ -7,19 +7,17 @@ extension BaseFile {
     /// number (`valor_2`, `valor_3`).
     public func newFormulaKey(for name: String) -> String {
         let ascii = name.applyingTransform(StringTransform(rawValue: "Any-Latin; Latin-ASCII"), reverse: false) ?? name
+        let words = ascii.lowercased().split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) })
+        // After `formula.` the lexer reads a digit as the start of a number.
+        let prefix = words.first?.first?.isNumber == true ? "f_" : ""
         var key = ""
-        // Whole words, up to 32 characters, so a long name doesn't give a long key.
-        for word in ascii.lowercased().split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }) {
-            let next = key.isEmpty ? String(word) : key + "_" + word
-            guard next.count <= 32 else { break }
+        // Whole words, up to 32 characters, so a long name doesn't give a long key. A longer first word is cut.
+        for word in words {
+            let next = key.isEmpty ? String(word.prefix(32 - prefix.count)) : key + "_" + word
+            guard prefix.count + next.count <= 32 else { break }
             key = next
         }
-        if key.isEmpty {
-            key = "formula"
-        } else if key.first?.isLetter == false {
-            // After `formula.` the lexer reads a digit as the start of a number.
-            key = "f_" + key
-        }
+        key = key.isEmpty ? "formula" : prefix + key
 
         let taken = Set(formulas.keys.map { $0.lowercased() })
         var candidate = key

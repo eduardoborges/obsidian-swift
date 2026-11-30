@@ -33,6 +33,14 @@ import Testing
         #expect(key.count <= 32)
     }
 
+    @Test func cutsALongFirstWord() throws {
+        let base = try BaseFile.parse("")
+        #expect(base.newFormulaKey(for: "Supercalifragilisticexpialidocious total") == "supercalifragilisticexpialidocio")
+        #expect(base.newFormulaKey(for: "ValorTotalPagoEmDoisMilEVinteESeis") == "valortotalpagoemdoismilevinteese")
+        #expect(base.newFormulaKey(for: "2026 Supercalifragilisticexpialidocious") == "f_2026")
+        #expect(base.newFormulaKey(for: "12345678901234567890123456789012345") == "f_123456789012345678901234567890")
+    }
+
     /// The key goes through the writer and back, and `formula.<key>` reads as that formula both as a
     /// column and inside another expression.
     @Test(arguments: ["True", "2026 total", "Preço médio", "🏠 Casa", "🏠"])
