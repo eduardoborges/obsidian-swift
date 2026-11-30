@@ -45,9 +45,10 @@ extension EditorDriver {
     /// `checklist`, `quote`, `callout`, `rule`, `deleteline`, `copy` and `cut`. `pasteboard` prints the pasteboard's
     /// text. Put the caret or selection first with `after=` or `select=`, which also give the editor the keyboard.
     /// `find=NAME` runs Edit › Find's `show`, `replace`, `next`, `previous` or `selection` and prints whether the find
-    /// bar is showing, its frame and the selection; `find=state` only prints. `cmdkey=KEYS` presses ⌘ with a key and
-    /// optional `shift+`, `opt+` or `ctrl+`, through the menu bar as the keyboard does, as in `cmdkey=b` or
-    /// `cmdkey=shift+g`.
+    /// bar is showing, its frame, the selection and what has the keyboard; `find=state` only prints, and
+    /// `find=type:TEXT` types into whatever has the keyboard, as the find bar's field after `find=show`.
+    /// `cmdkey=KEYS` presses ⌘ with a key and optional `shift+`, `opt+` or `ctrl+`, through the menu bar as the
+    /// keyboard does, as in `cmdkey=b` or `cmdkey=shift+g`.
     static func driveFormatting(_ command: String, _ argument: String) async -> Bool {
         if command == "format" {
             guard let (action, tag) = formatActions[argument] else {
@@ -68,7 +69,11 @@ extension EditorDriver {
             return true
         }
         if command == "find" {
-            if argument != "state" {
+            if argument.hasPrefix("type:") {
+                let responder = NSApp.keyWindow?.firstResponder as? NSTextView
+                responder?.insertText(String(argument.dropFirst(5)), replacementRange: NSRange(location: NSNotFound, length: 0))
+                try? await Task.sleep(for: .milliseconds(300))
+            } else if argument != "state" {
                 guard let action = findActions[argument] else {
                     print("drive=error unknown find: \(argument)")
                     return false
@@ -79,7 +84,8 @@ extension EditorDriver {
             let editor = (NSApp.keyWindow?.firstResponder as? MarkdownTextView) ?? MarkdownTextView.lastFocused
             let scrollView = editor?.enclosingScrollView
             let bar = scrollView?.findBarView.map { "\($0.frame)" } ?? "none"
-            print("drive=find \(argument) bar=\(scrollView?.isFindBarVisible == true ? "shown" : "hidden") frame=\(bar) selection=\(editor.map { "\($0.selectedRange())" } ?? "none")")
+            let responder = NSApp.keyWindow?.firstResponder.map { "\(type(of: $0))" } ?? "none"
+            print("drive=find \(argument) bar=\(scrollView?.isFindBarVisible == true ? "shown" : "hidden") frame=\(bar) selection=\(editor.map { "\($0.selectedRange())" } ?? "none") responder=\(responder)")
             return true
         }
         if command == "cmdkey" {

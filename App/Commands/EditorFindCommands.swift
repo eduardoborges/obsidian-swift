@@ -27,7 +27,8 @@ struct EditorFindButtons: View {
         // The text view reads the action from the sender's tag.
         let sender = NSMenuItem()
         sender.tag = action.rawValue
-        if let editor = NSApp.keyWindow?.firstResponder as? MarkdownTextView {
+        let firstResponder = NSApp.keyWindow?.firstResponder
+        if let editor = firstResponder as? MarkdownTextView ?? editor(withBarHolding: firstResponder) {
             editor.performTextFinderAction(sender)
             return
         }
@@ -37,5 +38,20 @@ struct EditorFindButtons: View {
         }
         window.makeFirstResponder(editor)
         editor.performTextFinderAction(sender)
+    }
+
+    /// The editor whose find bar holds `responder`, as the bar's search and replace fields do while typed in. Find
+    /// Next from there leaves the keyboard in the field, so typing goes on refining the search. A view inside the
+    /// note's text, like a property's field, isn't in the bar.
+    private static func editor(withBarHolding responder: NSResponder?) -> MarkdownTextView? {
+        guard let view = responder as? NSView else { return nil }
+        var ancestor = view.superview
+        while let current = ancestor {
+            if let scrollView = current as? NSScrollView, let editor = scrollView.documentView as? MarkdownTextView {
+                return view.isDescendant(of: editor) ? nil : editor
+            }
+            ancestor = current.superview
+        }
+        return nil
     }
 }
