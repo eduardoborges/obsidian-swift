@@ -102,7 +102,6 @@ struct FormulaEditor: View {
     }
 
     @FocusState private var focus: Field?
-    @State private var selection: TextSelection?
     /// The last draft shown. Once saved the document has none, and the fields keep this one while the
     /// popover fades out.
     @State private var shown = BaseFormulaEdit(key: nil, name: "", expression: "")
@@ -166,22 +165,11 @@ struct FormulaEditor: View {
     }
 
     private var expressionField: some View {
-        // Suggestions complete the name at the end of the text, so they only make sense with the caret there.
-        let suggestions = caretIsAtEnd ? document.formulaSuggestions(for: draft.expression, editing: target) : []
-        return TextField("Formula", text: binding(\.expression), selection: $selection, prompt: Text("price * quantity"), axis: .vertical)
-            .labelsHidden()
-            .font(.body.monospaced())
-            .lineLimit(2...6)
-            .focused($focus, equals: .expression)
-            .textInputSuggestions(suggestions) { completion in
-                Label {
-                    Text("\(completion.label)  \(Text(completion.detail).foregroundStyle(.secondary))")
-                } icon: {
-                    Image(systemName: Self.symbol(for: completion.kind))
-                }
-                .textInputCompletion(completion.text)
-            }
-            .onSubmit { document.saveFormula() }
+        FormulaExpressionField(
+            text: binding(\.expression), prompt: "price * quantity", focus: $focus, focusValue: .expression,
+            suggestions: { document.formulaSuggestions(for: $0, editing: target) },
+            onSubmit: { document.saveFormula() }
+        )
     }
 
     /// The key the formula has, or will have once it's saved.
@@ -191,17 +179,49 @@ struct FormulaEditor: View {
         return document.base?.newFormulaKey(for: draft.name)
     }
 
-    private var caretIsAtEnd: Bool {
-        guard let selection else { return true }
-        guard case .selection(let range) = selection.indices else { return false }
-        return range.isEmpty && range.lowerBound >= draft.expression.endIndex
-    }
-
     private func binding(_ field: WritableKeyPath<BaseFormulaEdit, String>) -> Binding<String> {
         Binding(
             get: { draft[keyPath: field] },
             set: { document.formulaDrafts[target]?[keyPath: field] = $0 }
         )
+    }
+
+}
+
+/// The field a formula is typed in, with suggestions for the name at the caret. The formula editor uses it, and
+/// so does the filter popover's raw expression.
+struct FormulaExpressionField<Focus: Hashable>: View {
+    @Binding var text: String
+    let prompt: String
+    var focus: FocusState<Focus?>.Binding
+    let focusValue: Focus
+    let suggestions: (String) -> [FormulaCompletion]
+    let onSubmit: () -> Void
+
+    @State private var selection: TextSelection?
+
+    var body: some View {
+        // Suggestions complete the name at the end of the text, so they only make sense with the caret there.
+        TextField("Formula", text: $text, selection: $selection, prompt: Text(prompt), axis: .vertical)
+            .labelsHidden()
+            .font(.body.monospaced())
+            .lineLimit(2...6)
+            .focused(focus, equals: focusValue)
+            .textInputSuggestions(caretIsAtEnd ? suggestions(text) : []) { completion in
+                Label {
+                    Text("\(completion.label)  \(Text(completion.detail).foregroundStyle(.secondary))")
+                } icon: {
+                    Image(systemName: Self.symbol(for: completion.kind))
+                }
+                .textInputCompletion(completion.text)
+            }
+            .onSubmit(onSubmit)
+    }
+
+    private var caretIsAtEnd: Bool {
+        guard let selection else { return true }
+        guard case .selection(let range) = selection.indices else { return false }
+        return range.isEmpty && range.lowerBound >= text.endIndex
     }
 
     private static func symbol(for kind: FormulaCompletion.Kind) -> String {
