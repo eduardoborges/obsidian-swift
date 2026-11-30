@@ -46,11 +46,12 @@ struct AddFormulaButton: View {
 }
 
 extension BaseDocument.FormulaTarget {
-    /// The id of the view the editor's popover points at, so the table can scroll it into view.
+    /// The id of the view the editor's popover points at, so the table can scroll it into view. Cells
+    /// already use the column key as their id, so a header's id differs from it.
     var anchor: String {
         switch self {
         case .new: "add-formula"
-        case .formula(let key): "formula." + key
+        case .formula(let key): "formula-header:" + key
         }
     }
 }
