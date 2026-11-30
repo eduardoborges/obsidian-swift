@@ -59,3 +59,141 @@ import Testing
         #expect(length.insertion == "length")
     }
 }
+
+@Suite struct FormulaCompletionTests {
+    let properties = ["autor", "Ativo", "paginas", "Preço", "due-date", "true", "🏠 casa"]
+    let formulas = ["restantes", "estrelas", "com espaço"]
+
+    func suggestions(_ text: String) -> [FormulaCompletion] {
+        FormulaCompletion.suggestions(for: text, properties: properties, formulas: formulas)
+    }
+
+    func labels(_ text: String) -> [String] { suggestions(text).map(\.label) }
+    func texts(_ text: String) -> [String] { suggestions(text).map(\.text) }
+
+    @Test func completesThePropertyBeingTyped() {
+        #expect(texts("if(aut") == ["if(autor"])
+        #expect(labels("a") == ["autor", "Ativo"])
+        #expect(suggestions("pag").first == FormulaCompletion(label: "paginas", detail: "Property", text: "paginas", kind: .property))
+    }
+
+    @Test func ignoresCaseAndAccents() {
+        #expect(texts("PRECO") == ["Preço"])
+        #expect(texts("préç") == ["Preço"])
+        #expect(texts("ATI") == ["Ativo"])
+    }
+
+    @Test func quotesPropertiesThatAreNotNames() {
+        #expect(texts("due") == [#"note["due-date"]"#])
+        #expect(texts("x + tr") == [#"x + note["true"]"#])
+    }
+
+    @Test func offersFormulasByTheirKey() {
+        #expect(texts("rest") == ["formula.restantes"])
+        #expect(labels("form") == ["formula.restantes", "formula.estrelas"])
+        #expect(texts("formula.") == ["formula.restantes", "formula.estrelas"])
+        #expect(texts("1 + formula.es") == ["1 + formula.estrelas"])
+        // A key with a space can't follow `formula.`, so it isn't offered.
+        #expect(!labels("formula.").contains("com espaço"))
+    }
+
+    @Test func offersFileFieldsAndMethods() {
+        #expect(labels("file.").prefix(3) == ["name", "basename", "path"])
+        #expect(texts("file.na") == ["file.name"])
+        #expect(texts("file.has") == ["file.hasTag(", "file.hasProperty(", "file.hasLink("])
+        #expect(texts("this.file.fol") == ["this.file.folder"])
+        #expect(texts("fil").prefix(2) == ["file.name", "file.basename"])
+    }
+
+    @Test func offersMethodsAfterAValue() {
+        #expect(texts("nota.ro") == ["nota.round("])
+        #expect(texts("tags.len") == ["tags.length"])
+        #expect(texts("autor.lower().tr") == ["autor.lower().trim()"])
+        #expect(texts(#""a".lo"#) == [#""a".lower()"#])
+        #expect(texts("(a + b).ab") == ["(a + b).abs()"])
+        #expect(labels("x.rep") == ["repeat(count)", "replace(pattern, replacement)", "replaceAll(pattern, replacement)"])
+        #expect(texts("note.au") == ["note.autor"])
+    }
+
+    @Test func insertsFunctionsReadyForArguments() {
+        #expect(texts("tod") == ["today()"])
+        #expect(texts("if(lido, dur") == ["if(lido, duration("])
+        #expect(suggestions("rand").first?.label == "random()")
+    }
+
+    @Test func staysOutOfStringsAndRegexes() {
+        #expect(texts(#"tipo == "liv"#).isEmpty)
+        #expect(texts(#"'it\'s au"#).isEmpty)
+        #expect(texts(#"html("<span style='au"#).isEmpty)
+        #expect(texts("/au").isEmpty)
+        #expect(texts("/a[/]au").isEmpty)
+        #expect(texts("/a/.mat") == ["/a/.matches("])
+        #expect(texts(#"'a' + au"#) == [#"'a' + autor"#])
+        // After a value, `/` divides.
+        #expect(texts("paginas / au") == ["paginas / autor"])
+    }
+
+    @Test func leavesNumbersAlone() {
+        #expect(texts("1").isEmpty)
+        #expect(texts("1.5").isEmpty)
+        #expect(texts("3.").isEmpty)
+        #expect(texts("3.ro") == ["3.round("])
+    }
+
+    @Test func needsSomethingTyped() {
+        #expect(texts("").isEmpty)
+        #expect(texts("if(").isEmpty)
+        #expect(texts("a + ").isEmpty)
+        #expect(texts("(.").isEmpty)
+    }
+
+    @Test func skipsWhatIsAlreadyThere() {
+        #expect(texts("autor").isEmpty)
+        #expect(texts("formula.restantes").isEmpty)
+    }
+
+    @Test func givesAtMostEight() {
+        #expect(suggestions("file.").count == FormulaCompletion.limit)
+        #expect(suggestions("x.").count == FormulaCompletion.limit)
+    }
+}
+
+/// Every prefix of every formula in the real bases: the completions stay out of a string or regex exactly
+/// when the lexer says the prefix ends inside one.
+@Suite struct FormulaCompletionDryRunTests {
+    func formulas() throws -> [String] {
+        let fixture = try BaseFile.parse(try String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8))
+        var formulas = Array(fixture.formulas.values) + Array(fixture.summaries.values)
+        if let realVault {
+            for path in try FileManager.default.subpathsOfDirectory(atPath: realVault.path) where path.hasSuffix(".base") {
+                let base = try BaseFile.parse(try String(contentsOf: realVault.appending(path: path), encoding: .utf8))
+                formulas += base.formulas.values
+                formulas += base.summaries.values
+            }
+        }
+        return formulas
+    }
+
+    @Test func knowsWhenAPrefixIsInsideALiteral() throws {
+        var prefixes = 0
+        for formula in try formulas() {
+            var prefix = ""
+            for character in formula {
+                prefix.append(character)
+                let unclosed: Bool
+                do {
+                    _ = try BaseExpression.parse(prefix)
+                    unclosed = false
+                } catch {
+                    unclosed = error.message.hasPrefix("Unclosed")
+                }
+                #expect(FormulaCompletion.endsInsideLiteral(prefix) == unclosed, "\(prefix)")
+                if unclosed {
+                    #expect(FormulaCompletion.suggestions(for: prefix + "a", properties: ["autor"], formulas: ["a"]).isEmpty, "\(prefix)")
+                }
+                prefixes += 1
+            }
+        }
+        print("dry run: \(prefixes) formula prefixes")
+    }
+}
