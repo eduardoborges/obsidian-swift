@@ -493,9 +493,9 @@ final class RowEvaluation {
     private func listMethod(_ name: String, _ list: [BaseValue], _ values: [BaseValue]) -> BaseValue {
         let first = values.first ?? .null
         switch name {
-        case "contains": return .bool(list.contains { equal($0, first) })
-        case "containsAll": return .bool(values.allSatisfy { value in list.contains { equal($0, value) } })
-        case "containsAny": return .bool(values.contains { value in list.contains { equal($0, value) } })
+        case "contains": return .bool(contains(first, in: list))
+        case "containsAll": return .bool(values.allSatisfy { contains($0, in: list) })
+        case "containsAny": return .bool(values.contains { contains($0, in: list) })
         case "join": return .string(list.map(\.text).joined(separator: first.text))
         case "reverse": return .list(list.reversed())
         case "slice": return .list(Array(Self.slice(list, values)))
@@ -599,6 +599,14 @@ final class RowEvaluation {
         if link.subpath == nil, link.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let source = link.source ?? record?.item.path else { return query.resolver.resolve(link.wikiLink) }
         return query.resolver.resolve(link.wikiLink, from: source)
+    }
+
+    /// Whether an item in `items` equals `value`. A link in `value` is the same for every item, so it
+    /// resolves once.
+    private func contains(_ value: BaseValue, in items: [BaseValue]) -> Bool {
+        guard case .link(let wanted) = value else { return items.contains { equal($0, value) } }
+        let wantedPath = resolve(wanted)?.path
+        return items.contains { $0.equals(value) { $0 == wanted ? wantedPath : resolve($0)?.path } }
     }
 
     /// `==`, where a link stands for the file it points to.
