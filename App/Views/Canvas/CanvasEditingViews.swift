@@ -220,7 +220,7 @@ struct CanvasToolbar: View {
                 Button("Add Group", systemImage: "rectangle.dashed") {
                     if viewer.selectedNodes.isEmpty { viewer.addGroup() } else { viewer.groupSelection() }
                 }
-                .help(viewer.selectedNodes.isEmpty ? "Add an empty group" : "Group the selected cards (⌘G)")
+                .help(viewer.selectedNodes.isEmpty ? "Add an empty group" : "Group the selected cards (⌃⌘G)")
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)

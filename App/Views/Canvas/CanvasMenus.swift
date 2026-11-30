@@ -101,8 +101,9 @@ struct CanvasEditMenu: View {
                 Divider()
                 // Off while a card's text is being edited, so the shortcuts don't act on the card being typed in.
                 Group {
+                    // ⌘G is Find Next everywhere on the Mac, and the PDF menu's Go to Page takes ⌥⌘G.
                     Button("Group Cards") { viewer.groupSelection() }
-                        .keyboardShortcut(showsShortcuts ? KeyboardShortcut("g") : nil)
+                        .keyboardShortcut(showsShortcuts ? KeyboardShortcut("g", modifiers: [.command, .control]) : nil)
                     Button("Duplicate") { viewer.duplicateSelection() }
                         .keyboardShortcut(showsShortcuts ? KeyboardShortcut("d") : nil)
                 }
