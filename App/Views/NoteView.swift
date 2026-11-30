@@ -67,6 +67,7 @@ struct NoteView: View {
             propertySettings.readFiles()
             #if DEBUG
             EditorDriver.properties = properties
+            EditorDriver.folding = folding
             #endif
         }
         // A change anywhere in the vault can bring a property name to suggest, or change a property's type.
