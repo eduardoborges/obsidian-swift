@@ -25,8 +25,8 @@ final class AttachmentInserter {
         let settings: AppSettings
         /// The vault paths to link, in the order they came.
         var paths: [String] = []
-        /// Whether a file was copied or written, so the tree has to catch up.
-        var addedFiles = false
+        /// The ones among `paths` that were copied or written into the vault, which are embedded whatever they are.
+        var copied: Set<String> = []
         /// Files in a format Obsidian doesn't accept, by name.
         var unsupported: [String] = []
         var folders: [String] = []
@@ -176,8 +176,9 @@ final class AttachmentInserter {
         switch payload {
         case .picture(let data):
             do {
-                outcome.paths.append(try importer.writePastedImage(data, at: .now, forNoteAt: notePath))
-                outcome.addedFiles = true
+                let path = try importer.writePastedImage(data, at: .now, forNoteAt: notePath)
+                outcome.paths.append(path)
+                outcome.copied.insert(path)
             } catch AttachmentImportError.unreadableImage {
                 outcome.failures.append(AttachmentImportError.unreadableImage.localizedDescription)
             } catch {
@@ -191,8 +192,9 @@ final class AttachmentInserter {
                     outcome.paths.append(path)
                 case .outsideFile(let url):
                     do {
-                        outcome.paths.append(try importer.copy(url, forNoteAt: notePath))
-                        outcome.addedFiles = true
+                        let path = try importer.copy(url, forNoteAt: notePath)
+                        outcome.paths.append(path)
+                        outcome.copied.insert(path)
                     } catch {
                         outcome.failures.append("“\(url.lastPathComponent)” couldn’t be copied into the vault: \(error.localizedDescription)")
                     }
@@ -209,17 +211,20 @@ final class AttachmentInserter {
     private func finish(_ outcome: Outcome, id: UUID, vault: VaultModel, notePath: String, actionName: String) {
         let target = targets.removeValue(forKey: id)
         // The links are written once the tree has the new files, so a name no other file has gets no folder.
-        if outcome.addedFiles {
+        if !outcome.copied.isEmpty {
             vault.reloadTree()
         }
-        let files = outcome.paths.compactMap { vault.tree.item(atPath: vault.tree.spelledOnDisk($0)) }
+        let found = outcome.paths.compactMap { path in
+            vault.tree.item(atPath: vault.tree.spelledOnDisk(path)).map { (file: $0, isCopy: outcome.copied.contains(path)) }
+        }
         let formatter = LinkFormatter(resolver: vault.resolver, settings: outcome.settings)
-        let text = AttachmentImporter.markdown(for: files, from: notePath, formatter: formatter)
+        let copied = Set(found.filter(\.isCopy).map(\.file.path))
+        let text = AttachmentImporter.markdown(for: found.map(\.file), copied: copied, from: notePath, formatter: formatter)
         let inserted = target.map { insert(text, at: $0, actionName: actionName) } ?? false
         #if DEBUG
         lastReport = "inserted=\((inserted ? text : "nothing").debugDescription) files=\(outcome.paths) unsupported=\(outcome.unsupported) folders=\(outcome.folders) failures=\(outcome.failures)"
         #endif
-        report(outcome, vault: vault)
+        report(outcome, unlinked: inserted ? [] : copied.map { ($0 as NSString).lastPathComponent }.sorted(), vault: vault)
     }
 
     /// One `replaceCharacters`, so Undo takes the links out in one step. The caret goes after them unless it moved
@@ -244,8 +249,9 @@ final class AttachmentInserter {
         return true
     }
 
-    /// An alert for what wasn't added: files Obsidian doesn't take, folders, and copies that failed.
-    private func report(_ outcome: Outcome, vault: VaultModel) {
+    /// An alert for what wasn't added: files Obsidian doesn't take, folders, copies that failed, and files copied in
+    /// whose links couldn't go in the note (`unlinked`), as when it was reloaded from disk in the meantime.
+    private func report(_ outcome: Outcome, unlinked: [String], vault: VaultModel) {
         let quoted = { (names: [String]) in names.map { "“\($0)”" }.formatted(.list(type: .and)) }
         var reasons: [String] = []
         if !outcome.unsupported.isEmpty {
@@ -257,8 +263,12 @@ final class AttachmentInserter {
             reasons.append("\(quoted(outcome.folders)) \(verb). Add the files inside instead.")
         }
         reasons += outcome.failures
+        if !unlinked.isEmpty {
+            let files = unlinked.count == 1 ? "is in the vault, but its link" : "are in the vault, but their links"
+            reasons.append("\(quoted(unlinked)) \(files) couldn’t go in the note, which changed in the meantime.")
+        }
         guard !reasons.isEmpty else { return }
-        let count = outcome.unsupported.count + outcome.folders.count + outcome.failures.count
+        let count = outcome.unsupported.count + outcome.folders.count + outcome.failures.count + unlinked.count
         let title = count == 1 ? "An item wasn’t added to the note" : "\(count) items weren’t added to the note"
         guard let window = textView?.window else {
             vault.errorMessage = reasons.joined(separator: "\n\n")

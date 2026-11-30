@@ -213,7 +213,7 @@ import UniformTypeIdentifiers
 
     // MARK: Links
 
-    @Test func embedsAttachmentsAndLinksNotesOnePerLine() throws {
+    @Test func embedsAttachmentsAndCopiesAndLinksNotesOnePerLine() throws {
         let tree = vaultFiles(["Projetos/Nota.md", "Anexos/foto.png", "Outra/foto.png", "Anexos/grafico.png", "Roteiro.md", "Leituras.base"])
         func file(_ path: String) throws -> VaultItem { try #require(tree.first { $0.path == path }) }
         let files = [try file("Anexos/grafico.png"), try file("Anexos/foto.png"), try file("Roteiro.md"), try file("Leituras.base")]
@@ -221,6 +221,10 @@ import UniformTypeIdentifiers
         let wikilinks = LinkFormatter(resolver: LinkResolver(tree: tree))
         #expect(AttachmentImporter.markdown(for: files, from: "Projetos/Nota.md", formatter: wikilinks)
             == "![[grafico.png]]\n![[Anexos/foto.png]]\n[[Roteiro]]\n[[Leituras.base]]")
+
+        // A note copied in from the Finder is embedded, like any file pasted or dropped from outside the vault.
+        #expect(AttachmentImporter.markdown(for: files, copied: ["Roteiro.md"], from: "Projetos/Nota.md", formatter: wikilinks)
+            == "![[grafico.png]]\n![[Anexos/foto.png]]\n![[Roteiro]]\n[[Leituras.base]]")
 
         let markdown = LinkFormatter(resolver: LinkResolver(tree: tree), format: .relative, usesMarkdownLinks: true)
         #expect(AttachmentImporter.markdown(for: [try file("Anexos/grafico.png")], from: "Projetos/Nota.md", formatter: markdown)

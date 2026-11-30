@@ -195,11 +195,14 @@ public struct AttachmentImporter: Sendable {
 
     // MARK: Links
 
-    /// What goes in the note at `notePath` for `files`, one per line: an embed for an attachment, like a picture or
-    /// a PDF, and a link for a note, base or canvas, as dragging a file from the sidebar writes it.
-    public static func markdown(for files: [VaultItem], from notePath: String, formatter: LinkFormatter) -> String {
+    /// What goes in the note at `notePath` for `files`, one per line. A file copied in gets an embed, as Obsidian
+    /// embeds whatever is pasted or dropped from outside the vault. A file that was in the vault already gets an embed
+    /// when it's an attachment, like a picture or a PDF, and a link when it's a note, base or canvas, as dragging it
+    /// from the sidebar writes it.
+    /// - Parameter copied: The vault paths of the files that were copied in.
+    public static func markdown(for files: [VaultItem], copied: Set<String> = [], from notePath: String, formatter: LinkFormatter) -> String {
         files
-            .map { formatter.link(to: $0, from: notePath, isEmbed: $0.kind == .attachment) }
+            .map { formatter.link(to: $0, from: notePath, isEmbed: $0.kind == .attachment || copied.contains($0.path)) }
             .joined(separator: "\n")
     }
 }
