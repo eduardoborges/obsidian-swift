@@ -111,12 +111,15 @@ extension BaseDocument {
         canChangeBase && (currentView?.order.count ?? 0) > 1
     }
 
-    /// Moves column `key` to where column `target` is, as dropping a header on another does.
+    /// Moves column `key` just before column `target`, or just after it, as dropping a header on the left or the
+    /// right half of another does.
     @discardableResult
-    func moveColumn(_ key: String, onto target: String) -> Bool {
-        guard canReorderColumns, let source = orderIndex(of: key), let destination = orderIndex(of: target), source != destination else {
-            return false
-        }
+    func moveColumn(_ key: String, beside target: String, after: Bool) -> Bool {
+        guard canReorderColumns, let source = orderIndex(of: key), let targetIndex = orderIndex(of: target) else { return false }
+        // `moveColumn(from:to:)` takes the column out before it puts it back, so a place past it is one less.
+        let insertion = after ? targetIndex + 1 : targetIndex
+        let destination = insertion > source ? insertion - 1 : insertion
+        guard destination != source else { return false }
         moveColumn(from: source, to: destination)
         return true
     }

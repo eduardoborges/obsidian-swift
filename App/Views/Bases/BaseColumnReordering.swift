@@ -2,8 +2,9 @@ import SwiftUI
 import VaultKit
 
 extension View {
-    /// Lets a header be dragged onto another to move its column there, which writes the view's `order`. The header
-    /// a drag is over shows a line where the column will go.
+    /// Lets a header be dragged onto another to move its column there, which writes the view's `order`. Dropped on
+    /// the left half of a header, the column goes before it, and on the right half after it. The header a drag is
+    /// over is tinted.
     func reorderableColumn(_ column: BaseTable.Column, document: BaseDocument, dropTarget: Binding<String?>) -> some View {
         modifier(ColumnReordering(column: column, document: document, dropTarget: dropTarget))
     }
@@ -13,6 +14,7 @@ private struct ColumnReordering: ViewModifier {
     let column: BaseTable.Column
     let document: BaseDocument
     @Binding var dropTarget: String?
+    @State private var width: CGFloat = 0
 
     /// Marks the dragged text as a column, so a header ignores other text dropped on it.
     private static let prefix = "obsidian-swift-base-column:"
@@ -27,9 +29,10 @@ private struct ColumnReordering: ViewModifier {
                         .padding(.vertical, 4)
                         .background(.regularMaterial, in: .rect(cornerRadius: 6))
                 }
-                .dropDestination(for: String.self) { items, _ in
+                .dropDestination(for: String.self) { items, location in
                     guard let item = items.first, item.hasPrefix(Self.prefix) else { return false }
-                    return document.moveColumn(String(item.dropFirst(Self.prefix.count)), onto: column.key)
+                    let key = String(item.dropFirst(Self.prefix.count))
+                    return document.moveColumn(key, beside: column.key, after: location.x > width / 2)
                 } isTargeted: { isTargeted in
                     if isTargeted {
                         dropTarget = column.key
@@ -37,13 +40,8 @@ private struct ColumnReordering: ViewModifier {
                         dropTarget = nil
                     }
                 }
-                .overlay(alignment: .leading) {
-                    if dropTarget == column.key {
-                        Rectangle()
-                            .fill(Color.accentColor)
-                            .frame(width: 2)
-                    }
-                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .background(dropTarget == column.key ? Color.accentColor.opacity(0.15) : .clear)
         } else {
             content
         }

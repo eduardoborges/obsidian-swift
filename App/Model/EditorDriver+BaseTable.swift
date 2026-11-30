@@ -9,7 +9,8 @@ import VaultKit
 ///   can hold `/` but not `|`.
 /// - `bwidth=KEY:WIDTH` gives a column a width, as dragging its header's edge does, and `bwidth=KEY:` gives it its own
 ///   width back. It prints the view's widths.
-/// - `bdrop=KEY>TARGET` drops the header of `KEY` on the header of `TARGET`, and prints the columns.
+/// - `bdrop=KEY>TARGET` drops the header of `KEY` on the left half of the header of `TARGET`, and `bdrop=KEY>>TARGET`
+///   on its right half. It prints the columns.
 /// - `bsel=GROUP:ROW:COLUMN` makes that cell the active one and gives the table the keyboard, as a click on a cell
 ///   that isn't edited does. `bsel=-` selects nothing.
 /// - `bkey=KEY,KEY` presses keys in the window, each a name like `down`, `shift-right`, `cmd-down`, `tab`,
@@ -52,7 +53,7 @@ extension EditorDriver {
         case "bdrop":
             let keys = argument.split(separator: ">").map(String.init)
             guard keys.count == 2 else { return unknownTableStep(command, argument) }
-            let moved = document.moveColumn(keys[0], onto: keys[1])
+            let moved = document.moveColumn(keys[0], beside: keys[1], after: argument.contains(">>"))
             print("drive=bdrop moved=\(moved) columns=\(document.table?.columns.map(\.key) ?? [])")
         case "bsel":
             let numbers = argument.split(separator: ":").compactMap { Int($0) }
