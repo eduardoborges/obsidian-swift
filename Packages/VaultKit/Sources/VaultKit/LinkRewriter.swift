@@ -24,10 +24,13 @@ public struct FileMove: Equatable, Sendable {
 /// Keeps a note's links pointing at the files they pointed at before a file or folder moved.
 ///
 /// A link counts as broken by the move when the file it reached from the note's old place, looked for at its
-/// new place, isn't what the same link reaches from the note's new place. That covers links to the file that
-/// moved, links from a note that moved along with a folder, and links whose bare name now matches another file
-/// first. Wikilinks, embeds, Markdown links and image links in the body change, and so do the wikilinks in the
-/// frontmatter, where property links sit. Links in code stay as written, as do links that resolved to nothing.
+/// new place, isn't what the same link reaches from the note's new place. Only two kinds of link can break: a
+/// link to the file that moved or to a file inside the folder that moved, and a link written from the note's
+/// own folder, with `./` or `../`, in a note that moved. A link to a file that stayed keeps its text even when
+/// the move changes which file with that name comes first, as when a renamed folder makes another file's path
+/// the shorter one. Obsidian documents its rename as updating the links to the file it moves. Wikilinks, embeds, Markdown links and
+/// image links in the body change, and so do the wikilinks in the frontmatter, where property links sit. Links
+/// in code stay as written, as do links that resolved to nothing.
 ///
 /// Only a link's target changes. Its alias, heading or block, the `!` of an embed, a table's escaped pipe and
 /// the rest of the text stay as written. The new target follows the vault's link format, except that a bare
@@ -102,8 +105,9 @@ public struct LinkRewriter: Sendable {
     }
 
     /// The file `link` reached from `notePath` before the move, at its place after it, when the link as written
-    /// reaches something else from `newNotePath`. Nil when the link still works, or reached nothing. A Markdown
-    /// link has to match the file's path, without the fallback to its name.
+    /// reaches something else from `newNotePath`. Nil when the link still works, reached nothing, or is one the
+    /// move can't break (see the type's notes). A Markdown link has to match the file's path, without the
+    /// fallback to its name.
     private func brokenTarget(of link: IndexedLink, from notePath: String, to newNotePath: String) -> VaultItem? {
         guard !link.target.isEmpty else { return nil }
         let old: VaultItem?
@@ -119,7 +123,10 @@ public struct LinkRewriter: Sendable {
             current = after.resolve(wikiLink, from: newNotePath)
         }
         guard let old else { return nil }
-        let expected = move.movedPath(old.path) ?? old.path
+        let movedTarget = move.movedPath(old.path)
+        let isRelative = link.target.hasPrefix("./") || link.target.hasPrefix("../")
+        guard movedTarget != nil || (isRelative && newNotePath != notePath) else { return nil }
+        let expected = movedTarget ?? old.path
         guard current?.path != expected else { return nil }
         return after.file(atPath: expected)
     }

@@ -48,8 +48,9 @@ struct TemporaryVault {
 
 extension LinkRewriter {
     /// The paths each link in `text` reaches, in order: from `notePath` before the move, and from where the note
-    /// is after it in `rewritten`, mapped back through the move. Links that reached nothing before are left out.
-    /// Equal lists mean every link still reaches the file it did.
+    /// is after it in `rewritten`, mapped back through the move. Links that reached nothing before are left out,
+    /// and so are the links a move can't break, which can reach another file afterwards and keep their text.
+    /// Equal lists mean every link the move could break still reaches the file it did.
     func reachedPaths(_ text: String, rewritten: String, notePath: String) -> (before: [String], after: [String]) {
         func links(_ text: String) -> [(link: IndexedLink, isMarkdown: Bool)] {
             var scan = BodyScan(note: ParsedNote(text))
@@ -62,6 +63,8 @@ extension LinkRewriter {
         var reachedAfter: [String] = []
         for (old, new) in zip(links(text), links(rewritten)) {
             guard let file = before.resolve(old.link, from: notePath) else { continue }
+            let isRelative = old.link.target.hasPrefix("./") || old.link.target.hasPrefix("../")
+            guard move.movedPath(file.path) != nil || (isRelative && newNotePath != notePath) else { continue }
             reachedBefore.append(move.movedPath(file.path) ?? file.path)
             let now = new.isMarkdown
                 ? after.resolve(markdownPath: new.link.target, from: newNotePath, fallingBackToName: false)
@@ -212,6 +215,36 @@ extension LinkRewriter {
         let rewrite = try #require(rewriter.rewrite(note, notePath: "Bem-vindo.md"))
         // The property link can't be a Markdown link, so it stays.
         #expect(rewrite.text == "---\nrelated: \"[[Treino]]\"\n---\n[o treino](Treino%20%232.md) e ![](Treino%20%232.md#Semana%20atual)")
+    }
+
+    /// Two daily notes with one name. A bare link from a folder that has neither reaches the shorter path.
+    static let dailyNotes = [
+        "Pessoal/D/2026-11-23.md": "",
+        "Trabalho/D/2026-11-23.md": "",
+        "Tickets/T-1.md": "[[2026-11-23]]",
+        "Trabalho/T/T-2.md": "[[2026-11-23]]",
+    ]
+
+    @Test func leavesALinkToAFileThatStayedWhenAnotherNowComesFirst() throws {
+        let vault = try TemporaryVault(Self.dailyNotes)
+        let rewriter = try vault.rename("Trabalho", to: "W")
+        let link = WikiLink(target: "2026-11-23")
+        // The renamed folder's daily note has the shorter path now, so the bare link reaches it.
+        #expect(rewriter.before.resolve(link, from: "Tickets/T-1.md")?.path == "Pessoal/D/2026-11-23.md")
+        #expect(rewriter.after.resolve(link, from: "Tickets/T-1.md")?.path == "W/D/2026-11-23.md")
+        #expect(rewriter.rewrite("[[2026-11-23]]", notePath: "Tickets/T-1.md") == nil)
+
+        // The same goes for a note that moved with the folder.
+        #expect(rewriter.before.resolve(link, from: "Trabalho/T/T-2.md")?.path == "Pessoal/D/2026-11-23.md")
+        #expect(rewriter.after.resolve(link, from: "W/T/T-2.md")?.path == "W/D/2026-11-23.md")
+        #expect(rewriter.rewrite("[[2026-11-23]]", notePath: "Trabalho/T/T-2.md") == nil)
+    }
+
+    @Test func leavesAMarkdownLinkThatReachedItsFileOnlyByName() throws {
+        let vault = try TemporaryVault(["A.md": "", "Real/Foo.md": "foo", "Z.md": ""])
+        let rewriter = try vault.rename("Z.md", to: "Z2")
+        // No file has the path `Gone/Foo.md`, so the link reaches `Real/Foo.md` by its name, before and after.
+        #expect(rewriter.rewrite("See [foo](Gone/Foo.md) here.", notePath: "A.md") == nil)
     }
 }
 
