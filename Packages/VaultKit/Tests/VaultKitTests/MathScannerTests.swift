@@ -164,6 +164,60 @@ import Testing
         #expect(items.items.first?.blocks == [.paragraph([InlineRun(text: "item")]), .math("y")])
     }
 
+    /// As in Obsidian, which reads a block from its container's text alone, a block that nothing closes ends with
+    /// its quote, callout or list item instead of turning the rest of the note into TeX.
+    @Test func aBlockEndsWithItsContainer() {
+        let callout = "> [!tip] Formula\n> $$\n> E = mc^2\n> $\n\n## Next section\n\nText with [[Link]]\n"
+        #expect(formulas(callout) == ["E = mc^2\n$"])
+        #expect(ReadingModel.blocks(for: callout).dropFirst().first == .heading(level: 2, runs: [InlineRun(text: "Next section")]))
+        let block = LivePreview.analyze(callout).math.first
+        #expect(block.map { (callout as NSString).substring(with: $0.range) } == "$$\n> E = mc^2\n> $")
+        #expect(formulas("> $$\n> x\n\n# Heading\n\ntext after") == ["x"])
+        #expect(formulas("- $$\n  x\n\n# Heading\n\ntext") == ["x"])
+        #expect(formulas("- a\n- $$\n  x\n- b") == ["x"])
+        // A `$$` on the last line of its container has no line to open.
+        #expect(formulas("> a\n> $$\n\nb\n").isEmpty)
+    }
+
+    /// The lines of a block can leave out the marks of its list item or quote. Reading view keeps them all in it.
+    @Test func lazyLinesStayInTheBlocksContainer() {
+        let list = ReadingModel.blocks(for: "1. $$\nx^2\n$$\n2. next\n\nLater $z$\n")
+        guard case .list(let items) = list.first else {
+            Issue.record("no list: \(list)")
+            return
+        }
+        #expect(items.items.map(\.blocks) == [[.math("x^2")], [.paragraph([InlineRun(text: "next")])]])
+        #expect(list.dropFirst().first == .paragraph([InlineRun(text: "Later "), InlineRun(text: "z", kind: .math(isDisplay: false))]))
+        #expect(ReadingModel.blocks(for: "> $$\nx\n$$\nafter\n") == [.quote([.math("x")]), .paragraph([InlineRun(text: "after")])])
+        #expect(ReadingModel.blocks(for: "- $$\nx\n$$\n\nafter $y$\n").last == .paragraph([
+            InlineRun(text: "after "), InlineRun(text: "y", kind: .math(isDisplay: false)),
+        ]))
+    }
+
+    /// Indented four columns past a paragraph's text, `$$` carries on the paragraph, as indented code would, so it's
+    /// `$$…$$` in the paragraph.
+    @Test func anIndentedBlockUnderAParagraphIsDisplayedInIt() {
+        let text = "Some text\n    $$\n    x\n    $$\nafter $y$\n"
+        #expect(kinds(text) == [.display, .inline])
+        #expect(ReadingModel.blocks(for: text) == [
+            .paragraph([InlineRun(text: "Some text")]),
+            .math("\nx\n"),
+            .paragraph([InlineRun(text: "after "), InlineRun(text: "y", kind: .math(isDisplay: false))]),
+        ])
+        #expect(kinds("Text\n   $$\n   x\n   $$\n") == [.block])
+        #expect(kinds("- item\n    $$\n    x\n    $$\n") == [.block])
+    }
+
+    @Test func aBlockInAQuoteInAListItem() {
+        let blocks = ReadingModel.blocks(for: "- > $$\n  > x\n  > $$\n")
+        guard case .list(let items) = blocks.first else {
+            Issue.record("no list: \(blocks)")
+            return
+        }
+        #expect(items.items.first?.blocks == [.quote([.math("x")])])
+        #expect(formulas("- > a $x +\n  > y$ b") == ["x +\ny"])
+    }
+
     @Test func readingViewKeepsTheMarkdownInsideFormulasAsTeX() {
         let blocks = ReadingModel.blocks(for: "$a_1 * b_2$ and *c* with $x_1$")
         #expect(blocks == [.paragraph([

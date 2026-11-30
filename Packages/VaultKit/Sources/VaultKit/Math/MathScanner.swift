@@ -17,7 +17,7 @@ public struct MathSpan: Equatable, Sendable {
     /// The TeX between the dollar signs, without the quote marks and indentation of the lines it runs over.
     public let source: String
     public let kind: Kind
-    /// False for a block that nothing closes, which runs to the end of the note.
+    /// False for a block that nothing closes, which runs to the end of its quote, callout or list item, or of the note.
     var isClosed = true
 
     public var isDisplay: Bool { kind != .inline }
@@ -63,7 +63,7 @@ enum MathScanner {
         }
         skipped.sort { $0.lowerBound < $1.lowerBound }
 
-        let blocks = blockSpans(in: text, from: start, skipping: skipped)
+        let blocks = blockSpans(in: text, from: start, skipping: skipped, document: document, map: map)
         var spans = blocks
         for container in inlineContainers(in: document, map: map) {
             var excluded = skipped.filter { $0.overlaps(container.range) } + container.excluded
@@ -133,8 +133,56 @@ enum MathScanner {
 
     // MARK: Blocks
 
-    private static func blockSpans(in text: String, from start: String.Index, skipping skipped: [Range<String.Index>]) -> [MathSpan] {
+    /// What the parse says about where a `$$` block can open and how far it can run.
+    private struct BlockContext {
+        /// The first and last line of each quote, callout and list item, from zero.
+        private var containers: [ClosedRange<Int>] = []
+        /// For each line that carries on a paragraph, the column the paragraph's text starts at on its first line.
+        private var paragraphColumns: [Int: Int] = [:]
+        private let lastLine: Int
+
+        init(document: Document, map: SourceMap) {
+            lastLine = map.lineCount - 1
+            let scalars = map.text.unicodeScalars
+            func visit(_ markup: Markup) {
+                guard let range = markup.range, markup.childrenHaveSourceRanges else { return }
+                let lines = (range.lowerBound.line - 1)...(range.upperBound.line - 1)
+                switch markup {
+                case is BlockQuote, is ListItem:
+                    containers.append(lines)
+                case is Paragraph where lines.count > 1:
+                    let start = contentStart(ofLineAt: map.contentRange(ofLine: lines.lowerBound).lowerBound, in: scalars)
+                    let column = MathScanner.column(of: start, in: scalars)
+                    for line in lines.dropFirst() {
+                        paragraphColumns[line] = column
+                    }
+                default:
+                    break
+                }
+                if markup is BlockContainer || markup is ListItemContainer {
+                    markup.children.forEach(visit)
+                }
+            }
+            visit(document)
+        }
+
+        /// The last line a block that opens on `line` can reach: the end of the quote, callout or list item it's in,
+        /// as Obsidian reads a block inside one from that container's text alone.
+        func lastLine(forBlockOn line: Int) -> Int {
+            containers.filter { $0.contains(line) }.map(\.upperBound).min() ?? lastLine
+        }
+
+        /// Whether `$$` at `column` on `line` is text of the paragraph that line carries on: it's indented four
+        /// columns or more past that paragraph's text, as for indented code.
+        func continuesParagraph(_ line: Int, at column: Int) -> Bool {
+            paragraphColumns[line].map { column - $0 >= 4 } ?? false
+        }
+    }
+
+    private static func blockSpans(in text: String, from start: String.Index, skipping skipped: [Range<String.Index>],
+                                   document: Document, map: SourceMap) -> [MathSpan] {
         let scalars = text.unicodeScalars
+        lazy var context = BlockContext(document: document, map: map)
         var spans: [MathSpan] = []
         var lineStart = start
         while lineStart < scalars.endIndex {
@@ -145,14 +193,18 @@ enum MathScanner {
                 dollarsEnd = scalars.index(after: dollarsEnd)
             }
             let dollars = scalars.distance(from: open, to: dollarsEnd)
-            // The opening line holds no other `$`, and a line has to follow it.
-            if dollars >= 2, lineEnd < scalars.endIndex, !scalars[dollarsEnd..<lineEnd].contains("$"),
-               !skipped.contains(where: { $0.contains(open) }) {
-                let span = block(openingAt: open, dollars: dollars, firstLineEnd: lineEnd, in: scalars, text: text)
-                spans.append(span)
-                guard span.range.upperBound < scalars.endIndex else { break }
-                lineStart = lineBreakEnd(at: span.range.upperBound, in: scalars, limit: scalars.endIndex)
-                continue
+            // The opening line holds no other `$`, and another line of its container has to follow it.
+            if dollars >= 2, !scalars[dollarsEnd..<lineEnd].contains("$"), !skipped.contains(where: { $0.contains(open) }) {
+                let line = map.line(of: lineStart)
+                let lastLine = context.lastLine(forBlockOn: line)
+                if line < lastLine, !context.continuesParagraph(line, at: column(of: open, in: scalars)) {
+                    let limit = map.contentRange(ofLine: lastLine).upperBound
+                    let span = block(openingAt: open, dollars: dollars, firstLineEnd: lineEnd, limit: limit, in: scalars, text: text)
+                    spans.append(span)
+                    guard span.range.upperBound < scalars.endIndex else { break }
+                    lineStart = lineBreakEnd(at: span.range.upperBound, in: scalars, limit: scalars.endIndex)
+                    continue
+                }
             }
             guard lineEnd < scalars.endIndex else { break }
             lineStart = lineBreakEnd(at: lineEnd, in: scalars, limit: scalars.endIndex)
@@ -160,17 +212,20 @@ enum MathScanner {
         return spans
     }
 
-    private static func block(openingAt open: String.Index, dollars: Int, firstLineEnd: String.Index,
+    /// A block that runs from `open` to the first line that closes it. Without one, it runs to the last line with
+    /// text before `limit`, the end of its container's last line.
+    private static func block(openingAt open: String.Index, dollars: Int, firstLineEnd: String.Index, limit: String.Index,
                               in scalars: String.UnicodeScalarView, text: String) -> MathSpan {
         let depth = quoteDepth(before: open, in: scalars)
         var lines: [Substring] = []
         let first = text[scalars.index(open, offsetBy: dollars)..<firstLineEnd].drop { $0 == " " }
         if !first.isEmpty { lines.append(first) }
+        var linesWithText = lines.count
 
         var lineStart = lineBreakEnd(at: firstLineEnd, in: scalars, limit: scalars.endIndex)
-        var end = scalars.endIndex
+        var end = firstLineEnd
         var isClosed = false
-        while lineStart < scalars.endIndex {
+        while lineStart <= limit, lineStart < scalars.endIndex {
             let lineEnd = contentEnd(ofLineAt: lineStart, in: scalars)
             let content = prefixEnd(from: lineStart, depth: depth, in: scalars, limit: lineEnd)
             var trimmed = lineEnd
@@ -190,8 +245,15 @@ enum MathScanner {
                 break
             }
             lines.append(text[content..<lineEnd])
-            guard lineEnd < scalars.endIndex else { break }
+            if scalars[content..<lineEnd].contains(where: { $0 != " " && $0 != "\t" }) {
+                linesWithText = lines.count
+                end = lineEnd
+            }
+            guard lineEnd < limit else { break }
             lineStart = lineBreakEnd(at: lineEnd, in: scalars, limit: scalars.endIndex)
+        }
+        if !isClosed {
+            lines.removeLast(lines.count - linesWithText)
         }
         return MathSpan(range: open..<end, source: lines.joined(separator: "\n"), kind: .block, isClosed: isClosed)
     }
@@ -372,7 +434,7 @@ enum MathScanner {
         return pieces
     }
 
-    /// Where a line's text starts, past indentation, quote marks and a list marker.
+    /// Where a line's text starts, past indentation, quote marks and list markers.
     static func contentStart(ofLineAt lineStart: String.Index, in scalars: String.UnicodeScalarView) -> String.Index {
         var index = lineStart
         func skip(while predicate: (Unicode.Scalar) -> Bool) {
@@ -380,33 +442,60 @@ enum MathScanner {
                 index = scalars.index(after: index)
             }
         }
-        skip { $0 == " " || $0 == "\t" || $0 == ">" }
-        let markerStart = index
-        if index < scalars.endIndex, "-*+".unicodeScalars.contains(scalars[index]) {
-            index = scalars.index(after: index)
-        } else {
-            skip { ("0"..."9").contains($0) }
-            if index > markerStart, index < scalars.endIndex, scalars[index] == "." || scalars[index] == ")" {
+        // As many as there are, in any order: a quote inside a list item, or a list item inside a quote.
+        while true {
+            skip { $0 == " " || $0 == "\t" || $0 == ">" }
+            let markerStart = index
+            if index < scalars.endIndex, "-*+".unicodeScalars.contains(scalars[index]) {
                 index = scalars.index(after: index)
             } else {
-                index = markerStart
+                skip { ("0"..."9").contains($0) }
+                if index > markerStart, index < scalars.endIndex, scalars[index] == "." || scalars[index] == ")" {
+                    index = scalars.index(after: index)
+                } else {
+                    index = markerStart
+                }
             }
-        }
-        // A marker needs a space after it, or it's text.
-        if index > markerStart, index < scalars.endIndex, scalars[index] != " ", scalars[index] != "\t" {
-            index = markerStart
+            // A marker needs a space after it, or it's text.
+            guard index > markerStart, index < scalars.endIndex, scalars[index] == " " || scalars[index] == "\t" else {
+                index = markerStart
+                break
+            }
         }
         skip { $0 == " " || $0 == "\t" }
         return index
     }
 
-    /// How many `>` come before `index` on its line, which a formula's later lines repeat.
-    private static func quoteDepth(before index: String.Index, in scalars: String.UnicodeScalarView) -> Int {
+    /// The column `index` is at on its line, with tabs stopping every four columns.
+    static func column(of index: String.Index, in scalars: String.UnicodeScalarView) -> Int {
+        scalars[lineStart(of: index, in: scalars)..<index].reduce(0) { column, scalar in
+            scalar == "\t" ? column + 4 - column % 4 : column + 1
+        }
+    }
+
+    /// What comes before `index` on its line, with list markers turned into spaces: the indentation and quote marks
+    /// that keep a line in the same quote, callout or list item as the line `index` is on.
+    static func containerIndent(before index: String.Index, in scalars: String.UnicodeScalarView) -> String.UnicodeScalarView {
+        var indent = String.UnicodeScalarView()
+        for scalar in scalars[lineStart(of: index, in: scalars)..<index] {
+            indent.append(scalar == ">" || scalar == "\t" ? scalar : " ")
+        }
+        return indent
+    }
+
+    private static func lineStart(of index: String.Index, in scalars: String.UnicodeScalarView) -> String.Index {
         var start = index
         while start > scalars.startIndex, !isLineBreak(scalars[scalars.index(before: start)]) {
             start = scalars.index(before: start)
         }
-        return scalars[start..<index].prefix { $0 == " " || $0 == "\t" || $0 == ">" }.filter { $0 == ">" }.count
+        return start
+    }
+
+    /// How many `>` of quotes and callouts come before `index` on its line, which a formula's later lines repeat.
+    private static func quoteDepth(before index: String.Index, in scalars: String.UnicodeScalarView) -> Int {
+        let start = lineStart(of: index, in: scalars)
+        let end = min(index, contentStart(ofLineAt: start, in: scalars))
+        return scalars[start..<end].filter { $0 == ">" }.count
     }
 
     /// Past the indentation and up to `depth` quote marks that start the line at `lineStart`.
@@ -431,7 +520,7 @@ enum MathScanner {
     }
 
     /// Past the line break at `index`. CRLF counts as one.
-    private static func lineBreakEnd(at index: String.Index, in scalars: String.UnicodeScalarView, limit: String.Index) -> String.Index {
+    static func lineBreakEnd(at index: String.Index, in scalars: String.UnicodeScalarView, limit: String.Index) -> String.Index {
         let next = scalars.index(after: index)
         if scalars[index] == "\r", next < limit, scalars[next] == "\n" {
             return scalars.index(after: next)

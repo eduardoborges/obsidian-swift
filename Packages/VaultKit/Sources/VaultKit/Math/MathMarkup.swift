@@ -39,7 +39,9 @@ enum MathMarkup {
         }
         for span in math {
             copy(upTo: span.range.lowerBound)
-            let placeholder = MathScanner.replacement(for: span, in: scalars, replace: placeholder(for:line:into:))
+            let placeholder = span.kind == .block
+                ? blockPlaceholder(for: span, in: scalars)
+                : MathScanner.replacement(for: span, in: scalars, replace: placeholder(for:line:into:))
             output.append(contentsOf: placeholder)
             written += String(placeholder).utf8.count
             cursor = span.range.upperBound
@@ -52,36 +54,45 @@ enum MathMarkup {
         return ranges.isEmpty ? text : Comments.removing(ranges, from: text)
     }
 
-    /// A line of a formula's placeholder. A run opens with a mark for inline or displayed math, carries its TeX,
-    /// and closes with `end`. A block is a fence with the whole TeX in its info string on its first line, nothing
-    /// on the lines after it, and the closing fence on its last.
+    /// A line of a formula's placeholder in a run, which opens with a mark for inline or displayed math, carries its
+    /// TeX, and closes with `end`.
     private static func placeholder(for span: MathSpan, line: Substring.UnicodeScalarView, into output: inout String.UnicodeScalarView) {
         let isFirst = line.startIndex == span.range.lowerBound
         let isLast = line.endIndex == span.range.upperBound
-        switch span.kind {
-        case .block:
-            if isFirst {
-                output.append(contentsOf: "~~~".unicodeScalars)
-                output.append(blockInfo)
-                output.append(contentsOf: encoded(span.source))
-            } else if isLast, span.isClosed {
-                output.append(contentsOf: "~~~".unicodeScalars)
-            }
-        case .inline, .display:
-            let delimiter = span.kind == .display ? 2 : 1
-            var content = line[...]
-            if isFirst {
-                output.append(span.kind == .display ? displayStart : inlineStart)
-                content = content.dropFirst(delimiter)
-            }
-            if isLast {
-                content = content.dropLast(delimiter)
-            }
-            output.append(contentsOf: encoded(String(content)))
-            if isLast {
-                output.append(end)
-            }
+        let delimiter = span.kind == .display ? 2 : 1
+        var content = line[...]
+        if isFirst {
+            output.append(span.kind == .display ? displayStart : inlineStart)
+            content = content.dropFirst(delimiter)
         }
+        if isLast {
+            content = content.dropLast(delimiter)
+        }
+        output.append(contentsOf: encoded(String(content)))
+        if isLast {
+            output.append(end)
+        }
+    }
+
+    /// A block's placeholder: a fence with the whole TeX in its info string, an empty line for each line the block
+    /// runs over, and the closing fence on its last. Every line after the first starts with the first line's
+    /// indentation and quote marks, so the fence stays in its quote, callout or list item even where the block's
+    /// lines left those out.
+    private static func blockPlaceholder(for span: MathSpan, in scalars: String.UnicodeScalarView) -> String.UnicodeScalarView {
+        var output = "~~~".unicodeScalars
+        output.append(blockInfo)
+        output.append(contentsOf: encoded(span.source))
+        let indent = MathScanner.containerIndent(before: span.range.lowerBound, in: scalars)
+        var index = span.range.lowerBound
+        while let lineBreak = scalars[index..<span.range.upperBound].firstIndex(where: MathScanner.isLineBreak) {
+            index = MathScanner.lineBreakEnd(at: lineBreak, in: scalars, limit: span.range.upperBound)
+            output.append(contentsOf: scalars[lineBreak..<index])
+            output.append(contentsOf: indent)
+        }
+        if span.isClosed {
+            output.append(contentsOf: "~~~".unicodeScalars)
+        }
+        return output
     }
 
     // MARK: Reading the parse
