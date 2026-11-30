@@ -75,6 +75,8 @@ private struct DetailView: View {
                     .disabled(vault.root == nil)
                 }
 
+                ToolbarSpacer(.fixed)
+
                 ToolbarItem(placement: .primaryAction) {
                     Toggle(isOn: $vault.showsBacklinks) {
                         Label("Backlinks", systemImage: "link")
