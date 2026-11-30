@@ -340,31 +340,10 @@ final class VaultModel {
         reveal(item)
     }
 
-    /// Creates `Untitled.md` in the selected folder, or next to the selected file.
+    /// File › New Note: creates `Untitled.md` where the vault's Files and links settings put new notes, opens it
+    /// for editing and starts renaming it, as Obsidian does with a new note's title.
     func createNote() {
-        guard let root else { return }
-
-        let folderPath: String = if let item = selectedItem {
-            item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/")
-        } else {
-            ""
-        }
-        let folder = folderPath.isEmpty ? root : root.appending(path: folderPath)
-
-        let url: URL
-        do {
-            url = try NoteStore.createUntitledNote(in: folder)
-        } catch {
-            errorMessage = "Couldn't create the note: \(error.localizedDescription)"
-            return
-        }
-
-        reloadTree()
-        mode = .editing
-        let path = folderPath.isEmpty ? url.lastPathComponent : "\(folderPath)/\(url.lastPathComponent)"
-        if let item = tree.item(atPath: path) {
-            reveal(item)
-        }
+        createNote(inFolder: newNoteFolder)
     }
 
     // MARK: Moved and deleted files
