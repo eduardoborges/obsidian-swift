@@ -36,6 +36,11 @@ import Testing
         #expect(preview.links.map { nsText.substring(with: $0.range) } == ["treino", "Ideias"])
     }
 
+    @Test func showsAnImageEmbedsNameInsteadOfItsSize() {
+        let text = "![[grafico.png|300]] | ![[Nota|300]] | ![[tela.png\\|24]]"
+        #expect(visible(text, caret: text.utf16.count) == "grafico.png | 300 | tela.png")
+    }
+
     @Test func hidesMarkdownLinkTargets() {
         let text = "[Projetos](Projetos/Roteiro%20do%20app.md) fim"
         #expect(visible(text, caret: 0) == "Projetos fim")
