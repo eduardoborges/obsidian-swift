@@ -44,6 +44,9 @@ import VaultKit
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 ///
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
+///
+/// On a note's properties panel, in either view, `props`, `prop=KEY/TEXT`, `propadd=KEY` and the other `prop…` steps
+/// read and edit properties, and `menukey=;` prints the menu items ⌘; reaches (see `driveProperties`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -151,6 +154,12 @@ enum EditorDriver {
             }
             if ["follow", "followlink", "back", "forward", "top"].contains(command) {
                 guard await driveNavigation(command, argument) else { return }
+                continue
+            }
+            if ["props", "prop", "propitem", "propdrop", "propadd", "propnew", "propremove", "proprename", "proptype", "propfollow", "menukey"].contains(command) {
+                guard driveProperties(command, argument) else { return }
+                // The panel and the editor catch up on the next turns.
+                try? await Task.sleep(for: .milliseconds(150))
                 continue
             }
             if command == "canvas" {

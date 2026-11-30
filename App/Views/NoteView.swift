@@ -56,6 +56,9 @@ struct NoteView: View {
         .focusedSceneValue(\.propertiesPanel, canAddProperty ? properties : nil)
         .onAppear {
             propertySettings.readFiles()
+            #if DEBUG
+            EditorDriver.properties = properties
+            #endif
         }
         // A change anywhere in the vault can bring a property name to suggest, or change a property's type.
         .task(id: vault.indexGeneration) {
