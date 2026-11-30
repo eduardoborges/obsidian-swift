@@ -194,7 +194,7 @@ enum YAMLText {
         return output + "\""
     }
 
-    private static func isPlain(_ string: String) -> Bool {
+    static func isPlain(_ string: String) -> Bool {
         guard let first = string.first, let last = string.last,
               !first.isWhitespace, !last.isWhitespace,
               !"-?:,[]{}#&*!|>'\"%@`".contains(first),
