@@ -2,14 +2,13 @@ import AppKit
 import VaultKit
 
 /// Pastes and drops files and pictures into the visual editor, as Obsidian does. A file from outside the vault is
-/// copied into the attachment folder and embedded, a file in the vault, as dragged from the sidebar, is linked
-/// where it is (embedded when it's an attachment), and a picture on the pasteboard, as a screenshot leaves it, is
-/// saved as `Pasted image ….png` and embedded. Text pastes as it always did, and inside a code block only text
-/// goes in.
+/// copied into the attachment folder and embedded. A file in the vault, as the sidebar drags it, is linked where it
+/// is, or embedded when it's an attachment. A picture on the pasteboard, as a screenshot leaves it, is saved as
+/// `Pasted image ….png` and embedded. Text pastes as it always did, and inside a code block only text goes in.
 ///
 /// Files are copied off the main thread, one paste or drop at a time, so two can't take the same free name. The
-/// links go in once the files are written, as one step for Undo, where the paste or drop was made, a place that
-/// moves along with any typing in the meantime.
+/// links go in once the files are written, as one Undo step, at the place the paste or drop was made. That place
+/// moves with any typing in the meantime.
 @MainActor
 final class AttachmentInserter {
     nonisolated enum Payload: Sendable {
@@ -125,8 +124,8 @@ final class AttachmentInserter {
         return true
     }
 
-    /// Where text dropped at `point` goes. Not inside hidden syntax, which it would cut in two, as in an embed's
-    /// Markdown or the folded frontmatter, which takes no typing either, and not inside a list item's marker.
+    /// Where text dropped at `point` goes. It skips past hidden syntax, which a drop would cut in two, such as an
+    /// embed's Markdown or the folded frontmatter (which takes no typing either), and past a list item's marker.
     private func dropIndex(at point: NSPoint) -> Int? {
         guard let textView, let storage = textView.textStorage else { return nil }
         var index = textView.characterIndexForInsertion(at: point)

@@ -7,8 +7,9 @@ extension EditorDriver {
     /// clipboard stays as it is. `paste=PATH` copies a file as the Finder's Copy does, its URL with its name as text,
     /// and pastes it as Edit › Paste does. `pasteimage=PATH` puts only the file's picture on the pasteboard, as a
     /// screenshot does, which pastes as `Pasted image ….png`. `dropin=PATH` drags the file over the caret and drops
-    /// it, through the text view's own drag methods (`drop=` drops on a sidebar folder). A PATH that starts with `/` is a file anywhere the app can read, as in its
-    /// container, which copies it into the vault. Any other PATH is a vault file, which a drop links where it is.
+    /// it, through the text view's own drag methods (`drop=` drops on a sidebar folder). A PATH that starts with `/`
+    /// can be any file the app can read, such as one in its container, and gets copied into the vault. Any other PATH
+    /// is a vault file, which is linked where it is.
     /// Each step waits for the copy and prints `drive=attachment` lines: what went into the note, the files it named
     /// and what wasn't added, then the line the caret is on.
     static func driveAttachments(_ command: String, _ argument: String) async -> Bool {

@@ -17,7 +17,7 @@ public enum AttachmentImportError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Adds files pasted or dropped into a note to the vault, as Obsidian does with attachments: a copy goes into the
+/// Adds files pasted or dropped into a note to the vault, as Obsidian does with attachments. A copy goes into the
 /// folder the Files and links settings give new attachments, under a name no file there has yet. A file that's in the
 /// vault already stays where it is.
 ///
@@ -163,10 +163,10 @@ public struct AttachmentImporter: Sendable {
         case text
     }
 
-    /// What Paste adds from a pasteboard that holds file URLs, text and a picture, as said, or nothing. Files come
-    /// first, since the Finder's Copy also puts a file's name and icon there. Then text wins over a picture, as when
-    /// copying a spreadsheet's cells puts both, unless the text is a web address alone, which a browser's Copy Image
-    /// puts beside the picture.
+    /// What Paste adds from a pasteboard holding file URLs, text or a picture, or nil for nothing. Files come first,
+    /// because the Finder's Copy also puts a file's name and icon on the pasteboard. Text wins over a picture, since
+    /// copying spreadsheet cells puts both there, unless the text is only a web address, which a browser's Copy Image
+    /// puts next to the picture.
     public static func paste(hasFileURLs: Bool, text: String?, hasPicture: Bool) -> Paste? {
         if hasFileURLs {
             return .files
@@ -183,8 +183,8 @@ public struct AttachmentImporter: Sendable {
         return scheme == "http" || scheme == "https"
     }
 
-    /// Where `target`, a place in the text a paste or drop will go once its files are copied, is after `edit`. Nil
-    /// when the edit replaced text inside it, as a reload from disk does, so the place is gone.
+    /// Where `target` is after `edit`. The target is the place a paste or drop goes once its files are copied. Nil
+    /// when the edit replaced text inside it, as a reload from disk does.
     public static func target(_ target: NSRange, after edit: LivePreviewTracker.Edit) -> NSRange? {
         let replaced = NSRange(location: edit.range.location, length: edit.range.length - edit.changeInLength)
         let isCut = target.length > 0
