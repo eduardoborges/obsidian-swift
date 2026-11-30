@@ -22,7 +22,7 @@ import Testing
         return MarkdownFormattingTests.mark(text, selection)
     }
 
-    /// Typing the closers by habit gives what typing with pairing off gives.
+    /// Typing the closers out of habit gives the same text as typing with pairing off.
     @Test(arguments: [
         "**bold** e *it* e __b__ e _i_",
         "`code` e ```",

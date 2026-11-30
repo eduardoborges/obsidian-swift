@@ -221,7 +221,7 @@ struct VisualEditor: NSViewRepresentable {
             suggester.attach(textView)
             textView.onResignFirstResponder = { [weak self] in self?.suggester.close() }
             textView.textStorage?.delegate = self
-            // Text typed under a table moves to a line of its own first, and pairs on the next keystroke.
+            // Text typed under a table moves to its own line first, and pairs from the next keystroke on.
             textView.allowsPairing = { [weak self, weak textView] typed in
                 guard let self, let textView else { return false }
                 return self.widgets.tableSeparation(typing: typed, at: textView.selectedRange().location, insertsTyped: true) == nil

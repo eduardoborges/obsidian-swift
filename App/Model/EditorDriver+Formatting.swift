@@ -45,7 +45,7 @@ extension EditorDriver {
     /// `checklist`, `quote`, `callout`, `rule`, `deleteline`, `copy` and `cut`. `pasteboard` prints the pasteboard's
     /// text. Put the caret or selection first with `after=` or `select=`, which also give the editor the keyboard.
     /// `find=NAME` runs Edit › Find's `show`, `replace`, `next`, `previous` or `selection` and prints whether the find
-    /// bar shows, its frame and the selection; `find=state` only prints. `cmdkey=KEYS` presses ⌘ with a key and
+    /// bar is showing, its frame and the selection; `find=state` only prints. `cmdkey=KEYS` presses ⌘ with a key and
     /// optional `shift+`, `opt+` or `ctrl+`, through the menu bar as the keyboard does, as in `cmdkey=b` or
     /// `cmdkey=shift+g`.
     static func driveFormatting(_ command: String, _ argument: String) async -> Bool {
@@ -83,8 +83,8 @@ extension EditorDriver {
             return true
         }
         if command == "cmdkey" {
-            // `shift+g`, `opt+f` or `b`: the key with ⌘ and those modifiers, through the app as a key press goes, so
-            // the menu bar's shortcuts get it first.
+            // `shift+g`, `opt+f` or `b`: ⌘ plus those modifiers and the key, sent through the app like a key press,
+            // so the menu bar's shortcuts get it first.
             var modifiers: NSEvent.ModifierFlags = [.command]
             let parts = argument.split(separator: "+").map(String.init)
             for part in parts.dropLast() {

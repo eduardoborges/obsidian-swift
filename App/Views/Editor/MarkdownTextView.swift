@@ -24,7 +24,7 @@ class MarkdownTextView: NSTextView {
 
     // MARK: Typing
 
-    /// Typing, not a paste or a composed accent, which arrive with marked text or another way.
+    /// Handles typing. A paste arrives another way, and a composed accent arrives with marked text.
     override func insertText(_ string: Any, replacementRange: NSRange) {
         if replacementRange.location == NSNotFound, !hasMarkedText(),
            let typed = (string as? String) ?? (string as? NSAttributedString)?.string, typed.count == 1,

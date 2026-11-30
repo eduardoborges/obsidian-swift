@@ -24,7 +24,7 @@ struct EditorFindButtons: View {
     /// Sends the action to the editor with the keyboard, or to the note's editor when the keyboard is in the sidebar
     /// or a field, as Obsidian's ⌘F searches the open note from anywhere in the window.
     static func perform(_ action: NSTextFinder.Action) {
-        // The text view reads which action from the sender's tag.
+        // The text view reads the action from the sender's tag.
         let sender = NSMenuItem()
         sender.tag = action.rawValue
         if let editor = NSApp.keyWindow?.firstResponder as? MarkdownTextView {
