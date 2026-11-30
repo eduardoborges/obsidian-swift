@@ -297,16 +297,7 @@ struct VisualEditor: NSViewRepresentable {
             let caret = textView.selectedRange().location
             guard let change = PropertyWriter.textEdit(for: edit, in: textView.string, caret: caret) else { return }
             apply(change)
-            textView.undoManager?.setActionName(Self.undoName(for: edit))
-        }
-
-        private static func undoName(for edit: PropertyEdit) -> String {
-            switch edit {
-            case .set, .addItem, .removeItem: "Change Property"
-            case .add: "Add Property"
-            case .remove: "Remove Property"
-            case .rename: "Rename Property"
-            }
+            textView.undoManager?.setActionName(edit.undoName)
         }
 
         /// Edit › Add Property, and `---` typed in an empty note.

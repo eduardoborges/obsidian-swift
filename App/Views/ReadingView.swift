@@ -5,6 +5,8 @@ struct ReadingView: View {
     let note: NoteSession
     let vault: VaultModel
     let properties: PropertiesPanelModel
+    @Environment(\.undoManager) private var undoManager
+    @State private var propertyWriter: ReadingPropertyWriter?
 
     var body: some View {
         let blocks = ReadingModel.blocks(for: note.text)
@@ -40,9 +42,17 @@ struct ReadingView: View {
         }
         .onAppear {
             // Edits here change the note's text, which saves itself like the editor's does.
-            properties.write = { [note] edit in note.text = PropertyWriter.applying(edit, to: note.text) }
+            let writer = ReadingPropertyWriter(note: note, undoManager: undoManager)
+            propertyWriter = writer
+            properties.write = { edit in writer.write(edit) }
             properties.follow = { [vault, note] link in vault.follow(link, from: note.item.path) }
             properties.leave = nil
+        }
+        .onDisappear {
+            // The steps would change a note that isn't showing anymore.
+            if let propertyWriter {
+                undoManager?.removeAllActions(withTarget: propertyWriter)
+            }
         }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in

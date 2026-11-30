@@ -185,6 +185,18 @@ final class PropertiesPanelModel {
     }
 }
 
+extension PropertyEdit {
+    /// The name Edit › Undo shows for the edit.
+    var undoName: String {
+        switch self {
+        case .set, .addItem, .removeItem: "Change Property"
+        case .add: "Add Property"
+        case .remove: "Remove Property"
+        case .rename: "Rename Property"
+        }
+    }
+}
+
 private extension BaseValue {
     /// The value as the panel reads it back from the YAML: a link or web address is the text it's written as.
     var asWritten: BaseValue {
