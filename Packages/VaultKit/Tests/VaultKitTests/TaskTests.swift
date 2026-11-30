@@ -51,6 +51,23 @@ import Testing
         #expect(EditingRules.toggleTask(in: "- [ ] a", line: 1) == nil)
     }
 
+    /// Reading view's Undo of a toggle. A toggle writes a single space or `x`, so checking only that character at its
+    /// old offset would match almost anywhere.
+    @Test func undoingAToggleOnlyTakesBackTheTextItLeft() throws {
+        let note = "See [[Old]]\n- [x] buy milk\n"
+        let toggle = TextRevision(try #require(EditingRules.toggleTask(in: note, line: 1)), in: note)
+        #expect(toggle.after == "See [[Old]]\n- [ ] buy milk\n")
+
+        let undo = try #require(toggle.reversed(from: toggle.after))
+        #expect(undo.after == note)
+        // Redo is the way back from the undo.
+        #expect(undo.reversed(from: note)?.after == toggle.after)
+
+        // A rename's link update, or the file reloading with a line on top, gives no way back.
+        #expect(toggle.reversed(from: "See [[Older]]\n- [ ] buy milk\n") == nil)
+        #expect(toggle.reversed(from: "Hey you\n- [ ] buy milk\n") == nil)
+    }
+
     // MARK: Editing
 
     @Test func enterContinuesWithAnEmptyBox() {

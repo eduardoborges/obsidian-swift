@@ -39,6 +39,7 @@ struct ReadingView: View {
         }
         .onChange(of: note.text, initial: true) {
             properties.properties = NoteProperties.read(note.text)
+            propertyWriter?.noteTextDidChange()
         }
         // The vault's resolver changes with its files, so a link pill dims or lights up as its note goes or comes.
         .onChange(of: vault.tree, initial: true) {

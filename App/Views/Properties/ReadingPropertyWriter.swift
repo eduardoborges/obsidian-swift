@@ -7,6 +7,8 @@ import VaultKit
 final class ReadingPropertyWriter {
     let note: NoteSession
     weak var undoManager: UndoManager?
+    /// The note's text as this writer's last change left it.
+    private var written: String?
 
     init(note: NoteSession, undoManager: UndoManager?) {
         self.note = note
@@ -15,26 +17,29 @@ final class ReadingPropertyWriter {
 
     func write(_ edit: PropertyEdit) {
         guard let change = PropertyWriter.textEdit(for: edit, in: note.text) else { return }
-        replace(change.range, with: change.replacement, actionName: edit.undoName)
+        record(TextRevision(change, in: note.text), actionName: edit.undoName)
     }
 
     /// Checks or unchecks the task on a zero-based line of the note.
     func toggleTask(atLine line: Int) {
         guard let change = EditingRules.toggleTask(in: note.text, line: line) else { return }
-        replace(change.range, with: change.replacement, actionName: "Toggle Task")
+        record(TextRevision(change, in: note.text), actionName: "Toggle Task")
     }
 
-    /// Undo puts the old frontmatter back only while the note still holds the block this wrote, so it can't undo
-    /// over a change that came from disk in the meantime.
-    private func replace(_ range: NSRange, with replacement: String, actionName: String) {
-        let text = note.text as NSString
-        let previous = text.substring(with: range)
-        note.text = text.replacingCharacters(in: range, with: replacement)
-        let written = NSRange(location: range.location, length: (replacement as NSString).length)
+    /// Drops this writer's Undo steps once the note's text changes some other way, as a rename's link update or a
+    /// reload from disk does, since none of them can apply anymore.
+    func noteTextDidChange() {
+        guard note.text != written else { return }
+        undoManager?.removeAllActions(withTarget: self)
+    }
+
+    /// Undo takes the change back only while the note holds exactly the text the change left.
+    private func record(_ revision: TextRevision, actionName: String) {
+        note.text = revision.after
+        written = revision.after
         undoManager?.registerUndo(withTarget: self) { writer in
-            let current = writer.note.text as NSString
-            guard NSMaxRange(written) <= current.length, current.substring(with: written) == replacement else { return }
-            writer.replace(written, with: previous, actionName: actionName)
+            guard let undo = revision.reversed(from: writer.note.text) else { return }
+            writer.record(undo, actionName: actionName)
         }
         undoManager?.setActionName(actionName)
     }
