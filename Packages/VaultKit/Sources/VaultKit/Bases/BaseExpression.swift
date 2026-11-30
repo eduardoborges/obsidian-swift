@@ -36,6 +36,7 @@ private enum Token: Equatable, CustomStringConvertible {
     case string(String)
     case identifier(String)
     case symbol(String)
+    case regex(String, flags: String)
     case end
 
     var description: String {
@@ -44,6 +45,7 @@ private enum Token: Equatable, CustomStringConvertible {
         case .string(let string): "\"\(string)\""
         case .identifier(let name): name
         case .symbol(let symbol): "'\(symbol)'"
+        case .regex(let pattern, let flags): "/\(pattern)/\(flags)"
         case .end: "end of formula"
         }
     }
@@ -89,6 +91,11 @@ private enum Lexer {
                 let name = rest.prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" }
                 tokens.append(.identifier(String(name)))
                 rest = rest.dropFirst(name.count)
+            } else if character == "/", expectsOperand(after: tokens.last) {
+                // Where a value can start, `/` opens a regular expression rather than dividing.
+                let (pattern, flags, length) = try regex(in: rest, source: source)
+                tokens.append(.regex(pattern, flags: flags))
+                rest = rest.dropFirst(length)
             } else if let symbol = symbols.first(where: { rest.hasPrefix($0) }) {
                 tokens.append(.symbol(symbol))
                 rest = rest.dropFirst(symbol.count)
@@ -97,6 +104,40 @@ private enum Lexer {
             }
         }
         return tokens + [.end]
+    }
+
+    private static func expectsOperand(after token: Token?) -> Bool {
+        switch token {
+        case nil: true
+        case .symbol(let symbol): symbol != ")" && symbol != "]"
+        default: false
+        }
+    }
+
+    /// `/pattern/flags`, with the pattern's escapes kept for the regex engine. A `/` inside `[...]` doesn't end it.
+    private static func regex(in rest: Substring, source: String) throws(BaseError) -> (String, String, Int) {
+        var pattern = ""
+        var inClass = false
+        var index = rest.index(after: rest.startIndex)
+        while index < rest.endIndex {
+            let character = rest[index]
+            if character == "\\" {
+                let next = rest.index(after: index)
+                guard next < rest.endIndex else { break }
+                pattern += "\\" + String(rest[next])
+                index = rest.index(after: next)
+                continue
+            }
+            if character == "/", !inClass {
+                let flags = rest[rest.index(after: index)...].prefix { $0.isLetter }
+                return (pattern, String(flags), rest.distance(from: rest.startIndex, to: index) + 1 + flags.count)
+            }
+            if character == "[" { inClass = true }
+            if character == "]" { inClass = false }
+            pattern.append(character)
+            index = rest.index(after: index)
+        }
+        throw .syntax("Unclosed regular expression in \(source)")
     }
 }
 
@@ -164,6 +205,7 @@ private struct Parser {
         switch next() {
         case .number(let number): return .literal(.number(number))
         case .string(let string): return .literal(.string(string))
+        case .regex(let pattern, let flags): return .literal(.regex(pattern: pattern, flags: flags))
         case .identifier("true"): return .literal(.bool(true))
         case .identifier("false"): return .literal(.bool(false))
         case .identifier("null"): return .literal(.null)

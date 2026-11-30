@@ -266,6 +266,7 @@ final class RowEvaluation {
             if query.recordsByPath[first.text] != nil { return .file(first.text) }
             return query.resolver.resolve(WikiLink(target: first.text)).map { .file($0.path) } ?? .null
         case "random": return .number(Double.random(in: 0..<1))
+        case "html": return .html(first.text)
         default: return .error("Unknown function \(name)()")
         }
     }
@@ -312,6 +313,10 @@ final class RowEvaluation {
             case "values": return .list(object.keys.sorted().map { object[$0]! })
             default: break
             }
+        case .regex(let pattern, let flags) where name == "matches":
+            guard let regex = Self.regularExpression(pattern, flags) else { return .error("Invalid regular expression \(receiver.text)") }
+            let text = first.text
+            return .bool(regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil)
         case .null:
             // Methods on a missing property give nothing back, so `nota.round()` on an empty cell stays empty.
             return .null
@@ -338,15 +343,45 @@ final class RowEvaluation {
                 return .error("repeat() needs a count from 0 to 10000")
             }
             return .string(String(repeating: string, count: count))
-        case "replace":
-            // Like JavaScript's replace with a string pattern: only the first match.
-            guard texts.count == 2, let range = string.range(of: texts[0]) else { return .string(string) }
+        case "replace", "replaceAll":
+            guard values.count == 2 else { return .string(string) }
+            if case .regex(let pattern, let flags) = values[0] {
+                // As in JavaScript, a regex replaces every match only with the `g` flag, or in replaceAll.
+                guard let regex = Self.regularExpression(pattern, flags) else { return .error("Invalid regular expression \(values[0].text)") }
+                let whole = NSRange(string.startIndex..., in: string)
+                let template = Self.template(fromJavaScript: texts[1])
+                if name == "replaceAll" || flags.contains("g") {
+                    return .string(regex.stringByReplacingMatches(in: string, range: whole, withTemplate: template))
+                }
+                guard let match = regex.firstMatch(in: string, range: whole),
+                      let range = Range(match.range, in: string) else { return .string(string) }
+                let replacement = regex.replacementString(for: match, in: string, offset: 0, template: template)
+                return .string(string.replacingCharacters(in: range, with: replacement))
+            }
+            if name == "replaceAll" {
+                return .string(string.replacingOccurrences(of: texts[0], with: texts[1]))
+            }
+            // A text pattern replaces only the first match, as in JavaScript.
+            guard let range = string.range(of: texts[0]) else { return .string(string) }
             return .string(string.replacingCharacters(in: range, with: texts[1]))
         case "slice":
             let characters = Array(string)
             return .string(String(Self.slice(characters, values)))
         case "split":
-            var parts = string.components(separatedBy: first).map(BaseValue.string)
+            var parts: [BaseValue]
+            if case .regex(let pattern, let flags) = values.first {
+                guard let regex = Self.regularExpression(pattern, flags) else { return .error("Invalid regular expression \(values[0].text)") }
+                var start = string.startIndex
+                parts = []
+                for match in regex.matches(in: string, range: NSRange(string.startIndex..., in: string)) {
+                    guard let range = Range(match.range, in: string) else { continue }
+                    parts.append(.string(String(string[start..<range.lowerBound])))
+                    start = range.upperBound
+                }
+                parts.append(.string(String(string[start...])))
+            } else {
+                parts = string.components(separatedBy: first).map(BaseValue.string)
+            }
             if let limit = Self.integer(values.dropFirst().first) { parts = Array(parts.prefix(max(limit, 0))) }
             return .list(parts)
         default: return .error("Unknown method \(name)() on string")
@@ -382,6 +417,8 @@ final class RowEvaluation {
             for value in list where !seen.contains(value) { seen.append(value) }
             return .list(seen)
         case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
+        case "sum":
+            return .number(list.compactMap { if case .number(let number) = $0 { number } else { nil } }.reduce(0, +))
         case "mean":
             // Not in the function list, but the docs' own custom summary example uses it.
             let numbers = list.compactMap { if case .number(let number) = $0 { number } else { nil } }
@@ -451,6 +488,32 @@ final class RowEvaluation {
 
     // MARK: Helpers
 
+    /// JavaScript's `i`, `m` and `s` flags as options. `replace` reads the `g` flag itself.
+    static func regularExpression(_ pattern: String, _ flags: String) -> NSRegularExpression? {
+        var options: NSRegularExpression.Options = []
+        if flags.contains("i") { options.insert(.caseInsensitive) }
+        if flags.contains("m") { options.insert(.anchorsMatchLines) }
+        if flags.contains("s") { options.insert(.dotMatchesLineSeparators) }
+        return try? NSRegularExpression(pattern: pattern, options: options)
+    }
+
+    /// A JavaScript replacement (`$1`, `$&`, `$$`) as an `NSRegularExpression` template, where a backslash escapes.
+    static func template(fromJavaScript replacement: String) -> String {
+        var template = ""
+        var rest = replacement[...]
+        while let character = rest.popFirst() {
+            switch (character, rest.first) {
+            case ("\\", _): template += "\\\\"
+            case ("$", "$"): rest.removeFirst(); template += "\\$"
+            case ("$", "&"): rest.removeFirst(); template += "$0"
+            case ("$", let next?) where next.isNumber: template += "$"
+            case ("$", _): template += "\\$"
+            default: template.append(character)
+            }
+        }
+        return template
+    }
+
     private static func typeName(_ value: BaseValue) -> String {
         switch value {
         case .null: "null"
@@ -463,6 +526,8 @@ final class RowEvaluation {
         case .link: "link"
         case .file: "file"
         case .object: "object"
+        case .regex: "regexp"
+        case .html: "html"
         case .error: "error"
         }
     }

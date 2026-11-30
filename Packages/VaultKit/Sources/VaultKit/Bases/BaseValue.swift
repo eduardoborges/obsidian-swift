@@ -16,6 +16,10 @@ public enum BaseValue: Equatable, Sendable {
     /// A file in the vault, by path.
     case file(String)
     case object([String: BaseValue])
+    /// A regular expression written in a formula, like `/\./g`.
+    case regex(pattern: String, flags: String)
+    /// Markup from the `html()` function. See `HTMLLabel` for how a table shows it.
+    case html(String)
     /// A formula that failed. Shown in its cell instead of a value.
     case error(String)
 
@@ -74,6 +78,8 @@ public enum BaseValue: Equatable, Sendable {
         case .link(let target): target
         case .file(let path): (path as NSString).lastPathComponent
         case .object(let object): object.keys.sorted().map { "\($0): \(object[$0]!.text)" }.joined(separator: ", ")
+        case .regex(let pattern, let flags): "/\(pattern)/\(flags)"
+        case .html(let source): HTMLLabel.plainText(source)
         case .error(let message): message
         }
     }

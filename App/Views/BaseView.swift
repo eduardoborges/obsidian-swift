@@ -254,6 +254,8 @@ struct BaseValueView: View {
         case .link(let target):
             Button(target) { vault.follow(WikiLink(target: target)) }
                 .buttonStyle(.link)
+        case .html(let source):
+            HTMLLabelView(label: HTMLLabel(source))
         case .error(let message):
             Label("Error", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
@@ -270,6 +272,30 @@ struct BaseValueView: View {
         style.timeZone = .gmt
         return style
     }()
+}
+
+/// `html()` output: a colored label when it styles a span, as bases made in Obsidian do, or its text.
+private struct HTMLLabelView: View {
+    let label: HTMLLabel
+
+    var body: some View {
+        if let background = label.background.flatMap(Self.color) {
+            Text(label.text)
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .foregroundStyle(label.foreground.flatMap(Self.color) ?? .primary)
+                .background(Capsule().fill(background))
+        } else {
+            Text(label.text)
+                .lineLimit(1)
+        }
+    }
+
+    private static func color(_ hex: String) -> Color? {
+        HTMLLabel.rgb(hex).map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
+    }
 }
 
 /// The total under a column. A click opens the summaries that fit the column, as in Notion.
