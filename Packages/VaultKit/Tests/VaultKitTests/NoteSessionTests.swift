@@ -26,6 +26,25 @@ import Testing
         #expect(!session.isDirty)
     }
 
+    @Test func reportsEachWrite() throws {
+        let session = try NoteSession(item: item)
+        var saves = 0
+        session.onSave = { saves += 1 }
+
+        session.saveIfNeeded()
+        #expect(saves == 0)
+        session.text += " editado"
+        session.saveIfNeeded()
+        #expect(saves == 1)
+
+        session.text += " de novo"
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+        session.saveIfNeeded()
+        #expect(saves == 1)
+        session.keepMyVersion()
+        #expect(saves == 2)
+    }
+
     @Test func doesNotTouchTheFileWithoutEdits() throws {
         let before = try Data(contentsOf: item.url)
         let session = try NoteSession(item: item)

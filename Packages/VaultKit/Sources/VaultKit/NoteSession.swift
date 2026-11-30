@@ -18,6 +18,10 @@ public final class NoteSession {
         }
     }
 
+    /// Runs after each write to the note's file, or to a conflicted copy of it, so the vault index can catch up
+    /// without waiting for the file system to report the change.
+    @ObservationIgnored public var onSave: (() -> Void)?
+
     @ObservationIgnored private let autosaveDelay: Duration
     @ObservationIgnored private var autosave: Task<Void, Never>?
 
@@ -37,6 +41,7 @@ public final class NoteSession {
         do {
             snapshot = try NoteStore.save(text, to: item.url, replacing: snapshot)
             saveError = nil
+            onSave?()
         } catch NoteStoreError.changedOnDisk {
             hasConflict = true
         } catch {
@@ -54,6 +59,7 @@ public final class NoteSession {
         let copy = try? NoteStore.writeConflictedCopy(of: item.url, text: text)
         if copy != nil {
             snapshot = NoteSnapshot(text: text, data: Data(text.utf8))
+            onSave?()
         }
         return copy
     }
@@ -71,6 +77,7 @@ public final class NoteSession {
         do {
             snapshot = try NoteStore.overwrite(text, at: item.url)
             hasConflict = false
+            onSave?()
         } catch {
             saveError = error.localizedDescription
         }
