@@ -19,7 +19,7 @@ struct ExplorerCommands: Commands {
                 Button("Expand All Folders") { vault.expandAllFolders() }
                     .disabled(vault.root == nil)
                 Button("Collapse All Folders") { vault.collapseAllFolders() }
-                    .disabled(vault.expandedFolders.isEmpty)
+                    .disabled(!vault.canCollapseFolders)
                 Button("Reveal in Sidebar") { vault.revealActiveFile() }
                     .keyboardShortcut("j", modifiers: [.command, .shift])
                     .disabled(vault.selectedItem == nil || vault.isShowingQuickOpen)

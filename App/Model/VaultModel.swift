@@ -84,7 +84,14 @@ final class VaultModel {
         didSet { saveWorkspace() }
     }
     /// What the filter under the sidebar narrows the tree to: the names that hold it.
-    var explorerFilter = ""
+    var explorerFilter = "" {
+        didSet {
+            if explorerFilter != oldValue { foldersClosedWhileFiltering = [] }
+        }
+    }
+    /// Folders closed by hand while the filter has text. Every folder shows open then, or its matches would hide,
+    /// and `expandedFolders` stays as it was for when the filter clears.
+    var foldersClosedWhileFiltering: Set<String> = []
     /// Set to put the keyboard in the sidebar's filter field.
     var isFocusingExplorerFilter = false
     /// The vault's tree as the sidebar shows it, in `sortOrder`.
@@ -338,12 +345,13 @@ final class VaultModel {
         selection = item.path
     }
 
-    /// Opens the sidebar folders that hold `path`.
+    /// Opens the sidebar folders that hold `path`, in the filtered tree too.
     func expandFolders(above path: String) {
         var folder = ""
         for component in path.split(separator: "/").dropLast() {
             folder += folder.isEmpty ? String(component) : "/\(component)"
             expandedFolders.insert(folder)
+            foldersClosedWhileFiltering.remove(folder)
         }
     }
 

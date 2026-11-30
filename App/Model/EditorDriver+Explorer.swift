@@ -14,7 +14,8 @@ extension EditorDriver {
     /// `ExplorerSortOrder` raw value, like `byModifiedTime`), `filter=TEXT`, `expandall`, `collapseall`, `reveal`
     /// (View › Reveal in Sidebar) and `autoreveal=1` or `0` change them, then print them the same way. The last
     /// reveal prints as `PATH#SERIAL`, with `@center` when it centers the row rather than scrolling only as far as
-    /// the row needs, as auto-reveal does.
+    /// the row needs, as auto-reveal does. `cancollapse` says whether Collapse All Folders is enabled, filtered
+    /// or not.
     ///
     /// `newnote` runs File › New Note, `newnote=FOLDER` a folder's New Note, and `newcanvas` and `newbase` with or
     /// without a folder do the same for canvases and bases. `duplicate=PATH` runs Duplicate. Each prints
@@ -135,7 +136,7 @@ extension EditorDriver {
         func rows(_ items: [VaultItem], depth: Int) -> [String] {
             items.flatMap { item -> [String] in
                 let row = String(repeating: "  ", count: depth) + item.name + (item.kind == .folder ? "/" : "")
-                guard item.kind == .folder, vault.expandedFolders.contains(item.path) || !vault.explorerFilter.isEmpty else {
+                guard item.kind == .folder, vault.showsFolderOpen(item.path) else {
                     return [row]
                 }
                 return [row] + rows(item.children ?? [], depth: depth + 1)
@@ -143,7 +144,7 @@ extension EditorDriver {
         }
         let tree = vault.explorerFilter.isEmpty ? vault.explorerTree : FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter)
         let reveal = vault.sidebarReveal.map { "\($0.path)#\($0.serial)\($0.centersRow ? "@center" : "")" } ?? "none"
-        print("drive=explorer sort=\(vault.sortOrder.rawValue) filter=\(vault.explorerFilter) autoreveal=\(vault.autoRevealsActiveFile) reveal=\(reveal) rows=\(rows(tree, depth: 0))")
+        print("drive=explorer sort=\(vault.sortOrder.rawValue) filter=\(vault.explorerFilter) autoreveal=\(vault.autoRevealsActiveFile) reveal=\(reveal) cancollapse=\(vault.canCollapseFolders) rows=\(rows(tree, depth: 0))")
     }
 
     private static func printViewState(_ vault: VaultModel) {

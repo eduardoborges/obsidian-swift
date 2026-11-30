@@ -5,18 +5,16 @@ import VaultKit
 struct SidebarView: View {
     @Bindable var vault: VaultModel
     let search: String
-    /// Folders closed by hand while the filter has text. Every folder starts open then, or its matches would hide.
-    @State private var closedWhileFiltering: Set<String> = []
 
     var body: some View {
         if search.allSatisfy(\.isWhitespace) {
-            let isFiltering = !vault.explorerFilter.allSatisfy(\.isWhitespace)
+            let isFiltering = vault.isFilteringExplorer
             let items = isFiltering ? FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter) : vault.explorerTree
             ScrollViewReader { proxy in
                 List(selection: $vault.selection) {
                     if let root = vault.root {
                         Section {
-                            FolderContents(items: items, vault: vault, expansion: expansion(filtering: isFiltering))
+                            FolderContents(items: items, vault: vault)
                         } header: {
                             // Dropping a row on the vault's name moves it to the vault folder.
                             Text(root.lastPathComponent)
@@ -59,40 +57,9 @@ struct SidebarView: View {
                     ExplorerBar(vault: vault)
                 }
             }
-            .onChange(of: vault.explorerFilter) {
-                closedWhileFiltering = []
-            }
         } else {
             SearchResultsView(vault: vault, text: search)
         }
-    }
-
-    /// Which folders show open: the ones the vault keeps open, or while filtering, all but the ones closed then.
-    private func expansion(filtering: Bool) -> FolderExpansion {
-        if filtering {
-            FolderExpansion { !closedWhileFiltering.contains($0) } set: { path, isExpanded in
-                if isExpanded { closedWhileFiltering.remove(path) } else { closedWhileFiltering.insert(path) }
-            }
-        } else {
-            FolderExpansion { vault.expandedFolders.contains($0) } set: { path, isExpanded in
-                if isExpanded { vault.expandedFolders.insert(path) } else { vault.expandedFolders.remove(path) }
-            }
-        }
-    }
-}
-
-/// Whether each folder in the tree shows open, and what opening or closing one changes.
-private struct FolderExpansion {
-    let isExpanded: (String) -> Bool
-    let set: (String, Bool) -> Void
-
-    init(isExpanded: @escaping (String) -> Bool, set: @escaping (String, Bool) -> Void) {
-        self.isExpanded = isExpanded
-        self.set = set
-    }
-
-    func binding(for path: String) -> Binding<Bool> {
-        Binding { isExpanded(path) } set: { set(path, $0) }
     }
 }
 
@@ -154,15 +121,14 @@ private struct ExplorerBar: View {
 private struct FolderContents: View {
     let items: [VaultItem]
     @Bindable var vault: VaultModel
-    let expansion: FolderExpansion
     /// The folder a drag hovers over.
     @State private var dropTarget: String?
 
     var body: some View {
         ForEach(items) { item in
             if let children = item.children {
-                DisclosureGroup(isExpanded: expansion.binding(for: item.path)) {
-                    FolderContents(items: children, vault: vault, expansion: expansion)
+                DisclosureGroup(isExpanded: Binding { vault.showsFolderOpen(item.path) } set: { vault.setFolder(item.path, open: $0) }) {
+                    FolderContents(items: children, vault: vault)
                 } label: {
                     ItemRow(item: item, renaming: vault)
                         .draggable(vault.drag(item))

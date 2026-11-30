@@ -145,12 +145,49 @@ extension VaultModel {
 
     // MARK: Explorer
 
+    var isFilteringExplorer: Bool {
+        !explorerFilter.allSatisfy(\.isWhitespace)
+    }
+
+    /// Whether the sidebar shows the folder at `path` open. While the filter has text, every folder does unless
+    /// it was closed since.
+    func showsFolderOpen(_ path: String) -> Bool {
+        isFilteringExplorer ? !foldersClosedWhileFiltering.contains(path) : expandedFolders.contains(path)
+    }
+
+    func setFolder(_ path: String, open: Bool) {
+        if isFilteringExplorer {
+            if open { foldersClosedWhileFiltering.remove(path) } else { foldersClosedWhileFiltering.insert(path) }
+        } else {
+            if open { expandedFolders.insert(path) } else { expandedFolders.remove(path) }
+        }
+    }
+
+    /// Opens every folder in the tree the sidebar shows. While filtering, that's the filtered tree, and the
+    /// folders open without it stay as they were.
     func expandAllFolders() {
-        expandedFolders = Set(tree.folderPaths)
+        if isFilteringExplorer {
+            foldersClosedWhileFiltering = []
+        } else {
+            expandedFolders = Set(tree.folderPaths)
+        }
     }
 
     func collapseAllFolders() {
-        expandedFolders = []
+        if isFilteringExplorer {
+            foldersClosedWhileFiltering = Set(FileExplorer.filtered(explorerTree, matching: explorerFilter).folderPaths)
+        } else {
+            expandedFolders = []
+        }
+    }
+
+    /// Whether any folder in the tree the sidebar shows is open, for Collapse All Folders.
+    var canCollapseFolders: Bool {
+        if isFilteringExplorer {
+            FileExplorer.filtered(explorerTree, matching: explorerFilter).folderPaths.contains { !foldersClosedWhileFiltering.contains($0) }
+        } else {
+            !expandedFolders.isEmpty
+        }
     }
 
     /// Opens the folders around `item` and scrolls the sidebar to its row. `showingSidebar` also brings back a

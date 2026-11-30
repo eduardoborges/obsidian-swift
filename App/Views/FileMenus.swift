@@ -102,7 +102,7 @@ struct ExplorerOptionsMenuItems: View {
         Divider()
         Button("Expand All Folders") { vault.expandAllFolders() }
         Button("Collapse All Folders") { vault.collapseAllFolders() }
-            .disabled(vault.expandedFolders.isEmpty)
+            .disabled(!vault.canCollapseFolders)
         Divider()
         Button("Reveal in Sidebar") { vault.revealActiveFile() }
             .disabled(vault.selectedItem == nil)
