@@ -28,6 +28,7 @@ struct SearchResultsView: View {
     private static let maxShownLines = 200
 
     var body: some View {
+        let hasQuery = !SearchQuery(parsing: text).isEmpty
         List(selection: selection) {
             if let results = found?.results {
                 // A note whose name matches is usually the one wanted, so its lines start folded.
@@ -35,11 +36,22 @@ struct SearchResultsView: View {
                 // Thousands of line rows would slow the sidebar down, as for the first letter of a search.
                 let lineCount = results.contentMatches.reduce(0) { $0 + $1.lines.count }
                 section("Note Contents", results.contentMatches, linesShown: lineCount <= Self.maxShownLines)
+            } else if hasQuery {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Searching")
             }
         }
         .overlay {
             if let found, found.text == text, found.results.isEmpty {
                 ContentUnavailableView.search(text: text)
+            } else if found == nil, !hasQuery {
+                // As after a lone quote or `tag:`, before any results to keep showing.
+                ContentUnavailableView(
+                    "Keep Typing", systemImage: "magnifyingglass",
+                    description: Text("The search starts once there's something to look for.")
+                )
             }
         }
         .contextMenu(forSelectionType: SearchRow.self) { rows in
