@@ -8,7 +8,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView(vault: vault, search: search)
-                .searchable(text: $search, placement: .sidebar, prompt: "Find a note")
+                .searchable(text: $search, placement: .sidebar, prompt: "Search")
                 .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 400)
         } detail: {
             DetailView(vault: vault)

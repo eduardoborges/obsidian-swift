@@ -7,7 +7,7 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
 - Opens a vault folder and remembers it across launches
 - Notes and folders created, renamed or deleted in Finder, Obsidian or iCloud show up in the sidebar a moment later. The app watches the vault folder with FSEvents, and checks every file's date and size again when it comes back to the front, in case it missed a change.
 - When a vault opens, the app indexes every note's links, embeds, tags, headings, block ids, aliases and text in the background. It reads a file again only when the file's date or size changes, so opening a base or coming back to the app doesn't read the whole vault, and an open base updates when one of its notes changes on disk.
-- File tree with search by note name
+- File tree, and a search field above it that works like Obsidian's search pane. Every word has to be in the note's name or its text, `"a phrase"` matches as written, `OR` takes either side, `-` leaves files out and parentheses group. `file:`, `path:`, `content:`, `tag:`, `line:(…)`, `block:(…)`, `section:(…)`, `task:`, `task-todo:`, `task-done:`, `match-case:`, `ignore-case:`, `[property]`, `[property:value]` and `/regular expressions/` work as they do in Obsidian, and `tag:#idea` also finds `#idea/visual`. Files whose name matches come first, then the notes whose text matches, each with the lines it matched on and the matches in bold. A click on a line opens the note there. The search runs through the index, off the main thread, once you stop typing.
 - A visual editor in the style of Notion. Markdown syntax hides while you write and shows again around the caret, and typing `# `, `- `, `[] ` or `**bold**` formats the text right away. The file stays plain Markdown, so Obsidian opens it unchanged.
   - Enter continues a list, a task list or a quote, and Enter on an empty item ends the list
   - Backspace right after a bullet, checkbox, heading mark or quote mark removes it, so the line turns back into plain text
@@ -34,7 +34,7 @@ open ObsidianSwift.xcodeproj
 cd Packages/VaultKit && swift test
 ```
 
-`swift test -c release --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault and opens each of its bases, first by reading every file and then through the index. It then finds the backlinks of a hundred of its notes. The test only reads the vault.
+`swift test -c release --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault and opens each of its bases, first by reading every file and then through the index. It then finds the backlinks of a hundred of its notes and runs a dozen searches. The test only reads the vault.
 
 ## Screenshots
 
