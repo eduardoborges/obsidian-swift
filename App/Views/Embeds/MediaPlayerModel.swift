@@ -8,7 +8,7 @@ enum MediaPlayback: Equatable {
     /// A picture, at the size it shows at, with the track's rotation applied.
     case video(CGSize)
     case audio
-    /// AVFoundation can't open the file, as with MKV, Ogg and most WebM.
+    /// AVFoundation can't open the file, as with MKV, most WebM and some Ogg files.
     case unplayable
 
     var isVideo: Bool {

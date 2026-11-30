@@ -5,7 +5,7 @@ import VaultKit
 
 /// A video or audio file embedded in a note: a video with AVKit's controls, as wide as the note's text allows
 /// and no taller than `maxVideoHeight`, or a compact audio player. Neither plays until asked. A file AVFoundation
-/// can't open, like MKV, Ogg or most WebM, shows as a chip that opens it in its default app.
+/// can't open, like MKV, most WebM or some Ogg files, shows as a chip that opens it in its default app.
 struct MediaEmbedView: View {
     let request: EmbedRequest
 
@@ -123,7 +123,7 @@ struct MediaPane: View {
             case .unplayable:
                 AttachmentUnavailableView(
                     item: item,
-                    message: "The app can't play this file. macOS plays MP4, MOV and M4A, but not MKV, Ogg or most WebM."
+                    message: "The app can't play this file. macOS plays MP4, MOV, M4A and Opus, but not MKV, most WebM or some Ogg files."
                 )
             }
         }
