@@ -99,7 +99,7 @@ struct QueryBlockView: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(results.prefix(Self.maxFiles)) { result in
-                        QueryResultRow(result: result, vault: vault)
+                        QueryResultRow(result: result, vault: vault) { vault.searchRequest = oneLineQuery }
                     }
                     if results.count > Self.maxFiles {
                         let more = results.count - Self.maxFiles
@@ -135,6 +135,7 @@ struct QueryBlockView: View {
 private struct QueryResultRow: View {
     let result: SearchResult
     let vault: VaultModel
+    let showInSearch: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -148,12 +149,16 @@ private struct QueryResultRow: View {
                         Text(result.matchCount, format: .number)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            // The row's value reads the count with its unit.
+                            .accessibilityHidden(true)
                     }
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .pointerStyle(.link)
             .help("Open “\(result.item.name)”")
+            .contextMenu { menu() }
             .accessibilityValue(result.matchCount == 1 ? "1 match" : result.matchCount > 1 ? "\(result.matchCount) matches" : "")
 
             ForEach(result.lines.prefix(QueryBlockView.maxLines)) { line in
@@ -168,9 +173,16 @@ private struct QueryResultRow: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .padding(.leading, 26)
                 .help("Show line \(line.line + 1) of “\(result.item.name)”")
                 .accessibilityValue("Line \(line.line + 1)")
+                .contextMenu {
+                    Button("Show Line \(line.line + 1)") {
+                        vault.reveal(result.item, selecting: line.range, line: line.line)
+                    }
+                    menu()
+                }
             }
             let more = result.lineCount - min(result.lines.count, QueryBlockView.maxLines)
             if more > 0 {
@@ -180,6 +192,13 @@ private struct QueryResultRow: View {
                     .padding(.leading, 26)
             }
         }
+    }
+
+    @ViewBuilder
+    private func menu() -> some View {
+        Button("Open") { vault.reveal(result.item) }
+        Divider()
+        Button("Show in Search", action: showInSearch)
     }
 
     private static func snippet(_ line: SearchLine) -> AttributedString {
