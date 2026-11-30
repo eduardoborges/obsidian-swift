@@ -107,6 +107,9 @@ private struct DetailView: View {
                     Button("Rename…") { vault.isRenamingTitle = true }
                     Button("Move To…") { vault.movingItem = item }
                         .disabled(!vault.canMove(item))
+                    if item.kind != .folder {
+                        Button("Copy Obsidian URL") { vault.copyObsidianURL(for: item) }
+                    }
                     Divider()
                     Button("Delete", role: .destructive) { vault.requestDelete(item) }
                 }

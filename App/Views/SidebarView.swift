@@ -189,6 +189,9 @@ struct FileItemMenu: View {
         Button("Rename") { vault.renamingPath = item.path }
         Button("Move To…") { vault.movingItem = item }
             .disabled(!vault.canMove(item))
+        if item.kind != .folder {
+            Button("Copy Obsidian URL") { vault.copyObsidianURL(for: item) }
+        }
         Divider()
         Button("New Folder") {
             vault.createFolder(in: item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/"))
