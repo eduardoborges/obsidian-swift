@@ -52,11 +52,21 @@ struct ContentView: View {
         }
         .onChange(of: vault.renamingPath) {
             // A row is renamed in place, so the sidebar has to show, with the file tree rather than search results.
-            guard vault.renamingPath != nil else { return }
-            if columnVisibility == .detailOnly {
-                columnVisibility = .all
+            guard let path = vault.renamingPath else { return }
+            showFileTree()
+            if FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter).item(atPath: path) == nil {
+                vault.explorerFilter = ""
             }
-            search = ""
+        }
+        .onChange(of: vault.sidebarReveal) {
+            if vault.sidebarReveal?.showsSidebar == true {
+                showFileTree()
+            }
+        }
+        .onChange(of: vault.isFocusingExplorerFilter) {
+            if vault.isFocusingExplorerFilter {
+                showFileTree()
+            }
         }
         .alert(
             "Something went wrong",
@@ -80,6 +90,14 @@ struct ContentView: View {
             // As a click outside the popover does: a formula that parses is saved.
             vault.openBase?.closeFormulaEditor()
         }
+    }
+
+    /// Shows the sidebar, with the file tree rather than search results.
+    private func showFileTree() {
+        if columnVisibility == .detailOnly {
+            columnVisibility = .all
+        }
+        search = ""
     }
 
     private func focusSearch() {

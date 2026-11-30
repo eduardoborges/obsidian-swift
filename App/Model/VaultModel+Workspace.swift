@@ -1,19 +1,24 @@
 import Foundation
+import VaultKit
 
-/// What a vault's window showed: the selected file, editing or reading, and the open folders. The next launch
-/// opens the vault the same way. It lives in the user defaults under the vault folder's path, since Obsidian's
+/// What a vault's window showed: the selected file, editing or reading, the open folders and how the sidebar
+/// sorts and follows files. The next launch opens the vault the same way. It lives in the user defaults under the vault folder's path, since Obsidian's
 /// `.obsidian/workspace.json` belongs to Obsidian.app and the app never writes it.
 struct Workspace: Equatable {
     var selection: String?
     var mode: NoteMode
     var expandedFolders: [String]
+    var sortOrder: ExplorerSortOrder
+    var autoRevealsActiveFile: Bool
 
     private static let key = "workspace"
 
-    init(selection: String?, mode: NoteMode, expandedFolders: [String]) {
+    init(selection: String?, mode: NoteMode, expandedFolders: [String], sortOrder: ExplorerSortOrder, autoRevealsActiveFile: Bool) {
         self.selection = selection
         self.mode = mode
         self.expandedFolders = expandedFolders
+        self.sortOrder = sortOrder
+        self.autoRevealsActiveFile = autoRevealsActiveFile
     }
 
     /// Nil when the vault has none stored yet.
@@ -24,6 +29,8 @@ struct Workspace: Equatable {
         selection = stored["selection"] as? String
         mode = stored["mode"] as? String == "reading" ? .reading : .editing
         expandedFolders = stored["expandedFolders"] as? [String] ?? []
+        sortOrder = (stored["sortOrder"] as? String).flatMap(ExplorerSortOrder.init) ?? .alphabetical
+        autoRevealsActiveFile = stored["autoReveal"] as? Bool ?? false
     }
 
     func store(for vault: URL) {
@@ -31,6 +38,8 @@ struct Workspace: Equatable {
         var stored: [String: Any] = [
             "mode": mode == .reading ? "reading" : "editing",
             "expandedFolders": expandedFolders,
+            "sortOrder": sortOrder.rawValue,
+            "autoReveal": autoRevealsActiveFile,
         ]
         stored["selection"] = selection
         byVault[vault.path(percentEncoded: false)] = stored
@@ -46,6 +55,8 @@ extension VaultModel {
         guard let root, hasReadVault else { return }
         if let saved = Workspace(storedFor: root) {
             expandedFolders = Set(saved.expandedFolders.filter { tree.item(atPath: $0)?.kind == .folder })
+            sortOrder = saved.sortOrder
+            autoRevealsActiveFile = saved.autoRevealsActiveFile
             mode = saved.mode
             // Not `reveal`, which would open the folders around the file that were left closed.
             if let path = saved.selection, let item = tree.item(atPath: path) {
@@ -61,6 +72,9 @@ extension VaultModel {
 
     func saveWorkspace() {
         guard keepsWorkspace, let root else { return }
-        Workspace(selection: selection, mode: mode, expandedFolders: expandedFolders.sorted()).store(for: root)
+        Workspace(
+            selection: selection, mode: mode, expandedFolders: expandedFolders.sorted(),
+            sortOrder: sortOrder, autoRevealsActiveFile: autoRevealsActiveFile
+        ).store(for: root)
     }
 }

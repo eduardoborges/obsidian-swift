@@ -58,6 +58,32 @@ final class VaultModel {
     var expandedFolders: Set<String> = [] {
         didSet { saveWorkspace() }
     }
+
+    // MARK: File explorer
+
+    /// How the sidebar orders each folder, kept for each vault with its workspace.
+    var sortOrder = ExplorerSortOrder.alphabetical {
+        didSet {
+            guard sortOrder != oldValue else { return }
+            arrangeExplorer()
+            Task { await refreshFileDates() }
+            saveWorkspace()
+        }
+    }
+    /// Opens the folders around each file that opens and scrolls the sidebar to it. Off by default, as in Obsidian.
+    var autoRevealsActiveFile = false {
+        didSet { saveWorkspace() }
+    }
+    /// What the filter under the sidebar narrows the tree to: the names that hold it.
+    var explorerFilter = ""
+    /// Set to put the keyboard in the sidebar's filter field.
+    var isFocusingExplorerFilter = false
+    /// The vault's tree as the sidebar shows it, in `sortOrder`.
+    private(set) var explorerTree: [VaultItem] = []
+    /// Every file's dates, while the sidebar sorts by them.
+    private(set) var fileDates: [String: FileDates] = [:]
+    /// The last request to scroll the sidebar to a row.
+    var sidebarReveal: SidebarReveal?
     var isChoosingVault = false
     /// Shows Insert Template's list of templates.
     var isChoosingTemplate = false
@@ -161,6 +187,9 @@ final class VaultModel {
         index = VaultIndex()
         selection = nil
         expandedFolders = []
+        sortOrder = .alphabetical
+        autoRevealsActiveFile = false
+        explorerFilter = ""
         history = NavigationHistory()
         // A vault that can't be read shows nothing, not the files of the one before.
         show([])
@@ -215,6 +244,24 @@ final class VaultModel {
         guard scanned != tree else { return }
         tree = scanned
         resolver = LinkResolver(tree: scanned)
+        arrangeExplorer()
+    }
+
+    /// Sorts the tree for the sidebar. The scan already sorts it by name.
+    private func arrangeExplorer() {
+        explorerTree = sortOrder == .alphabetical ? tree : FileExplorer.sorted(tree, by: sortOrder, dates: fileDates)
+    }
+
+    /// Reads the files' dates from the index while the sidebar sorts by them, and sorts again when they changed.
+    private func refreshFileDates() async {
+        guard sortOrder.sortsByDate else {
+            fileDates = [:]
+            return
+        }
+        let dates = await index.fileDates
+        guard dates != fileDates else { return }
+        fileDates = dates
+        arrangeExplorer()
     }
 
     /// Scans and indexes off the main thread, one pass at a time. Calls made during a pass add one more pass.
@@ -234,6 +281,7 @@ final class VaultModel {
                 let changed = await index.update(files: tree.allFiles)
                 guard !changed.isEmpty else { continue }
                 indexGeneration += 1
+                await refreshFileDates()
                 if let note = openNote, changed.contains(note.item.path) {
                     note.reloadIfUntouched()
                 }
@@ -402,6 +450,9 @@ final class VaultModel {
             recentFiles.add(item.path)
             recentFiles.store(for: root)
             recordVisit(to: item)
+            if autoRevealsActiveFile {
+                revealInSidebar(item, showingSidebar: false)
+            }
         } else if !isMovingThroughHistory {
             // A folder or nothing shows now, so Back returns to the file that showed.
             history.leave()

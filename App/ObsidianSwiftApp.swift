@@ -15,6 +15,7 @@ struct ObsidianSwiftApp: App {
             VaultCommands(vault: vault)
             GoCommands(vault: vault)
             FileCommands(vault: vault)
+            ExplorerCommands(vault: vault)
             CoreNoteCommands(vault: vault)
             TemplateCommands(vault: vault)
             BaseCommands(vault: vault)
