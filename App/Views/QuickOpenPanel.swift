@@ -59,7 +59,6 @@ struct QuickOpenPanel: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 QuickOpenField(
-                    text: query,
                     onChange: { text in
                         query = text
                         updateRows(keepingSelection: false)
@@ -284,7 +283,7 @@ private struct QuickOpenRowView: View {
 /// The panel's text field. It's AppKit's because its delegate sees Up, Down, Return and Escape before the
 /// field editor acts on them, so the arrows move through the list while the caret stays in the field.
 private struct QuickOpenField: NSViewRepresentable {
-    let text: String
+    /// The field owns its text, so a composition in progress is never written over.
     let onChange: (String) -> Void
     /// By how many rows: one for the arrows, a screenful for Page Up and Page Down.
     let onMove: (Int) -> Void
@@ -308,9 +307,6 @@ private struct QuickOpenField: NSViewRepresentable {
 
     func updateNSView(_ field: FocusingTextField, context: Context) {
         context.coordinator.parent = self
-        if field.stringValue != text {
-            field.stringValue = text
-        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -337,6 +333,8 @@ private struct QuickOpenField: NSViewRepresentable {
             case #selector(NSResponder.scrollPageDown(_:)): parent.onMove(QuickOpenPanel.visibleRows)
             case #selector(NSResponder.insertNewline(_:)): parent.onSubmit()
             case #selector(NSResponder.cancelOperation(_:)): parent.onCancel()
+            // Tab would move the keyboard out of the panel and leave it open.
+            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): break
             default: return false
             }
             return true
