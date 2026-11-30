@@ -60,10 +60,10 @@ struct JSONObjectText {
             let unit = Self.indentUnit(members: members, in: bytes)
             // On one line, as in `{"a": 1}`, the new key follows with a space.
             let gap = isOneLine ? " " : Self.newline(in: bytes) + indent
-            let member = "," + gap + Self.quoted(key) + colon + Self.encode(value, indent: indent, unit: unit)
+            let member = "," + gap + OrderedJSON.quoted(key) + colon + Self.encode(value, indent: indent, unit: unit)
             bytes.insert(contentsOf: member.utf8, at: last.valueEnd)
         } else {
-            let object = "{\n  " + Self.quoted(key) + ": " + Self.encode(value, indent: "  ", unit: "  ") + "\n}"
+            let object = "{\n  " + OrderedJSON.quoted(key) + ": " + Self.encode(value, indent: "  ", unit: "  ") + "\n}"
             bytes.replaceSubrange(objectStart..<objectEnd, with: object.utf8)
         }
         text = String(decoding: bytes, as: UTF8.self)
@@ -94,33 +94,12 @@ struct JSONObjectText {
         case .bool(let bool):
             return bool ? "true" : "false"
         case .string(let string):
-            return quoted(string)
+            return OrderedJSON.quoted(string)
         case .strings(let strings):
             guard !strings.isEmpty else { return "[]" }
-            let items = strings.map { indent + unit + quoted($0) }.joined(separator: ",\n")
+            let items = strings.map { indent + unit + OrderedJSON.quoted($0) }.joined(separator: ",\n")
             return "[\n" + items + "\n" + indent + "]"
         }
-    }
-
-    /// Escapes like `JSON.stringify`: quotes, backslashes and control characters, but not `/` or non-ASCII text.
-    static func quoted(_ string: String) -> String {
-        var quoted = "\""
-        for scalar in string.unicodeScalars {
-            switch scalar {
-            case "\"": quoted += "\\\""
-            case "\\": quoted += "\\\\"
-            case "\u{08}": quoted += "\\b"
-            case "\u{0C}": quoted += "\\f"
-            case "\n": quoted += "\\n"
-            case "\r": quoted += "\\r"
-            case "\t": quoted += "\\t"
-            case let scalar where scalar.value < 0x20:
-                quoted += String(format: "\\u%04x", scalar.value)
-            default:
-                quoted.unicodeScalars.append(scalar)
-            }
-        }
-        return quoted + "\""
     }
 
     // MARK: Reading the layout
