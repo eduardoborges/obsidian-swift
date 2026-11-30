@@ -25,6 +25,9 @@ extension CanvasViewer {
     /// Makes `change` to the canvas as one step that Undo takes back under `actionName`. Beeps when the canvas
     /// can't be edited.
     func edit(_ actionName: String, _ change: (inout CanvasFile) -> Void) {
+        // An edit in place still open goes on the stack first. Its step restores the canvas from before it began,
+        // so a change made in between would otherwise undo along with it.
+        endEditing()
         guard isEditable, var canvas = document.canvas else {
             NSSound.beep()
             return
@@ -339,8 +342,8 @@ extension CanvasViewer {
 
     /// Starts editing a text card, a connection's label or a group's name in place.
     func beginEditing(_ target: CanvasEditTarget) {
-        guard isEditable, let canvas = document.canvas else { return }
         endEditing()
+        guard isEditable, let canvas = document.canvas else { return }
         switch target {
         case .card(let id):
             guard case .text? = canvas.node(withID: id)?.content else { return }
@@ -370,7 +373,9 @@ extension CanvasViewer {
     }
 
     /// Ends the edit in place. A label or group name is written unless `committing` is off, as with Escape.
-    func endEditing(committing: Bool = true) {
+    /// `returningFocus` gives the board the keyboard back, which an edit that ended because the keyboard went
+    /// elsewhere, like the sidebar, leaves where it went.
+    func endEditing(committing: Bool = true, returningFocus: Bool = true) {
         guard let target = editing else { return }
         editing = nil
         let before = canvasBeforeEditing
@@ -381,17 +386,19 @@ extension CanvasViewer {
                 registerUndo("Edit Text", restoring: before)
             }
         case .edgeLabel(let id):
-            guard committing else { return }
-            let label = labelDraft
-            edit("Edit Label") { canvas in canvas.setLabel(label, ofEdge: id) }
+            if committing {
+                let label = labelDraft
+                edit("Edit Label") { canvas in canvas.setLabel(label, ofEdge: id) }
+            }
         case .groupLabel(let id):
-            guard committing, case .group(_, let background, let style)? = document.canvas?.node(withID: id)?.content else { return }
-            let label = labelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-            edit("Rename Group") { canvas in
-                canvas.setContent(.group(label: label.isEmpty ? nil : label, background: background, backgroundStyle: style), ofNode: id)
+            if committing, case .group(_, let background, let style)? = document.canvas?.node(withID: id)?.content {
+                let label = labelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                edit("Rename Group") { canvas in
+                    canvas.setContent(.group(label: label.isEmpty ? nil : label, background: background, backgroundStyle: style), ofNode: id)
+                }
             }
         }
-        requestFocus()
+        if returningFocus { requestFocus() }
     }
 
     /// Where the edit in place shows, in view points: over the card, at the label's place on the connection, or

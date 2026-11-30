@@ -81,14 +81,16 @@ private extension CGPoint {
     }
 }
 
-/// A text card's Markdown, edited in place over the card at the board's zoom. Escape or a click outside ends
-/// the edit, and Undo inside it takes back typing until then.
+/// A text card's Markdown, edited in place over the card at the board's zoom. Escape, a click outside or the
+/// keyboard moving elsewhere ends the edit, and Undo inside it takes back typing until then.
 struct CanvasTextEditor: NSViewRepresentable {
     let text: String
     let zoom: CGFloat
     let tint: Color?
     let onChange: (String) -> Void
-    let onEnd: () -> Void
+    /// Called with `true` for Escape, which gives the board the keyboard back, and `false` when the keyboard went
+    /// somewhere else.
+    let onEnd: (_ returningFocus: Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -163,10 +165,15 @@ struct CanvasTextEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             if selector == #selector(NSResponder.cancelOperation(_:)) {
-                parent?.onEnd()
+                parent?.onEnd(true)
                 return true
             }
             return false
+        }
+
+        /// The text view gave up the keyboard, to the sidebar or another field.
+        func textDidEndEditing(_ notification: Notification) {
+            parent?.onEnd(false)
         }
     }
 }
@@ -185,8 +192,8 @@ struct CanvasLabelField: View {
             .onExitCommand { viewer.endEditing(committing: false) }
             .onAppear { hasFocus = true }
             .onChange(of: hasFocus) { _, focused in
-                // Clicking elsewhere in the window keeps the label, as in Obsidian.
-                if !focused, viewer.editing != nil { viewer.endEditing() }
+                // Clicking elsewhere in the window keeps the label, as in Obsidian, and leaves the keyboard there.
+                if !focused, viewer.editing != nil { viewer.endEditing(returningFocus: false) }
             }
     }
 }

@@ -235,8 +235,13 @@ struct CanvasBoard: View {
                     zoom: viewer.viewport.zoom,
                     tint: node?.tint,
                     onChange: { viewer.updateEditingText($0) },
-                    onEnd: { viewer.endEditing() }
+                    onEnd: { returningFocus in
+                        // An editor going away for another card's says so too, after that edit has begun.
+                        if viewer.editing == .card(id) { viewer.endEditing(returningFocus: returningFocus) }
+                    }
                 )
+                // A text view of its own for each card, so typing in one never undoes into another's text.
+                .id(id)
                 .background((node?.tint?.opacity(0.08) ?? .clear))
                 .background(CanvasMetrics.background)
                 .clipShape(.rect(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom))

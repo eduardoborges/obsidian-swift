@@ -261,6 +261,8 @@ final class CanvasColorPicker: NSObject {
     }
 
     @objc private func colorChanged(_ panel: NSColorPanel) {
+        // As in `CanvasViewer.edit`, an edit in place still open goes on the undo stack first.
+        viewer?.endEditing()
         guard let viewer, viewer.isEditable, var canvas = viewer.document.canvas,
               let rgb = panel.color.usingColorSpace(.sRGB) else { return }
         let selected = viewer.selectedNodes.union(viewer.selectedEdges)

@@ -255,7 +255,12 @@ final class CanvasInputView: NSView {
     }
 
     private func mouseDown(_ event: NSEvent, at point: CGPoint, _ viewer: CanvasViewer) -> NSEvent? {
-        guard isOnBoard(point) else { return event }
+        guard isOnBoard(point) else {
+            // A press on the bar that adds cards or on the zoom controls ends an edit in place, in an event of its
+            // own, so Undo takes back the typing and the button's change one at a time.
+            if bounds.contains(point), viewer.editing != nil { viewer.endEditing() }
+            return event
+        }
         let isMiddle = event.type == .otherMouseDown && event.buttonNumber == 2
         guard event.type == .leftMouseDown || isMiddle else { return event }
 
