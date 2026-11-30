@@ -26,6 +26,7 @@ struct ObsidianSwiftApp: App {
             PDFCommands()
             AttachmentCommands(vault: vault)
             URICommands(vault: vault, links: ObsidianLinks.shared)
+            FormatCommands(vault: vault)
             TableCommands(vault: vault)
         }
     }

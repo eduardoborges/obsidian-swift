@@ -68,8 +68,8 @@ import VaultKit
 /// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
 /// `driveSuggestions`). `key=tab` sends Tab too.
 ///
-/// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, and `line=TEXT` prints the line
-/// holding `TEXT` and the selection (see `driveFormatting`).
+/// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
+/// holding `TEXT` and the selection, and `format=NAME` runs a Format menu command (see `driveFormatting`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?

@@ -1,0 +1,101 @@
+import AppKit
+import VaultKit
+
+/// The text view of both note editors, with Obsidian's formatting commands. The Format menu sends them down the
+/// responder chain, so they reach the editor that has the keyboard. A view inside the editor, like a property's field
+/// or a table cell, passes them up to it, and the editor turns them down since it doesn't have the keyboard itself.
+class MarkdownTextView: NSTextView {
+    /// Set while a command's edits go in, which the editor's typing rules leave alone.
+    private(set) var isPerformingCommand = false
+
+    // MARK: Inline styles
+
+    @objc func formatBold(_ sender: Any?) {
+        toggle(.bold, actionName: "Bold")
+    }
+
+    @objc func formatItalic(_ sender: Any?) {
+        toggle(.italic, actionName: "Italic")
+    }
+
+    @objc func formatStrikethrough(_ sender: Any?) {
+        toggle(.strikethrough, actionName: "Strikethrough")
+    }
+
+    @objc func formatHighlight(_ sender: Any?) {
+        toggle(.highlight, actionName: "Highlight")
+    }
+
+    @objc func formatCode(_ sender: Any?) {
+        toggle(.code, actionName: "Code")
+    }
+
+    @objc func insertMarkdownLink(_ sender: Any?) {
+        perform("Insert Link") { MarkdownFormatting.insertLink(in: $0, selection: $1) }
+    }
+
+    // MARK: Lines
+
+    /// The sender's tag is the level, from 1 to 6, and 0 is Body.
+    @objc func formatHeading(_ sender: Any?) {
+        let level = (sender as? NSMenuItem)?.tag ?? 0
+        let style: MarkdownFormatting.LineStyle = level == 0 ? .body : .heading(level)
+        perform(level == 0 ? "Body" : "Heading \(level)") { MarkdownFormatting.toggle(style, in: $0, selection: $1) }
+    }
+
+    @objc func formatBulletList(_ sender: Any?) {
+        perform("Bullet List") { MarkdownFormatting.toggle(.bulletList, in: $0, selection: $1) }
+    }
+
+    @objc func formatNumberedList(_ sender: Any?) {
+        perform("Numbered List") { MarkdownFormatting.toggle(.numberedList, in: $0, selection: $1) }
+    }
+
+    @objc func formatQuote(_ sender: Any?) {
+        perform("Quote") { MarkdownFormatting.toggle(.quote, in: $0, selection: $1) }
+    }
+
+    @objc func toggleChecklist(_ sender: Any?) {
+        perform("Toggle Checklist") { MarkdownFormatting.toggleChecklist(in: $0, selection: $1) }
+    }
+
+    @objc func insertCallout(_ sender: Any?) {
+        perform("Insert Callout") { MarkdownFormatting.insertCallout(in: $0, selection: $1) }
+    }
+
+    @objc func insertHorizontalRule(_ sender: Any?) {
+        perform("Insert Horizontal Rule") { MarkdownFormatting.insertRule(in: $0, selection: $1) }
+    }
+
+    @objc func deleteLine(_ sender: Any?) {
+        perform("Delete Line") { MarkdownFormatting.deleteLines(in: $0, selection: $1) }
+    }
+
+    private func toggle(_ style: MarkdownFormatting.InlineStyle, actionName: String) {
+        perform(actionName) { MarkdownFormatting.toggle(style, in: $0, selection: $1) }
+    }
+
+    /// Makes the change as one Undo step and selects what it says. Beeps when this view doesn't have the keyboard,
+    /// or the command has nothing to act on.
+    private func perform(_ actionName: String, _ change: (String, NSRange) -> TextChange?) {
+        guard window?.firstResponder === self, isEditable, !hasMarkedText(),
+              let change = change(string, selectedRange()) else {
+            NSSound.beep()
+            return
+        }
+        if !change.edits.isEmpty {
+            guard applyCommandEdits(change.edits, actionName: actionName) else {
+                NSSound.beep()
+                return
+            }
+        }
+        setSelectedRange(change.selection)
+        scrollRangeToVisible(change.selection)
+    }
+
+    private func applyCommandEdits(_ edits: [TextEdit], actionName: String) -> Bool {
+        isPerformingCommand = true
+        defer { isPerformingCommand = false }
+        return applyEdits(edits, to: string, actionName: actionName)
+    }
+}

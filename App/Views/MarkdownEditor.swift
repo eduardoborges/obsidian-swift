@@ -168,7 +168,7 @@ struct MarkdownEditor: NSViewRepresentable {
 }
 
 /// Keeps lines at a readable length by growing the side insets on wide windows.
-private final class ReadableTextView: NSTextView {
+private final class ReadableTextView: MarkdownTextView {
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
 

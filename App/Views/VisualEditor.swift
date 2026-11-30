@@ -383,6 +383,11 @@ struct VisualEditor: NSViewRepresentable {
                 NSSound.beep()
                 return false
             }
+            // A Format menu command makes its own edits, which the typing rules below would take for keystrokes.
+            if (textView as? MarkdownTextView)?.isPerformingCommand == true {
+                isEditing = true
+                return true
+            }
             // Undo and Redo put back a `[` over a range too, and an accent being composed replaces its own text.
             if range.length > 0, let typed = replacementString, !textView.hasMarkedText(),
                textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
@@ -1041,7 +1046,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 }
 
 /// Keeps lines at a readable width and turns clicks on a checkbox into a task toggle.
-final class LiveTextView: NSTextView {
+final class LiveTextView: MarkdownTextView {
     var onToggleTask: ((Int) -> Void)?
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
