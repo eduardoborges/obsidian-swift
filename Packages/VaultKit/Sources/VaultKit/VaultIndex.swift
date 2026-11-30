@@ -13,6 +13,9 @@ public actor VaultIndex {
         /// The note's text, for search. Empty for other files.
         public let text: String
         fileprivate let stamp: FileStamp
+        /// The note couldn't be read, as when an iCloud file isn't downloaded yet. The download keeps its date
+        /// and size, so the entry is read again on every pass until a read works.
+        fileprivate let readFailed: Bool
 
         public var item: VaultItem { record.item }
     }
@@ -64,30 +67,45 @@ public actor VaultIndex {
                 }
                 continue
             }
-            if entries[file.path]?.stamp != stamp {
-                stale.append((file, stamp))
+            if let entry = entries[file.path], entry.stamp == stamp, !entry.readFailed {
+                continue
             }
+            stale.append((file, stamp))
         }
 
         // Reading and parsing a few hundred notes one after another takes most of a second when the index is
         // first built, so the work is spread over every core.
         let built = stale.concurrentMap { Self.entry(for: $0.file, stamp: $0.stamp) }
         for entry in built {
-            entries[entry.item.path] = entry
-            unreported.insert(entry.item.path)
+            let previous = entries.updateValue(entry, forKey: entry.item.path)
+            let failedAgain = previous.map { $0.readFailed && entry.readFailed && $0.stamp == entry.stamp } ?? false
+            if !failedAgain {
+                unreported.insert(entry.item.path)
+            }
         }
         readCount += stale.count { $0.file.kind == .note }
     }
 
     /// Reads after the `stat`. If the file changes in between, its next `stat` won't match and it is read again.
     private static func entry(for file: VaultItem, stamp: FileStamp) -> Entry {
-        let text = file.kind == .note ? try? NoteStore.load(file.url).text : nil
+        var text: String?
+        var readFailed = false
+        if file.kind == .note {
+            do {
+                text = try NoteStore.load(file.url).text
+            } catch NoteStoreError.notUTF8 {
+                // The same bytes would fail the same way.
+            } catch {
+                readFailed = true
+            }
+        }
         let record = BaseRecord(item: file, text: text, size: stamp.size, created: stamp.created, modified: stamp.modified)
         return Entry(
             record: record,
             metadata: text.map { NoteMetadata(text: $0, properties: record.properties) },
             text: text ?? "",
-            stamp: stamp
+            stamp: stamp,
+            readFailed: readFailed
         )
     }
 }

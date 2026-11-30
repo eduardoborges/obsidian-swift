@@ -96,6 +96,36 @@ import Testing
         #expect(metadata.links == [IndexedLink(source: .wikiLink, target: "Duna")])
     }
 
+    @Test func readsAgainANoteThatFailedToRead() async throws {
+        let vault = try copyOfSampleVault()
+        let files = try VaultScanner.scan(vault).allFiles
+        let duna = vault.appending(path: "Leituras/Duna.md").path(percentEncoded: false)
+        // Like an iCloud note read before it downloads: the read fails, then works with the same date and size.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: duna)
+        let index = VaultIndex()
+        await index.update(files: files)
+        #expect(await index.entry(atPath: "Leituras/Duna.md")?.metadata == nil)
+        // Failing again is no change.
+        #expect(await index.update(files: files).isEmpty)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: duna)
+
+        #expect(await index.update(files: files) == ["Leituras/Duna.md"])
+        #expect(await index.entry(atPath: "Leituras/Duna.md")?.record.properties["autor"] == .string("Frank Herbert"))
+    }
+
+    @Test func doesNotReadAgainANoteThatIsNotText() async throws {
+        let vault = try copyOfSampleVault()
+        try Data([0xFF, 0xFE, 0x00]).write(to: vault.appending(path: "Binário.md"))
+        let files = try VaultScanner.scan(vault).allFiles
+        let index = VaultIndex()
+        await index.update(files: files)
+        let reads = await index.readCount
+
+        #expect(await index.update(files: files).isEmpty)
+        #expect(await index.readCount == reads)
+    }
+
     @Test func reportsAChangeThatRecordsReadFirst() async throws {
         let vault = try copyOfSampleVault()
         let files = try VaultScanner.scan(vault).allFiles
