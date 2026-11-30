@@ -31,7 +31,7 @@ struct SidebarView: View {
                     if let path = paths.first, let item = vault.tree.item(atPath: path) {
                         FileItemMenu(item: item, vault: vault)
                     } else {
-                        Button("New Folder") { vault.createFolder(in: "") }
+                        NewFileMenuItems(folder: "", vault: vault)
                     }
                 }
                 .overlay {
@@ -279,27 +279,6 @@ private struct RenameField: View {
         vault.renamingPath = nil
         guard name != FileOperations.editableName(of: item) else { return }
         Task { await vault.rename(item, to: name) }
-    }
-}
-
-/// What a right click on a sidebar row offers for its file or folder.
-struct FileItemMenu: View {
-    let item: VaultItem
-    let vault: VaultModel
-
-    var body: some View {
-        Button("Rename") { vault.renamingPath = item.path }
-        Button("Move To…") { vault.movingItem = item }
-            .disabled(!vault.canMove(item))
-        if item.kind != .folder {
-            Button("Copy Obsidian URL") { vault.copyObsidianURL(for: item) }
-        }
-        Divider()
-        Button("New Folder") {
-            vault.createFolder(in: item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/"))
-        }
-        Divider()
-        Button("Delete", role: .destructive) { vault.requestDelete(item) }
     }
 }
 

@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// File › New Folder, Rename, Move To…, Copy Obsidian URL and Delete, for the item selected in the sidebar. F2
-/// renames, as in Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while the file list has
+/// File › New Folder, New Canvas and New Base, then Rename, Move To…, Duplicate, Copy Path, Copy Obsidian URL and
+/// Delete for the item selected in the sidebar. A new canvas or base goes where new notes go. F2 renames, as in
+/// Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while the file list has
 /// the keyboard: the editor and text fields use it to delete to the start of the line.
 struct FileCommands: Commands {
     let vault: VaultModel
@@ -14,11 +15,30 @@ struct FileCommands: Commands {
                 Button("New Folder") { vault.createFolder() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(vault.root == nil || vault.isShowingQuickOpen)
+                Button("New Canvas") { vault.createCanvas() }
+                    .disabled(vault.root == nil || vault.isShowingQuickOpen)
+                Button("New Base") { vault.createBase() }
+                    .disabled(vault.root == nil || vault.isShowingQuickOpen)
+            }
+            Section {
                 Button("Rename") { vault.renameSelection() }
                     .keyboardShortcut(Self.f2, modifiers: [])
                     .disabled(hasNoSelection)
                 Button("Move To…") { vault.movingItem = vault.selectedItem }
                     .disabled(hasNoSelection || vault.selectedItem.map(vault.canMove) == false)
+                Button("Duplicate") {
+                    if let item = vault.selectedItem { vault.duplicate(item) }
+                }
+                .disabled(hasNoSelection)
+                Menu("Copy Path") {
+                    Button("From Vault Folder") {
+                        if let item = vault.selectedItem { vault.copyPath(of: item, fromSystemRoot: false) }
+                    }
+                    Button("From System Root") {
+                        if let item = vault.selectedItem { vault.copyPath(of: item, fromSystemRoot: true) }
+                    }
+                }
+                .disabled(hasNoSelection)
                 Button("Copy Obsidian URL") {
                     if let item = vault.selectedItem { vault.copyObsidianURL(for: item) }
                 }

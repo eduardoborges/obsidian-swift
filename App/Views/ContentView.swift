@@ -68,6 +68,12 @@ struct ContentView: View {
                 showFileTree()
             }
         }
+        .onChange(of: vault.isRenamingTitle) {
+            // A new file's name is set, so typing goes on in the file.
+            guard !vault.isRenamingTitle, let path = vault.focusAfterTitleRename else { return }
+            vault.focusAfterTitleRename = nil
+            vault.pendingFocus = path
+        }
         .alert(
             "Something went wrong",
             isPresented: Binding(get: { vault.errorMessage != nil }, set: { if !$0 { vault.errorMessage = nil } }),
@@ -186,6 +192,10 @@ private struct DetailView: View {
                     }
                     .help(vault.isShowingBacklinks ? "Hide backlinks (⌥⌘I)" : "Show backlinks (⌥⌘I)")
                     .disabled(vault.root == nil)
+                }
+
+                ToolbarItem(placement: .primaryAction) {
+                    OpenFileMenu(vault: vault)
                 }
             }
     }

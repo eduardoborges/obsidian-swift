@@ -84,6 +84,8 @@ final class VaultModel {
     private(set) var fileDates: [String: FileDates] = [:]
     /// The last request to scroll the sidebar to a row.
     var sidebarReveal: SidebarReveal?
+    /// A new file whose view takes the keyboard once the rename popover under the title closes.
+    @ObservationIgnored var focusAfterTitleRename: String?
     var isChoosingVault = false
     /// Shows Insert Template's list of templates.
     var isChoosingTemplate = false

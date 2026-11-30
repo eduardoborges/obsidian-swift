@@ -28,6 +28,112 @@ extension ExplorerSortOrder {
 }
 
 extension VaultModel {
+    // MARK: New files
+
+    /// The folder a folder row's commands act in: the folder itself, or the folder that holds a file.
+    func folder(of item: VaultItem) -> String {
+        item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/")
+    }
+
+    /// Creates `Untitled.md` in the folder at `folder`, `""` for the vault folder, opens it for editing and starts
+    /// renaming it under the title.
+    func createNote(inFolder folder: String) {
+        guard let root else { return }
+        let url: URL
+        do {
+            url = try NoteStore.createUntitledNote(in: folder.isEmpty ? root : root.appending(path: folder))
+        } catch {
+            errorMessage = "Couldn't create the note: \(error.localizedDescription)"
+            return
+        }
+        mode = .editing
+        openNewFile(atPath: folder.isEmpty ? url.lastPathComponent : "\(folder)/\(url.lastPathComponent)")
+    }
+
+    /// Creates an empty `Untitled.canvas` in `folder`, by default where new notes go, and opens it.
+    func createCanvas(inFolder folder: String? = nil) {
+        guard let root else { return }
+        let folder = folder ?? newNoteFolder
+        do {
+            let path = try FileOperations.createFile(named: "Untitled.canvas", contents: Data(CanvasFile().text.utf8), in: folder, inVault: root)
+            openNewFile(atPath: path)
+        } catch {
+            errorMessage = "Couldn't create the canvas: \(error.localizedDescription)"
+        }
+    }
+
+    /// Creates `Untitled.base` in `folder`, by default where new notes go, and opens it.
+    func createBase(inFolder folder: String? = nil) {
+        guard let root else { return }
+        let folder = folder ?? newNoteFolder
+        do {
+            let url = try BaseFile.createUntitled(in: folder.isEmpty ? root : root.appending(path: folder))
+            openNewFile(atPath: folder.isEmpty ? url.lastPathComponent : "\(folder)/\(url.lastPathComponent)")
+        } catch {
+            errorMessage = "Couldn't create the base: \(error.localizedDescription)"
+        }
+    }
+
+    /// Opens a file just created and asks for its name, as Obsidian puts the caret in a new note's title.
+    private func openNewFile(atPath path: String) {
+        reloadTree()
+        guard let item = tree.item(atPath: path) else { return }
+        reveal(item)
+        focusAfterTitleRename = item.path
+        isRenamingTitle = true
+    }
+
+    // MARK: File actions
+
+    /// Copies `item` next to itself as `Name 1`, as Obsidian's Duplicate does. A file's copy opens, and a folder's
+    /// shows in the sidebar.
+    func duplicate(_ item: VaultItem) {
+        guard let root else { return }
+        // The copy gets what's been typed in the open file so far.
+        openNote?.saveIfNeeded()
+        openCanvas?.document.saveIfNeeded()
+        saveBaseSource()
+        let path: String
+        do {
+            path = try FileOperations.duplicate(item, inVault: root)
+        } catch {
+            errorMessage = "Couldn't duplicate “\(item.name)”: \(error.localizedDescription)"
+            return
+        }
+        reloadTree()
+        guard let copy = tree.item(atPath: path) else { return }
+        if copy.kind == .folder {
+            revealInSidebar(copy, showingSidebar: true)
+        } else {
+            reveal(copy)
+        }
+    }
+
+    /// Copies `item`'s path from the vault folder, like `Áreas/Saúde/Treino.md`, or from the system root.
+    func copyPath(of item: VaultItem, fromSystemRoot: Bool) {
+        var path = fromSystemRoot ? item.url.standardizedFileURL.path(percentEncoded: false) : item.path
+        if path.count > 1, path.hasSuffix("/") {
+            path.removeLast()
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
+    }
+
+    func showInFinder(_ item: VaultItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+
+    func openInDefaultApp(_ item: VaultItem) {
+        if !NSWorkspace.shared.open(item.url) {
+            errorMessage = "No app on this Mac can open “\(item.url.lastPathComponent)”."
+        }
+    }
+
+    /// Fills the sidebar's search with a term that finds the files in `folder`, and room to type more.
+    func searchInFolder(_ folder: VaultItem) {
+        searchRequest = SearchQuery.folderTerm(folder.path) + " "
+    }
+
     // MARK: Explorer
 
     func expandAllFolders() {
