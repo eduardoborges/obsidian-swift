@@ -151,6 +151,48 @@ public struct AttachmentImporter: Sendable {
         return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 
+    // MARK: Pasting
+
+    /// What Paste adds from a pasteboard.
+    public enum Paste: Equatable, Sendable {
+        /// The files the pasteboard names, copied in or linked where they are in the vault.
+        case files
+        /// The picture, saved as `Pasted image ….png`.
+        case picture
+        /// The text, as any paste does.
+        case text
+    }
+
+    /// What Paste adds from a pasteboard that holds file URLs, text and a picture, as said, or nothing. Files come
+    /// first, since the Finder's Copy also puts a file's name and icon there. Then text wins over a picture, as when
+    /// copying a spreadsheet's cells puts both, unless the text is a web address alone, which a browser's Copy Image
+    /// puts beside the picture.
+    public static func paste(hasFileURLs: Bool, text: String?, hasPicture: Bool) -> Paste? {
+        if hasFileURLs {
+            return .files
+        }
+        let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if hasPicture, text.isEmpty || isWebAddress(text) {
+            return .picture
+        }
+        return text.isEmpty ? nil : .text
+    }
+
+    private static func isWebAddress(_ text: String) -> Bool {
+        guard !text.contains(where: \.isWhitespace), let scheme = URL(string: text)?.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    /// Where `target`, a place in the text a paste or drop will go once its files are copied, is after `edit`. Nil
+    /// when the edit replaced text inside it, as a reload from disk does, so the place is gone.
+    public static func target(_ target: NSRange, after edit: LivePreviewTracker.Edit) -> NSRange? {
+        let replaced = NSRange(location: edit.range.location, length: edit.range.length - edit.changeInLength)
+        let isCut = target.length > 0
+            ? NSIntersectionRange(replaced, target).length > 0
+            : replaced.location < target.location && target.location < NSMaxRange(replaced)
+        return isCut ? nil : edit.map(target)
+    }
+
     // MARK: Links
 
     /// What goes in the note at `notePath` for `files`, one per line: an embed for an attachment, like a picture or

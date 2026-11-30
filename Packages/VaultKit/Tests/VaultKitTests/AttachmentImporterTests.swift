@@ -178,6 +178,39 @@ import UniformTypeIdentifiers
         return CGImageDestinationFinalize(destination) ? output as Data : nil
     }
 
+    // MARK: Pasting
+
+    @Test func pastesFilesFirstThenTextThenAPicture() {
+        // The Finder's Copy puts the file, its name and its icon.
+        #expect(AttachmentImporter.paste(hasFileURLs: true, text: "foto.png", hasPicture: true) == .files)
+        // A screenshot.
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: true) == .picture)
+        // Cells copied from a spreadsheet come with a picture of them.
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: "a\tb", hasPicture: true) == .text)
+        // A browser's Copy Image puts the picture's address beside it.
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: " https://example.com/foto.png\n", hasPicture: true) == .picture)
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: "https://example.com/foto.png", hasPicture: false) == .text)
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: "veja https://example.com", hasPicture: true) == .text)
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: "  ", hasPicture: true) == .picture)
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: false) == nil)
+    }
+
+    @Test func movesThePlaceAPasteGoesWithTheEditsMeanwhile() {
+        let caret = NSRange(location: 10, length: 0)
+        // Typing before it, at it and after it.
+        #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 2, length: 3), changeInLength: 3)) == NSRange(location: 13, length: 0))
+        #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 10, length: 1), changeInLength: 1)) == NSRange(location: 11, length: 0))
+        #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 12, length: 1), changeInLength: 1)) == caret)
+        // Deleting the characters right before it.
+        #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 8, length: 0), changeInLength: -2)) == NSRange(location: 8, length: 0))
+        // A reload from disk replaces the text around it.
+        #expect(AttachmentImporter.target(caret, after: .init(range: NSRange(location: 0, length: 30), changeInLength: 5)) == nil)
+
+        let selection = NSRange(location: 10, length: 4)
+        #expect(AttachmentImporter.target(selection, after: .init(range: NSRange(location: 0, length: 1), changeInLength: 1)) == NSRange(location: 11, length: 4))
+        #expect(AttachmentImporter.target(selection, after: .init(range: NSRange(location: 12, length: 0), changeInLength: -1)) == nil)
+    }
+
     // MARK: Links
 
     @Test func embedsAttachmentsAndLinksNotesOnePerLine() throws {

@@ -193,6 +193,8 @@ struct VisualEditor: NSViewRepresentable {
         let widgets = EditorWidgetHost()
         /// Suggests links after `[[` and tags after `#`.
         let suggester = LinkSuggester()
+        /// Adds pasted and dropped files and pictures to the vault and links them.
+        let attachments = AttachmentInserter()
 
         init(text: Binding<String>, isComposing: Binding<Bool>, panel: PropertiesPanelModel, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
@@ -214,6 +216,7 @@ struct VisualEditor: NSViewRepresentable {
             widgets.attach(textView, layout: layout)
             widgets.pendingEdit = { [weak self] in self?.pendingEdit }
             suggester.attach(textView)
+            attachments.attach(textView) { [weak self] in self?.widgets.context }
             textView.onResignFirstResponder = { [weak self] in self?.suggester.close() }
             textView.textStorage?.delegate = self
             textView.onToggleTask = { [weak self] location in
@@ -436,6 +439,7 @@ struct VisualEditor: NSViewRepresentable {
             let edit = LivePreviewTracker.Edit(range: editedRange, changeInLength: delta)
             pendingEdit = pendingEdit.map { $0.followed(by: edit) } ?? edit
             appliedSelection = edit.map(appliedSelection)
+            attachments.textDidChange(edit)
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
