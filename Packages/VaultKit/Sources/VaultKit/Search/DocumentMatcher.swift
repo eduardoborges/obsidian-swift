@@ -149,18 +149,42 @@ final class DocumentMatcher {
         }
     }
 
+    /// Whether `query` matches the file through its name or path, and not only through what the file lacks:
+    /// `-work` matches a note named Plan, but not by its name. Call it on the file's `nameOnly` document.
+    func matchesByName(_ query: SearchQuery) -> Bool {
+        matches(query) && hasNameMatch(in: query)
+    }
+
+    /// Whether a name or path term is among the parts of `query` that match. `query` has to match.
+    private func hasNameMatch(in query: SearchQuery) -> Bool {
+        switch query {
+        case .term(let term): nameMatches(term)
+        case .and(let queries): queries.contains { hasNameMatch(in: $0) }
+        case .or(let queries): queries.contains { matches($0) && hasNameMatch(in: $0) }
+        case .not, .tag, .within, .property, .emptyValue, .compare: false
+        }
+    }
+
     // MARK: Terms
 
     private func matches(_ term: SearchTerm, in scope: Range<String.Index>?) -> Bool {
         switch term.field {
-        case .fileName:
-            return name(document.item.url.lastPathComponent, matches: term)
-        case .path:
-            return name(document.item.path, matches: term)
-        case .nameOrContent where scope == nil && name(document.item.name, matches: term):
-            return true
+        case .fileName, .path:
+            nameMatches(term)
+        case .nameOrContent where scope == nil && nameMatches(term):
+            true
         case .nameOrContent, .content:
-            return !contentRanges(term).inside(scope).isEmpty
+            !contentRanges(term).inside(scope).isEmpty
+        }
+    }
+
+    /// Whether `term` is in the file's name or path. A `content:` term never is.
+    private func nameMatches(_ term: SearchTerm) -> Bool {
+        switch term.field {
+        case .fileName: name(document.item.url.lastPathComponent, matches: term)
+        case .path: name(document.item.path, matches: term)
+        case .nameOrContent: name(document.item.name, matches: term)
+        case .content: false
         }
     }
 

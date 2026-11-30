@@ -4,7 +4,8 @@ import Foundation
 public struct SearchResults: Equatable, Sendable {
     /// Files the query matches by their name or path alone, notes and other files alike, by name.
     public let nameMatches: [SearchResult]
-    /// Notes the query matches through their text, properties or tags, by name.
+    /// Notes the query matches through their text, properties or tags, or only through what they lack, as
+    /// `-work` does. Sorted by name.
     public let contentMatches: [SearchResult]
 
     public static let none = SearchResults(nameMatches: [], contentMatches: [])
@@ -99,12 +100,12 @@ public enum VaultSearch {
             guard !Task.isCancelled else { throw CancellationError() }
             let matcher = DocumentMatcher(document, patterns: patterns)
             guard matcher.matches(query) else { continue }
-            let result = matcher.result(for: query, keepingLines: maxLinesPerFile)
-            if DocumentMatcher(document.nameOnly, patterns: patterns).matches(query) {
-                nameMatches.append(result)
-            } else {
-                contentMatches.append(result)
+            if DocumentMatcher(document.nameOnly, patterns: patterns).matchesByName(query) {
+                nameMatches.append(matcher.result(for: query, keepingLines: maxLinesPerFile))
+            } else if document.item.kind == .note {
+                contentMatches.append(matcher.result(for: query, keepingLines: maxLinesPerFile))
             }
+            // Other files have no text, so only their name or path can bring them in.
         }
         return SearchResults(nameMatches: nameMatches.sorted(by: SearchResult.byName), contentMatches: contentMatches.sorted(by: SearchResult.byName))
     }

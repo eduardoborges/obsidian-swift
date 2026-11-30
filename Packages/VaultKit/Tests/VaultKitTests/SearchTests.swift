@@ -69,6 +69,17 @@ import Testing
         #expect(try paths("meeting -(work meetup)", notes) == ["a.md", "b.md", "d.md"])
     }
 
+    @Test func aFileMatchesByNameOnlyThroughANameTerm() throws {
+        let excluded = try search("-foo", ["a.md": "bar", "b.md": "foo"])
+        // A note that lacks the word matches, but not by its name.
+        #expect(excluded.nameMatches.isEmpty)
+        #expect(excluded.contentMatches.map(\.item.path) == ["a.md"])
+
+        let named = try search("Plan -work", ["Plan.md": "text", "Other.md": "Plan", "Plan B.md": "work"])
+        #expect(named.nameMatches.map(\.item.path) == ["Plan.md"])
+        #expect(named.contentMatches.map(\.item.path) == ["Other.md"])
+    }
+
     // MARK: Operators
 
     @Test func fileAndPathLookAtTheFileNotItsText() throws {
@@ -88,6 +99,19 @@ import Testing
         let results = try search("foto", [:], attachments: ["Anexos/foto.png", "Leituras.base"])
         #expect(results.nameMatches.map(\.item.path) == ["Anexos/foto.png"])
         #expect(try search("leituras", [:], attachments: ["Leituras.base"]).nameMatches.map(\.item.path) == ["Leituras.base"])
+    }
+
+    /// Obsidian searches only the text of notes, so other files have no text that could lack a word or a tag.
+    @Test func otherFilesMatchOnlyByName() throws {
+        let attachments = ["Anexos/foto.png", "Leituras.base"]
+        for query in ["-tag:#x", "-[status]", "line:(-x)", "section:(-x)", "-foto"] {
+            let results = try search(query, ["a.md": "body"], attachments: attachments)
+            #expect(results.nameMatches.isEmpty, "\(query)")
+            #expect(results.contentMatches.map(\.item.path) == ["a.md"], "\(query)")
+        }
+        let pictures = try search("file:.png -tag:x", ["a.md": "a.png"], attachments: attachments)
+        #expect(pictures.nameMatches.map(\.item.path) == ["Anexos/foto.png"])
+        #expect(pictures.contentMatches.isEmpty)
     }
 
     @Test func namesIgnoreAccentsButTextDoesNot() throws {
