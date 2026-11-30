@@ -1,0 +1,88 @@
+import AppKit
+import VaultKit
+
+/// Where an editor goes once a link opens its note: the lines of a heading or block, or the note's top.
+struct EditorAnchor: Equatable {
+    /// In UTF-16 units. Nil for the top of the note.
+    let range: NSRange?
+
+    /// `anchor` found in `text`. A heading or block the note doesn't have leaves it at the top.
+    init(_ anchor: NoteAnchor, in text: String) {
+        range = anchor.subpath
+            .flatMap { AnchorLocator.locate($0, in: text) }
+            .map { NSRange($0.range, in: text) }
+    }
+}
+
+extension LiveTextView {
+    /// Puts the first line of `range` at the top of the view, below the toolbar, with the caret on it, and
+    /// flashes the lines. Nil scrolls to the top of the note. A text view for a note that has just opened has
+    /// no window or width yet, so this waits a moment for them, as `reveal` does.
+    func show(_ anchor: EditorAnchor, attemptsLeft: Int = 10) {
+        guard window != nil, bounds.width > 0 else {
+            guard attemptsLeft > 0 else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                show(anchor, attemptsLeft: attemptsLeft - 1)
+            }
+            return
+        }
+        guard let layoutManager else { return }
+        let length = (string as NSString).length
+        // The note can be shorter than when the anchor was found.
+        guard let found = anchor.range, found.location < length else {
+            scrollToTop(at: 0)
+            return
+        }
+        let range = NSRange(location: found.location, length: min(found.length, length - found.location))
+
+        window?.makeFirstResponder(self)
+        setSelectedRange(NSRange(location: range.location, length: 0))
+        layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
+        let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+        let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        scrollToTop(at: line.minY + textContainerOrigin.y)
+        flash(range)
+    }
+
+    /// Scrolls so `y`, in the text view's coordinates, sits a little below the top of what shows. The text
+    /// scrolls under the toolbar, so the toolbar's height counts too.
+    private func scrollToTop(at y: CGFloat) {
+        guard let scrollView = enclosingScrollView, let window else { return }
+        let clip = scrollView.contentView
+        let clipTop = clip.convert(clip.bounds, to: nil).maxY
+        let underToolbar = max(0, clipTop - window.contentLayoutRect.maxY)
+        let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: y - underToolbar - 8), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    /// Highlights `range` for a moment, as Obsidian flashes the line a link lands on. Temporary attributes
+    /// leave the note's text and its styling alone.
+    private func flash(_ range: NSRange) {
+        guard let layoutManager else { return }
+        let color = NSColor.findHighlightColor
+        let fades = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        Task { [weak self, weak layoutManager] in
+            let steps: [(alpha: CGFloat, delay: Duration)] = fades
+                ? [(0.5, .milliseconds(700))] + (1...6).map { (0.5 - 0.08 * CGFloat($0), .milliseconds(50)) }
+                : [(0.5, .milliseconds(1000))]
+            for step in steps {
+                guard let self, let layoutManager else { return }
+                let current = self.clamped(range)
+                layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: current)
+                layoutManager.addTemporaryAttribute(.backgroundColor, value: color.withAlphaComponent(step.alpha), forCharacterRange: current)
+                try? await Task.sleep(for: step.delay)
+            }
+            guard let self, let layoutManager else { return }
+            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: self.clamped(range))
+        }
+    }
+
+    /// `range`, cut to the text as it is now, which can have changed during the flash.
+    private func clamped(_ range: NSRange) -> NSRange {
+        let length = (string as NSString).length
+        let location = min(range.location, length)
+        return NSRange(location: location, length: min(range.length, length - location))
+    }
+}

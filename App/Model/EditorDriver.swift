@@ -7,7 +7,7 @@ import VaultKit
 ///
 /// `OS_DRIVE` holds steps separated by `|`: `after=TEXT` puts the caret after the first `TEXT`,
 /// `select=TEXT` selects it, `type=TEXT` types it one character at a time, `toggle=TEXT` clicks the
-/// checkbox on the line holding `TEXT`, `follow=TEXT` clicks the link on `TEXT`, `compose=´é` types `é`
+/// checkbox on the line holding `TEXT`, `compose=´é` types `é`
 /// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
 /// typing (as a click does), `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
@@ -29,6 +29,10 @@ import VaultKit
 /// view has the keyboard, `key=NAME` (`up`, `down`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`)
 /// sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
+///
+/// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
+/// `back` and `forward` move through the history, and `top` prints the editor's top line (see
+/// `driveNavigation`).
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files (see `driveEmbeds`).
@@ -133,6 +137,10 @@ enum EditorDriver {
                 guard await editBase(command, argument) else { return }
                 continue
             }
+            if ["follow", "followlink", "back", "forward", "top"].contains(command) {
+                guard await driveNavigation(command, argument) else { return }
+                continue
+            }
             if ["embed", "replace", "embeds"].contains(command) {
                 guard driveEmbeds(command, argument) else { return }
                 continue
@@ -174,17 +182,6 @@ enum EditorDriver {
                 textView.setMarkedText(argument, selectedRange: NSRange(location: (argument as NSString).length, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 try? await Task.sleep(for: .milliseconds(80))
                 textView.unmarkText()
-            case "follow":
-                let found = text.range(of: argument)
-                guard found.location != NSNotFound,
-                      let link = textView.textStorage?.attribute(.link, at: found.location, effectiveRange: nil) else {
-                    print("drive=error no link on: \(argument)")
-                    return
-                }
-                textView.clicked(onLink: link, at: found.location)
-                print("drive=followed \(argument)")
-                // The editor for the next note replaces this one.
-                return
             case "bench":
                 await bench(lines: Int(argument) ?? 5000, in: textView)
             case "walk":

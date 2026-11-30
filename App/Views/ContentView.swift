@@ -24,6 +24,7 @@ struct ContentView: View {
             }
         }
         .focusedSceneValue(\.searchInVault, vault.root == nil ? nil : SearchInVaultAction(perform: focusSearch))
+        .obsidianNavigationKeys(vault)
         #if DEBUG
         .task {
             // `scripts/snapshot.sh` types a query with OS_SEARCH, once the vault has loaded.
@@ -86,6 +87,15 @@ private struct DetailView: View {
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar {
+                ToolbarItemGroup(placement: .navigation) {
+                    Button("Back", systemImage: "chevron.backward") { vault.goBack() }
+                        .help("Go back (⌘[)")
+                        .disabled(!vault.canGoBack || vault.isShowingQuickOpen)
+                    Button("Forward", systemImage: "chevron.forward") { vault.goForward() }
+                        .help("Go forward (⌘])")
+                        .disabled(!vault.canGoForward || vault.isShowingQuickOpen)
+                }
+
                 ToolbarItem(placement: .primaryAction) {
                     Picker("View", selection: $vault.mode) {
                         Label("Edit", systemImage: "pencil")

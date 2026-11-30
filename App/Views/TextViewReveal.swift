@@ -1,8 +1,8 @@
 import AppKit
 
 extension NSTextView {
-    /// Selects `range`, scrolls to it and points at it with the indicator Find uses. A text view for a note
-    /// that has just opened has no window or width yet, so this waits a moment for them.
+    /// Selects `range`, scrolls to it and points at it with the indicator Find uses, unless it's only a caret.
+    /// A text view for a note that has just opened has no window or width yet, so this waits a moment for them.
     func reveal(_ range: NSRange, attemptsLeft: Int = 10) {
         guard window != nil, bounds.width > 0 else {
             guard attemptsLeft > 0 else { return }
@@ -19,7 +19,9 @@ extension NSTextView {
         window?.makeFirstResponder(self)
         setSelectedRange(range)
         scrollRangeToVisible(range)
-        showFindIndicator(for: range)
+        if range.length > 0 {
+            showFindIndicator(for: range)
+        }
     }
 
     /// Takes the keyboard, leaving the caret where it is. Like `reveal`, this waits a moment for a window.

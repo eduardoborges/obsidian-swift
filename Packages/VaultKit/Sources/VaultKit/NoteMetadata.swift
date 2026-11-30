@@ -220,5 +220,5 @@ struct BodyScan {
     nonisolated(unsafe) private static let referenceDefinitionPattern = /(?m)^[ \t>]*\[(?!\^)[^\]\n]+\]:.*$/
 
     /// Obsidian's block ids end a line: `Some text ^id`, or `^id` alone on the line after a table or quote.
-    nonisolated(unsafe) private static let blockIDPattern = /(?m)(?:^|[ \t])\^(?<id>[A-Za-z0-9-]+)[ \t]*$/
+    nonisolated(unsafe) static let blockIDPattern = /(?m)(?:^|[ \t])\^(?<id>[A-Za-z0-9-]+)[ \t]*$/
 }

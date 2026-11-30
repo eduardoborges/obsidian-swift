@@ -26,14 +26,15 @@ struct ReadingView: View {
             .onChange(of: vault.pendingSelection) {
                 scrollToPendingSelection(with: proxy)
             }
+            // A link to the note already open changes only the anchor.
+            .onChange(of: vault.pendingAnchor) {
+                scrollToPendingAnchor(with: proxy)
+            }
         }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
             guard let destination = NoteLink(url: url) else { return .systemAction }
-            switch destination {
-            case .wiki(let link): vault.follow(link)
-            case .path(let path): vault.follow(markdownPath: path)
-            }
+            vault.follow(destination, from: note.item.path)
             return .handled
         })
     }
@@ -42,10 +43,33 @@ struct ReadingView: View {
         BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
     }
 
+    /// Scrolls to the top-level block that holds the heading or block the anchor names, which tells apart two
+    /// headings with the same name. A heading inside a callout or list scrolls to that callout or list. Without
+    /// an anchor the note shows from the top.
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
         guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return }
         vault.pendingAnchor = nil
-        proxy.scrollTo(HeadingID(anchor.heading), anchor: .top)
+        let located = anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
+        let found = located.flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: note.text) }
+        proxy.scrollTo(BlockID(index: found ?? 0), anchor: .top)
+        if let located, found != nil {
+            announce(located)
+        }
+        // A heading the locator can't match, but reading view shows with the same text, still counts.
+        if found == nil, case .headings(let path)? = anchor.subpath, let heading = path.last {
+            proxy.scrollTo(HeadingID(heading), anchor: .top)
+        }
+    }
+
+    /// Tells VoiceOver where a link went, since scrolling leaves its cursor on the link. It reads the first line
+    /// of the heading or block, without the heading's `#` marks or a block's `^id`.
+    private func announce(_ anchor: AnchorLocator.Anchor) {
+        let line = note.text[anchor.range].prefix { !$0.isNewline }
+            .replacing(/^\s*#{1,6}\s+/, with: "")
+            .replacing(/\s+\^[A-Za-z0-9-]+\s*$/, with: "")
+            .trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return }
+        AccessibilityNotification.Announcement("Scrolled to \(line)").post()
     }
 
     private func scrollToPendingSelection(with proxy: ScrollViewProxy) {
@@ -192,7 +216,8 @@ struct InlineText: View {
                 piece.link = NoteLink.url(forMarkdownDestination: destination)
             case .wikiLink(let link):
                 piece.link = NoteLink.wiki(link).url
-                if context.resolver.resolve(link) == nil {
+                // `[[#Heading]]` points into this note, which is there.
+                if !link.target.isEmpty, context.resolver.resolve(link) == nil {
                     piece.foregroundColor = Color.accentColor.opacity(0.55)
                 }
             case .tag:

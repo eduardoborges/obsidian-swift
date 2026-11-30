@@ -160,3 +160,63 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
         #expect(resolver.linkTarget(for: tree[3]) == "foto.png")
     }
 }
+
+/// What a click on a link value in a base opens. Base cells hold `link(file)` and `file.asLink()` values, which
+/// drop the file's extension, and `link("…")` values written by hand.
+@Suite struct BaseCellLinkTests {
+    let tree = try! VaultScanner.scan(sampleVault)
+
+    /// The `.link` value `formula` gives for the file at `path`, as a base cell shows it.
+    private func cellLink(_ formula: String, for path: String) throws -> String {
+        let text = try String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+        let records = tree.allFiles.map(BaseRecord.load)
+        let query = BaseQuery(base: try BaseFile.parse(text), basePath: "Leituras.base", records: records, resolver: LinkResolver(tree: tree))
+        let record = try #require(records.first { $0.item.path == path })
+        guard case .link(let target) = RowEvaluation(query: query, record: record).evaluate(formula) else {
+            Issue.record("\(formula) gave no link")
+            return ""
+        }
+        return target
+    }
+
+    @Test func opensTheFileALinkToAFileNames() throws {
+        let resolver = LinkResolver(tree: tree)
+        for path in ["Anexos/icone.png", "Leituras.base", "Projetos/Mapa do app.canvas", "Áreas/Saúde/Treino.md"] {
+            for formula in ["file.asLink()", "link(file)"] {
+                let target = try cellLink(formula, for: path)
+                #expect(resolver.resolve(baseCellLink: target)?.file.path == path, "\(formula) on \(path)")
+            }
+        }
+    }
+
+    @Test func readsAHeadingOnlyWhenTheTargetNamesNoFile() {
+        let resolver = LinkResolver(tree: vaultFiles(["Notas/C# avançado.md", "Notas/C.md", "Plano.md", "Anexos/a|b.png"]))
+        #expect(resolver.resolve(baseCellLink: "Notas/C# avançado")?.file.path == "Notas/C# avançado.md")
+        #expect(resolver.resolve(baseCellLink: "Notas/C# avançado")?.subpath == nil)
+        #expect(resolver.resolve(baseCellLink: "Anexos/a|b")?.file.path == "Anexos/a|b.png")
+        let plan = resolver.resolve(baseCellLink: "Plano#Fase 1")
+        #expect(plan?.file.path == "Plano.md")
+        #expect(plan?.subpath == .headings(["Fase 1"]))
+        #expect(resolver.resolve(baseCellLink: "Plano|Resumo")?.file.path == "Plano.md")
+    }
+
+    /// A file's path wins over a note elsewhere that a link by name would find.
+    @Test func prefersTheFileAtThePath() {
+        let resolver = LinkResolver(tree: vaultFiles(["Leituras.base", "Notas/Leituras.md", "Leituras.md", "Pasta/Treino.md"]))
+        #expect(resolver.resolve(baseCellLink: "Leituras")?.file.path == "Leituras.md")
+        let withoutRootNote = LinkResolver(tree: vaultFiles(["Leituras.base", "Notas/Leituras.md"]))
+        #expect(withoutRootNote.resolve(baseCellLink: "Leituras")?.file.path == "Leituras.base")
+        #expect(withoutRootNote.resolve(baseCellLink: "Notas/Leituras")?.file.path == "Notas/Leituras.md")
+        // A name written by hand still finds its note.
+        #expect(resolver.resolve(baseCellLink: "Treino")?.file.path == "Pasta/Treino.md")
+    }
+
+    /// A cell isn't a note, so a click on a link to nothing doesn't create one.
+    @Test func findsNothingForAMissingFile() {
+        let resolver = LinkResolver(tree: tree)
+        #expect(resolver.resolve(baseCellLink: "Nota que falta") == nil)
+        #expect(resolver.resolve(baseCellLink: "Anexos/falta") == nil)
+        #expect(resolver.resolve(baseCellLink: "") == nil)
+        #expect(resolver.resolve(baseCellLink: "#Plano") == nil)
+    }
+}

@@ -34,6 +34,10 @@ struct VisualEditor: NSViewRepresentable {
     var takesFocus = false
     /// Runs once the editor has the keyboard, so `takesFocus` can be cleared.
     var onFocus: () -> Void = {}
+    /// A heading or block to scroll to, as after following `[[Note#Heading]]`.
+    var anchor: EditorAnchor?
+    /// Runs once `anchor` is handled, so it can be cleared.
+    var onAnchor: () -> Void = {}
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -108,6 +112,15 @@ struct VisualEditor: NSViewRepresentable {
                 onFocus()
             }
         }
+        if anchor != coordinator.shownAnchor {
+            coordinator.shownAnchor = anchor
+            if let anchor {
+                Task { [onAnchor] in
+                    coordinator.show(anchor)
+                    onAnchor()
+                }
+            }
+        }
     }
 
     /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
@@ -123,6 +136,8 @@ struct VisualEditor: NSViewRepresentable {
         private(set) var resolver = LinkResolver(tree: [])
         /// The last `selection` handled, so each one is shown once.
         var shownSelection: NSRange?
+        /// The last `anchor` handled, the same way.
+        var shownAnchor: EditorAnchor?
 
         private weak var textView: LiveTextView?
         private var layout: LiveLayoutManager?
@@ -169,6 +184,11 @@ struct VisualEditor: NSViewRepresentable {
                     self.restyle()
                 }
             }
+        }
+
+        /// Scrolls the anchor's first line to the top and flashes its lines, or scrolls to the top of the note.
+        func show(_ anchor: EditorAnchor) {
+            textView?.show(anchor)
         }
 
         /// Puts the caret in the YAML, which reveals it in place of the properties header.
@@ -494,7 +514,8 @@ private enum LiveStyles {
             }
             var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.linkColor]
             if let url { attributes[.link] = url }
-            if case .wiki(let wikiLink) = link.target, resolver.resolve(wikiLink) == nil {
+            // `[[#Heading]]` points into this note, which is there.
+            if case .wiki(let wikiLink) = link.target, !wikiLink.target.isEmpty, resolver.resolve(wikiLink) == nil {
                 attributes[.foregroundColor] = NSColor.linkColor.withAlphaComponent(0.55)
             }
             storage.addAttributes(attributes, range: link.range)

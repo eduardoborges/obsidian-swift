@@ -89,6 +89,35 @@ public struct LinkResolver: Sendable {
         return resolve(target: destination.path, from: notePath, fallingBackToName: true)
     }
 
+    /// The file a link in a base cell opens, and the heading or block to open it at. Nil when no file matches.
+    ///
+    /// `link(file)` and `file.asLink()` give a file's vault path without its extension. That path can hold `#`
+    /// or `|`, and for an attachment, base or canvas it isn't a target a wikilink resolves. A formula such as
+    /// `link("Note#Plan")` can also put a heading in the target. So the target counts first as a file's path
+    /// without its extension, then as a link written by hand, and only then as a wikilink's text.
+    public func resolve(baseCellLink target: String) -> (file: VaultItem, subpath: LinkSubpath?)? {
+        if let file = file(atPathWithoutExtension: target) ?? resolve(WikiLink(target: target)) {
+            return (file, nil)
+        }
+        let parsed = InlineScanner.matches(in: "[[\(target)]]").first.flatMap { match -> WikiLink? in
+            guard case .wikiLink(let link) = match.kind else { return nil }
+            return link
+        }
+        guard let parsed, let file = resolve(parsed) else { return nil }
+        return (file, parsed.subpath)
+    }
+
+    /// A note before any other file at that path.
+    private func file(atPathWithoutExtension target: String) -> VaultItem? {
+        let target = Self.normalized(target)
+        if let entry = entriesByPath[target] {
+            return entry.file
+        }
+        return entriesByPath.values
+            .filter { ($0.fullPath as NSString).deletingPathExtension == target }
+            .min(by: Entry.comesFirst)?.file
+    }
+
     /// The shortest target that points to `file` from any note: its name when no other file has it, or else its
     /// vault path. Notes leave out `.md`. Obsidian's shortest link format writes the same.
     public func linkTarget(for file: VaultItem) -> String {

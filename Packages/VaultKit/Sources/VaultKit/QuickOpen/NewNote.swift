@@ -42,7 +42,8 @@ public struct NewNoteName: Hashable, Sendable {
 
     public var name: String { components.last! }
 
-    public init(_ typed: String) throws(NewNoteNameError) {
+    /// `reserved` holds the characters a component can't contain.
+    public init(_ typed: String, forbidding reserved: Set<Character> = reservedCharacters) throws(NewNoteNameError) {
         var components = typed.split(separator: "/", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         if let last = components.last?.lowercased() {
@@ -64,8 +65,8 @@ public struct NewNoteName: Hashable, Sendable {
             if component.hasPrefix(".") {
                 throw .startsWithDot
             }
-            if let reserved = component.first(where: Self.reservedCharacters.contains) {
-                throw .reservedCharacter(reserved)
+            if let character = component.first(where: reserved.contains) {
+                throw .reservedCharacter(character)
             }
             // Only Cc, since emoji join their parts with characters from Cf.
             if component.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
@@ -83,7 +84,10 @@ public struct NewNoteName: Hashable, Sendable {
     }
 
     /// The characters Obsidian refuses in a file name, because Windows can't store them.
-    static let reservedCharacters: Set<Character> = ["*", "\"", "\\", "<", ">", ":", "|", "?"]
+    public static let reservedCharacters: Set<Character> = ["*", "\"", "\\", "<", ">", ":", "|", "?"]
+
+    /// The characters Obsidian on macOS refuses in a file name, besides the `/` between folders.
+    public static let reservedCharactersOnMac: Set<Character> = ["\\", ":"]
 }
 
 public enum NewNoteNameError: Error, Equatable, LocalizedError {
