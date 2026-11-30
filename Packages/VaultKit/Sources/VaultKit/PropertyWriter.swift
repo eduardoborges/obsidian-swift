@@ -90,7 +90,7 @@ public enum PropertyWriter {
         let delta = (replacement as NSString).length - oldRange.length
         let movedCaret = caret.map { $0 >= NSMaxRange(oldRange) ? $0 + delta : min($0, NSMaxRange(oldRange) + delta) }
         guard edited[newBlock.upperBound...] == text[oldBlock.upperBound...] else {
-            // Every edit here leaves the body alone. Should one not, the whole text goes, so nothing is lost.
+            // Every edit here leaves the body alone. If one ever doesn't, it replaces the whole text, so nothing is lost.
             return TextEdit(range: NSRange(location: 0, length: (text as NSString).length), replacement: edited, caret: movedCaret)
         }
         return TextEdit(range: oldRange, replacement: replacement, caret: movedCaret)

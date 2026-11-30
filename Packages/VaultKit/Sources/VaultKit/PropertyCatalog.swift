@@ -5,7 +5,7 @@ import Foundation
 public struct PropertyCatalog: Equatable, Sendable {
     /// The most used first, then by name.
     public let names: [String]
-    /// Only for properties that have a value somewhere. One no note fills in takes its type from its own value.
+    /// Only for properties with a value in some note. A property no note fills in takes its type from its own value.
     public let inferredTypes: [String: PropertyType]
 
     public init(names: [String] = [], inferredTypes: [String: PropertyType] = [:]) {
