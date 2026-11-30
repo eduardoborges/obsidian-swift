@@ -120,3 +120,28 @@ public enum BaseCover: Equatable, Sendable {
         return .file(file)
     }
 }
+
+/// A row of a list view: the values it shows and its number.
+public struct BaseListItem: Identifiable, Sendable {
+    public let row: BaseTable.Row
+    /// The indexes in `row.cells` of the values shown, in the view's order.
+    public let cells: [Int]
+    /// Counted from 1 in each group, over the rows shown.
+    public let number: Int
+    public var id: String { row.id }
+}
+
+extension BaseFile.View.Layout {
+    /// The items a list view shows for one group's `rows`, as Obsidian's list does: a row shows its values that
+    /// aren't empty, and a row left with none is skipped and takes no number. With the properties indented, a row
+    /// whose first value is empty is skipped too, since that value is the line the others hang under.
+    public func listItems(_ rows: [BaseTable.Row]) -> [BaseListItem] {
+        var items: [BaseListItem] = []
+        for row in rows {
+            let filled = row.cells.indices.filter { !row.cells[$0].isEmpty }
+            if filled.isEmpty || indentsProperties && filled.first != 0 { continue }
+            items.append(BaseListItem(row: row, cells: filled, number: items.count + 1))
+        }
+        return items
+    }
+}
