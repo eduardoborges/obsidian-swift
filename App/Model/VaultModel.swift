@@ -83,7 +83,7 @@ final class VaultModel {
     var autoRevealsActiveFile = false {
         didSet { saveWorkspace() }
     }
-    /// What the filter under the sidebar narrows the tree to: the names that hold it.
+    /// What the filter under the sidebar narrows the tree to: the paths that hold it, or with `-` first, the rest.
     var explorerFilter = "" {
         didSet {
             if explorerFilter != oldValue { foldersClosedWhileFiltering = [] }

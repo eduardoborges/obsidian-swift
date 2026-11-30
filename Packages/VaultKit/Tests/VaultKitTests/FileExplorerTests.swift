@@ -68,16 +68,31 @@ import Testing
         #expect(oldestFirst.map(\.path) == ["sem data.md", "Ária.md"])
     }
 
-    @Test func filtersByNameKeepingTheFoldersAround() {
+    @Test func filtersByPathKeepingTheFoldersAround() {
         let filtered = FileExplorer.filtered(tree, matching: "A.MD")
         #expect(filtered.map(\.path) == ["Arquivo", "Projetos", "Ária.md"])
         #expect(filtered.item(atPath: "Projetos")?.children?.map(\.path) == ["Projetos/a.md"])
+        // A query can name the folder and the file, as Obsidian 1.14.4 matches the full path.
+        let byPath = FileExplorer.filtered(tree, matching: "jetos/b")
+        #expect(byPath.map(\.path) == ["Projetos"])
+        #expect(byPath.item(atPath: "Projetos")?.children?.map(\.path) == ["Projetos/b.md"])
     }
 
     @Test func filterIgnoresAccentsAndCase() {
         #expect(FileExplorer.filtered(tree, matching: "aria").map(\.path) == ["Ária.md"])
         #expect(FileExplorer.filtered(tree, matching: "VELHA").map(\.path) == ["Arquivo"])
-        #expect(FileExplorer.filtered([file("Diário/Hoje.md")], matching: "diario").isEmpty)
+        #expect(FileExplorer.filtered([file("Diário/Hoje.md")], matching: "diario/h").map(\.path) == ["Diário/Hoje.md"])
+    }
+
+    @Test func aMinusLeavesOutWhatMatches() {
+        // A folder that matches goes with everything inside, and the rest stays, folders that match nothing too.
+        let filtered = FileExplorer.filtered(tree, matching: "-arquivo")
+        #expect(filtered.map(\.path) == ["Projetos", "nota 2.md", "Nota 10.md", "Ária.md"])
+        #expect(filtered.item(atPath: "Projetos")?.children?.count == 2)
+        let withoutA = FileExplorer.filtered(tree, matching: "- /a.md")
+        #expect(withoutA.item(atPath: "Projetos")?.children?.map(\.path) == ["Projetos/b.md"])
+        // A minus alone is just text.
+        #expect(FileExplorer.filtered([file("a - b.md"), file("ab.md")], matching: "-").map(\.path) == ["a - b.md"])
     }
 
     @Test func aFolderThatMatchesKeepsItsFiles() {

@@ -57,17 +57,24 @@ public enum FileExplorer {
         }
     }
 
-    /// The items whose name holds `query`, ignoring case and accents, with the folders that lead to them. A
-    /// folder whose own name holds it keeps everything inside. A query of only spaces keeps everything.
+    /// The items whose path from the vault folder holds `query`, ignoring case and accents, with the folders
+    /// that lead to them, as Obsidian 1.14.4's file explorer search matches the full path. A folder that matches
+    /// keeps everything inside. A query that starts with `-`, like `-Arquivo`, keeps everything but the items
+    /// whose path holds the rest, so a folder that matches goes with everything inside, also as in Obsidian. A
+    /// query of only spaces keeps everything.
     public static func filtered(_ items: [VaultItem], matching query: String) -> [VaultItem] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return items }
+        let excluded = query.dropFirst().trimmingCharacters(in: .whitespaces)
+        if query.hasPrefix("-"), !excluded.isEmpty {
+            return leavingOut(items, excluded)
+        }
         return filter(items, query)
     }
 
     private static func filter(_ items: [VaultItem], _ query: String) -> [VaultItem] {
         items.compactMap { item in
-            if item.url.lastPathComponent.localizedStandardContains(query) {
+            if item.path.localizedStandardContains(query) {
                 return item
             }
             guard let children = item.children else { return nil }
@@ -75,6 +82,18 @@ public enum FileExplorer {
             guard !matches.isEmpty else { return nil }
             var folder = item
             folder.children = matches
+            return folder
+        }
+    }
+
+    private static func leavingOut(_ items: [VaultItem], _ term: String) -> [VaultItem] {
+        items.compactMap { item in
+            if item.path.localizedStandardContains(term) {
+                return nil
+            }
+            guard let children = item.children else { return item }
+            var folder = item
+            folder.children = leavingOut(children, term)
             return folder
         }
     }

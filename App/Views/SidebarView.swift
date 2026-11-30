@@ -36,7 +36,7 @@ struct SidebarView: View {
                     if isFiltering, items.isEmpty {
                         ContentUnavailableView(
                             "No Matching Files", systemImage: "line.3.horizontal.decrease.circle",
-                            description: Text("No file or folder name holds “\(vault.explorerFilter)”.")
+                            description: Text("Nothing in the vault matches “\(vault.explorerFilter)”.")
                         )
                     }
                 }
@@ -63,7 +63,7 @@ struct SidebarView: View {
     }
 }
 
-/// The bar under the file tree: a field that narrows the tree to the names that hold its text, keeping the
+/// The bar under the file tree: a field that narrows the tree to the paths that hold its text, keeping the
 /// folders around them, and a menu with the sort order and the explorer's options.
 private struct ExplorerBar: View {
     @Bindable var vault: VaultModel
@@ -78,8 +78,8 @@ private struct ExplorerBar: View {
                 TextField("Filter", text: $vault.explorerFilter)
                     .textFieldStyle(.plain)
                     .focused($isFilterFocused)
-                    .accessibilityLabel("Filter files by name")
-                    .help("Show only the files and folders whose names hold this text (⌥⌘J)")
+                    .accessibilityLabel("Filter files by path")
+                    .help("Show only the files and folders whose path holds this text, or put - in front to hide them (⌥⌘J)")
                     .onExitCommand { vault.explorerFilter = "" }
                 if !vault.explorerFilter.isEmpty {
                     Button("Clear Filter", systemImage: "xmark.circle.fill") { vault.explorerFilter = "" }
