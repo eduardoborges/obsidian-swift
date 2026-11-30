@@ -15,6 +15,15 @@ struct SidebarView: View {
                     }
                 }
             }
+            // A right click on a row acts on that row, selected or not.
+            .contextMenu(forSelectionType: String.self) { paths in
+                if let path = paths.first, let item = vault.tree.item(atPath: path) {
+                    FileItemMenu(item: item, vault: vault)
+                } else {
+                    Button("New Folder") { vault.createFolder(in: "") }
+                }
+            }
+            .focusedValue(\.fileListHasFocus, true)
         } else {
             SearchResultsView(vault: vault, text: search)
         }
@@ -32,11 +41,11 @@ private struct FolderContents: View {
                 DisclosureGroup(isExpanded: isExpanded(item)) {
                     FolderContents(items: children, vault: vault)
                 } label: {
-                    ItemRow(item: item)
+                    ItemRow(item: item, renaming: vault)
                 }
                 .tag(item.path)
             } else {
-                ItemRow(item: item)
+                ItemRow(item: item, renaming: vault)
                     .tag(item.path)
             }
         }
@@ -58,12 +67,18 @@ private struct FolderContents: View {
 struct ItemRow: View {
     let item: VaultItem
     var showsFolder = false
+    /// The vault whose `renamingPath` turns the name into a field, for the file tree.
+    var renaming: VaultModel?
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 1) {
-                Text(emoji?.rest ?? item.name)
-                    .lineLimit(1)
+                if let vault = renaming, vault.renamingPath == item.path {
+                    RenameField(item: item, vault: vault)
+                } else {
+                    Text(emoji?.rest ?? item.name)
+                        .lineLimit(1)
+                }
                 if showsFolder, let folder {
                     Text(folder)
                         .font(.caption)
@@ -102,4 +117,65 @@ extension VaultItem {
         case .attachment: UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true ? "photo" : "doc"
         }
     }
+}
+
+/// A row's name being edited in place, as after F2. Return or a click elsewhere renames the item, and Escape
+/// leaves it as it was.
+private struct RenameField: View {
+    let item: VaultItem
+    let vault: VaultModel
+    @State private var name: String
+    @FocusState private var isFocused: Bool
+
+    init(item: VaultItem, vault: VaultModel) {
+        self.item = item
+        self.vault = vault
+        _name = State(initialValue: FileOperations.editableName(of: item))
+    }
+
+    var body: some View {
+        TextField("Name", text: $name)
+            .textFieldStyle(.roundedBorder)
+            .focused($isFocused)
+            .accessibilityLabel("New name for \(item.name)")
+            .help("Press Return to rename, or Escape to keep the name")
+            .onSubmit(commit)
+            .onExitCommand { vault.renamingPath = nil }
+            .onChange(of: isFocused) {
+                if !isFocused { commit() }
+            }
+            .task {
+                // The field joins the window a moment after the row redraws, and only then can it take the keyboard.
+                try? await Task.sleep(for: .milliseconds(50))
+                isFocused = true
+            }
+    }
+
+    private func commit() {
+        guard vault.renamingPath == item.path else { return }
+        vault.renamingPath = nil
+        guard name != FileOperations.editableName(of: item) else { return }
+        Task { await vault.rename(item, to: name) }
+    }
+}
+
+/// What a right click on a sidebar row offers for its file or folder.
+struct FileItemMenu: View {
+    let item: VaultItem
+    let vault: VaultModel
+
+    var body: some View {
+        Button("Rename") { vault.renamingPath = item.path }
+        Divider()
+        Button("New Folder") {
+            vault.createFolder(in: item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/"))
+        }
+        Divider()
+        Button("Delete", role: .destructive) { vault.requestDelete(item) }
+    }
+}
+
+extension FocusedValues {
+    /// Set while the sidebar's file list has the keyboard.
+    @Entry var fileListHasFocus: Bool?
 }

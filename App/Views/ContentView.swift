@@ -40,6 +40,12 @@ struct ContentView: View {
             }
         }
         .fileDialogs(vault)
+        .onChange(of: vault.renamingPath) {
+            // A row is renamed in place, so the sidebar has to show.
+            if vault.renamingPath != nil, columnVisibility == .detailOnly {
+                columnVisibility = .all
+            }
+        }
         .alert(
             "Something went wrong",
             isPresented: Binding(get: { vault.errorMessage != nil }, set: { if !$0 { vault.errorMessage = nil } }),

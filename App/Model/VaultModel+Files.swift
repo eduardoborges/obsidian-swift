@@ -203,14 +203,13 @@ extension VaultModel {
 
     // MARK: New folders and renaming in place
 
-    /// Creates `Untitled` in the selected folder, or next to the selected file, and starts renaming it.
-    func createFolder() {
+    /// Creates `Untitled` in the folder at `parent`, by default the selected folder or the selected file's, and
+    /// starts renaming it.
+    func createFolder(in parent: String? = nil) {
         guard let root else { return }
-        let parent: String = if let item = selectedItem {
+        let parent = parent ?? selectedItem.map { item in
             item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/")
-        } else {
-            ""
-        }
+        } ?? ""
         do {
             let path = try FileOperations.createFolder(in: parent, inVault: root)
             reloadTree()
@@ -223,9 +222,11 @@ extension VaultModel {
         }
     }
 
-    /// Starts renaming the selected item's sidebar row, the way F2 does.
+    /// Starts renaming the selected item's sidebar row, the way F2 does, opening the folders around it.
     func renameSelection() {
-        renamingPath = selectedItem?.path
+        guard let item = selectedItem else { return }
+        reveal(item)
+        renamingPath = item.path
     }
 }
 
