@@ -81,13 +81,11 @@ public enum NoteInsertion {
     }
 }
 
-/// Merges the properties of a template, or of content added through a URI, into a note's. A property the note
-/// lacks is added as the template writes it. One the note has keeps its value, with two exceptions: an empty one
-/// takes the template's value, and a list gains the template's items it doesn't hold yet. The note's lines
-/// change only where a property is added or filled, through `PropertyWriter`.
-///
-/// Obsidian's help says Insert Template and `obsidian://` merge properties without saying how a clash goes, so
-/// the note's value wins: nothing the note holds is lost.
+/// Merges the properties of a template, or of content added through a URI, into a note's, by Obsidian 1.15.1's
+/// rule (`xg` in its source). The template's value wins a clash, except that a null leaves the note's value, two
+/// lists join without repeats, and two maps keep the note's. A note's value that is empty, `0` or `false` always
+/// takes the template's. The note's lines change only where a property is added or replaced, and a property
+/// taken from the template is written as the template writes it.
 public enum PropertyMerge {
     /// `source` is the template or content, frontmatter and all. A note without frontmatter gets the source's
     /// block as written, comments and empty values included.
@@ -106,34 +104,70 @@ public enum PropertyMerge {
         let sourceLines = try? YAMLLines(sourceYAML)
         var result = text
         for property in incoming.properties {
-            guard let current = existing[property.key] else {
-                if let lines = sourceLines, let entry = lines.root[property.key], entry.startsLine,
-                   let yamlEnd = Frontmatter.find(in: result)?.yamlRange.upperBound {
-                    // The template's own lines, so `data: 2026-11-30` stays unquoted and `obs:` stays empty.
-                    var written = String(sourceYAML[lines.lines[entry.line].start..<lines.lines[entry.lastLine].next])
-                    if written.last?.isNewline != true { written += "\n" }
-                    result.insert(contentsOf: written, at: yamlEnd)
-                } else {
-                    result = PropertyWriter.setting(property.key, to: property.value, in: result)
-                }
-                continue
-            }
-            switch (current.value, property.value) {
-            case (.null, .null):
+            switch outcome(of: existing[property.key]?.value, merging: property.value) {
+            case .keep:
                 break
-            case (.null, let value):
-                result = PropertyWriter.setting(property.key, to: value, in: result)
-            case (.list(let items), .list(let added)):
-                for item in added where !items.contains(item) {
+            case .take:
+                result = writing(property, from: sourceYAML, sourceLines, into: result)
+            case .addItems(let items):
+                for item in items {
                     result = PropertyWriter.addingItem(item, to: property.key, in: result)
                 }
-            case (.list(let items), let value) where !items.contains(value):
-                result = PropertyWriter.addingItem(value, to: property.key, in: result)
-            default:
-                break
             }
         }
         return result
+    }
+
+    enum Outcome: Equatable {
+        case keep, take
+        case addItems([BaseValue])
+    }
+
+    /// What happens to one property: `current` is the note's value, nil when it lacks the property.
+    static func outcome(of current: BaseValue?, merging incoming: BaseValue) -> Outcome {
+        guard let current, current.isTruthy else { return .take }
+        switch (current, incoming) {
+        case (.list(let items), .list(let added)):
+            var new: [BaseValue] = []
+            for item in added where !items.contains(item) && !new.contains(item) {
+                new.append(item)
+            }
+            return .addItems(new)
+        case (_, .null):
+            return .keep
+        case (.object, .object):
+            // Obsidian merges two maps key by key, which needs nested lines this can't write.
+            return .keep
+        default:
+            return .take
+        }
+    }
+
+    /// Writes the property with the source's own lines, so `data: 2026-11-30` stays unquoted and `obs:` stays
+    /// empty: in the place of the note's when it has one, and last otherwise.
+    private static func writing(
+        _ property: FrontmatterProperty, from sourceYAML: String, _ sourceLines: YAMLLines?, into text: String
+    ) -> String {
+        guard let sourceLines, let entry = sourceLines.root[property.key], entry.startsLine,
+              let frontmatter = Frontmatter.find(in: text) else {
+            return PropertyWriter.setting(property.key, to: property.value, in: text)
+        }
+        var written = String(sourceYAML[sourceLines.lines[entry.line].start..<sourceLines.lines[entry.lastLine].next])
+        if written.last?.isNewline != true { written += "\n" }
+        if text.contains("\r\n") {
+            written = written.replacing("\r\n", with: "\n").replacing("\n", with: "\r\n")
+        }
+
+        var yaml = String(text[frontmatter.yamlRange])
+        if NoteProperties.read(text)[property.key] == nil {
+            yaml += written
+        } else {
+            guard let noteLines = try? YAMLLines(yaml), let current = noteLines.root[property.key], current.startsLine else {
+                return PropertyWriter.setting(property.key, to: property.value, in: text)
+            }
+            yaml.replaceSubrange(noteLines.lines[current.line].start..<noteLines.lines[current.lastLine].next, with: written)
+        }
+        return String(text[..<frontmatter.yamlRange.lowerBound]) + yaml + String(text[frontmatter.yamlRange.upperBound...])
     }
 }
 

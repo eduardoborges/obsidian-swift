@@ -148,7 +148,7 @@ import Testing
     }
 
     @Test func leavesTheCaretWhenNothingMerges() {
-        let note = "---\nstatus: velho\n---\nTexto"
+        let note = "---\nstatus: novo\n---\nTexto"
         let caret = (note as NSString).length
         #expect(place(caret, in: note).selection == NSRange(location: caret, length: 0))
     }

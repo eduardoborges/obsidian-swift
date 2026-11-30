@@ -109,18 +109,36 @@ import Testing
         #expect(merge(template, into: "---\ntitulo: X\n---\nTexto") == "---\ntitulo: X\ndata: 2026-11-30\ntributo: \nobs:\n---\nTexto")
     }
 
-    @Test func keepsTheNotesValues() {
-        #expect(merge("---\nstatus: novo\n---\n", into: "---\nstatus: feito\n---\n") == "---\nstatus: feito\n---\n")
+    // The expected values follow Obsidian 1.15.1's `xg`, run under Node with the same inputs.
+
+    @Test func takesTheTemplatesValue() {
+        #expect(merge("---\nstatus: novo\n---\n", into: "---\nstatus: feito\n---\n") == "---\nstatus: novo\n---\n")
+        // In its place, as the template writes it, and the note's other lines stay.
+        #expect(merge("---\ndata: 2026-11-30\n---\n", into: "---\ndata: 2020-01-01 # velha\nobs: algo\n---\nTexto")
+            == "---\ndata: 2026-11-30\nobs: algo\n---\nTexto")
+        #expect(merge("---\ndone: true\n---\n", into: "---\ndone: false\n---\n") == "---\ndone: true\n---\n")
+    }
+
+    @Test func keepsTheNotesValueWhereTheTemplatesIsEmpty() {
+        #expect(merge("---\nstatus:\n---\n", into: "---\nstatus: feito\n---\n") == "---\nstatus: feito\n---\n")
     }
 
     @Test func fillsEmptyValues() {
         #expect(merge("---\nstatus: novo\n---\n", into: "---\nstatus:\n---\n") == "---\nstatus: novo\n---\n")
+        #expect(merge("---\ndata: 2026-11-30\n---\n", into: "---\ndata: \"\"\n---\n") == "---\ndata: 2026-11-30\n---\n")
+        #expect(merge("---\nvalor: 5\n---\n", into: "---\nvalor: 0\n---\n") == "---\nvalor: 5\n---\n")
     }
 
-    @Test func addsNewListItems() {
+    @Test func joinsLists() {
         let note = "---\ntags:\n  - a\n  - b\n---\n"
-        #expect(merge("---\ntags: [b, c]\n---\n", into: note) == "---\ntags:\n  - a\n  - b\n  - c\n---\n")
-        #expect(merge("---\ntags: c\n---\n", into: note) == "---\ntags:\n  - a\n  - b\n  - c\n---\n")
+        #expect(merge("---\ntags: [b, c, c]\n---\n", into: note) == "---\ntags:\n  - a\n  - b\n  - c\n---\n")
+        // A single value takes the place of a list, and a list of a single value.
+        #expect(merge("---\ntags: c\n---\n", into: note) == "---\ntags: c\n---\n")
+        #expect(merge("---\ntags: [b]\n---\n", into: "---\ntags: a\n---\n") == "---\ntags: [b]\n---\n")
+    }
+
+    @Test func keepsTheNotesLineBreaks() {
+        #expect(merge("---\nstatus: novo\nobs:\n---\n", into: "---\r\nstatus: feito\r\n---\r\n") == "---\r\nstatus: novo\r\nobs:\r\n---\r\n")
     }
 
     @Test func putsTheBlockOnTopOfANoteWithout() {
