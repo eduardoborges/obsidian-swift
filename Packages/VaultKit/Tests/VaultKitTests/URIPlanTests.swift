@@ -127,6 +127,19 @@ import Testing
         #expect(try plan("obsidian://new?file=Treino&append=true") == .open(path: "Treino.md", subpath: nil))
     }
 
+    @Test func neverOverwritesANoteWithNothing() throws {
+        let opened = URIPlan.open(path: "Treino.md", subpath: nil)
+        #expect(try plan("obsidian://new?file=Treino&overwrite") == opened)
+        #expect(try plan("obsidian://new?file=Treino&overwrite=true&content=") == opened)
+        // A clipboard holding an image has no text.
+        #expect(try plan("obsidian://new?file=Treino&overwrite=true&clipboard") == opened)
+
+        var plans = self
+        plans.config.dailyNotes.folder = "Diário"
+        plans.notes["Diário/2026-11-30.md"] = "## Log\n- 9h\n"
+        #expect(try plans.plan("obsidian://daily?overwrite=true") == .open(path: "Diário/2026-11-30.md", subpath: nil))
+    }
+
     @Test func leavesANoteWithoutTheHeadingAlone() throws {
         #expect(throws: URIProblem.headingNotFound("Ideias", path: "Treino.md")) {
             try plan("obsidian://new?file=Treino&heading=Ideias&content=x")

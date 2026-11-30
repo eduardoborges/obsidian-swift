@@ -288,13 +288,14 @@ extension ObsidianURI {
 
     private func change(_ note: VaultItem, with content: String, _ request: NoteRequest, in context: URIContext) throws(URIProblem) -> URIPlan {
         guard note.kind == .note else { throw .notANote(note.path) }
+        // Like Obsidian, a link with nothing to add or write only opens the note.
+        guard !content.isEmpty else { return .open(path: note.path, subpath: nil) }
         guard let original = context.readNote(note.path) else { throw .unreadable(note.path) }
         let text: String
         switch request.placement {
         case .overwrite:
             text = content
         case .append, .prepend:
-            guard !content.isEmpty else { return .open(path: note.path, subpath: nil) }
             // Obsidian's help doesn't say what a missing heading does, so a note that exists stays as it is.
             if let heading = request.heading, AnchorLocator.section(under: [heading], in: original) == nil {
                 throw .headingNotFound(heading, path: note.path)
