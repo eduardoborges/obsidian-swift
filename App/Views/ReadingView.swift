@@ -52,6 +52,10 @@ struct ReadingView: View {
             properties.follow = { [vault, note] link in vault.follow(link, from: note.item.path) }
             properties.leave = nil
         }
+        // The window's undo manager can come after the view appears, or change with the window.
+        .onChange(of: undoManager) {
+            propertyWriter?.undoManager = undoManager
+        }
         .onDisappear {
             // The steps would change a note that isn't showing anymore.
             if let propertyWriter {
