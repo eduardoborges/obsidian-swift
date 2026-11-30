@@ -6,11 +6,10 @@ import VaultKit
 struct FilesAndLinksSettingsTab: View {
     let settings: SettingBindings
     let vault: VaultModel
-    @Bindable var links: ObsidianLinks
+    let links: ObsidianLinks
     @State private var newFilter = ""
     /// Chosen in the picker before its folder or name is typed, since the setting can't hold the choice alone.
     @State private var attachmentChoice: AttachmentLocation?
-    @State private var linkError: String?
 
     var body: some View {
         Form {
@@ -137,40 +136,9 @@ struct FilesAndLinksSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("obsidian:// Links") {
-                LabeledContent("Opened by") {
-                    Text(links.opensObsidianLinks ? "Obsidian Swift" : links.obsidianApp == nil ? "No app" : "Obsidian")
-                }
-                if !links.claimsObsidianScheme {
-                    Text("This build opens obsidian-swift:// links only.")
-                        .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Button("Open obsidian:// Links in Obsidian Swift") {
-                        change { try await links.openObsidianLinksHere() }
-                    }
-                    .disabled(!links.claimsObsidianScheme || links.opensObsidianLinks)
-                    Button("Give Them Back to Obsidian") {
-                        change { try await links.giveObsidianLinksBack() }
-                    }
-                    .disabled(!links.opensObsidianLinks)
-                }
-                Toggle(isOn: $links.allowsCallbacks) {
-                    Text("Allow URI callbacks")
-                    Text("Let links open the x-success and x-error addresses they give. This Mac keeps it, not the vault.")
-                }
-            }
+            ObsidianLinksSection(links: links)
         }
         .formStyle(.grouped)
-        .alert(
-            "Couldn't Change Which App Opens obsidian:// Links",
-            isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } }),
-            presenting: linkError
-        ) { _ in
-            Button("OK") {}
-        } message: { message in
-            Text(message)
-        }
     }
 
     // MARK: New notes
@@ -226,6 +194,47 @@ struct FilesAndLinksSettingsTab: View {
             if !settings.userIgnoreFilters.contains(filter) {
                 settings.userIgnoreFilters.append(filter)
             }
+        }
+    }
+}
+
+/// Who opens `obsidian://` links on this Mac. It needs no vault, so the Settings window shows it without one too.
+struct ObsidianLinksSection: View {
+    @Bindable var links: ObsidianLinks
+    @State private var linkError: String?
+
+    var body: some View {
+        Section("obsidian:// Links") {
+            LabeledContent("Opened by") {
+                Text(links.opensObsidianLinks ? "Obsidian Swift" : links.obsidianApp == nil ? "No app" : "Obsidian")
+            }
+            if !links.claimsObsidianScheme {
+                Text("This build opens obsidian-swift:// links only.")
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Open obsidian:// Links in Obsidian Swift") {
+                    change { try await links.openObsidianLinksHere() }
+                }
+                .disabled(!links.claimsObsidianScheme || links.opensObsidianLinks)
+                Button("Give Them Back to Obsidian") {
+                    change { try await links.giveObsidianLinksBack() }
+                }
+                .disabled(!links.opensObsidianLinks)
+            }
+            Toggle(isOn: $links.allowsCallbacks) {
+                Text("Allow URI callbacks")
+                Text("Let links open the x-success and x-error addresses they give. This Mac keeps it, not the vault.")
+            }
+        }
+        .alert(
+            "Couldn't Change Which App Opens obsidian:// Links",
+            isPresented: Binding(get: { linkError != nil }, set: { if !$0 { linkError = nil } }),
+            presenting: linkError
+        ) { _ in
+            Button("OK") {}
+        } message: { message in
+            Text(message)
         }
     }
 

@@ -16,14 +16,21 @@ struct SettingsView: View {
     var body: some View {
         Group {
             if vault.root == nil {
-                ContentUnavailableView {
-                    Label("No Vault Open", systemImage: "books.vertical")
-                } description: {
-                    Text("These settings belong to a vault. Open one to change them.")
-                } actions: {
-                    Button("Open Vault…") { vault.isChoosingVault = true }
+                // Who opens obsidian:// links belongs to this Mac, so it stays changeable without a vault.
+                Form {
+                    Section {
+                        ContentUnavailableView {
+                            Label("No Vault Open", systemImage: "books.vertical")
+                        } description: {
+                            Text("The editor and file settings belong to a vault. Open one to change them.")
+                        } actions: {
+                            Button("Open Vault…") { vault.isChoosingVault = true }
+                        }
+                    }
+                    ObsidianLinksSection(links: links)
                 }
-                .frame(width: 520, height: 320)
+                .formStyle(.grouped)
+                .frame(width: 560, height: 460)
             } else {
                 TabView(selection: $tab) {
                     Tab("Editor", systemImage: "pencil.and.list.clipboard", value: .editor) {
