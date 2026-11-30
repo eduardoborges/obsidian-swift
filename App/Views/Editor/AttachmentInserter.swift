@@ -93,13 +93,17 @@ final class AttachmentInserter {
         return urls.isEmpty ? nil : urls
     }
 
+    nonisolated private static func isFolder(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+    }
+
     // MARK: Drop
 
     /// What a drag over the text would do: copy when it holds files and the point isn't in code. Nil when it can't
-    /// add anything there.
+    /// add anything there, as for a drag of folders alone, which the drop would only refuse with an alert.
     func dragOperation(for info: NSDraggingInfo) -> NSDragOperation? {
         guard let textView, info.draggingSource as? NSTextView !== textView,
-              info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: Self.fileURLsOnly),
+              Self.fileURLs(on: info.draggingPasteboard)?.contains(where: { !Self.isFolder($0) }) == true,
               let index = dropIndex(at: textView.convert(info.draggingLocation, from: nil)), !isInsideCode(index) else { return nil }
         // A move is fine from the sidebar, but another app could delete its file once told it moved.
         let allowed = info.draggingSourceOperationMask
@@ -183,7 +187,7 @@ final class AttachmentInserter {
                 outcome.failures.append("The pasted picture couldn’t be saved: \(error.localizedDescription)")
             }
         case .files(let urls):
-            let items = importer.sort(urls) { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+            let items = importer.sort(urls, isFolder: isFolder)
             for item in items {
                 switch item {
                 case .vaultFile(let path):
