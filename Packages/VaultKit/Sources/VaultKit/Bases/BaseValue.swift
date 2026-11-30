@@ -128,7 +128,7 @@ public enum BaseValue: Equatable, Sendable {
             LinkResolver.normalized(lhs) == LinkResolver.normalized(rhs)
         case (.duration(let lhs), .duration(let rhs)):
             // Equal when `<` and `>` find neither larger, so `1d` equals `24h`.
-            lhs.milliseconds == rhs.milliseconds
+            lhs == rhs || lhs.lengthFromNow.map { $0 == rhs.lengthFromNow } ?? false
         default:
             self == other
         }
@@ -141,7 +141,9 @@ public enum BaseValue: Equatable, Sendable {
         case (.string(let lhs), .string(let rhs)): lhs.localizedStandardCompare(rhs)
         case (.date(let lhs), .date(let rhs)): lhs.compare(rhs)
         case (.duration(let lhs), .duration(let rhs)):
-            lhs.milliseconds < rhs.milliseconds ? .orderedAscending : lhs.milliseconds > rhs.milliseconds ? .orderedDescending : .orderedSame
+            lhs.lengthFromNow.flatMap { lhs in rhs.lengthFromNow.map { rhs in
+                lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
+            } }
         case (.bool(let lhs), .bool(let rhs)): lhs == rhs ? .orderedSame : (lhs ? .orderedDescending : .orderedAscending)
         default: nil
         }
@@ -214,18 +216,16 @@ public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
         BaseDuration(months: lhs.months + rhs.months, days: lhs.days + rhs.days, seconds: lhs.seconds + rhs.seconds)
     }
 
-    /// The length as Moment's `valueOf()` counts it, which `<`, `==` and `number()` go by: a month is 30 days
-    /// and a year 365.
+    /// The length as Moment's `valueOf()` counts it, with a month as 30 days and a year as 365.
     var milliseconds: Double {
         seconds * 1_000 + Double(days) * 86_400_000 + Double(months % 12) * 2_592_000_000 + Double(months / 12) * 31_536_000_000
     }
 
-    /// The whole duration in one unit, as Moment's `as()` gives it for `.days` and the other fields: a month is
-    /// 146097 / 4800 days, rounded to a whole number of days.
-    func total(inUnitsOf unit: Double) -> Double {
-        // JavaScript's `Math.round`, which rounds halves up.
-        let days = Double(self.days) + (Double(months) * 146_097 / 4_800 + 0.5).rounded(.down)
-        return (days * 86_400 + seconds) / unit
+    /// The length from now to now plus the duration, which Obsidian compares durations by, so a month is as long
+    /// as the month ahead. `nil` when that end is past what a date can hold.
+    var lengthFromNow: Double? {
+        let now = BaseDates.now()
+        return BaseDates.adding(self, to: now).map { $0.timeIntervalSince(now) * 1_000 }
     }
 
     /// As Obsidian prints a duration, with Moment's `humanize()`: "a day", "9 days", "3 years".

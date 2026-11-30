@@ -44,6 +44,7 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
             #expect(evaluate(#"today().format("YYYY-MM-DD HH:mm")"#) == .string("2026-11-30 00:00"))
             #expect(evaluate("today().hour") == .number(0))
             #expect(evaluate("now().date() == today()") == .bool(true))
+            #expect(evaluate("now().timestamp") == .number(instant("2026-11-30 23:30", in: zone).timeIntervalSince1970 * 1_000))
         }
     }
 
@@ -202,6 +203,34 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
+    /// Obsidian's fields, each the whole duration in its unit as Moment's `diff` measures it. Years and months
+    /// count calendar months, so `.years.floor()` is an age. The clock reads 2026-11-30 23:30.
+    @Test(arguments: testZones) func readsEveryFieldOfADuration(zone: String) {
+        inZone(zone) {
+            let age = note("nascimento: 1990-05-10")
+            #expect(evaluate("(today() - nascimento).years.floor()", on: age) == .number(36))
+            #expect(evaluate("(today() - nascimento).years.round(4)", on: age) == .number(36.5618))
+            #expect(evaluate("(today() - nascimento).months.round(4)", on: age) == .number(438.7419))
+            #expect(evaluate("(today() - nascimento).weeks.round(4)", on: age) == .number(1907.5714))
+            #expect(evaluate("(today() - nascimento).days", on: age) == .number(13_353))
+            #expect(evaluate(#"duration("1y").years"#) == .number(1))
+            #expect(evaluate(#"duration("1y").months"#) == .number(12))
+            #expect(evaluate(#"duration("1M").months"#) == .number(1))
+            #expect(evaluate(#"duration("2w").weeks"#) == .number(2))
+            #expect(evaluate(#"(date("2026-11-10") - date("2026-11-01")).weeks"#) == .number(9.0 / 7))
+            #expect(evaluate(#"duration("1d").fortnights"#) == .null)
+        }
+    }
+
+    /// On 1 March 2027 New York is 13 days from moving its clocks forward, so 30 days ahead hold 719 hours.
+    @Test func countsDaysOnTheClockAcrossADaylightSavingChange() {
+        inZone("America/New_York", at: "2027-03-01 12:00") {
+            #expect(evaluate(#"duration("30d").days"#) == .number(30))
+            #expect(evaluate(#"duration("30d").hours"#) == .number(719))
+            #expect(evaluate(#"duration("30d") == duration("720h")"#) == .bool(true))
+        }
+    }
+
     @Test func subtractsAndDividesDurations() {
         inZone("UTC") {
             #expect(evaluate(#"(duration("1d") - duration("6h")).hours"#) == .number(18))
@@ -253,9 +282,14 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
-    /// Comparisons count a month as 30 days and a year as 365, as Moment's `valueOf()` does. The fields count
-    /// a month as 146097 / 4800 days, rounded, as its `as()` does.
+    /// Obsidian lays a duration from now to compare it or read its fields, so on 30 November a month is the
+    /// 30 days to 30 December, and in January it's 31.
     @Test func comparesDurationsThatCountMonths() {
+        inZone("UTC", at: "2027-01-15 12:00") {
+            #expect(evaluate(#"duration("1M") == duration("31d")"#) == .bool(true))
+            #expect(evaluate(#"duration("1M") > duration("30d")"#) == .bool(true))
+            #expect(evaluate(#"duration("1M").days"#) == .number(31))
+        }
         inZone("UTC") {
             #expect(evaluate(#"duration("1M") > duration("29d")"#) == .bool(true))
             #expect(evaluate(#"duration("1M") == duration("30d")"#) == .bool(true))

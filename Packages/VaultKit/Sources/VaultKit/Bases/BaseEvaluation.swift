@@ -125,6 +125,7 @@ final class RowEvaluation {
         case .list(let list) where name == "length": return .number(Double(list.count))
         case .date(let date):
             guard let milliseconds = MomentFormat.wholeMilliseconds(of: date) else { return .error(BaseDates.outOfRange) }
+            if name == "timestamp" { return .number(Double(milliseconds)) }
             let parts = BaseDates.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
             let field: Int? = switch name {
             case "year": parts.year
@@ -140,15 +141,11 @@ final class RowEvaluation {
             return field.map { .number(Double($0)) } ?? .null
         case .duration(let duration):
             // Each field is the whole duration in that unit, so `(date(due) - today()).days` counts every day
-            // until `due`.
-            switch name {
-            case "days": return .number(duration.total(inUnitsOf: 86_400))
-            case "hours": return .number(duration.total(inUnitsOf: 3_600))
-            case "minutes": return .number(duration.total(inUnitsOf: 60))
-            case "seconds": return .number(duration.total(inUnitsOf: 1))
-            case "milliseconds": return .number(duration.total(inUnitsOf: 1) * 1_000)
-            default: return .null
-            }
+            // until `due`. Obsidian measures it from now to now plus the duration, so a month is as long as the
+            // month ahead.
+            let now = BaseDates.now()
+            guard let end = BaseDates.adding(duration, to: now) else { return .error("The duration is too long") }
+            return MomentDuration.difference(from: now, to: end, in: name, calendar: BaseDates.calendar).map(BaseValue.number) ?? .null
         default: return .null
         }
     }

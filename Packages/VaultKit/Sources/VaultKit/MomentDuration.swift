@@ -23,6 +23,43 @@ enum MomentDuration {
         return length > 0 ? "in \(words)" : "\(words) ago"
     }
 
+    /// Moment's `diff(start, unit, true)` for the time from `start` to `end`: `years`, `months`, `weeks`, `days`,
+    /// `hours`, `minutes`, `seconds` or `milliseconds`. `nil` for any other name.
+    static func difference(from start: Date, to end: Date, in unit: String, calendar: Calendar) -> Double? {
+        let milliseconds = end.timeIntervalSince(start) * 1_000
+        // Days and weeks leave out a daylight saving change in between, so a day stays a day on the clock.
+        let zoneShift = Double(calendar.timeZone.secondsFromGMT(for: start) - calendar.timeZone.secondsFromGMT(for: end)) * 1_000
+        switch unit {
+        case "years": return monthDifference(from: end, to: start, calendar: calendar) / 12
+        case "months": return monthDifference(from: end, to: start, calendar: calendar)
+        case "weeks": return (milliseconds - zoneShift) / 604_800_000
+        case "days": return (milliseconds - zoneShift) / 86_400_000
+        case "hours": return milliseconds / 3_600_000
+        case "minutes": return milliseconds / 60_000
+        case "seconds": return milliseconds / 1_000
+        case "milliseconds": return milliseconds
+        default: return nil
+        }
+    }
+
+    /// Moment's `monthDiff(a, b)`: whole months from `a` to `b`, plus the part of the month around `b` that's
+    /// left, negated, so a later `a` gives a positive count.
+    private static func monthDifference(from a: Date, to b: Date, calendar: Calendar) -> Double {
+        let dayA = calendar.component(.day, from: a), dayB = calendar.component(.day, from: b)
+        // Moment counts from the date later in its month, so a month end lands on the shorter month's end.
+        if dayA < dayB { return -monthDifference(from: b, to: a, calendar: calendar) }
+        let from = calendar.dateComponents([.year, .month], from: a)
+        let to = calendar.dateComponents([.year, .month], from: b)
+        let whole = (to.year! - from.year!) * 12 + (to.month! - from.month!)
+        func shifted(_ count: Int) -> Date { calendar.date(byAdding: .month, value: count, to: a) ?? a }
+        let anchor = shifted(whole)
+        let adjust = b < anchor
+            ? b.timeIntervalSince(anchor) / anchor.timeIntervalSince(shifted(whole - 1))
+            : b.timeIntervalSince(anchor) / shifted(whole + 1).timeIntervalSince(anchor)
+        let months = -(Double(whole) + adjust)
+        return months == 0 ? 0 : months
+    }
+
     /// Moment's `relativeTime`, which reads each part of the duration without its sign.
     private static func words(months: Double, days: Double, milliseconds: Double) -> String {
         let months = abs(months), days = abs(days), milliseconds = abs(milliseconds)

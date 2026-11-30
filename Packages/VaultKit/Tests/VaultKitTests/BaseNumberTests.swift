@@ -34,7 +34,9 @@ import Testing
         #expect(BaseValue(yaml: Double.nan) == .error("Not a number"))
         #expect(evaluate(#"(duration("1d") * (1 / missing)).days"#) == .error("The duration is too long"))
         #expect(evaluate(#"(duration("1h") * number("1e300") * number("1e300")).hours"#) == .error("The duration is too long"))
-        #expect(evaluate(#"(duration("1d") * 10000000000).days"#) == .number(10_000_000_000))
+        // Obsidian reads a field from now to now plus the duration, and 10 billion days ends past any date.
+        #expect(evaluate(#"(duration("1d") * 10000000000).days"#) == .error("The duration is too long"))
+        #expect(evaluate(#"(duration("1d") * 10000000).days"#) == .number(10_000_000))
         // A value `map` can't read makes the whole list fail, rather than vanish from a total.
         #expect(evaluate(#"["1", "x", "3"].map(number(value)).sum()"#) == .error(#""x" isn't a number"#))
         #expect(evaluate(#"["1", "x"].filter(number(value) > 0)"#) == .error(#""x" isn't a number"#))

@@ -106,7 +106,11 @@ public struct FormulaCatalog: Sendable {
             Entry("minute", "The date's minute", on: [.date]),
             Entry("second", "The date's second", on: [.date]),
             Entry("millisecond", "The date's millisecond", on: [.date]),
+            Entry("timestamp", "Milliseconds since 1 January 1970", on: [.date]),
 
+            Entry("years", "The whole duration in years, so (today() - birthday).years.floor() is an age", on: [.duration]),
+            Entry("months", "The whole duration in months", on: [.duration]),
+            Entry("weeks", "The whole duration in weeks", on: [.duration]),
             Entry("days", "The whole duration in days, like 1.5", on: [.duration]),
             Entry("hours", "The whole duration in hours", on: [.duration]),
             Entry("minutes", "The whole duration in minutes", on: [.duration]),
