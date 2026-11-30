@@ -114,24 +114,24 @@ public struct LinkResolver: Sendable {
         guard !target.isEmpty else {
             return sourcePath.flatMap { entriesByPath[Self.normalized($0)]?.file }
         }
-        let sourceFolder = sourcePath.map { Self.folder(of: Self.normalized($0)) } ?? ""
-        if let entry = match(for: target, from: sourceFolder) {
+        if let entry = match(for: target, from: sourcePath) {
             return entry.file
         }
         guard fallingBackToName else { return nil }
-        return match(for: Self.fileName(in: target), from: sourceFolder)?.file
+        return match(for: Self.fileName(in: target), from: sourcePath)?.file
     }
 
-    /// Steps 2 to 5 of the type's order. `target` and `sourceFolder` are normalized.
-    private func match(for target: String, from sourceFolder: String) -> Entry? {
+    /// Steps 2 to 5 of the type's order. `target` is normalized.
+    private func match(for target: String, from sourcePath: String?) -> Entry? {
         let candidates = entriesByName[Self.fileName(in: target)] ?? []
-        // Most links name a file no other file shares.
+        // Most links name a file no other file shares. Backlinks resolve every link in the vault, so the
+        // source's folder, which costs a normalization, is only worked out for the others.
         if candidates.count <= 1, !target.contains("/") {
             return candidates.first
         }
 
         var path = target
-        var folder = sourceFolder
+        var folder = sourcePath.map { Self.folder(of: Self.normalized($0)) } ?? ""
         if path.hasPrefix("./") || path.hasPrefix("../") {
             (path, folder) = Self.path(path, relativeTo: folder)
             if let entry = entriesByPath[path] { return entry }
