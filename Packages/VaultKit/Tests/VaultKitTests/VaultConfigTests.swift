@@ -109,6 +109,8 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(app.showUnsupportedFiles)
         #expect(app.userIgnoreFilters == ["Arquivo/", "/\\.excalidraw/"])
         #expect(app.openBehavior == "daily")
+        #expect(app.excludedFiles.contains("Arquivo/x.md"))
+        #expect(VaultConfig(vault: vault).isExcluded("Desenhos/a.excalidraw.md"))
         #expect(!app.readableLineLength)
         #expect(app.strictLineBreaks)
         #expect(app.spellcheck)
