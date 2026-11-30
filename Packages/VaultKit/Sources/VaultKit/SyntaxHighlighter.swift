@@ -307,7 +307,8 @@ struct SourceMap {
     }
 
     private func index(of location: SourceLocation) -> String.Index? {
-        guard location.line >= 1, location.line <= lineStarts.count else { return nil }
+        // Inside a paragraph cmark-gfm splits off above a table, a column can be 0.
+        guard location.line >= 1, location.line <= lineStarts.count, location.column >= 1 else { return nil }
         return text.utf8.index(lineStarts[location.line - 1], offsetBy: location.column - 1, limitedBy: text.endIndex)
     }
 }

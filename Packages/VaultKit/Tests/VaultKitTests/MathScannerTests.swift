@@ -189,6 +189,30 @@ import Testing
         #expect(ReadingModel.blocks(for: "[$x$ y](https://a.com)") == [.paragraph([InlineRun(text: "$x$ y", kind: .link(destination: "https://a.com"))])])
     }
 
+    /// cmark-gfm splits a paragraph off above a table header, and the positions in that paragraph and in the
+    /// header point at the wrong text, or before the start of a line.
+    @Test func aParagraphSplitOffAboveATableIsSafe() {
+        let notes = [
+            "Line one $5\n`code`\n| a | b |\n| --- | --- |\n| 1 | 2 |\n",
+            "no dollar here\n`code`\n| a |\n|---|\n\nlater: $5\n",
+            "# Orçamento\n\nGastos do mês em R$\n`fixos` abaixo\n| item | valor |\n|---|---|\n| aluguel | 1000 |\n",
+            "intro\n\nLine $5\n`code`\n| $a$ | b |\n|---|---|\n| $c$ | d |\n",
+        ]
+        for text in notes {
+            _ = ReadingModel.blocks(for: text)
+            _ = LivePreview.analyze(text)
+        }
+        #expect(formulas(notes[3]) == ["c"])
+    }
+
+    @Test func typingATableUnderAParagraphIsSafe() {
+        let text = NSMutableString(string: "Total $5\n`npm i` first\n| a |\n|---")
+        let tracker = LivePreviewTracker(text)
+        text.insert("|", at: 31)
+        tracker.update(text, after: .init(range: NSRange(location: 31, length: 1), changeInLength: 1))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+    }
+
     @Test func aNoteWithoutFormulasParsesAsBefore() {
         #expect(ReadingModel.blocks(for: "Costs $5 and $3, **bold**") == [.paragraph([
             InlineRun(text: "Costs $5 and $3, "),

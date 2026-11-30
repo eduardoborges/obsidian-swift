@@ -185,16 +185,19 @@ enum MathScanner {
         func visit(_ markup: Markup) {
             switch markup {
             case is Paragraph, is Heading, is Markdown.Table.Cell:
+                guard markup.childrenHaveSourceRanges else { return }
                 // From the first character of its text to the last: cmark ends a setext heading on the line after
                 // its underline, over the next block.
                 let ranges = markup.children.compactMap { $0.range.flatMap(map.range(of:)) }
-                guard markup.childrenHaveSourceRanges, let first = ranges.first, let last = ranges.map(\.upperBound).max() else { return }
+                guard let first = ranges.first, let last = ranges.map(\.upperBound).max() else { return }
                 let range = first.lowerBound..<max(first.lowerBound, last)
                 var excluded: [Range<String.Index>] = []
                 collectInlineExclusions(in: markup, map: map, into: &excluded)
                 containers.append((range, excluded))
             case is CodeBlock, is HTMLBlock:
                 return
+            case let table as Markdown.Table where !table.headHasSourceRanges:
+                visit(table.body)
             default:
                 guard markup.childrenHaveSourceRanges else { return }
                 markup.children.forEach(visit)
@@ -422,6 +425,15 @@ enum MathScanner {
 
     /// What a backslash escapes in CommonMark.
     private static let asciiPunctuation = Set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".unicodeScalars)
+}
+
+private extension Markdown.Table {
+    /// False under a paragraph cmark-gfm split off above the header, whose cells then count from the paragraph's
+    /// first line as if it were the note's.
+    var headHasSourceRanges: Bool {
+        guard indexInParent > 0, let above = parent?.child(at: indexInParent - 1) else { return true }
+        return above.childrenHaveSourceRanges
+    }
 }
 
 private extension Substring {
