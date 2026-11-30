@@ -361,7 +361,7 @@ struct CanvasControls: View {
                     Divider()
                     Button("Zoom to Fit") { viewer.zoomToFit() }
                     Button("Zoom to Selection") { viewer.zoomToSelection() }
-                        .disabled(viewer.selection == nil)
+                        .disabled(!viewer.hasSelection)
                 } label: {
                     Text(percentage)
                         .monospacedDigit()
