@@ -4,7 +4,8 @@ import VaultKit
 /// A canvas embedded in a note, `![[Plan.canvas]]`: its cards' shapes and colors and its connections, without
 /// their text, as Obsidian shows one. A click opens the canvas. A size in the link (`|400` or `|400x300`) sets
 /// the embed's width and height. Obsidian documents sizes for images only, so this is the app's own choice. In a
-/// canvas's file card it fills the card, which names the file already.
+/// canvas's file card it fills the card, which names the file already, and takes no click: the board selects the
+/// card and opens the file on a double-click.
 struct CanvasEmbedView: View {
     let request: EmbedRequest
     @Environment(\.embedFillsFrame) private var fillsFrame
@@ -19,34 +20,39 @@ struct CanvasEmbedView: View {
     }
 
     var body: some View {
-        Button(action: request.open) {
-            VStack(alignment: .leading, spacing: 0) {
-                if !fillsFrame {
+        content
+            .accessibilityLabel("Embedded canvas \(request.file.name)")
+            .accessibilityValue(scene.map(Self.summary) ?? failure ?? "")
+            .task(id: Reload(url: request.file.url, generation: request.context.vault?.indexGeneration ?? 0)) {
+                await load()
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if fillsFrame {
+            // On a card, a click selects the card and a double-click opens the file, so this takes no click.
+            drawing
+                .accessibilityElement(children: .ignore)
+        } else {
+            Button(action: request.open) {
+                VStack(alignment: .leading, spacing: 0) {
                     header
                     Divider()
+                    drawing
                 }
-                drawing
+                .contentShape(.rect)
             }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        // Reading view makes its text selectable, which would take the click on the canvas's name.
-        .textSelection(.disabled)
-        .frame(maxWidth: fillsFrame ? .infinity : request.embed.size.map { CGFloat($0.width) } ?? .infinity, alignment: .leading)
-        .background(fillsFrame ? AnyShapeStyle(.clear) : AnyShapeStyle(.quaternary.opacity(0.35)), in: .rect(cornerRadius: 10))
-        .overlay {
-            if !fillsFrame {
-                RoundedRectangle(cornerRadius: 10).strokeBorder(.separator)
-            }
-        }
-        .pointerStyle(.link)
-        .help("Open “\(request.file.url.lastPathComponent)”")
-        .contextMenu { EmbedFileMenu(request: request) }
-        .accessibilityLabel("Embedded canvas \(request.file.name)")
-        .accessibilityValue(scene.map(Self.summary) ?? failure ?? "")
-        .accessibilityHint("Opens the canvas")
-        .task(id: Reload(url: request.file.url, generation: request.context.vault?.indexGeneration ?? 0)) {
-            await load()
+            .buttonStyle(.plain)
+            // Reading view makes its text selectable, which would take the click on the canvas's name.
+            .textSelection(.disabled)
+            .frame(maxWidth: request.embed.size.map { CGFloat($0.width) } ?? .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+            .pointerStyle(.link)
+            .help("Open “\(request.file.url.lastPathComponent)”")
+            .contextMenu { EmbedFileMenu(request: request) }
+            .accessibilityHint("Opens the canvas")
         }
     }
 
