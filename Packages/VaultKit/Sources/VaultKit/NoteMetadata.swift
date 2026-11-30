@@ -132,7 +132,8 @@ struct BodyScan {
     private(set) var blockIDs: [String] = []
     /// Code, HTML and the frontmatter.
     private(set) var excluded: [Range<String.Index>] = []
-    /// Every link, web links included, and every tag: text that isn't a plain mention of a note.
+    /// Every link, web links included, every tag and every callout's `[!type]`: text that isn't a plain
+    /// mention of a note.
     private(set) var syntax: [Range<String.Index>] = []
     /// `[[…]]` in the frontmatter, where property links sit.
     private(set) var frontmatterLinks: [(range: Range<String.Index>, link: WikiLink)] = []
@@ -180,6 +181,10 @@ struct BodyScan {
             add(destination: link.destination, at: range, isEmbed: false)
         case let image as Markdown.Image:
             add(destination: image.source, at: range, isEmbed: true)
+        case is BlockQuote:
+            if let range, let marker = note.text[range].prefixMatch(of: Self.calloutMarker) {
+                syntax.append(marker.range)
+            }
         default:
             break
         }
@@ -200,6 +205,9 @@ struct BodyScan {
     private func isExcluded(_ range: Range<String.Index>) -> Bool {
         excluded.contains { $0.overlaps(range) }
     }
+
+    /// `> [!info]` at the start of a quote, with the marks of any quote nested in it.
+    nonisolated(unsafe) private static let calloutMarker = /[ \t]*(?:>[ \t]*)+\[![A-Za-z][\w-]*\][+-]?/
 
     /// Obsidian's block ids end a line: `Some text ^id`, or `^id` alone on the line after a table or quote.
     nonisolated(unsafe) private static let blockIDPattern = /(?m)(?:^|[ \t])\^(?<id>[A-Za-z0-9-]+)[ \t]*$/

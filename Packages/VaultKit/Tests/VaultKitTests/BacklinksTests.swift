@@ -132,6 +132,13 @@ import Testing
         #expect(scan.plainMentions(of: ["Treino"]).map(\.before) == ["Ver https://exemplo.com/treino e exemplo.com/", "Ver https://exemplo.com/treino e exemplo.com/treino, depois "])
     }
 
+    @Test func skipsTheTypeOfACallout() {
+        let text = "> [!info] Lembrete\n> corpo\n\n> > [!todo-list]+ Info e list\n\n- > [!INFO]\n"
+        let scan = NoteScan(text: text, propertyLinks: [])
+        #expect(scan.plainMentions(of: ["Info"]).map(\.before) == ["> > [!todo-list]+ "])
+        #expect(scan.plainMentions(of: ["List"]).map(\.before) == ["> > [!todo-list]+ Info e "])
+    }
+
     @Test func handlesEmojiNamesAndDecomposedText() {
         let scan = NoteScan(text: "Ver 📸 Evidencias e x📸 Evidencias. Sau\u{301}de ou Saúdes", propertyLinks: [])
         #expect(scan.plainMentions(of: ["📸 Evidencias"]).map(\.before) == ["Ver ", "Ver 📸 Evidencias e x"])
