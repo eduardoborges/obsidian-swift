@@ -22,14 +22,17 @@ extension VaultModel {
     }
 
     /// Moves the section of `outline.headings[index]` before the heading at `destination`, or to the end of the note,
-    /// as one step for Edit › Undo. Beeps when the outline is older than the note's text or nothing would move.
-    func moveSection(_ index: Int, before destination: Int, in outline: OutlineSnapshot, undoManager: UndoManager?) {
+    /// as one step for Edit › Undo. Beeps and returns nil when the outline is older than the note's text or nothing
+    /// would move.
+    @discardableResult
+    func moveSection(_ index: Int, before destination: Int, in outline: OutlineSnapshot, undoManager: UndoManager?) -> SectionMove? {
         guard let note = openNote, note.text == outline.text,
-              let edits = NoteOutline.moveSection(index, before: destination, in: outline.headings, text: outline.text) else {
+              let move = NoteOutline.moveSection(index, before: destination, in: outline.headings, text: outline.text) else {
             NSSound.beep()
-            return
+            return nil
         }
-        note.edit(edits, actionName: "Move Section", undoManager: undoManager)
+        note.edit(move.edits, actionName: "Move Section", undoManager: undoManager)
+        return move
     }
 }
 

@@ -24,6 +24,8 @@ private struct OutlineList: View {
     /// Where the caret is in the editor showing the note, in UTF-16 units.
     @State private var caret: Int?
     @State private var selection: OutlineHeading.ID?
+    /// Where a move took the selected heading. The selection follows it there without scrolling the note.
+    @State private var followedSelection: OutlineHeading.ID?
 
     var body: some View {
         let headings = outline?.headings ?? []
@@ -35,8 +37,9 @@ private struct OutlineList: View {
                     .tag(heading.id)
             }
             .onMove { source, destination in
-                guard let outline, let index = source.first else { return }
-                vault.moveSection(index, before: destination, in: outline, undoManager: undoManager)
+                if let index = source.first {
+                    move(index, before: destination)
+                }
             }
         }
         .listStyle(.sidebar)
@@ -47,6 +50,10 @@ private struct OutlineList: View {
         }
         // A heading picked with a click or the arrow keys scrolls the note, and the keyboard stays here.
         .onChange(of: selection) {
+            guard selection != followedSelection else {
+                followedSelection = nil
+                return
+            }
             if let heading = selected {
                 vault.show(heading, takingFocus: false)
             }
@@ -67,7 +74,9 @@ private struct OutlineList: View {
             }
         }
         .focusedValue(\.openSelectedRow, selected.map { heading in
-            SelectedRowAction(row: heading.id, title: "Go to “\(heading.text)”") { vault.show(heading, takingFocus: true) }
+            SelectedRowAction(row: heading.id, title: "Go to “\(heading.text)”") {
+                if let heading = selected { vault.show(heading, takingFocus: true) }
+            }
         })
         .focusedValue(\.moveSectionUp, moveAction(up: true))
         .focusedValue(\.moveSectionDown, moveAction(up: false))
@@ -118,15 +127,29 @@ private struct OutlineList: View {
     }
 
     private func move(_ heading: OutlineHeading, up: Bool) {
-        guard let outline, let index = outline.headings.firstIndex(of: heading),
+        guard let index = outline?.headings.firstIndex(of: heading),
               let destination = destination(for: heading, up: up) else { return }
-        vault.moveSection(index, before: destination, in: outline, undoManager: undoManager)
+        move(index, before: destination)
     }
 
-    /// For the menu bar, while a heading whose section can move that way is selected.
+    private func move(_ index: Int, before destination: Int) {
+        guard let outline,
+              let move = vault.moveSection(index, before: destination, in: outline, undoManager: undoManager) else { return }
+        // The new outline right away, so the selection names its heading in it and the next move doesn't wait.
+        self.outline = OutlineSnapshot(text: note.text, headings: NoteOutline.headings(in: note.text))
+        if let selection, case let moved = move.location(after: selection), moved != selection {
+            followedSelection = moved
+            self.selection = moved
+        }
+    }
+
+    /// For the menu bar, while a heading whose section can move that way is selected. The menu can keep an
+    /// action from before the last move, so it moves the heading selected when it runs.
     private func moveAction(up: Bool) -> SelectedRowAction? {
         guard let heading = selected, destination(for: heading, up: up) != nil else { return nil }
-        return SelectedRowAction(row: heading.id, title: up ? "Move Section Up" : "Move Section Down") { move(heading, up: up) }
+        return SelectedRowAction(row: heading.id, title: up ? "Move Section Up" : "Move Section Down") {
+            if let heading = selected { move(heading, up: up) }
+        }
     }
 }
 

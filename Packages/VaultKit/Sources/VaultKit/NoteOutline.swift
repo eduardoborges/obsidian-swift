@@ -24,6 +24,29 @@ public struct OutlineHeading: Equatable, Sendable, Identifiable {
     public var subpath: LinkSubpath { .headings(path) }
 }
 
+/// A section the outline moves, and where that leaves the note's headings.
+public struct SectionMove: Equatable, Sendable {
+    /// In order and not overlapping, so an editor makes them as one undo step.
+    public let edits: [TextEdit]
+    /// Before the move, in UTF-16 units.
+    let section: NSRange
+    /// Where the section starts once the edits are made, in UTF-16 units.
+    let newLocation: Int
+
+    /// Where the heading that started at `location` before the move starts after it, which is its id in the
+    /// outline of the new text. The moved section's headings go with it, and the others shift by the text taken
+    /// out or put in before them.
+    public func location(after location: Int) -> Int {
+        if NSLocationInRange(location, section) {
+            return newLocation + location - section.location
+        }
+        let shift = edits
+            .filter { NSMaxRange($0.range) <= location }
+            .reduce(0) { $0 + ($1.replacement as NSString).length - $1.range.length }
+        return location + shift
+    }
+}
+
 /// A note's headings, for the Outline pane: what it lists, which one the caret is under, and how dragging one
 /// moves its section.
 public enum NoteOutline {
@@ -61,12 +84,11 @@ public enum NoteOutline {
         headings.lastIndex { $0.range.location <= location }
     }
 
-    /// The edits that move the section of `headings[index]` to just before `headings[destination]`, or to the end
-    /// of the note when `destination` is `headings.count`, as dragging a heading in the outline does. The edits are
-    /// in order and don't overlap, so an editor makes them as one undo step.
+    /// Moves the section of `headings[index]` to just before `headings[destination]`, or to the end of the note
+    /// when `destination` is `headings.count`, as dragging a heading in the outline does.
     ///
     /// Nil when nothing would move: the destination is inside the section or right at either end of it.
-    public static func moveSection(_ index: Int, before destination: Int, in headings: [OutlineHeading], text: String) -> [TextEdit]? {
+    public static func moveSection(_ index: Int, before destination: Int, in headings: [OutlineHeading], text: String) -> SectionMove? {
         guard headings.indices.contains(index), (0...headings.count).contains(destination) else { return nil }
         let section = headings[index].section
         let nsText = text as NSString
@@ -76,6 +98,7 @@ public enum NoteOutline {
         let lineBreak = text.contains("\r\n") ? "\r\n" : "\n"
         var moved = nsText.substring(with: section)
         var removed = section
+        var leadingLineBreak = 0
         if !endsWithLineBreak(nsText, before: NSMaxRange(section)) {
             // The note's last section, with no line break after it. It takes the one that ended the line before it,
             // so the note still ends without one.
@@ -85,11 +108,17 @@ public enum NoteOutline {
         } else if target == nsText.length, !endsWithLineBreak(nsText, before: nsText.length) {
             // The section becomes the last one, so its line break goes in front of it instead.
             moved = lineBreak + moved.dropLast(moved.hasSuffix("\r\n") || moved.hasSuffix("\n") ? 1 : 0)
+            leadingLineBreak = (lineBreak as NSString).length
         }
 
         let insertion = TextEdit(range: NSRange(location: target, length: 0), replacement: moved)
         let deletion = TextEdit(range: removed, replacement: "")
-        return target < removed.location ? [insertion, deletion] : [deletion, insertion]
+        let movesUp = target < removed.location
+        return SectionMove(
+            edits: movesUp ? [insertion, deletion] : [deletion, insertion],
+            section: section,
+            newLocation: (movesUp ? target : target - removed.length) + leadingLineBreak
+        )
     }
 
     /// Where Move Section Up or Down sends the section of `headings[index]`, as a destination for `moveSection`:

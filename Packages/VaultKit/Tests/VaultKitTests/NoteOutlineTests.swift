@@ -4,9 +4,16 @@ import Testing
 
 @Suite struct NoteOutlineTests {
     /// The text with the section of heading `index` moved before heading `destination`, or nil when it doesn't move.
+    /// It also checks that every heading's id in the new outline is the location the move says it went to.
     private func move(_ index: Int, before destination: Int, in text: String) -> String? {
         let headings = NoteOutline.headings(in: text)
-        return NoteOutline.moveSection(index, before: destination, in: headings, text: text).map { TextEdit.applying($0, to: text) }
+        guard let move = NoteOutline.moveSection(index, before: destination, in: headings, text: text) else { return nil }
+        let moved = TextEdit.applying(move.edits, to: text)
+        let after = Dictionary(uniqueKeysWithValues: NoteOutline.headings(in: moved).map { ($0.id, $0.text) })
+        for heading in headings {
+            #expect(after[move.location(after: heading.id)] == heading.text, "\(heading.text) in \(moved.debugDescription)")
+        }
+        return moved
     }
 
     @Test func indentsHeadingsUnderTheOnesTheySitIn() {
@@ -116,7 +123,7 @@ import Testing
         let text = "# A\na\n# B\nb\n# C\nc\n"
         let headings = NoteOutline.headings(in: text)
         for (index, destination) in [(2, 0), (0, 3), (1, 0), (0, 2)] {
-            let edits = try #require(NoteOutline.moveSection(index, before: destination, in: headings, text: text))
+            let edits = try #require(NoteOutline.moveSection(index, before: destination, in: headings, text: text)).edits
             #expect(edits.count == 2)
             #expect(NSMaxRange(edits[0].range) <= edits[1].range.location)
         }
@@ -127,8 +134,7 @@ import Testing
         let headings = NoteOutline.headings(in: text)
         func moved(_ index: Int, up: Bool) -> String? {
             NoteOutline.destination(movingSectionOf: index, up: up, in: headings)
-                .flatMap { NoteOutline.moveSection(index, before: $0, in: headings, text: text) }
-                .map { TextEdit.applying($0, to: text) }
+                .flatMap { move(index, before: $0, in: text) }
         }
         #expect(moved(3, up: true) == "# P\n## B\nb\n## A\na\n### A1\n# Q\n## C\n")
         #expect(moved(1, up: false) == "# P\n## B\nb\n## A\na\n### A1\n# Q\n## C\n")
@@ -138,6 +144,27 @@ import Testing
         #expect(moved(3, up: false) == nil)
         #expect(moved(5, up: true) == nil)
         #expect(moved(2, up: false) == nil)
+    }
+
+    /// Pressing Move Section Up or Down again moves the same section, as the outline's selection follows it.
+    @Test(arguments: [
+        ("# A\na\n# B\nb\n# C\nc\n", "A", false, "# B\nb\n# C\nc\n# A\na\n"),
+        ("# A\na\n# B\nbbbbbbbb\n# C\nc\n", "C", true, "# C\nc\n# A\na\n# B\nbbbbbbbb\n"),
+        ("# A\na\n# B\nb\n# C\nc", "A", false, "# B\nb\n# C\nc\n# A\na"),
+    ])
+    func movesTheSameSectionTwice(text: String, heading: String, up: Bool, expected: String) throws {
+        var text = text
+        var selected = try #require(NoteOutline.headings(in: text).first { $0.text == heading }).id
+        for _ in 0..<2 {
+            let headings = NoteOutline.headings(in: text)
+            let index = try #require(headings.firstIndex { $0.id == selected })
+            let destination = try #require(NoteOutline.destination(movingSectionOf: index, up: up, in: headings))
+            let move = try #require(NoteOutline.moveSection(index, before: destination, in: headings, text: text))
+            text = TextEdit.applying(move.edits, to: text)
+            selected = move.location(after: selected)
+        }
+        #expect(text == expected)
+        #expect(NoteOutline.headings(in: text).first { $0.id == selected }?.text == heading)
     }
 
     @Test func locatesTheHeadingOnALine() throws {
