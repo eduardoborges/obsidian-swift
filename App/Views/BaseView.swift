@@ -7,6 +7,7 @@ import VaultKit
 struct BaseView: View {
     let document: BaseDocument
     let vault: VaultModel
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         @Bindable var document = document
@@ -31,7 +32,18 @@ struct BaseView: View {
                             .padding(.bottom, 6)
                     }
                     Divider()
-                    BaseTableView(table: table, document: document, vault: vault)
+                    ScrollViewReader { proxy in
+                        BaseTableView(table: table, document: document, vault: vault)
+                            // The menu can open the formula editor on a column scrolled out of sight.
+                            .onChange(of: document.formulaEditor) { _, target in
+                                if let target { proxy.scrollTo(target.anchor) }
+                            }
+                            // Undo and Redo can change a column out of sight. The table gets the column in
+                            // this update, so the scroll waits for the next one.
+                            .onChange(of: document.revealed) { _, revealed in
+                                if let anchor = revealed?.location.anchor { Task { proxy.scrollTo(anchor) } }
+                            }
+                    }
                 }
             } else if document.base?.views.isEmpty == true {
                 ContentUnavailableView("No Views", systemImage: "tablecells", description: Text("This base has no views yet."))
@@ -40,7 +52,23 @@ struct BaseView: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .task(id: document.item.path) { await document.load() }
+        .task(id: document.item.path) {
+            if document.undoManager == nil {
+                // The window's stack may still hold typing from the note shown before. Its text view is gone,
+                // so undoing that would change nothing on screen. A note clears the stack the same way.
+                undoManager?.removeAllActions()
+            }
+            document.undoManager = undoManager
+            await document.load()
+        }
+        .onChange(of: undoManager) { _, undoManager in
+            document.undoManager = undoManager
+        }
+        // The error line shows up without taking focus, so VoiceOver reads it out. After a delete it's what
+        // says which formulas still use the deleted one, and that Undo brings it back.
+        .onChange(of: document.editError) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
         // Notes may have changed in another app, so the table catches up when this one comes back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await document.load() }
@@ -103,12 +131,14 @@ private struct BaseTableView: View {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(table.columns) { column in
-                        Text(column.title)
+                        ColumnHeader(column: column, document: document, vault: vault)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .cell(width: width(of: column), alignment: alignment(of: column))
                     }
+                    AddFormulaButton(document: document, vault: vault)
+                        .padding(.horizontal, 8)
                 }
                 Divider()
 
@@ -142,6 +172,7 @@ private struct BaseTableView: View {
                     ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
                         SummaryCell(summary: table.summaries[index], column: column, document: document)
                             .cell(width: width(of: column), alignment: alignment(of: column))
+                            .id(SummaryCell.anchor(for: column.key))
                     }
                 }
             }
@@ -447,6 +478,20 @@ private struct SummaryCell: View {
         case .date(let date): date.formatted(BaseValueView.dateStyle)
         default: value.text
         }
+    }
+
+    static func anchor(for key: String) -> String {
+        "summary:" + key
+    }
+}
+
+extension BaseFile.ChangeLocation {
+    /// The id to scroll to: the column's summary, or its header for a formula. Other headers have no id.
+    var anchor: String? {
+        guard let column else { return nil }
+        if isSummary { return SummaryCell.anchor(for: column) }
+        guard column.hasPrefix("formula.") else { return nil }
+        return BaseDocument.FormulaTarget.formula(String(column.dropFirst("formula.".count))).anchor
     }
 }
 

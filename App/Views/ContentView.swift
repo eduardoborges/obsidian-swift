@@ -35,6 +35,8 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             vault.closeOpenNote()
+            // As a click outside the popover does: a formula that parses is saved.
+            vault.openBase?.closeFormulaEditor()
         }
     }
 }

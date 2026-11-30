@@ -12,7 +12,10 @@ final class BaseDocument {
     }
 
     let item: VaultItem
-    private(set) var base: BaseFile?
+    private(set) var base: BaseFile? {
+        // A formula draft catches up with the file, so the editor shows what's there now.
+        didSet { if let base { for target in formulaDrafts.keys { formulaDrafts[target]?.rebase(on: base) } } }
+    }
     private(set) var table: BaseTable?
     private(set) var loadError: String?
     var viewIndex = 0 {
@@ -196,25 +199,232 @@ final class BaseDocument {
     /// Picks the summary under a column, or removes it with `nil`. The choice is saved in the `.base`
     /// file, where Obsidian keeps it too.
     func setSummary(_ name: String?, forColumn key: String) {
-        guard let query else { return }
+        changeBase("Change Summary", unsaved: "the summary wasn't saved") {
+            try BaseFileWriter.settingSummary(name, forColumn: key, inView: viewIndex, of: $0)
+        }
+    }
+
+    // MARK: Formulas
+
+    /// The formula column an editor works on, or a new one.
+    enum FormulaTarget: Hashable {
+        case new
+        case formula(String)
+
+        var key: String? {
+            if case .formula(let key) = self { key } else { nil }
+        }
+    }
+
+    /// The formula whose editor is open.
+    private(set) var formulaEditor: FormulaTarget?
+    /// Formulas being edited. A draft stays after its editor closes when it can't be saved yet, so the
+    /// editor shows it again, error and all. Only Cancel throws it away.
+    var formulaDrafts: [FormulaTarget: BaseFormulaEdit] = [:]
+    /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
+    private var formulaPropertyKeys: [String] = []
+
+    var canEditFormulas: Bool { base?.views.isEmpty == false && table != nil }
+
+    func openFormulaEditor(_ target: FormulaTarget) {
+        guard let base, let query, canEditFormulas, formulaEditor != target else { return }
+        if formulaEditor != nil {
+            closeFormulaEditor()
+        }
+        if editing != nil, !commitEdit() {
+            editing = nil
+        }
+        if formulaDrafts[target] == nil {
+            formulaDrafts[target] = BaseFormulaEdit(target.key, in: base)
+        }
+        formulaPropertyKeys = query.propertyKeys()
+        formulaEditor = target
+    }
+
+    /// Save, or Return. The editor stays open when the base can't be written, so nothing typed is lost.
+    func saveFormula() {
+        guard let target = formulaEditor, let draft = formulaDrafts[target], draft.canSave else { return }
+        // Cleared before writing: Return can reach both the field and the default button, and the second
+        // call then finds nothing to save.
+        formulaDrafts[target] = nil
+        if writeFormula(draft) {
+            formulaEditor = nil
+        } else {
+            formulaDrafts[target] = draft
+        }
+    }
+
+    /// Cancel, or Escape: the draft goes and the formula stays as saved.
+    func cancelFormula() {
+        guard let target = formulaEditor else { return }
+        formulaDrafts[target] = nil
+        formulaEditor = nil
+    }
+
+    /// Closes the editor the way a click outside it does: the formula is saved when it can be, and
+    /// otherwise its draft waits for the editor to open again.
+    func closeFormulaEditor() {
+        guard let target = formulaEditor else { return }
+        formulaEditor = nil
+        guard let draft = formulaDrafts[target] else { return }
+        if !draft.hasChanges {
+            formulaDrafts[target] = nil
+        } else if draft.canSave {
+            formulaDrafts[target] = nil
+            if !writeFormula(draft) {
+                formulaDrafts[target] = draft
+            }
+        }
+    }
+
+    /// What the draft gives for the rows at `paths`, run as the formula it will be saved as.
+    func formulaPreview(_ draft: BaseFormulaEdit, rows paths: [String]) -> FormulaPreview? {
+        guard let base, let query else { return nil }
+        return query.preview(draft.expression, key: draft.key ?? base.newFormulaKey(for: draft.name), rows: paths)
+    }
+
+    /// Completions for the end of `text`. The formula being edited isn't offered, since it can't use itself.
+    func formulaSuggestions(for text: String, editing target: FormulaTarget) -> [FormulaCompletion] {
+        guard let base else { return [] }
+        let formulas = base.formulas.keys.filter { $0 != target.key }.sorted()
+        let names = Dictionary(uniqueKeysWithValues: formulas.compactMap { key in base.displayNames["formula." + key].map { (key, $0) } })
+        return FormulaCompletion.suggestions(for: text, properties: formulaPropertyKeys, formulas: formulas, formulaNames: names)
+    }
+
+    /// Removes a formula, its column in every view, and the summaries, sorts and groupings that name it.
+    /// Undo brings it all back, so nothing asks first. Formulas and filters that use it stay as written, and
+    /// the error line says which ones.
+    func deleteFormula(_ key: String) {
+        let title = base?.title(for: "formula." + key) ?? key
+        guard let base = changeBase("Delete Formula", unsaved: "the formula wasn't deleted", {
+            try BaseFileWriter.removingFormula(key, from: $0)
+        }) else { return }
+        let formulas = base.formulas(using: key).map { "“\(base.title(for: "formula." + $0))”" }
+        let filters = base.filters(using: key)
+        let users = formulas + (filters.base ? ["the base's filters"] : []) + filters.views.map { "the filters of “\(base.views[$0].name)”" }
+        guard !users.isEmpty else { return }
+        // The app's text is in English, so the list is too, whatever the Mac's language.
+        let list = users.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        let refer = users.count == 1 && !formulas.isEmpty ? "refers" : "refer"
+        editError = list.prefix(1).uppercased() + list.dropFirst() + " still \(refer) to “\(title)”, which is gone now. Undo brings it back."
+    }
+
+    /// Writes the formula into the `.base` file and shows it, as `setSummary` does with a summary.
+    private func writeFormula(_ edit: BaseFormulaEdit) -> Bool {
+        if !edit.hasChanges { return true }
+        return changeBase(edit.key == nil ? "Add Formula" : "Edit Formula", unsaved: "the formula wasn't saved") {
+            try BaseFileWriter.saving(edit, inView: viewIndex, of: $0)
+        } != nil
+    }
+
+    // MARK: Changing the base file
+
+    /// The window's undo manager, handed over by `BaseView`. The formula editor can't supply it, since its
+    /// popover is a window with an undo manager of its own.
+    @ObservationIgnored weak var undoManager: UndoManager?
+
+    /// Where the last undo or redo changed the table, for `BaseView` to scroll to. Each one is new, so
+    /// undoing twice in the same place scrolls both times.
+    struct Revealed: Equatable {
+        let location: BaseFile.ChangeLocation
+        let id = UUID()
+    }
+
+    private(set) var revealed: Revealed?
+
+    /// The window moves on to another file. The formula being edited is saved when it can be, and Undo
+    /// forgets this base's changes: it doesn't keep the document alive, and the window no longer shows it.
+    func close() {
+        // Let go of Undo before the formula is saved. A step registered and then removed in the same event
+        // leaves an empty Undo item behind in the Edit menu.
+        let undoManager = undoManager
+        self.undoManager = nil
+        closeFormulaEditor()
+        undoManager?.removeAllActions(withTarget: self)
+    }
+
+    /// Reads the `.base` file, writes `change` into it and shows the base as written. When the file
+    /// changes, Undo can put it back, under `actionName`. Gives back the new base, or `nil` with
+    /// `editError` saying why; `unsaved` ends the message for a file that changed on disk meanwhile.
+    @discardableResult
+    private func changeBase(_ actionName: String, unsaved: String, _ change: (String) throws -> String) -> BaseFile? {
+        guard query != nil else { return nil }
         do {
             let snapshot = try NoteStore.load(item.url)
-            let text = try BaseFileWriter.settingSummary(name, forColumn: key, inView: viewIndex, of: snapshot.text)
+            let text = try change(snapshot.text)
             if text != snapshot.text {
-                _ = try NoteStore.save(text, to: item.url, replacing: snapshot)
+                let written = try NoteStore.save(text, to: item.url, replacing: snapshot)
+                registerUndo(actionName, restoring: snapshot, over: written)
             }
             let base = try BaseFile.parse(text)
-            self.base = base
-            self.query = query.with(base)
+            // A formula deleted from the Base menu may show only in another view. Nothing scrolls, since an edit
+            // made from the table is already in sight, and scrolling could pull another editor's column away.
+            show(base, in: (try? BaseFile.parse(snapshot.text))?.location(ofChangeTo: base, preferring: viewIndex)?.view)
             editError = nil
-            updateTable()
+            return base
         } catch NoteStoreError.changedOnDisk {
-            editError = "The base changed on disk while saving, so the summary wasn't saved."
+            editError = "The base changed on disk while saving, so \(unsaved)."
         } catch let error as BaseError {
             editError = error.message
         } catch {
             editError = "Couldn't save the base: \(error.localizedDescription)"
         }
+        return nil
+    }
+
+    /// Lets Undo write `snapshot` back, as long as the file still holds `written`. Undoing registers the
+    /// way back, which is what Redo runs.
+    private func registerUndo(_ actionName: String, restoring snapshot: NoteSnapshot, over written: NoteSnapshot) {
+        undoManager?.registerUndo(withTarget: self) { document in
+            document.restore(snapshot, over: written, actionName: actionName)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func restore(_ snapshot: NoteSnapshot, over written: NoteSnapshot, actionName: String) {
+        let undone = undoManager?.isRedoing == true ? "redone" : "undone"
+        do {
+            let restored = try NoteStore.save(snapshot, to: item.url, replacing: written)
+            registerUndo(actionName, restoring: written, over: restored)
+            let base = try BaseFile.parse(restored.text)
+            // The change may have been made in another view, or out of sight in this one.
+            let location = (try? BaseFile.parse(written.text))?.location(ofChangeTo: base, preferring: viewIndex)
+            show(base, in: location?.view)
+            if let location { revealed = Revealed(location: location) }
+            editError = nil
+        } catch NoteStoreError.changedOnDisk {
+            editError = "The base changed on disk, so “\(actionName)” wasn't \(undone). The table now shows the base as it is."
+            // Each step of this base runs only over bytes the app wrote, and the file now holds someone else's,
+            // so the steps go too. They go after this undo returns, since clearing the stack while it runs breaks it.
+            Task {
+                undoManager?.removeAllActions(withTarget: self)
+                await load()
+            }
+        } catch let error as BaseError {
+            editError = error.message
+        } catch {
+            editError = "Couldn't save the base: \(error.localizedDescription)"
+        }
+    }
+
+    /// Shows the base as the app just wrote it, in `view` when given. A formula it no longer has loses its
+    /// draft and its editor, so closing the editor later doesn't try to save into a formula that's gone.
+    private func show(_ base: BaseFile, in view: Int?) {
+        for target in formulaDrafts.keys where target.key.map({ base.formulas[$0] == nil }) == true {
+            formulaDrafts[target] = nil
+        }
+        if let key = formulaEditor?.key, base.formulas[key] == nil {
+            formulaEditor = nil
+        }
+        let view = view.flatMap { $0 != viewIndex ? $0 : nil }
+        if view != nil {
+            // The editor's header may not be in the other view. Its draft waits for the editor to open again.
+            formulaEditor = nil
+        }
+        self.base = base
+        query = query?.with(base)
+        // A new view index builds the table at once, so it comes after the base.
+        if let view { viewIndex = view } else { updateTable() }
     }
 
     private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {

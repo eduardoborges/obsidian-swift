@@ -91,6 +91,35 @@ func copyOfSampleVault() throws -> URL {
         }
     }
 
+    @Test func restoresTheExactBytesOfAnEarlierSnapshot() throws {
+        let vault = try copyOfSampleVault()
+        let url = vault.appending(path: "Ideias soltas.md")
+        // Reading drops a byte order mark from the text, so only the snapshot's bytes can put it back.
+        let original = Data([0xEF, 0xBB, 0xBF]) + Data("# Ideias\n".utf8)
+        try original.write(to: url)
+
+        let earlier = try NoteStore.load(url)
+        let saved = try NoteStore.save(earlier.text + "Nova linha\n", to: url, replacing: earlier)
+        let restored = try NoteStore.save(earlier, to: url, replacing: saved)
+
+        #expect(try Data(contentsOf: url) == original)
+        #expect(restored == earlier)
+    }
+
+    @Test func refusesToRestoreOverAChangeMadeElsewhere() throws {
+        let vault = try copyOfSampleVault()
+        let url = vault.appending(path: "Ideias soltas.md")
+
+        let earlier = try NoteStore.load(url)
+        let saved = try NoteStore.save("minha versão", to: url, replacing: earlier)
+        try Data("editado no Obsidian".utf8).write(to: url)
+
+        #expect(throws: NoteStoreError.changedOnDisk) {
+            try NoteStore.save(earlier, to: url, replacing: saved)
+        }
+        #expect(try String(contentsOf: url, encoding: .utf8) == "editado no Obsidian")
+    }
+
     @Test func overwritesWhenTheUserKeepsTheirVersion() throws {
         let vault = try copyOfSampleVault()
         let url = vault.appending(path: "Ideias soltas.md")

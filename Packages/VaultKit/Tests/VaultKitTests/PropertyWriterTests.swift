@@ -89,6 +89,8 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         // Plain where it's safe, so the file looks like one Obsidian wrote.
         #expect(PropertyWriter.setting("k", to: .string("Frank Herbert"), in: "") == "---\nk: Frank Herbert\n---\n")
         #expect(PropertyWriter.setting("k", to: .string("3 kg"), in: "") == "---\nk: 3 kg\n---\n")
+        // Yams reads `+.5` as text, but Obsidian reads YAML 1.2, where it's a number.
+        #expect(PropertyWriter.setting("k", to: .string("+.5"), in: "") == "---\nk: \"+.5\"\n---\n")
     }
 
     @Test func writesNumbersDatesAndLinksTheWayObsidianDoes() throws {

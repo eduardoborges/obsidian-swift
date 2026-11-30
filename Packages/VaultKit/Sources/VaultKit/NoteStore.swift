@@ -23,18 +23,23 @@ public enum NoteStore {
     /// Writes only if the file on disk still matches what was loaded, so changes from
     /// Obsidian or iCloud sync are never overwritten.
     public static func save(_ text: String, to url: URL, replacing snapshot: NoteSnapshot) throws -> NoteSnapshot {
-        let newData = Data(text.utf8)
+        try save(NoteSnapshot(text: text, data: Data(text.utf8)), to: url, replacing: snapshot)
+    }
+
+    /// Writes the exact bytes of `snapshot` back, on the same condition. Undo uses it, since the text alone
+    /// can lose bytes the file had, like a byte order mark.
+    public static func save(_ snapshot: NoteSnapshot, to url: URL, replacing current: NoteSnapshot) throws -> NoteSnapshot {
         var coordinationError: NSError?
         var result: Result<NoteSnapshot, Error> = .failure(NoteStoreError.changedOnDisk)
 
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { url in
             result = Result {
-                let current = try? Data(contentsOf: url)
-                guard current == snapshot.data else {
+                let onDisk = try? Data(contentsOf: url)
+                guard onDisk == current.data else {
                     throw NoteStoreError.changedOnDisk
                 }
-                try newData.write(to: url, options: .atomic)
-                return NoteSnapshot(text: text, data: newData)
+                try snapshot.data.write(to: url, options: .atomic)
+                return snapshot
             }
         }
 

@@ -18,7 +18,11 @@ import VaultKit
 /// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
 /// removes it) and `view=INDEX` switches views. They all go through `BaseDocument`, as the table does.
 /// `slowload=SECONDS` starts a reload that waits that long after reading the notes, and `value=NOTE/KEY`
-/// prints what a cell shows.
+/// prints what a cell shows. `formula=KEY` opens the editor on a formula column (`formula=+` on a new
+/// one), `fname=TEXT` and `fexpr=TEXT` type its name and formula and print the preview, and `fsave`,
+/// `fcancel` and `fclose` press Save, press Cancel and click outside the popover, and `fdelete=KEY`
+/// deletes a formula. A formula here can't hold `|`. `bundo` and `bredo` run Undo and Redo on the
+/// window's stack, where the base's changes go.
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -30,7 +34,7 @@ enum EditorDriver {
                 try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
                 continue
             }
-            if ["cell", "check", "sum", "view", "slowload", "value"].contains(command) {
+            if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
                 continue
             }
@@ -204,6 +208,20 @@ enum EditorDriver {
                 print("drive=edit-error \(error)")
             }
             return true
+        case "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete":
+            editFormula(command, argument, in: document)
+            return true
+        case "bundo", "bredo":
+            guard let undoManager = document.undoManager else {
+                print("drive=error no undo manager")
+                return false
+            }
+            if command == "bundo" { undoManager.undo() } else { undoManager.redo() }
+            print("drive=undo next undo=\(undoManager.canUndo ? undoManager.undoActionName : "none") redo=\(undoManager.canRedo ? undoManager.redoActionName : "none")")
+            if let error = document.editError {
+                print("drive=edit-error \(error)")
+            }
+            return true
         default:
             break
         }
@@ -229,6 +247,31 @@ enum EditorDriver {
             print("drive=edit-error \(error)")
         }
         return true
+    }
+
+    private static func editFormula(_ command: String, _ argument: String, in document: BaseDocument) {
+        switch command {
+        case "formula": document.openFormulaEditor(argument == "+" ? .new : .formula(argument))
+        case "fsave": document.saveFormula()
+        case "fcancel": document.cancelFormula()
+        case "fclose": document.closeFormulaEditor()
+        case "fdelete": document.deleteFormula(argument)
+        default:
+            guard let target = document.formulaEditor, document.formulaDrafts[target] != nil else {
+                print("drive=error no formula editor")
+                return
+            }
+            let field: WritableKeyPath<BaseFormulaEdit, String> = command == "fname" ? \.name : \.expression
+            document.formulaDrafts[target]?[keyPath: field] = argument
+            let rows = (document.table?.rows ?? []).prefix(5).map(\.item.path)
+            if let draft = document.formulaDrafts[target], let preview = document.formulaPreview(draft, rows: rows) {
+                print("drive=formula problem=\(preview.problem ?? "none") values=\(preview.values.map(\.text))")
+            }
+        }
+        print("drive=formula editor=\(document.formulaEditor.map { "\($0)" } ?? "closed") drafts=\(document.formulaDrafts.count)")
+        if let error = document.editError {
+            print("drive=edit-error \(error)")
+        }
     }
 
     private static func split(_ step: String) -> (String, String) {

@@ -194,7 +194,7 @@ enum YAMLText {
         return output + "\""
     }
 
-    private static func isPlain(_ string: String) -> Bool {
+    static func isPlain(_ string: String) -> Bool {
         guard let first = string.first, let last = string.last,
               !first.isWhitespace, !last.isWhitespace,
               !"-?:,[]{}#&*!|>'\"%@`".contains(first),
@@ -205,9 +205,10 @@ enum YAMLText {
         let reserved: Set = ["true", "false", "yes", "no", "on", "off", "y", "n", "null", "~", ".inf", "+.inf", "-.inf", ".nan", "<<", "="]
         if reserved.contains(string.lowercased()) { return false }
 
-        // Anything shaped like a number, a date or a time (`450`, `0x1F`, `2026-11-29`, `10:30`).
+        // Anything shaped like a number, a date or a time (`450`, `+.5`, `0x1F`, `2026-11-29`, `10:30`).
         let numeric = CharacterSet(charactersIn: "0123456789abcdefABCDEFxXoO._:+- ")
-        let startsLikeNumber = first.isNumber || ((first == "+" || first == ".") && string.dropFirst().first?.isNumber == true)
+        let unsigned = first == "+" ? string.dropFirst() : Substring(string)
+        let startsLikeNumber = unsigned.first?.isNumber == true || (unsigned.first == "." && unsigned.dropFirst().first?.isNumber == true)
         return !(startsLikeNumber && string.unicodeScalars.allSatisfy(numeric.contains))
     }
 }

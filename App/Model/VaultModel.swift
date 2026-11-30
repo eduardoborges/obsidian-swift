@@ -165,6 +165,7 @@ final class VaultModel {
         closeOpenNote()
         // A cell left mid-edit is saved, like a note is when you switch away from it.
         openBase?.commitEdit()
+        openBase?.close()
         openBase = nil
 
         if let item = selectedItem, item.kind == .base {
