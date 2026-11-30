@@ -79,6 +79,8 @@ struct ContentView: View {
             vault.closeBaseSource()
             // As a click outside the popover does: a formula that parses is saved.
             vault.openBase?.closeFormulaEditor()
+            // A cell left mid-edit is saved, a picked date included, as switching to another note saves it.
+            vault.openBase?.commitEdit()
         }
     }
 
