@@ -43,6 +43,7 @@ import Testing
         let portuguese = Locale(identifier: "pt_BR")
         #expect(format("dddd, D [de] MMMM", locale: portuguese) == "segunda-feira, 30 de novembro")
         #expect(format("Do", locale: portuguese) == "30º")
+        #expect(format("MMMM", locale: Locale(identifier: "en_US@calendar=persian")) == "November")
     }
 
     @Test func countsIsoWeeks() {

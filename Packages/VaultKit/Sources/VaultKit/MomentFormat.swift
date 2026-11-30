@@ -215,6 +215,8 @@ public enum MomentFormat {
         init(locale: Locale) {
             let formatter = DateFormatter()
             formatter.locale = locale
+            // The locale's own calendar may be Persian or Hebrew, with months of its own.
+            formatter.calendar = Calendar(identifier: .gregorian)
             formatter.timeZone = .gmt
             months = formatter.monthSymbols
             shortMonths = formatter.shortMonthSymbols
