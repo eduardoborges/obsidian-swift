@@ -40,6 +40,9 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(config.uniqueNotes.format == "YYYYMMDDHHmm")
         #expect(config.corePlugins.isEnabled(CorePlugins.dailyNotes))
         #expect(config.corePlugins.isEnabled(CorePlugins.templates))
+        #expect(config.corePlugins.isEnabled(CorePlugins.bases))
+        #expect(config.corePlugins.isEnabled("properties"))
+        #expect(config.corePlugins.isEnabled("sync"))
         #expect(!config.corePlugins.isEnabled(CorePlugins.uniqueNotes))
     }
 
@@ -176,6 +179,10 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(list.isEnabled(CorePlugins.dailyNotes))
         #expect(list.isEnabled(CorePlugins.uniqueNotes))
         #expect(!list.isEnabled(CorePlugins.templates))
+        // Plugins newer than the array keep their default.
+        #expect(list.isEnabled(CorePlugins.bases))
+        #expect(list.isEnabled(CorePlugins.canvas))
+        #expect(list.isEnabled("properties"))
     }
 
     @Test func excludesPathPrefixesAndPatterns() {

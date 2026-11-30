@@ -405,14 +405,11 @@ public struct CorePlugins: Equatable, Sendable {
     public static let bases = "bases"
     public static let canvas = "canvas"
 
-    /// What `core-plugins.json` says about each id it names, or nil when the vault has no such file.
+    /// What `core-plugins.json` says about each plugin it decides, or nil when the vault has no such file.
     private let written: [String: Bool]?
-    /// Older vaults list only the plugins that are on, so an id missing from the list is off.
-    private let listsOnlyEnabled: Bool
 
     public init() {
         written = nil
-        listsOnlyEnabled = false
     }
 
     /// `json` is the file's contents: an object from plugin id to on or off, or the older array of the ids that
@@ -420,27 +417,33 @@ public struct CorePlugins: Equatable, Sendable {
     init(json: Any?) {
         switch json {
         case let ids as [String]:
-            written = Dictionary(ids.map { ($0, true) }) { first, _ in first }
-            listsOnlyEnabled = true
+            // The array only decides the plugins Obsidian had when it wrote one. Newer ones take their default.
+            let listed = Set(ids)
+            written = Dictionary(uniqueKeysWithValues: Self.decidedByTheOlderList.map { ($0, listed.contains($0)) })
         case let states as [String: Any]:
             written = states.compactMapValues { $0 as? Bool }
-            listsOnlyEnabled = false
         default:
             written = nil
-            listsOnlyEnabled = false
         }
     }
 
     public func isEnabled(_ id: String) -> Bool {
-        if let state = written?[id] { return state }
-        return listsOnlyEnabled ? false : Self.enabledByDefault.contains(id)
+        written?[id] ?? Self.enabledByDefault.contains(id)
     }
 
-    /// The plugins on in a new vault, per obsidian-typings. It leaves Bases open, so that one is unconfirmed.
-    /// The Unique note creator and the plugins it doesn't list are off.
+    /// The plugins Obsidian 1.15 turns on when `core-plugins.json` doesn't decide them. The Unique note creator
+    /// and the rest are off.
     static let enabledByDefault: Set<String> = [
         "backlink", "bases", "bookmarks", "canvas", "command-palette", "daily-notes", "editor-status",
         "file-explorer", "file-recovery", "global-search", "graph", "note-composer", "outgoing-link", "outline",
-        "page-preview", "switcher", "tag-pane", "templates", "word-count",
+        "page-preview", "properties", "switcher", "sync", "tag-pane", "templates", "word-count",
+    ]
+
+    /// The plugins an array in `core-plugins.json` turns on or off, from Obsidian 1.15's list.
+    static let decidedByTheOlderList: [String] = [
+        "file-explorer", "global-search", "switcher", "graph", "backlink", "outgoing-link", "tag-pane",
+        "page-preview", "daily-notes", "templates", "note-composer", "command-palette", "slash-command",
+        "editor-status", "starred", "markdown-importer", "zk-prefixer", "random-note", "outline", "word-count",
+        "slides", "audio-recorder", "workspaces", "file-recovery", "publish", "sync",
     ]
 }
