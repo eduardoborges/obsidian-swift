@@ -18,10 +18,9 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
 
     /// Up to `limit` suggestions for the name at the end of `text`, the caret being there. After
     /// `formula.` they're the formulas, after `file.` the file's fields and methods, after `this.` its
-    /// file, after another value's dot its methods, and otherwise properties, formulas, file fields,
-    /// functions and `this.file`. A name matches by
-    /// its start, ignoring case and accents, and a formula also matches by its key alone. Nothing is
-    /// suggested inside a string or a regular expression.
+    /// file, after another value's dot its methods, and otherwise properties, formulas, functions, file
+    /// fields and `this.file`. A name matches by its start, ignoring case and accents, and a formula also
+    /// matches by its key alone. Nothing is suggested inside a string or a regular expression.
     public static func suggestions(
         for text: String, properties: [String], formulas: [String], catalog: FormulaCatalog = .standard
     ) -> [FormulaCompletion] {
@@ -60,10 +59,12 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
             candidates += formulas.filter(isMemberName).map { key in
                 Candidate("formula." + key, "Formula", "formula." + key, .formula, matching: ["formula." + key, key])
             }
+            // Functions go before the file fields: every field matches what's typed for `file`, and there
+            // are more of them than the list shows, so they would push out `file(path)`.
+            candidates += catalog.functions.map { Candidate(entry: $0, .function) }
             candidates += catalog.fileFields.map { field in
                 Candidate("file." + field.name, field.summary, "file." + field.name, .fileField)
             }
-            candidates += catalog.functions.map { Candidate(entry: $0, .function) }
             candidates.append(Candidate("this.file", thisFile, "this.file", .fileField))
         }
 

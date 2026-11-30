@@ -102,7 +102,8 @@ import Testing
         #expect(texts("file.na") == ["file.name"])
         #expect(texts("file.has") == ["file.hasTag(", "file.hasProperty(", "file.hasLink("])
         #expect(texts("this.file.fol") == ["this.file.folder"])
-        #expect(texts("fil").prefix(2) == ["file.name", "file.basename"])
+        #expect(texts("fil").prefix(3) == ["file(", "file.name", "file.basename"])
+        #expect(texts("file").first == "file(")
     }
 
     /// `this` holds only the base's own file. A method after `this.` would be an error.
