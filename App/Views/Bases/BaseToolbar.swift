@@ -216,8 +216,9 @@ private struct BaseViewsPanel: View {
 /// The result count, the row limit, and copying or exporting the rows.
 private struct BaseResultsPanel: View {
     let document: BaseDocument
-    @State private var limit = 10
+    @State private var limit = "10"
     @State private var isLimited = false
+    @FocusState private var isEditingLimit: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -226,15 +227,17 @@ private struct BaseResultsPanel: View {
                 .monospacedDigit()
             HStack {
                 Toggle("Limit to", isOn: $isLimited)
-                    .onChange(of: isLimited) { _, isOn in document.setLimit(isOn ? limit : nil) }
-                TextField("Limit", value: $limit, format: .number)
+                    .onChange(of: isLimited) { _, isOn in document.setLimit(isOn ? typedLimit ?? 10 : nil) }
+                TextField("Limit", text: $limit)
                     .labelsHidden()
                     .frame(width: 60)
-                    .onSubmit { if isLimited { document.setLimit(max(limit, 1)) } }
+                    .focused($isEditingLimit)
+                    .onSubmit(saveLimit)
+                    // A number typed and left, by a click elsewhere or by closing the popover, is kept too.
+                    .onChange(of: isEditingLimit) { _, isEditing in if !isEditing { saveLimit() } }
                     .disabled(!isLimited)
-                Stepper("Limit", value: $limit, in: 1...100_000)
+                Stepper("Limit", value: Binding(get: { typedLimit ?? 10 }, set: { limit = String($0); saveLimit() }), in: 1...100_000)
                     .labelsHidden()
-                    .onChange(of: limit) { _, limit in if isLimited { document.setLimit(max(limit, 1)) } }
                     .disabled(!isLimited)
                 Text("results")
             }
@@ -253,9 +256,19 @@ private struct BaseResultsPanel: View {
         .padding(14)
         .frame(width: 280, alignment: .leading)
         .onAppear {
-            limit = document.currentView?.limit ?? 10
+            limit = String(document.currentView?.limit ?? 10)
             isLimited = document.currentView?.limit != nil
         }
+        .onDisappear(perform: saveLimit)
+    }
+
+    /// The limit typed, when it's a whole number above 0.
+    private var typedLimit: Int? {
+        Int(limit.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    private func saveLimit() {
+        if isLimited, let typedLimit { document.setLimit(typedLimit) }
     }
 }
 

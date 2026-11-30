@@ -62,6 +62,7 @@ private struct PropertyRow: View {
     let canHide: Bool
 
     @State private var name = ""
+    @FocusState private var isNaming: Bool
 
     var body: some View {
         let title = document.base?.title(for: key) ?? key
@@ -71,7 +72,11 @@ private struct PropertyRow: View {
                 .disabled(isShown && !canHide)
             TextField(key, text: $name, prompt: Text(key))
                 .textFieldStyle(.plain)
+                .focused($isNaming)
                 .onSubmit { document.renameColumn(key, to: name) }
+                // A name typed and left, by a click elsewhere or by closing the popover, is kept too.
+                .onChange(of: isNaming) { _, isNaming in if !isNaming { document.renameColumn(key, to: name) } }
+                .onDisappear { document.renameColumn(key, to: name) }
                 .help("The name the column's header shows. Clear it for the default.")
                 .accessibilityLabel("Name of \(title)")
             Text(key)
