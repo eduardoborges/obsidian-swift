@@ -2,6 +2,12 @@ import Foundation
 import VaultKit
 
 extension VaultModel {
+    /// The backlinks inspector shows only while a vault is open, but the choice is kept for the next one.
+    var isShowingBacklinks: Bool {
+        get { root != nil && showsBacklinks }
+        set { showsBacklinks = newValue }
+    }
+
     /// Turns a plain mention of `note` in `source` into a link and saves `source`. The file is read again
     /// first, and nothing is written if the mention moved or the file changes before the save.
     /// Returns whether it saved.

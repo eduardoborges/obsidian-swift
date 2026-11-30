@@ -44,7 +44,7 @@ private struct DetailView: View {
 
     var body: some View {
         content
-            .inspector(isPresented: $vault.showsBacklinks) {
+            .inspector(isPresented: $vault.isShowingBacklinks) {
                 BacklinksInspector(vault: vault)
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 440)
             }
@@ -78,10 +78,10 @@ private struct DetailView: View {
                 ToolbarSpacer(.fixed)
 
                 ToolbarItem(placement: .primaryAction) {
-                    Toggle(isOn: $vault.showsBacklinks) {
+                    Toggle(isOn: $vault.isShowingBacklinks) {
                         Label("Backlinks", systemImage: "link")
                     }
-                    .help(vault.showsBacklinks ? "Hide backlinks (⌥⌘B)" : "Show backlinks (⌥⌘B)")
+                    .help(vault.isShowingBacklinks ? "Hide backlinks (⌥⌘B)" : "Show backlinks (⌥⌘B)")
                     .disabled(vault.root == nil)
                 }
             }
