@@ -65,6 +65,7 @@ struct QuickOpenPanel: View {
                     },
                     onMove: moveSelection(by:),
                     onSubmit: { open(selectedRow) },
+                    onCreate: createNoteNamedInQuery,
                     onCancel: close
                 )
             }
@@ -144,10 +145,12 @@ struct QuickOpenPanel: View {
         }
     }
 
+    /// `offset` can be `.min` or `.max`, to go to the first or last row.
     private func moveSelection(by offset: Int) {
         guard !rows.isEmpty else { return }
         let current = rows.firstIndex { $0.id == selection } ?? 0
-        let row = rows[min(max(current + offset, 0), rows.count - 1)]
+        let step = min(max(offset, -rows.count), rows.count)
+        let row = rows[min(max(current + step, 0), rows.count - 1)]
         selection = row.id
         // The caret stays in the field, so VoiceOver wouldn't read the row on its own.
         AccessibilityNotification.Announcement(accessibilityLabel(for: row)).post()
@@ -172,6 +175,16 @@ struct QuickOpenPanel: View {
         case .file(let file): vault.reveal(file.item)
         case .create(let name): vault.createNote(named: name)
         }
+    }
+
+    /// Creates a note with the name typed even when files match it, or opens the note already at its path.
+    private func createNoteNamedInQuery() {
+        guard let name = try? NewNoteName(query) else {
+            NSSound.beep()
+            return
+        }
+        close()
+        vault.createNote(named: name)
     }
 
     private func close() {
@@ -285,9 +298,11 @@ private struct QuickOpenRowView: View {
 private struct QuickOpenField: NSViewRepresentable {
     /// The field owns its text, so a composition in progress is never written over.
     let onChange: (String) -> Void
-    /// By how many rows: one for the arrows, a screenful for Page Up and Page Down.
+    /// By how many rows: one for the arrows, a screenful for Page Up and Page Down, all of them for Home and End.
     let onMove: (Int) -> Void
     let onSubmit: () -> Void
+    /// Shift-Return.
+    let onCreate: () -> Void
     let onCancel: () -> Void
 
     func makeNSView(context: Context) -> FocusingTextField {
@@ -302,6 +317,9 @@ private struct QuickOpenField: NSViewRepresentable {
         field.cell?.wraps = false
         field.delegate = context.coordinator
         field.setAccessibilityLabel("Quick Open")
+        let help = "Return opens the selected file. Shift-Return creates a note with the name typed."
+        field.toolTip = help
+        field.setAccessibilityHelp(help)
         return field
     }
 
@@ -331,6 +349,11 @@ private struct QuickOpenField: NSViewRepresentable {
             case #selector(NSResponder.moveDown(_:)): parent.onMove(1)
             case #selector(NSResponder.scrollPageUp(_:)): parent.onMove(-QuickOpenPanel.visibleRows)
             case #selector(NSResponder.scrollPageDown(_:)): parent.onMove(QuickOpenPanel.visibleRows)
+            case #selector(NSResponder.scrollToBeginningOfDocument(_:)): parent.onMove(.min)
+            case #selector(NSResponder.scrollToEndOfDocument(_:)): parent.onMove(.max)
+            // Shift-Return sends the same command as Return, so only the key event tells them apart.
+            case #selector(NSResponder.insertNewline(_:)) where NSApp.currentEvent?.modifierFlags.contains(.shift) == true:
+                parent.onCreate()
             case #selector(NSResponder.insertNewline(_:)): parent.onSubmit()
             case #selector(NSResponder.cancelOperation(_:)): parent.onCancel()
             // Tab would move the keyboard out of the panel and leave it open.
