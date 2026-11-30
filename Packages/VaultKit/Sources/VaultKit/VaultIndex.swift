@@ -1,0 +1,126 @@
+import Foundation
+
+/// What the app knows about every file in a vault: its base record and, for notes, their links, tags,
+/// headings, block ids, aliases and text. A file is read again only when its modification date or size
+/// changes, so keeping the index current costs a `stat` per file.
+///
+/// Each method runs to the end without suspending, so a caller never sees an index halfway through an update.
+public actor VaultIndex {
+    public struct Entry: Sendable {
+        public let record: BaseRecord
+        /// `nil` for files that aren't notes, and for notes that aren't UTF-8 text.
+        public let metadata: NoteMetadata?
+        /// The note's text, for search. Empty for other files.
+        public let text: String
+        fileprivate let stamp: FileStamp
+
+        public var item: VaultItem { record.item }
+    }
+
+    private var entries: [String: Entry] = [:]
+    /// How many notes the index has read from disk. Tests use it to check that unchanged files stay unread.
+    public private(set) var readCount = 0
+
+    public init() {}
+
+    /// Brings the index in line with `files`, every file the vault has: reads the notes that are new or
+    /// changed, and drops the files that are gone. Returns the paths whose entries changed.
+    @discardableResult
+    public func update(files: [VaultItem]) -> Set<String> {
+        var changed = refresh(files)
+        let paths = Set(files.map(\.path))
+        for path in entries.keys where !paths.contains(path) {
+            entries[path] = nil
+            changed.insert(path)
+        }
+        return changed
+    }
+
+    /// The base records for `files`, in their order, with any file that changed on disk read again first.
+    public func records(for files: [VaultItem]) -> [BaseRecord] {
+        refresh(files)
+        return files.compactMap { entries[$0.path]?.record }
+    }
+
+    public func entry(atPath path: String) -> Entry? {
+        entries[path]
+    }
+
+    public var allEntries: [String: Entry] {
+        entries
+    }
+
+    @discardableResult
+    private func refresh(_ files: [VaultItem]) -> Set<String> {
+        var changed: Set<String> = []
+        var stale: [(file: VaultItem, stamp: FileStamp)] = []
+        for file in files {
+            guard let stamp = FileStamp(of: file.url) else {
+                // Gone since the tree was scanned.
+                if entries.removeValue(forKey: file.path) != nil {
+                    changed.insert(file.path)
+                }
+                continue
+            }
+            if entries[file.path]?.stamp != stamp {
+                stale.append((file, stamp))
+            }
+        }
+
+        // Reading and parsing a few hundred notes one after another takes most of a second when the index is
+        // first built, so the work is spread over every core.
+        let built = stale.concurrentMap { Self.entry(for: $0.file, stamp: $0.stamp) }
+        for entry in built {
+            entries[entry.item.path] = entry
+            changed.insert(entry.item.path)
+        }
+        readCount += stale.count { $0.file.kind == .note }
+        return changed
+    }
+
+    /// Reads after the `stat`. If the file changes in between, its next `stat` won't match and it is read again.
+    private static func entry(for file: VaultItem, stamp: FileStamp) -> Entry {
+        let text = file.kind == .note ? try? NoteStore.load(file.url).text : nil
+        let record = BaseRecord(item: file, text: text, size: stamp.size, created: stamp.created, modified: stamp.modified)
+        return Entry(
+            record: record,
+            metadata: text.map { NoteMetadata(text: $0, properties: record.properties) },
+            text: text ?? "",
+            stamp: stamp
+        )
+    }
+}
+
+private extension Array where Element: Sendable {
+    func concurrentMap<T: Sendable>(_ transform: @Sendable (Element) -> T) -> [T] {
+        [T](unsafeUninitializedCapacity: count) { buffer, initializedCount in
+            // Each iteration writes only its own slot.
+            nonisolated(unsafe) let slots = buffer
+            DispatchQueue.concurrentPerform(iterations: count) { index in
+                (slots.baseAddress! + index).initialize(to: transform(self[index]))
+            }
+            initializedCount = count
+        }
+    }
+}
+
+/// A file's size and dates, straight from `stat`. `URL.resourceValues` would cache them on the URL, and the
+/// index asks the same URLs again and again.
+struct FileStamp: Equatable, Sendable {
+    let size: Int
+    let modified: Date
+    let created: Date
+
+    init?(of url: URL) {
+        var info = stat()
+        guard stat(url.path(percentEncoded: false), &info) == 0 else { return nil }
+        size = Int(info.st_size)
+        modified = Self.date(info.st_mtimespec)
+        created = Self.date(info.st_birthtimespec)
+    }
+
+    /// The same arithmetic Foundation uses, so the dates equal the ones `resourceValues` gives.
+    private static func date(_ time: timespec) -> Date {
+        Date(timeIntervalSinceReferenceDate: TimeInterval(time.tv_sec) - Date.timeIntervalBetween1970AndReferenceDate + 1.0e-9 * TimeInterval(time.tv_nsec))
+    }
+}

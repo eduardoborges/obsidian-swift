@@ -43,4 +43,47 @@ import Testing
         #expect(table?.rows.count == 2000)
         print("perf: 2000 notes, reading files \(load), filters, formulas and summaries \(run)")
     }
+
+    /// Opens every base in a copy of a real vault twice: reading every file, as bases did before the index,
+    /// and through an index that is already built. Only reads the vault.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    func openRealBasesThroughTheIndex() async throws {
+        let clock = ContinuousClock()
+        var tree: [VaultItem] = []
+        let scan = try clock.measure { tree = try VaultScanner.scan(realVault) }
+        let files = tree.allFiles
+        let resolver = LinkResolver(tree: tree)
+
+        let index = VaultIndex()
+        let build = await clock.measure { await index.update(files: files) }
+        let reads = await index.readCount
+        let statPass = await clock.measure { await index.update(files: files) }
+
+        var fullRead = Duration.zero
+        var warm = Duration.zero
+        let bases = files.filter { $0.kind == .base }
+        for item in bases {
+            let base = try BaseFile.parse(try NoteStore.load(item.url).text)
+            var read: [BaseTable] = []
+            var indexed: [BaseTable] = []
+            fullRead += clock.measure {
+                let query = BaseQuery(base: base, basePath: item.path, records: files.map(BaseRecord.load), resolver: resolver)
+                read = base.views.map(query.table(for:))
+            }
+            warm += await clock.measure {
+                let query = BaseQuery(base: base, basePath: item.path, records: await index.records(for: files), resolver: resolver)
+                indexed = base.views.map(query.table(for:))
+            }
+            #expect(indexed.map { $0.rows.map(\.item.path) } == read.map { $0.rows.map(\.item.path) })
+            #expect(indexed.map { $0.rows.map(\.cells) } == read.map { $0.rows.map(\.cells) })
+        }
+
+        #expect(reads == files.filter { $0.kind == .note }.count)
+        #expect(await index.readCount == reads, "Opening a base through a warm index read a file")
+        print("perf: \(files.count) files, \(reads) notes, \(bases.count) bases. Scan \(scan), index build \(build), stat pass \(statPass). Opening every base: reading every file \(fullRead), warm index \(warm)")
+    }
 }
+
+/// A copy of a real vault, kept in the app's container. `OS_PERF_VAULT` points to another one.
+let realVault = ProcessInfo.processInfo.environment["OS_PERF_VAULT"].map { URL(filePath: $0) }
+    ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Containers/dev.obsidianswift.app/Data/Notas-copia")
