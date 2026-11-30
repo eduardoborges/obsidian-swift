@@ -87,3 +87,31 @@ import Testing
 /// A copy of a real vault, kept in the app's container. `OS_PERF_VAULT` points to another one.
 let realVault = ProcessInfo.processInfo.environment["OS_PERF_VAULT"].map { URL(filePath: $0) }
     ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Containers/dev.obsidianswift.app/Data/Notas-copia")
+
+extension PerformanceTests {
+    /// Finds the backlinks of the notes in a copy of a real vault through a built index, the work the links
+    /// inspector does each time a note opens or the vault changes. Only reads the vault.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: realVault.path(percentEncoded: false))))
+    func findRealBacklinks() async throws {
+        let tree = try VaultScanner.scan(realVault)
+        let files = tree.allFiles
+        let resolver = LinkResolver(tree: tree)
+        let index = VaultIndex()
+        await index.update(files: files)
+        let entries = await index.allEntries
+
+        let clock = ContinuousClock()
+        let notes = files.filter { $0.kind == .note }
+        var slowest = (Duration.zero, "")
+        var total = Duration.zero
+        var linked = 0
+        for note in notes.prefix(100) {
+            var backlinks = Backlinks.none
+            let time = clock.measure { backlinks = Backlinks(to: note, in: entries, resolver: resolver) }
+            total += time
+            linked += backlinks.linked.map(\.mentions.count).reduce(0, +)
+            if time > slowest.0 { slowest = (time, note.path) }
+        }
+        print("perf: backlinks of \(min(notes.count, 100)) notes in \(files.count) files, \(linked) linked mentions. Total \(total), slowest \(slowest.0) for \(slowest.1)")
+    }
+}

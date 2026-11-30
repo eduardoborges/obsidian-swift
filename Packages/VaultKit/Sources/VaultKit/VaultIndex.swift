@@ -12,6 +12,8 @@ public actor VaultIndex {
         public let metadata: NoteMetadata?
         /// The note's text, for search. Empty for other files.
         public let text: String
+        /// Where the note's links sit, for backlinks. `nil` when `metadata` is.
+        let scan: NoteScan?
         fileprivate let stamp: FileStamp
         /// The note couldn't be read, as when an iCloud file isn't downloaded yet. The download keeps its date
         /// and size, so the entry is read again on every pass until a read works.
@@ -100,10 +102,20 @@ public actor VaultIndex {
             }
         }
         let record = BaseRecord(item: file, text: text, size: stamp.size, created: stamp.created, modified: stamp.modified)
+        var metadata: NoteMetadata?
+        var scan: NoteScan?
+        if let text {
+            var bodyScan = BodyScan(note: ParsedNote(text))
+            bodyScan.run()
+            let noteMetadata = NoteMetadata(scan: bodyScan, properties: record.properties)
+            metadata = noteMetadata
+            scan = NoteScan(bodyScan, propertyLinks: noteMetadata.links.filter(\.isProperty))
+        }
         return Entry(
             record: record,
-            metadata: text.map { NoteMetadata(text: $0, properties: record.properties) },
+            metadata: metadata,
             text: text ?? "",
+            scan: scan,
             stamp: stamp,
             readFailed: readFailed
         )

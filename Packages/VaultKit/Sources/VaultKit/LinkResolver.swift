@@ -59,6 +59,15 @@ public struct LinkResolver: Sendable {
         return nil
     }
 
+    /// The file a link from the index points to. `notePath` is the note that holds the link, which
+    /// Markdown links are relative to.
+    public func resolve(_ link: IndexedLink, from notePath: String) -> VaultItem? {
+        switch link.source {
+        case .wikiLink, .property: resolve(WikiLink(target: link.target, heading: link.subpath))
+        case .markdownLink: resolve(markdownPath: link.target, from: notePath)
+        }
+    }
+
     /// Obsidian matches links case-insensitively. Names are NFC-normalized too, since file
     /// names on disk can be decomposed.
     static func normalized(_ name: String) -> String {

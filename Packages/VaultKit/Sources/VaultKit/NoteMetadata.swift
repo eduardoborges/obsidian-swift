@@ -68,14 +68,12 @@ public struct NoteMetadata: Equatable, Sendable {
     init(text: String, properties: [String: BaseValue]) {
         var scan = BodyScan(note: ParsedNote(text))
         scan.run()
+        self.init(scan: scan, properties: properties)
+    }
 
-        var links = scan.links.sorted { $0.position < $1.position }.map(\.link)
-        for (key, value) in properties.sorted(by: { $0.key < $1.key }) {
-            for case .link(let target) in Self.values(of: value) {
-                links.append(IndexedLink(source: .property(key: key), target: target))
-            }
-        }
-        self.links = links
+    /// From a scan that already ran, which the index keeps for backlinks too.
+    init(scan: BodyScan, properties: [String: BaseValue]) {
+        links = scan.links.map(\.link) + Self.propertyLinks(in: properties)
 
         let frontmatterTags = Self.strings(in: properties, keys: ["tags", "tag"])
             // A tag can't hold a space or a comma, so either one separates two tags, in a list item too.
@@ -107,21 +105,34 @@ public struct NoteMetadata: Equatable, Sendable {
             .filter { !$0.isEmpty }
     }
 
+    /// Sorted by key, then in list order.
+    static func propertyLinks(in properties: [String: BaseValue]) -> [IndexedLink] {
+        properties.sorted { $0.key < $1.key }.flatMap { key, value in
+            values(of: value).compactMap { value in
+                guard case .link(let target) = value else { return nil }
+                return IndexedLink(source: .property(key: key), target: target)
+            }
+        }
+    }
+
     private static func values(of value: BaseValue) -> [BaseValue] {
         if case .list(let list) = value { list } else { [value] }
     }
 }
 
 /// Walks a note once for its headings and Markdown links, then finds its wikilinks, tags and block ids
-/// outside code.
-private struct BodyScan {
+/// outside code. Keeps where each link sits, so backlinks can show a link in its line.
+struct BodyScan {
     let note: ParsedNote
-    var headings: [NoteMetadata.Heading] = []
-    var links: [(position: String.Index, link: IndexedLink)] = []
-    var tags: [String] = []
-    var blockIDs: [String] = []
+    private(set) var headings: [NoteMetadata.Heading] = []
+    /// In the order they appear.
+    private(set) var links: [(range: Range<String.Index>, link: IndexedLink)] = []
+    private(set) var tags: [String] = []
+    private(set) var blockIDs: [String] = []
     /// Code, HTML and the frontmatter.
     private var excluded: [Range<String.Index>] = []
+    /// `[[…]]` in the frontmatter, where property links sit.
+    private(set) var frontmatterLinks: [(range: Range<String.Index>, link: WikiLink)] = []
 
     init(note: ParsedNote) {
         self.note = note
@@ -132,14 +143,22 @@ private struct BodyScan {
 
     mutating func run() {
         visit(note.document)
-        for match in InlineScanner.matches(in: note.text) where !isExcluded(match.range) {
+        for match in InlineScanner.matches(in: note.text) {
+            if let frontmatter = note.frontmatter, frontmatter.blockRange.contains(match.range.lowerBound) {
+                if case .wikiLink(let link) = match.kind {
+                    frontmatterLinks.append((match.range, link))
+                }
+                continue
+            }
+            guard !isExcluded(match.range) else { continue }
             switch match.kind {
             case .wikiLink(let link):
-                links.append((match.range.lowerBound, IndexedLink(source: .wikiLink, target: link.target, subpath: link.heading, isEmbed: link.isEmbed)))
+                links.append((match.range, IndexedLink(source: .wikiLink, target: link.target, subpath: link.heading, isEmbed: link.isEmbed)))
             case .tag(let tag):
                 tags.append(tag)
             }
         }
+        links.sort { $0.range.lowerBound < $1.range.lowerBound }
         blockIDs = note.text.matches(of: Self.blockIDPattern).compactMap { match in
             isExcluded(match.range) ? nil : String(match.output.id)
         }
@@ -169,7 +188,7 @@ private struct BodyScan {
     private mutating func add(destination: String?, at range: Range<String.Index>?, isEmbed: Bool) {
         guard let destination, !destination.isEmpty, let range, URL(string: destination)?.scheme == nil else { return }
         let (target, subpath) = destination[...].splitOnce("#")
-        links.append((range.lowerBound, IndexedLink(source: .markdownLink, target: String(target), subpath: subpath.map(String.init), isEmbed: isEmbed)))
+        links.append((range, IndexedLink(source: .markdownLink, target: String(target), subpath: subpath.map(String.init), isEmbed: isEmbed)))
     }
 
     private func isExcluded(_ range: Range<String.Index>) -> Bool {
