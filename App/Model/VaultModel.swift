@@ -38,14 +38,18 @@ final class VaultModel {
     /// Where Go › Back and Forward lead. The app has one window, so this is the window's history.
     var history = NavigationHistory()
 
-    var mode: NoteMode = .editing
+    var mode: NoteMode = .editing {
+        didSet { saveWorkspace() }
+    }
     /// Edit the raw Markdown instead of the visual editor.
     var showsMarkdownSource = false
     /// The backlinks inspector, open or closed as it was at the last launch.
     var showsBacklinks = UserDefaults.standard.bool(forKey: "showsBacklinks") {
         didSet { UserDefaults.standard.set(showsBacklinks, forKey: "showsBacklinks") }
     }
-    var expandedFolders: Set<String> = []
+    var expandedFolders: Set<String> = [] {
+        didSet { saveWorkspace() }
+    }
     var isChoosingVault = false
     var isShowingQuickOpen = false
     var errorMessage: String?
@@ -69,6 +73,9 @@ final class VaultModel {
     @ObservationIgnored private var treeSerial = 0
     /// True while Back or Forward opens a file, which the history already knows about.
     @ObservationIgnored var isMovingThroughHistory = false
+    /// Whether changes to what the window shows are stored for the next launch. Off until the stored ones are
+    /// back, so opening a vault doesn't overwrite them with an empty window.
+    @ObservationIgnored var keepsWorkspace = false
 
     var selection: String? {
         didSet {
@@ -87,6 +94,7 @@ final class VaultModel {
         #endif
         if let url = VaultBookmark.restore() {
             open(url)
+            restoreWorkspace()
         }
     }
 
@@ -104,9 +112,11 @@ final class VaultModel {
             errorMessage = "The vault opened, but it won't reopen at launch: \(error.localizedDescription)"
         }
         open(url)
+        restoreWorkspace()
     }
 
     func open(_ url: URL) {
+        keepsWorkspace = false
         closeOpenNote()
         openNote = nil
         // The stream needs the folder's access, so it stops first.
@@ -269,6 +279,7 @@ final class VaultModel {
             recentFiles.store(for: root)
             recordVisit(to: item)
         }
+        saveWorkspace()
         if let item = selectedItem, item.kind == .base {
             openNote = nil
             openBase = BaseDocument(item: item, vault: self)
