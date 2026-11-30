@@ -60,6 +60,11 @@ private struct BaseTableKeyboard: ViewModifier {
             }
             .onDeleteCommand(perform: takesCellCommands ? { document.clearSelectedCells() } : nil)
             .onChange(of: document.tableFocusRequest) { focus.wrappedValue = .table }
+            // The table keeps the keyboard as a whole, so VoiceOver hears where the selection went.
+            .onChange(of: document.selection) {
+                guard focus.wrappedValue == .table, let text = document.selectionAnnouncement else { return }
+                AccessibilityNotification.Announcement(text).post()
+            }
             .onAppear(perform: takePendingFocus)
             .onChange(of: vault.pendingFocus, takePendingFocus)
     }

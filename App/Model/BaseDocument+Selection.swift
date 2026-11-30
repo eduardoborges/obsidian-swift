@@ -94,6 +94,20 @@ extension BaseDocument {
         return true
     }
 
+    /// What VoiceOver says when the selection moves: the active cell's column, note and value, or the size of the
+    /// block selected.
+    var selectionAnnouncement: String? {
+        guard !isEmbedded, let selection, let table, let row = table.row(at: selection.active) else { return nil }
+        guard selection.isSingleCell else {
+            let rows = selection.rows.count, columns = selection.columns.count
+            return "\(rows) \(rows == 1 ? "row" : "rows") by \(columns) \(columns == 1 ? "column" : "columns") selected"
+        }
+        let column = table.columns[selection.active.column]
+        let value = row.cells[selection.active.column]
+        let text = column.key == "file.name" ? row.item.name : value.isEmpty ? "empty" : value.editingText
+        return "\(column.title), \(row.item.name): \(text)"
+    }
+
     /// Whether Return does anything on the active cell, for Base › Edit Cell.
     var canActivateActiveCell: Bool {
         guard !isEmbedded, let selection = selection?.fitted(to: tableShape), selection.isSingleCell, let table,

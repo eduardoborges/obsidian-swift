@@ -14,8 +14,8 @@ import VaultKit
 /// - `bsel=GROUP:ROW:COLUMN` makes that cell the active one and gives the table the keyboard, as a click on a cell
 ///   that isn't edited does. `bsel=-` selects nothing.
 /// - `bkey=KEY,KEY` presses keys in the window, each a name like `down`, `shift-right`, `cmd-down`, `tab`,
-///   `shift-tab`, `ctrl-space`, `return`, `escape` or `cmd-a`, and prints the selection and what has the keyboard
-///   after each one.
+///   `shift-tab`, `ctrl-space`, `return`, `escape` or `cmd-a`, and prints the selection, what has the keyboard and
+///   what VoiceOver hears after each one.
 /// - `bcopy` runs Edit › Copy on the table and prints the clipboard's plain text, with tabs as `\t`, and its types.
 /// - `bpaste=TEXT` puts `TEXT` on the clipboard, with `\t` and `\n` for tabs and line breaks, runs Edit › Paste
 ///   and prints the selection. `bpaste` alone pastes what the clipboard holds, as after `bcopy`. `bclear` runs
@@ -132,6 +132,7 @@ extension EditorDriver {
         let cell = document.activeCell.map { "\($0.path)#\($0.key)" } ?? "?"
         return "active=\(active.group):\(active.row):\(active.column) cell=\(cell) rows=\(selection.rows) columns=\(selection.columns)"
             + " editing=\(document.editing.map { "\($0.path)#\($0.key)" } ?? "none") keyboard=\(keyboard)"
+            + " say=\(document.selectionAnnouncement ?? "none")"
     }
 
     /// Presses a key in the key window, with its modifiers, as the keyboard would.
