@@ -44,6 +44,10 @@ private struct DetailView: View {
 
     var body: some View {
         content
+            .inspector(isPresented: $vault.showsBacklinks) {
+                BacklinksInspector(vault: vault)
+                    .inspectorColumnWidth(min: 240, ideal: 300, max: 440)
+            }
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar {
@@ -68,6 +72,14 @@ private struct DetailView: View {
                         vault.createNote()
                     }
                     .help("New note (⌘N)")
+                    .disabled(vault.root == nil)
+                }
+
+                ToolbarItem(placement: .primaryAction) {
+                    Toggle(isOn: $vault.showsBacklinks) {
+                        Label("Backlinks", systemImage: "link")
+                    }
+                    .help(vault.showsBacklinks ? "Hide backlinks (⌥⌘B)" : "Show backlinks (⌥⌘B)")
                     .disabled(vault.root == nil)
                 }
             }

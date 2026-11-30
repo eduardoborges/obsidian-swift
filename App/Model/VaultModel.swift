@@ -35,6 +35,10 @@ final class VaultModel {
     var mode: NoteMode = .editing
     /// Edit the raw Markdown instead of the visual editor.
     var showsMarkdownSource = false
+    /// The backlinks inspector, open or closed as it was at the last launch.
+    var showsBacklinks = UserDefaults.standard.bool(forKey: "showsBacklinks") {
+        didSet { UserDefaults.standard.set(showsBacklinks, forKey: "showsBacklinks") }
+    }
     var expandedFolders: Set<String> = []
     var isChoosingVault = false
     var errorMessage: String?

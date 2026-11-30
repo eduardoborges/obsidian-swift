@@ -41,6 +41,9 @@ private struct VaultCommands: Commands {
             Toggle("Show Markdown Source", isOn: $vault.showsMarkdownSource)
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(vault.openNote == nil || vault.mode != .editing)
+            Button(vault.showsBacklinks ? "Hide Backlinks" : "Show Backlinks") { vault.showsBacklinks.toggle() }
+                .keyboardShortcut("b", modifiers: [.command, .option])
+                .disabled(vault.root == nil)
             Divider()
         }
     }

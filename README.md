@@ -17,6 +17,7 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
 - View › Show Markdown Source (⇧⌘E) switches to a plain source editor with highlighting
 - Reading view (⌘E) with callouts, tables, tasks, embeds and clickable wikilinks
 - Bases (`.base` files) open as a table: one row per note that passes the filters, formula columns, and the view's summaries in a row under the columns. Click a property cell to edit it in place. Enter saves, Esc cancels, and a checkbox toggles with one click. The new value goes into the note's frontmatter and only that property's lines change, so Obsidian sees the same edit. Formula and file columns are read-only. Clicking under a column picks its summary, which is saved in the `.base` file. Views sort rows by their `sort` properties and split them into groups by `groupBy`. Each group shows its row count and its own totals, and its chevron folds it.
+- Backlinks in an inspector on the right, like Obsidian's backlinks pane. View › Show Backlinks (⌥⌘B) or the link button in the toolbar opens it. It lists the notes whose links resolve to the selected file, including links to its headings and blocks and links in properties. Below that come the notes that write the note's name or one of its aliases as plain text, and then the open note's own links, with the ones that match no file dimmed. Each mention shows its line, and a click opens its note with the mention selected. The lists update as notes change.
 - Notes save themselves a second after you stop typing. If the file changed on disk in the meantime, the app asks which version to keep instead of overwriting it
 
 ## Build
@@ -33,7 +34,7 @@ open ObsidianSwift.xcodeproj
 cd Packages/VaultKit && swift test
 ```
 
-`swift test -c release --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault and opens each of its bases, first by reading every file and then through the index. The test only reads the vault.
+`swift test -c release --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault, opens each of its bases, first by reading every file and then through the index, and finds the backlinks of a hundred of its notes. The test only reads the vault.
 
 ## Screenshots
 
