@@ -65,6 +65,10 @@ struct TagsPane: View {
                 vault.search(tag: tag)
             }
         }
+        .focusedValue(\.expandAllTags, showsNested ? SelectedRowAction(row: "expand", title: "Expand All") { collapsed = [] } : nil)
+        .focusedValue(\.collapseAllTags, showsNested ? SelectedRowAction(row: "collapse", title: "Collapse All") {
+            collapsed = Set(allParents(of: nodes ?? []))
+        } : nil)
         .focusedValue(\.openSelectedRow, selection.flatMap(node(withID:)).map { node in
             SelectedRowAction(row: node.id, title: "Search for #\(node.tag)") { vault.search(tag: node.tag) }
         })
@@ -145,4 +149,10 @@ struct PaneSortPicker: View {
         }
         .pickerStyle(.inline)
     }
+}
+
+extension FocusedValues {
+    /// Set while the Tags pane's list has focus and shows nested tags.
+    @Entry var expandAllTags: SelectedRowAction?
+    @Entry var collapseAllTags: SelectedRowAction?
 }
