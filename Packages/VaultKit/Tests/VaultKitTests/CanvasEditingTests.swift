@@ -95,6 +95,25 @@ private let board = tabbed(#"""
         #expect(canvas.text.contains(#""shape":"pill","x":40,"y":40,"width":50,"height":30}"#))
     }
 
+    @Test func editsOnlyTheNodeDrawnForADuplicateID() {
+        var canvas = CanvasFile(nodes: [
+            CanvasNode(id: "x", content: .text("shown"), x: 0, y: 0, width: 100, height: 50),
+            CanvasNode(id: "x", content: .text("hidden"), x: 0, y: 200, width: 100, height: 50),
+            CanvasNode(id: "y", content: .text("other"), x: 300, y: 0, width: 100, height: 50),
+        ])
+        canvas.setContent(.text("typed"), ofNode: "x")
+        canvas.setFrame(CGRect(x: 10, y: 10, width: 120, height: 60), ofNode: "x")
+        canvas.moveNodes(["x"], x: 5, y: 0)
+        canvas.resizeNodes(["x"], width: 10, height: 0)
+        canvas.setColor(.preset(.red), of: ["x"])
+        #expect(canvas.nodes.map(\.content) == [.text("typed"), .text("hidden"), .text("other")])
+        #expect(canvas.nodes.map(\.box) == [[15, 10, 130, 60], [0, 200, 100, 50], [300, 0, 100, 50]])
+        #expect(canvas.nodes.map(\.color) == [.preset(.red), nil, nil])
+
+        canvas.remove(nodes: ["x"])
+        #expect(canvas.nodes.map(\.content) == [.text("hidden"), .text("other")])
+    }
+
     @Test func movesAGroupWithTheCardsInsideIt() throws {
         var canvas = try CanvasFile(parsing: board)
         let moving = canvas.nodesMoving(with: ["g"])

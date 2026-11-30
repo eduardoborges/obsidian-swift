@@ -206,7 +206,8 @@ extension CanvasFile {
 
     /// Removes the nodes and the edges, and every edge to or from a node that goes.
     public mutating func remove(nodes nodeIDs: Set<String>, edges edgeIDs: Set<String> = []) {
-        nodes.removeAll { nodeIDs.contains($0.id) }
+        let removed = Set(drawnIndices(of: nodeIDs))
+        nodes = nodes.indices.filter { !removed.contains($0) }.map { nodes[$0] }
         edges.removeAll { edge in
             edgeIDs.contains(edge.id) || nodeIDs.contains(edge.from.node) || nodeIDs.contains(edge.to.node)
         }
@@ -227,7 +228,7 @@ extension CanvasFile {
     /// Moves the nodes with these ids, and only those: `nodesMoving(with:)` adds what's inside a group.
     public mutating func moveNodes(_ ids: Set<String>, x dx: Int, y dy: Int) {
         guard dx != 0 || dy != 0 else { return }
-        for index in nodes.indices where ids.contains(nodes[index].id) {
+        for index in drawnIndices(of: ids) {
             nodes[index].x += dx
             nodes[index].y += dy
         }
@@ -236,14 +237,14 @@ extension CanvasFile {
     /// Makes the nodes wider or taller by these amounts, from their top left corner, for resizing from the
     /// keyboard. They stop at `minimum`.
     public mutating func resizeNodes(_ ids: Set<String>, width dw: Int, height dh: Int, minimum: CGSize = CanvasNode.minimumSize) {
-        for index in nodes.indices where ids.contains(nodes[index].id) {
+        for index in drawnIndices(of: ids) {
             nodes[index].width = max(nodes[index].width + dw, Int(minimum.width))
             nodes[index].height = max(nodes[index].height + dh, Int(minimum.height))
         }
     }
 
     public mutating func setFrame(_ frame: CGRect, ofNode id: String) {
-        for index in nodes.indices where nodes[index].id == id {
+        for index in drawnIndices(of: [id]) {
             nodes[index].setFrame(frame)
         }
     }
@@ -252,14 +253,14 @@ extension CanvasFile {
 
     /// Changes what a node holds: its text, file, page or group settings, or its type.
     public mutating func setContent(_ content: CanvasNode.Content, ofNode id: String) {
-        for index in nodes.indices where nodes[index].id == id {
+        for index in drawnIndices(of: [id]) {
             nodes[index].content = content
         }
     }
 
     /// Colors the nodes and edges with these ids, or takes their color away with `nil`.
     public mutating func setColor(_ color: CanvasColor?, of ids: Set<String>) {
-        for index in nodes.indices where ids.contains(nodes[index].id) {
+        for index in drawnIndices(of: ids) {
             nodes[index].color = color
         }
         for index in edges.indices where ids.contains(edges[index].id) {
@@ -284,6 +285,13 @@ extension CanvasFile {
     /// The edge with this id, if there is one.
     public func edge(withID id: String) -> CanvasEdge? {
         edges.first { $0.id == id }
+    }
+
+    /// The first node with each of these ids, the one the board draws. A node whose id another took first stays
+    /// as the file has it, since nobody can see what an edit would do to it.
+    private func drawnIndices(of ids: Set<String>) -> [Int] {
+        var seen: Set<String> = []
+        return nodes.indices.filter { ids.contains(nodes[$0].id) && seen.insert(nodes[$0].id).inserted }
     }
 
     /// The edges to or from a node, in the file's order.
