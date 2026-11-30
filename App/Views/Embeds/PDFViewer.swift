@@ -538,10 +538,18 @@ struct PDFPagePreview: View {
     let generation: Int
     @State private var image: NSImage?
     @State private var failed = false
+    /// What the picture shows. The vault's index changes with every save of a note, and the page is drawn again
+    /// only when it or the file changed.
+    @State private var shown: Shown?
 
     private struct Load: Hashable {
         let page: Int
         let generation: Int
+    }
+
+    private struct Shown: Equatable {
+        let page: Int
+        let modified: Date?
     }
 
     var body: some View {
@@ -563,8 +571,13 @@ struct PDFPagePreview: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .underPageBackgroundColor))
         .task(id: Load(page: page, generation: generation)) {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: file.url.path(percentEncoded: false))
+            let wanted = Shown(page: page, modified: attributes?[.modificationDate] as? Date)
+            guard wanted != shown else { return }
+            shown = wanted
             guard let document = PDFDocument(url: file.url), !document.isLocked, document.pageCount > 0,
                   let pdfPage = document.page(at: min(max(page, 1), document.pageCount) - 1) else {
+                image = nil
                 failed = true
                 return
             }
