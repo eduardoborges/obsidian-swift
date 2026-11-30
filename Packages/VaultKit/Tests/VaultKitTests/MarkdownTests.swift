@@ -268,6 +268,18 @@ import Testing
         #expect(ReadingModel.embeds(in: blocks).map(\.displayText) == ["a.png"])
     }
 
+    @Test func linksABareURLInACompactTableCell() {
+        let note = "| PR | estado |\n|---|---|\n|https://github.com/o/r/pull/1|ok|"
+        guard case .table(let table) = ReadingModel.blocks(for: note).first else {
+            Issue.record("expected a table")
+            return
+        }
+        #expect(table.rows == [[
+            [InlineRun(text: "https://github.com/o/r/pull/1", kind: .link(destination: "https://github.com/o/r/pull/1"))],
+            [InlineRun(text: "ok")],
+        ]])
+    }
+
     @Test func readsEveryNoteInTheSampleVault() throws {
         for file in try VaultScanner.scan(sampleVault).allFiles where file.kind == .note {
             let text = try NoteStore.load(file.url).text
@@ -363,13 +375,14 @@ import Testing
         #expect(urls(in: text) == [url])
     }
 
-    // The editor scans the raw note, where emphasis marks and comments are still there. Reading view gets the
-    // text without them and finds the same address.
+    // The editor scans the raw note, where emphasis marks, comments and table pipes are still there. Reading view
+    // gets the text without them and finds the same address.
     @Test(arguments: [
         ("_https://under.com_", "https://under.com"),
         ("__https://bold-under.com__", "https://bold-under.com"),
         ("_www.x.com_", "www.x.com"),
         ("veja https://x.com/a%%c%%", "https://x.com/a"),
+        ("|https://github.com/o/r/pull/1|merged|", "https://github.com/o/r/pull/1"),
     ])
     func endsBeforeSyntaxThatIsntPartOfTheAddress(text: String, url: String) {
         #expect(urls(in: text) == [url])

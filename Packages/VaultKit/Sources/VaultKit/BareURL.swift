@@ -58,7 +58,10 @@ extension BareURL {
               hostStart != start || scalars.distance(from: start, to: hostEnd) > 4 else { return nil }
 
         var end = hostEnd
-        while end < scalars.endIndex, !scalars[end].properties.isWhitespace, scalars[end] != "<", !opensComment(in: scalars, at: end) {
+        // A URL can't hold a raw `|` either. Reading view gets a table's cells already split, while the editor
+        // still sees the pipes.
+        while end < scalars.endIndex, !scalars[end].properties.isWhitespace, scalars[end] != "<", scalars[end] != "|",
+              !opensComment(in: scalars, at: end) {
             end = scalars.index(after: end)
         }
         end = trimmingTrailingPunctuation(in: scalars, from: start, to: end)

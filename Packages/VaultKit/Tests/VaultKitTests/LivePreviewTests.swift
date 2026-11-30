@@ -70,6 +70,13 @@ import Testing
         #expect(LivePreview.analyze(text).links.map { nsText.substring(with: $0.range) } == ["https://under.com", "https://x.com/a"])
     }
 
+    @Test func endsABareURLAtATableCellsPipe() {
+        let text = "| PR | estado |\n|---|---|\n|https://github.com/o/r/pull/1|ok|"
+        let link = LivePreview.analyze(text).links.first
+        #expect(link.map { (text as NSString).substring(with: $0.range) } == "https://github.com/o/r/pull/1")
+        #expect(link?.target == .markdown("https://github.com/o/r/pull/1"))
+    }
+
     @Test func linksAnAutolinksAddressAndKeepsItsBrackets() {
         let text = "veja <https://obsidian.md> agora"
         #expect(visible(text, caret: 0) == text)
