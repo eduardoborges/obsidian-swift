@@ -104,6 +104,22 @@ public enum NoteOutline {
         return target < removed.location ? [insertion, deletion] : [deletion, insertion]
     }
 
+    /// Where Move Section Up or Down sends the section of `headings[index]`, as a destination for `moveSection`:
+    /// before the section of the heading above it at its level, or after the one below it. Nil when no heading at
+    /// its level sits there inside the same parent, or when its section can't move.
+    public static func destination(movingSectionOf index: Int, up: Bool, in headings: [OutlineHeading]) -> Int? {
+        guard headings.indices.contains(index), headings[index].section != nil else { return nil }
+        let level = headings[index].level
+        // The headings that start a section at this level or above. A higher one is the parent's end or start.
+        let bounds = headings.indices.filter { headings[$0].section != nil && headings[$0].level <= level }
+        if up {
+            guard let previous = bounds.last(where: { $0 < index }), headings[previous].level == level else { return nil }
+            return previous
+        }
+        guard let next = bounds.first(where: { $0 > index }), headings[next].level == level else { return nil }
+        return bounds.first { $0 > next } ?? headings.count
+    }
+
     private static func endsWithLineBreak(_ text: NSString, before end: Int) -> Bool {
         end > 0 && [0x0A, 0x0D].contains(text.character(at: end - 1))
     }

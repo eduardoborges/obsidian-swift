@@ -3,19 +3,21 @@ import VaultKit
 
 /// What the inspector on the right shows, one of Obsidian's side panes at a time.
 enum InspectorPane: String, CaseIterable, Identifiable {
-    case backlinks
+    case backlinks, outline
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .backlinks: "Backlinks"
+        case .outline: "Outline"
         }
     }
 
     var systemImage: String {
         switch self {
         case .backlinks: "link"
+        case .outline: "list.bullet.indent"
         }
     }
 
@@ -23,6 +25,7 @@ enum InspectorPane: String, CaseIterable, Identifiable {
     var shortcut: KeyEquivalent {
         switch self {
         case .backlinks: "1"
+        case .outline: "3"
         }
     }
 }
@@ -56,6 +59,8 @@ struct SidePanes: View {
         switch vault.inspectorPane {
         case .backlinks:
             BacklinksInspector(vault: vault)
+        case .outline:
+            OutlinePane(vault: vault)
         }
     }
 }

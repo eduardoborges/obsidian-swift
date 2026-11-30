@@ -11,6 +11,11 @@ struct NoteAnchor: Equatable {
     let path: String
     /// Nil for the top of the note.
     let subpath: LinkSubpath?
+    /// The zero-based line a heading of `subpath` starts on, set by the outline. It tells apart two headings with the
+    /// same path, which `subpath` alone can't.
+    var line: Int?
+    /// Whether the editor takes the keyboard there. The outline keeps it while the arrow keys move through headings.
+    var takesFocus = true
 }
 
 /// Text to select in a note once it shows, like a mention picked in the backlinks inspector.

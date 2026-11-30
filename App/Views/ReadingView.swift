@@ -102,7 +102,8 @@ struct ReadingView: View {
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
         guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return }
         vault.pendingAnchor = nil
-        let located = anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
+        let located = anchor.line.flatMap { AnchorLocator.locate(headingOnLine: $0, in: note.text) }
+            ?? anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
         let found = located.flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: note.text) }
         proxy.scrollTo(BlockID(index: found ?? 0), anchor: .top)
         if let located, found != nil {

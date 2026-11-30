@@ -5,12 +5,14 @@ import VaultKit
 struct EditorAnchor: Equatable {
     /// In UTF-16 units. Nil for the top of the note.
     let range: NSRange?
+    let takesFocus: Bool
 
     /// `anchor` found in `text`. A heading or block the note doesn't have leaves it at the top.
     init(_ anchor: NoteAnchor, in text: String) {
-        range = anchor.subpath
-            .flatMap { AnchorLocator.locate($0, in: text) }
+        range = (anchor.line.flatMap { AnchorLocator.locate(headingOnLine: $0, in: text) }
+            ?? anchor.subpath.flatMap { AnchorLocator.locate($0, in: text) })
             .map { NSRange($0.range, in: text) }
+        takesFocus = anchor.takesFocus
     }
 }
 
@@ -36,7 +38,9 @@ extension LiveTextView {
         }
         let range = NSRange(location: found.location, length: min(found.length, length - found.location))
 
-        window?.makeFirstResponder(self)
+        if anchor.takesFocus {
+            window?.makeFirstResponder(self)
+        }
         setSelectedRange(NSRange(location: range.location, length: 0))
         layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
         let glyph = layoutManager.glyphIndexForCharacter(at: range.location)

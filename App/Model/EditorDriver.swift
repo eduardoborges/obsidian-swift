@@ -81,6 +81,9 @@ import VaultKit
 ///
 /// `renders` waits for formulas and Mermaid diagrams to render and prints them, `diagramlinks` prints the nodes that
 /// link to notes and `diagramfollow=TARGET` opens one (see `driveRendering`).
+///
+/// `pane=NAME` opens the inspector on a side pane, and the outline, outgoing links, tags and properties panes and the
+/// page preview have steps that print what they show and act on it (see `drivePanes`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -245,6 +248,10 @@ enum EditorDriver {
             }
             if ["renders", "diagramlinks", "diagramfollow"].contains(command) {
                 guard await driveRendering(command, argument) else { return }
+                continue
+            }
+            if paneSteps.contains(command) {
+                guard await drivePanes(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

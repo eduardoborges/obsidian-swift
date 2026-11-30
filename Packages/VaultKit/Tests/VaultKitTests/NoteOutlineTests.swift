@@ -121,6 +121,24 @@ import Testing
         }
     }
 
+    @Test func movesASectionPastTheOneNextToItAtItsLevel() throws {
+        let text = "# P\n## A\na\n### A1\n## B\nb\n# Q\n## C\n"
+        let headings = NoteOutline.headings(in: text)
+        func moved(_ index: Int, up: Bool) -> String? {
+            NoteOutline.destination(movingSectionOf: index, up: up, in: headings)
+                .flatMap { NoteOutline.moveSection(index, before: $0, in: headings, text: text) }
+                .map { TextEdit.applying($0, to: text) }
+        }
+        #expect(moved(3, up: true) == "# P\n## B\nb\n## A\na\n### A1\n# Q\n## C\n")
+        #expect(moved(1, up: false) == "# P\n## B\nb\n## A\na\n### A1\n# Q\n## C\n")
+        #expect(moved(4, up: true) == "# Q\n## C\n# P\n## A\na\n### A1\n## B\nb\n")
+        // Each end of a parent's section stops it.
+        #expect(moved(1, up: true) == nil)
+        #expect(moved(3, up: false) == nil)
+        #expect(moved(5, up: true) == nil)
+        #expect(moved(2, up: false) == nil)
+    }
+
     @Test func locatesTheHeadingOnALine() throws {
         let text = "## Notes\na\n## Notes\nb\n\nTitle\n---\n"
         let second = try #require(AnchorLocator.locate(headingOnLine: 2, in: text))

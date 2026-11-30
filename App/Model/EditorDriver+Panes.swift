@@ -1,0 +1,86 @@
+#if DEBUG
+import AppKit
+import VaultKit
+
+extension EditorDriver {
+    static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep"]
+
+    /// Steps for the inspector's panes. `pane=NAME` opens the inspector on an `InspectorPane` (`outline`, `tags`…).
+    /// `outline` prints the open note's headings, indented two spaces a level, with `*` on the one the editor's caret
+    /// is under. `outlinego=TEXT` scrolls to the first heading with that text, as picking it does (follow with `top`).
+    /// `outlinemove=FROM>TO` drags heading FROM before heading TO, both counted from 0, and `outlinestep=TEXT>up` (or
+    /// `>down`) runs Move Section Up or Down on a heading. The moves print the outline and the next Undo.
+    static func drivePanes(_ command: String, _ argument: String) async -> Bool {
+        guard let vault else {
+            print("drive=error no vault")
+            return false
+        }
+        switch command {
+        case "pane":
+            guard let pane = InspectorPane(rawValue: argument) else {
+                print("drive=error no pane: \(argument)")
+                return false
+            }
+            vault.show(pane)
+            try? await Task.sleep(for: .milliseconds(300))
+            print("drive=pane \(vault.inspectorPane.rawValue) shown=\(vault.isShowingBacklinks)")
+            return true
+        default:
+            break
+        }
+
+        guard let note = vault.openNote else {
+            print("drive=error no note")
+            return false
+        }
+        let outline = OutlineSnapshot(text: note.text, headings: NoteOutline.headings(in: note.text))
+        switch command {
+        case "outline":
+            printOutline(of: note)
+        case "outlinego":
+            guard let heading = outline.headings.first(where: { $0.text == argument }) else {
+                print("drive=error no heading: \(argument)")
+                return false
+            }
+            vault.show(heading, takingFocus: true)
+            try? await Task.sleep(for: .milliseconds(600))
+            print("drive=outlinego \(heading.path.joined(separator: " › ")) line=\(heading.line)")
+        case "outlinemove", "outlinestep":
+            let parts = argument.split(separator: ">", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else {
+                print("drive=error bad move: \(argument)")
+                return false
+            }
+            let from: Int
+            let to: Int
+            if command == "outlinemove", let index = Int(parts[0]), let destination = Int(parts[1]) {
+                (from, to) = (index, destination)
+            } else if let index = outline.headings.firstIndex(where: { $0.text == parts[0] }),
+                      let destination = NoteOutline.destination(movingSectionOf: index, up: parts[1] == "up", in: outline.headings) {
+                (from, to) = (index, destination)
+            } else {
+                print("drive=error can't move: \(argument)")
+                return false
+            }
+            let undoManager = textView?.window != nil ? textView?.undoManager : NSApp.windows.first(where: \.isVisible)?.undoManager
+            vault.moveSection(from, before: to, in: outline, undoManager: undoManager)
+            try? await Task.sleep(for: .milliseconds(300))
+            printOutline(of: note)
+            print("drive=undo \(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none")")
+        default:
+            return false
+        }
+        return true
+    }
+
+    private static func printOutline(of note: NoteSession) {
+        let headings = NoteOutline.headings(in: note.text)
+        let caret = textView.flatMap { $0.window == nil ? nil : $0.selectedRange().location }
+        let current = caret.flatMap { NoteOutline.headingIndex(at: $0, in: headings) }
+        let lines = headings.enumerated().map { index, heading in
+            (index == current ? "*" : "") + String(repeating: "  ", count: heading.depth) + heading.text + (heading.section == nil ? " (fixed)" : "")
+        }
+        print("drive=outline \(lines.joined(separator: " | "))")
+    }
+}
+#endif
