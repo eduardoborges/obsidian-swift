@@ -151,8 +151,21 @@ extension EditorDriver {
             return false
         }
         textView.scrollRangeToVisible(found)
-        let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: found.location, length: 1), actualCharacterRange: nil)
-        let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        // The link's `[[` can be hidden and take no width, so aim at the first line of text it shows.
+        var shown: NSRect?
+        layout.enumerateEnclosingRects(
+            forGlyphRange: layout.glyphRange(forCharacterRange: found, actualCharacterRange: nil),
+            withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
+        ) { rect, stop in
+            if rect.width > 0 {
+                shown = rect
+                stop.pointee = true
+            }
+        }
+        guard let rect = shown else {
+            print("drive=error link not shown: \(argument)")
+            return false
+        }
         let origin = textView.textContainerOrigin
         textView.onPointerMove?(NSPoint(x: rect.midX + origin.x, y: rect.midY + origin.y), .command)
         try? await Task.sleep(for: PagePreviewHover<EditorPagePreview.HoveredLink>.openDelay + .milliseconds(400))
