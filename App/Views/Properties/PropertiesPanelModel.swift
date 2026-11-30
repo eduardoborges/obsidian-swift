@@ -13,6 +13,14 @@ enum PropertyFocus: Hashable {
     /// A request for whichever field the row of that key gives the keyboard to, worked out once the row shows.
     /// No view is focused with it.
     case row(String)
+
+    /// The property the field belongs to.
+    var key: String? {
+        switch self {
+        case .key(let key), .value(let key), .newItem(let key), .row(let key): key
+        case .newProperty: nil
+        }
+    }
 }
 
 /// What one properties panel shows and how its edits reach the note, for the editor's header and for reading
@@ -32,6 +40,8 @@ final class PropertiesPanelModel {
     }
     /// The key being renamed, which shows a field in place of its name.
     var renaming: String?
+    /// The property whose field has the keyboard, which the Edit menu's property commands act on.
+    var focusedKey: String?
     /// Set to move the keyboard. The panel takes it and clears it.
     var focusRequest: PropertyFocus?
     /// Why the last edit didn't go through, like text in a number field.
@@ -119,6 +129,18 @@ final class PropertiesPanelModel {
 
     func follow(_ link: WikiLink) {
         follow(.wiki(link))
+    }
+
+    /// Edit › Remove Property: the keyboard moves to the next row, or the one above, or back to the text.
+    func removeFocusedProperty() {
+        guard let key = focusedKey else { return }
+        let next = neighbor(of: key, below: true) ?? neighbor(of: key, below: false)
+        remove(key)
+        if let next {
+            focusRequest = next
+        } else {
+            leave?()
+        }
     }
 
     // MARK: Adding

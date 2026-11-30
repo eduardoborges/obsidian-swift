@@ -47,6 +47,7 @@ struct PropertiesPanel: View {
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Properties")
+        .onChange(of: focus) { model.focusedKey = focus?.key }
         .onChange(of: model.focusRequest, initial: true) { takeFocusRequest() }
         .onChange(of: model.properties) { takeFocusRequest() }
     }

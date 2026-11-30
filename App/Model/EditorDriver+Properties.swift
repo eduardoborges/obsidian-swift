@@ -13,7 +13,8 @@ extension EditorDriver {
     /// `propadd=KEY` adds a property the way Add Property and its name field do, `propnew` only opens the name
     /// field and prints the names it suggests, `propremove=KEY` removes a property, `proprename=KEY>NEW` renames
     /// one, `proptype=KEY/TYPE` sets the type in types.json (`text`, `multitext`, `number`, `checkbox`, `date`,
-    /// `datetime`) and `propfollow=KEY` follows the link a text property holds. `menukey=;` prints every menu bar
+    /// `datetime`), `propfollow=KEY` follows the link a text property holds and `propfocus=KEY` gives the row's
+    /// field the keyboard, as the arrow keys do, for the Edit menu's property commands. `menukey=;` prints every menu bar
     /// item that ⌘ and that key reach, in the order AppKit looks for them.
     static func driveProperties(_ command: String, _ argument: String) -> Bool {
         if command == "menukey" {
@@ -29,7 +30,7 @@ extension EditorDriver {
         switch command {
         case "props":
             let header = (textView?.header).map { "header \($0.isHidden ? "hidden" : "shown")" } ?? "no header"
-            print("drive=props visible=\(model.isVisible) \(header) display=\(model.settings.display.rawValue) problem=\(model.properties.problem ?? "none") json=\(model.properties.isJSON)")
+            print("drive=props visible=\(model.isVisible) \(header) display=\(model.settings.display.rawValue) problem=\(model.properties.problem ?? "none") json=\(model.properties.isJSON) focused=\(model.focusedKey ?? "none")")
             for property in model.properties.properties {
                 print("drive=prop \(property.key) \(model.type(of: property).obsidianName) \(model.field(for: property))")
             }
@@ -63,6 +64,9 @@ extension EditorDriver {
                 return missing(argument)
             }
             model.setType(type, of: key)
+        case "propfocus":
+            guard model.properties[key] != nil else { return missing(key) }
+            model.focusRequest = .row(key)
         case "propfollow":
             guard let text = model.properties[key]?.values.first, let link = PropertyField.link(in: text) else { return missing(key) }
             model.follow(link)
