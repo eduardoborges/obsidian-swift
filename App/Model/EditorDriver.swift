@@ -86,6 +86,8 @@ import VaultKit
 /// page preview have steps that print what they show and act on it (see `drivePanes`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
+    /// The editor's page preview, which the `preview` steps hover.
+    static weak var pagePreview: EditorPagePreview?
     static weak var vault: VaultModel?
     /// Reading view's writer, which its checkboxes toggle tasks through.
     static weak var readingWriter: ReadingPropertyWriter?

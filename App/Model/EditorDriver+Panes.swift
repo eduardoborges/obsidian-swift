@@ -3,7 +3,7 @@ import AppKit
 import VaultKit
 
 extension EditorDriver {
-    static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep", "outgoing", "outgoinglink", "tags", "tagsearch", "allprops", "allpropsearch"]
+    static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep", "outgoing", "outgoinglink", "tags", "tagsearch", "allprops", "allpropsearch", "preview", "previewclose"]
 
     /// Steps for the inspector's panes. `pane=NAME` opens the inspector on an `InspectorPane` (`outline`, `tags`…).
     /// `outline` prints the open note's headings, indented two spaces a level, with `*` on the one the editor's caret
@@ -14,6 +14,9 @@ extension EditorDriver {
     /// mention of the note called NAME, then prints the line and the next Undo. `tags` prints the Tags pane's tree,
     /// with `tags=name`, `tags=frequency` or `tags=flat` for its options, and `allprops` (or `allprops=name`) prints
     /// All properties. `tagsearch=TAG` and `allpropsearch=NAME` click a row and print the search it fills in.
+    /// In the editor, `preview=TEXT` rests the pointer on the first link whose text holds TEXT with ⌘ down, the way a
+    /// person does, and prints the note and subpath the popover shows, and `previewclose` moves the pointer off the
+    /// text and prints whether the popover closed.
     static func drivePanes(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -55,6 +58,8 @@ extension EditorDriver {
             print("drive=search \(request ?? "none")")
             try? await Task.sleep(for: .milliseconds(500))
             return true
+        case "preview", "previewclose":
+            return await drivePreview(command, argument)
         default:
             break
         }
@@ -118,6 +123,43 @@ extension EditorDriver {
             print("drive=outgoinglink \(line.trimmingCharacters(in: .newlines)) undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none")")
         default:
             return false
+        }
+        return true
+    }
+
+    /// Goes through the text view's own pointer hook, so the link lookup, the delays and the popover all run.
+    private static func drivePreview(_ command: String, _ argument: String) async -> Bool {
+        guard let textView, let pagePreview, let storage = textView.textStorage else {
+            print("drive=error no editor")
+            return false
+        }
+        if command == "previewclose" {
+            textView.onPointerMove?(nil, [])
+            try? await Task.sleep(for: PagePreviewHover<EditorPagePreview.HoveredLink>.closeDelay + .milliseconds(200))
+            print("drive=preview closed=\(pagePreview.shownTarget == nil)")
+            return true
+        }
+        var found: NSRange?
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
+            if value != nil, (storage.string as NSString).substring(with: range).contains(argument) {
+                found = range
+                stop.pointee = true
+            }
+        }
+        guard let found, let layout = textView.layoutManager, let container = textView.textContainer else {
+            print("drive=error no link: \(argument)")
+            return false
+        }
+        textView.scrollRangeToVisible(found)
+        let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: found.location, length: 1), actualCharacterRange: nil)
+        let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        let origin = textView.textContainerOrigin
+        textView.onPointerMove?(NSPoint(x: rect.midX + origin.x, y: rect.midY + origin.y), .command)
+        try? await Task.sleep(for: PagePreviewHover<EditorPagePreview.HoveredLink>.openDelay + .milliseconds(400))
+        if let target = pagePreview.shownTarget {
+            print("drive=preview \(target.item.path) subpath=\(target.subpath.map { "\($0)" } ?? "none")")
+        } else {
+            print("drive=preview none")
         }
         return true
     }

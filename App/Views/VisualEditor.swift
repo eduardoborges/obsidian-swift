@@ -109,6 +109,7 @@ struct VisualEditor: NSViewRepresentable {
         context.coordinator.load(text)
         #if DEBUG
         EditorDriver.textView = textView
+        EditorDriver.pagePreview = context.coordinator.pagePreview
         #endif
         return scrollView
     }
@@ -170,6 +171,7 @@ struct VisualEditor: NSViewRepresentable {
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         coordinator.isComposing.wrappedValue = false
         coordinator.suggester.close()
+        coordinator.pagePreview.close()
     }
 
     @MainActor
@@ -213,6 +215,8 @@ struct VisualEditor: NSViewRepresentable {
         let suggester = LinkSuggester()
         /// Adds pasted and dropped files and pictures to the vault and links them.
         let attachments = AttachmentInserter()
+        /// Shows a linked note in a popover while ⌘ is held over its link.
+        let pagePreview = EditorPagePreview()
 
         init(text: Binding<String>, isComposing: Binding<Bool>, panel: PropertiesPanelModel, onFollow: @escaping (NoteLink) -> Void) {
             self.text = text
@@ -235,7 +239,13 @@ struct VisualEditor: NSViewRepresentable {
             widgets.pendingEdit = { [weak self] in self?.pendingEdit }
             suggester.attach(textView)
             attachments.attach(textView, widgets: widgets)
-            textView.onResignFirstResponder = { [weak self] in self?.suggester.close() }
+            pagePreview.attach(textView)
+            pagePreview.context = { [weak self] in self?.widgets.context }
+            pagePreview.onFollow = { [weak self] link in self?.onFollow(link) }
+            textView.onResignFirstResponder = { [weak self] in
+                self?.suggester.close()
+                self?.pagePreview.close()
+            }
             textView.textStorage?.delegate = self
             // Text typed under a table moves to its own line first, and pairs from the next keystroke on.
             textView.allowsPairing = { [weak self, weak textView] typed in
@@ -387,6 +397,7 @@ struct VisualEditor: NSViewRepresentable {
         func load(_ text: String) {
             guard let textView else { return }
             suggester.close()
+            pagePreview.close()
             textView.string = text
             attachments.textWasReplaced()
             // Undo steps from the old text point at ranges that no longer mean anything.
@@ -444,6 +455,7 @@ struct VisualEditor: NSViewRepresentable {
             guard let textView, !textView.hasMarkedText() else { return }
             text.wrappedValue = textView.string
             isComposing.wrappedValue = false
+            pagePreview.close()
             restyle()
             suggester.textDidChange(isInCode: tracker.isInsideCode)
         }
@@ -463,6 +475,9 @@ struct VisualEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             if suggester.handle(selector) {
+                return true
+            }
+            if selector == #selector(NSResponder.cancelOperation(_:)), pagePreview.close() {
                 return true
             }
             let selection = textView.selectedRange()
@@ -1079,6 +1094,54 @@ final class LiveTextView: MarkdownTextView {
     var onCompositionWillStart: ((String) -> Void)?
     /// Set while composed text goes in, which the delegate mustn't turn down or replace.
     private(set) var isSettingMarkedText = false
+    /// Hears where the pointer is over the text and which modifier keys are down, or nil once it leaves, for page
+    /// previews.
+    var onPointerMove: ((NSPoint?, NSEvent.ModifierFlags) -> Void)?
+    /// A click, a scroll or the text leaving its window, any of which closes a page preview.
+    var onPointerInterrupt: (() -> Void)?
+    private var pointerArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerArea {
+            removeTrackingArea(pointerArea)
+        }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        onPointerMove?(convert(event.locationInWindow, from: nil), event.modifierFlags)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        if event.trackingArea === pointerArea {
+            onPointerMove?(nil, event.modifierFlags)
+        }
+    }
+
+    /// ⌘ going down or up with the pointer still.
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        guard let window else { return }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        onPointerMove?(visibleRect.contains(point) ? point : nil, event.modifierFlags)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        onPointerInterrupt?()
+        super.scrollWheel(with: event)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            onPointerInterrupt?()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
@@ -1165,6 +1228,7 @@ final class LiveTextView: MarkdownTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        onPointerInterrupt?()
         let point = convert(event.locationInWindow, from: nil)
         let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
 
