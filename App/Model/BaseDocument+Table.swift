@@ -128,6 +128,11 @@ extension BaseDocument {
         moveColumn(from: source, to: source + offset)
     }
 
+    /// Whether the view lists column `key` in its `order`, so Hide Column can take it out.
+    func canHideColumn(_ key: String) -> Bool {
+        canChangeBase && orderIndex(of: key) != nil
+    }
+
     /// Whether column `key` can move one place that way.
     func canMoveColumn(_ key: String, by offset: Int) -> Bool {
         guard canReorderColumns, let source = orderIndex(of: key), let count = currentView?.order.count else { return false }

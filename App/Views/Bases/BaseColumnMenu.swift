@@ -2,16 +2,19 @@ import SwiftUI
 import VaultKit
 
 /// What a column header's context menu holds, below a formula's own items: the column's summary, its place, its
-/// width and hiding it.
+/// width and hiding it. The Base menu leaves the summary out, since its own Summarize menu has it.
 struct BaseColumnMenuItems: View {
     let column: BaseTable.Column
     let document: BaseDocument
+    var includesSummaries = true
 
     var body: some View {
-        Menu("Summarize") {
-            SummaryMenuItems(column: column, document: document)
+        if includesSummaries {
+            Menu("Summarize") {
+                SummaryMenuItems(column: column, document: document)
+            }
+            Divider()
         }
-        Divider()
         Button("Move Column Left") { document.moveColumn(column.key, by: -1) }
             .disabled(!document.canMoveColumn(column.key, by: -1))
         Button("Move Column Right") { document.moveColumn(column.key, by: 1) }
@@ -22,6 +25,7 @@ struct BaseColumnMenuItems: View {
             .disabled(document.columnWidth(of: column.key) == nil)
         Divider()
         Button("Hide Column") { document.setColumn(column.key, shown: false) }
+            .disabled(!document.canHideColumn(column.key))
     }
 }
 

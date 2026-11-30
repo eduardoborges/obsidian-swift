@@ -94,6 +94,14 @@ extension BaseDocument {
         return true
     }
 
+    /// Whether Return does anything on the active cell, for Base › Edit Cell.
+    var canActivateActiveCell: Bool {
+        guard !isEmbedded, let selection = selection?.fitted(to: tableShape), selection.isSingleCell, let table,
+              let row = table.row(at: selection.active) else { return false }
+        let column = table.columns[selection.active.column]
+        return column.formulaKey != nil ? canEditFormulas : isEditable(Cell(path: row.item.path, key: column.key))
+    }
+
     /// Return on the active cell. With more than one cell selected it does nothing, as in Obsidian.
     private func activate(_ selection: BaseCellSelection) -> Bool {
         guard selection.isSingleCell, let table, let row = table.row(at: selection.active) else { return false }

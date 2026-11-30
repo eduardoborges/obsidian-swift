@@ -49,9 +49,7 @@ private struct BaseTableKeyboard: ViewModifier {
                 return document.perform(key) ? .handled : .ignored
             }
             // Edit › Select All (⌘A) selects the active cell's group, as in Obsidian.
-            .onCommand(#selector(NSResponder.selectAll(_:))) {
-                if takesCellCommands { document.perform(.selectGroup) }
-            }
+            .onCommand(#selector(NSResponder.selectAll(_:)), perform: takesCellCommands ? { document.perform(.selectGroup) } : nil)
             // Edit › Copy (⌘C) puts the selected cells on the clipboard, Paste (⌘V) writes into them, and Delete,
             // Backspace or Edit › Delete clears them.
             .onCopyCommand(perform: takesCellCommands ? { document.copySelectedCells().map(Self.items) ?? [] } : nil)
