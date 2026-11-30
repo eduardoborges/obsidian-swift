@@ -119,6 +119,14 @@ import Testing
         #expect(section("H", in: "- ## H\n  texto\n- item\n\nFora\n") == nil)
     }
 
+    @Test func aHeadingInsideACalloutDoesntHideATopLevelOneWithItsName() {
+        let text = "> [!note]\n> ## A\n> dentro\n\n## A\nFora.\n\n## B\n"
+        #expect(section("A", in: text) == "## A\nFora.")
+        #expect(section("Plano#A", in: "# Plano\n\n- ## A\n\n## A\nFora.\n") == "## A\nFora.")
+        // A setext heading's section still starts at its text.
+        #expect(section("A", in: "> ## A\n\nA\n===\nFora.\n") == "A\n===\nFora.")
+    }
+
     // MARK: Blocks
 
     @Test func aParagraphEndingInItsID() {

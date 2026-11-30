@@ -36,18 +36,26 @@ public enum NoteSections {
     /// along. `["Plan", "Week 1"]` is the heading Week 1 under Plan. Only headings at the note's top level count, as
     /// in Obsidian: one inside a quote, callout or list item neither ends a section nor has one.
     public static func heading(_ path: [String], in text: String) -> NoteSection? {
-        guard let heading = AnchorLocator.locate(.headings(path), in: text) else { return nil }
-        let note = ParsedNote(text)
-        let headings = note.document.children.compactMap { child -> (level: Int, start: String.Index)? in
-            guard let heading = child as? Markdown.Heading,
-                  let start = heading.range.flatMap(note.map.range(of:))?.lowerBound else { return nil }
-            return (heading.level, start)
+        guard let located = AnchorLocator.locate(.headings(path), in: text), let name = path.last.map(AnchorLocator.key) else {
+            return nil
         }
-        guard let index = headings.firstIndex(where: { note.map.line(of: $0.start) == heading.line }) else { return nil }
-        let next = headings[(index + 1)...].first { $0.level <= headings[index].level }
-        let under = next.map { note.map.lineStart(of: $0.start) } ?? text.endIndex
-        let end = max(heading.range.upperBound, endTrimmingBlankLines(under, in: text))
-        let range = heading.range.lowerBound..<end
+        let note = ParsedNote(text)
+        let headings = note.document.children.compactMap { child -> (heading: Markdown.Heading, range: Range<String.Index>)? in
+            guard let heading = child as? Markdown.Heading, let range = heading.range.flatMap(note.map.range(of:)) else { return nil }
+            return (heading, range)
+        }
+        // The locator also finds headings inside quotes and lists, and one of those can come before a top-level heading
+        // with the same name.
+        guard let index = headings.firstIndex(where: { note.map.line(of: $0.range.lowerBound) == located.line })
+                ?? headings.firstIndex(where: { found in
+                    [found.heading.plainText, AnchorLocator.writtenText(of: text[found.range])].map(AnchorLocator.key).contains(name)
+                }) else { return nil }
+        let level = headings[index].heading.level
+        let next = headings[(index + 1)...].first { $0.heading.level <= level }
+        let under = next.map { note.map.lineStart(of: $0.range.lowerBound) } ?? text.endIndex
+        let start = note.map.lineStart(of: headings[index].range.lowerBound)
+        let headingLineEnd = note.map.contentRange(ofLine: note.map.line(of: start)).upperBound
+        let range = start..<max(headingLineEnd, endTrimmingBlankLines(under, in: text))
         return NoteSection(markdown: String(text[range]), range: range)
     }
 
