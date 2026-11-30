@@ -3,7 +3,7 @@ import AppKit
 import VaultKit
 
 extension EditorDriver {
-    static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep", "outgoing", "outgoinglink"]
+    static let paneSteps: Set<String> = ["pane", "outline", "outlinego", "outlinemove", "outlinestep", "outgoing", "outgoinglink", "tags", "tagsearch", "allprops", "allpropsearch"]
 
     /// Steps for the inspector's panes. `pane=NAME` opens the inspector on an `InspectorPane` (`outline`, `tags`…).
     /// `outline` prints the open note's headings, indented two spaces a level, with `*` on the one the editor's caret
@@ -11,7 +11,9 @@ extension EditorDriver {
     /// `outlinemove=FROM>TO` drags heading FROM before heading TO, both counted from 0, and `outlinestep=TEXT>up` (or
     /// `>down`) runs Move Section Up or Down on a heading. The moves print the outline and the next Undo.
     /// `outgoing` prints the Outgoing links pane's sections, and `outgoinglink=NAME` presses Link on the first unlinked
-    /// mention of the note called NAME, then prints the line and the next Undo.
+    /// mention of the note called NAME, then prints the line and the next Undo. `tags` prints the Tags pane's tree,
+    /// with `tags=name`, `tags=frequency` or `tags=flat` for its options, and `allprops` (or `allprops=name`) prints
+    /// All properties. `tagsearch=TAG` and `allpropsearch=NAME` click a row and print the search it fills in.
     static func drivePanes(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -26,6 +28,32 @@ extension EditorDriver {
             vault.show(pane)
             try? await Task.sleep(for: .milliseconds(300))
             print("drive=pane \(vault.inspectorPane.rawValue) shown=\(vault.isShowingBacklinks)")
+            return true
+        case "tags":
+            let nodes = await vault.index.tagNodes(nested: argument != "flat", order: argument == "name" ? .name : .frequency)
+            func lines(_ nodes: [TagNode], depth: Int) -> [String] {
+                nodes.flatMap { [String(repeating: "  ", count: depth) + "\($0.label) \($0.noteCount)"] + lines($0.children ?? [], depth: depth + 1) }
+            }
+            print("drive=tags \(lines(nodes, depth: 0).joined(separator: " | "))")
+            return true
+        case "allprops":
+            let declared = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
+            let usage = await vault.index.propertyUsage(declared: declared, order: argument == "name" ? .name : .frequency)
+            print("drive=allprops \(usage.map { "\($0.name) (\($0.type.title)) \($0.noteCount)" }.joined(separator: " | "))")
+            return true
+        case "tagsearch", "allpropsearch":
+            var request: String?
+            if command == "tagsearch" {
+                vault.search(tag: argument)
+                request = vault.searchRequest
+            } else {
+                let declared = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
+                let usage = await vault.index.propertyUsage(declared: declared, order: .name)
+                request = usage.first { $0.name == argument }?.searchQuery
+                vault.searchRequest = request
+            }
+            print("drive=search \(request ?? "none")")
+            try? await Task.sleep(for: .milliseconds(500))
             return true
         default:
             break
