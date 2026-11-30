@@ -172,11 +172,12 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
         let records = tree.allFiles.map(BaseRecord.load)
         let query = BaseQuery(base: try BaseFile.parse(text), basePath: "Leituras.base", records: records, resolver: LinkResolver(tree: tree))
         let record = try #require(records.first { $0.item.path == path })
-        guard case .link(let target) = RowEvaluation(query: query, record: record).evaluate(formula) else {
+        guard case .link(let link) = RowEvaluation(query: query, record: record).evaluate(formula) else {
             Issue.record("\(formula) gave no link")
             return ""
         }
-        return target
+        #expect(link.subpath == nil, "\(formula) on \(path)")
+        return link.target
     }
 
     @Test func opensTheFileALinkToAFileNames() throws {
