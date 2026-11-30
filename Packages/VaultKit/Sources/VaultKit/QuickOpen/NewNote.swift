@@ -12,24 +12,12 @@ public enum NewNoteLocation: Equatable, Sendable {
     /// Reads the vault's settings. A vault without them, or with a setting this doesn't know, puts notes in
     /// the vault folder.
     public init(vault: URL) {
-        let settings = vault.appending(path: ".obsidian/app.json")
-        self = (try? Data(contentsOf: settings)).map(Self.init(settings:)) ?? .vaultFolder
+        self = AppSettings(vault: vault).newNoteLocation
     }
 
     /// `settings` is the contents of `app.json`.
     public init(settings: Data) {
-        let json = (try? JSONSerialization.jsonObject(with: settings)) as? [String: Any] ?? [:]
-        switch json["newFileLocation"] as? String {
-        case "current":
-            self = .currentFolder
-        case "folder":
-            let path = (json["newFileFolderPath"] as? String ?? "")
-                .split(separator: "/", omittingEmptySubsequences: true)
-                .joined(separator: "/")
-            self = path.isEmpty ? .vaultFolder : .folder(path)
-        default:
-            self = .vaultFolder
-        }
+        self = AppSettings(json: VaultConfig.jsonObject(in: settings)).newNoteLocation
     }
 
     /// The folder for a new note, relative to the vault, or `""` for the vault folder. `currentFile` is the
