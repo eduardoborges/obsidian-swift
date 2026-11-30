@@ -75,13 +75,16 @@ import Testing
         func shown(_ note: String, caret: Int) -> Bool {
             let preview = LivePreview.analyze(note)
             guard let block = preview.renderedCodeBlocks.first?.range else { return false }
-            return preview.hidden.filter { $0.revealRange == block }.allSatisfy { !$0.isHidden(for: NSRange(location: caret, length: 0)) }
+            let syntax = preview.hidden.filter { NSLocationInRange($0.range.location, block) }
+            return !syntax.isEmpty && syntax.allSatisfy { !$0.isHidden(for: NSRange(location: caret, length: 0)) }
         }
-        // Nothing closes the block, so what's typed next goes into it.
+        // Nothing closes the block, so what's typed next goes into it, blank lines included.
         let open = "Antes\n```base\nviews:"
         #expect(shown(open, caret: (open as NSString).length))
         #expect(shown("Antes\n```base\n", caret: 14))
         #expect(shown("Antes\n```base", caret: 13))
+        #expect(shown("Antes\n```base\nviews:\n\n", caret: 22))
+        #expect(shown("Antes\n```base\n\n\n", caret: 16))
         // The caret is on the closing fence's line.
         let closed = "Antes\n```base\nviews: []\n```"
         #expect(shown(closed, caret: (closed as NSString).length))
@@ -99,12 +102,21 @@ import Testing
     /// The editor reveals syntax from the blocks the caret touches, and a caret at the very end of the note touches
     /// the last one.
     @Test func trackerFindsTheLastBlockForACaretAtTheEnd() {
-        let text = "Antes\n\n```base\nviews:" as NSString
+        let text = NSMutableString(string: "Antes\n\n```base\nviews:")
         let tracker = LivePreviewTracker(text)
-        let caret = NSRange(location: text.length, length: 0)
-        let revealed = LivePreview.analyze(text as String).hidden.filter { !$0.isHidden(for: caret) }
-        #expect(!revealed.isEmpty)
-        #expect(revealed.allSatisfy(tracker.preview(touching: [caret]).hidden.contains))
+        // Typing at the end, blank lines first, as when the block is being written.
+        for typed in ["", "\n", "\n", "x", "\n"] {
+            if !typed.isEmpty {
+                text.append(typed)
+                tracker.update(text, after: .init(range: NSRange(location: text.length - 1, length: 1), changeInLength: 1))
+            }
+            let full = LivePreview.analyze(text as String)
+            #expect(tracker.preview == full, "after \(typed.debugDescription)")
+            let caret = NSRange(location: text.length, length: 0)
+            let revealed = full.hidden.filter { !$0.isHidden(for: caret) }
+            #expect(!revealed.isEmpty, "after \(typed.debugDescription)")
+            #expect(revealed.allSatisfy(tracker.preview(touching: [caret]).hidden.contains), "after \(typed.debugDescription)")
+        }
     }
 
     /// Typing in a base block, or opening and closing one, keeps the tracker in step with a full analysis.

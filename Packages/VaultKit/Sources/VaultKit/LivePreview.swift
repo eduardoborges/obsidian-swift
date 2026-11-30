@@ -202,7 +202,7 @@ struct Analyzer {
                     addEmbed(Embed(markdownDestination: source, alt: image.plainText), nsRange, listDepth: listDepth > 0 ? listDepth - 1 : nil)
                 }
             case let code as CodeBlock:
-                addCodeBlock(language: code.language, nsRange)
+                addCodeBlock(language: code.language, nsRange, isTopLevel: code.parent is Document)
             case is HTMLBlock, is InlineHTML:
                 excluded.append(nsRange)
             case is ThematicBreak:
@@ -252,7 +252,7 @@ struct Analyzer {
         }
     }
 
-    private mutating func addCodeBlock(language: String?, _ range: NSRange) {
+    private mutating func addCodeBlock(language: String?, _ range: NSRange, isTopLevel: Bool) {
         let block = linesRange(range)
         excluded.append(block)
         let language = language.flatMap { $0.isEmpty ? nil : $0 }
@@ -264,7 +264,7 @@ struct Analyzer {
             markerRange: isRendered ? opening : NSRange(location: block.location, length: 0), depth: 0
         ))
         if isRendered {
-            hideRenderedCodeBlock(block, opening: opening)
+            hideRenderedCodeBlock(block, opening: opening, isTopLevel: isTopLevel)
             return
         }
 
