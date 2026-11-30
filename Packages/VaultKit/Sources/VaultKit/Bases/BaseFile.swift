@@ -36,6 +36,8 @@ public struct BaseFile: Equatable, Sendable {
         /// Column key to the width a table view gives it, in points, from the `columnSize` Obsidian writes when a
         /// column is resized.
         public var columnSize: [String: Int] = [:]
+        /// What the cards, list and kanban layouts read beside the keys above. See `BaseLayouts`.
+        public var layout = Layout()
     }
 
     public var filters: Filter?
@@ -85,7 +87,8 @@ public struct BaseFile: Equatable, Sendable {
                 sort: (view["sort"] as? [Any] ?? []).compactMap(order),
                 groupBy: view["groupBy"].flatMap(order),
                 groupOrder: (view["groupOrder"] as? [Any]).map { $0.map(groupValue) },
-                columnSize: columnSizes(view["columnSize"])
+                columnSize: columnSizes(view["columnSize"]),
+                layout: View.Layout(view)
             )
         }
 
