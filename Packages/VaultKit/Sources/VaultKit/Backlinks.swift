@@ -59,7 +59,8 @@ public struct Backlinks: Equatable, Sendable {
     /// that show other text, like `[[Bem-vindo|Obsidian]]`.
     public let linked: [MentionGroup]
     /// For a note: its name or one of its aliases written as plain text, ignoring case, as a whole word.
-    /// Text in links, tags, code, HTML and the frontmatter doesn't count.
+    /// Links, web addresses, tags, code, HTML blocks, inline HTML tags and the frontmatter don't count, but
+    /// text between inline tags does.
     public let unlinked: [MentionGroup]
 
     public static let none = Backlinks(linked: [], unlinked: [])
@@ -206,6 +207,7 @@ struct NoteScan {
                 searchStart = range.upperBound
                 guard isWholeWord(range, name: name),
                       !nonProse.contains(where: { $0.overlaps(range) }),
+                      !isInsideBareURL(range),
                       !found.contains(where: { $0.overlaps(range) }) else { continue }
                 found.append(range)
             }
@@ -226,6 +228,13 @@ struct NoteScan {
             return false
         }
         return true
+    }
+
+    /// Obsidian shows a bare `https://…` as a link, but the Markdown parser leaves it as text.
+    private func isInsideBareURL(_ range: Range<String.Index>) -> Bool {
+        let start = text[..<range.lowerBound].lastIndex(where: \.isWhitespace).map(text.index(after:)) ?? text.startIndex
+        let end = text[range.upperBound...].firstIndex(where: \.isWhitespace) ?? text.endIndex
+        return text[start..<end].contains("://")
     }
 
     func mention(at range: Range<String.Index>) -> Mention {
