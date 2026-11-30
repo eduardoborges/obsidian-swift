@@ -231,7 +231,17 @@ final class DocumentMatcher {
             return found
         case .regex(let pattern):
             guard let regex = patterns.regex(pattern, matchesCase: term.matchesCase) else { return [] }
-            return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+            var found: [Range<String.Index>] = []
+            // A pattern like `/(a+)+$/` can take seconds on one note, so it stops partway when the search is cancelled.
+            regex.enumerateMatches(in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)) { match, _, stop in
+                if let match, let range = Range(match.range, in: text) {
+                    found.append(range)
+                }
+                if Task.isCancelled {
+                    stop.pointee = true
+                }
+            }
+            return found
         }
     }
 

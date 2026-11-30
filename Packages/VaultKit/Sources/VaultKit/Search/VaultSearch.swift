@@ -107,6 +107,8 @@ public enum VaultSearch {
             }
             // Other files have no text, so only their name or path can bring them in.
         }
+        // A regular expression stops partway when the search is cancelled, so the last file may be incomplete.
+        guard !Task.isCancelled else { throw CancellationError() }
         return SearchResults(nameMatches: nameMatches.sorted(by: SearchResult.byName), contentMatches: contentMatches.sorted(by: SearchResult.byName))
     }
 }
