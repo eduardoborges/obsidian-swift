@@ -171,7 +171,8 @@ struct CanvasBoard: View {
             { [NSItemProvider(object: text as NSString)] }
         })
         // Delete, Backspace and Edit › Delete remove the selection, and Edit › Select All (⌘A) takes every card.
-        .onDeleteCommand(perform: viewer.isEditable && viewer.hasSelection ? { viewer.removeSelection() } : nil)
+        // Neither acts while a label is edited in a field on the board, whose keys pass through here.
+        .onDeleteCommand(perform: viewer.isEditable && viewer.hasSelection && viewer.editing == nil ? { viewer.removeSelection() } : nil)
         .onCommand(#selector(NSResponder.selectAll(_:))) { viewer.selectAll() }
         .onKeyPress(keys: [.tab, Self.backtab, .escape, .return, .upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
             handle(press) ? .handled : .ignored
@@ -251,6 +252,8 @@ struct CanvasBoard: View {
     }
 
     private func handle(_ press: KeyPress) -> Bool {
+        // A label field on the board keeps its own keys.
+        guard viewer.editing == nil else { return false }
         let step = Self.arrowStep * (press.modifiers.contains(.shift) ? 4 : 1)
         // With cards selected on a canvas that can change, the arrows move them a unit at a time, ten with Shift.
         let nudge = viewer.isEditable && !viewer.selectedNodes.isEmpty
