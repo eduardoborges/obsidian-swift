@@ -281,8 +281,11 @@ extension ObsidianURI {
             isTaken: { name in files.contains { $0.hasPrefix(name) } }
         ) else { throw .noUniqueName(settings.format) }
         let folder = CoreNotes.folder(settings.folder, config: context.config, tree: context.tree)
-        let path = context.tree.spelledOnDisk(CoreNotes.path(name, in: folder))
-        _ = try Self.noteName(path)
+        let wanted = context.tree.spelledOnDisk(CoreNotes.path(name, in: folder))
+        _ = try Self.noteName(wanted)
+        // A format with a folder in it, like `YYYY/YYYYMMDDHHmm`, never matches a file's name above. Obsidian then
+        // numbers the path when it's taken, as for any new file.
+        let path = CoreNotes.freePath(for: wanted) { context.resolver.file(atPath: $0) != nil }
         let variables = TemplateVariables(title: name, date: context.now, timeZone: context.timeZone, locale: context.locale)
         // Obsidian's unique handler only appends, with the default spacing.
         var added = request

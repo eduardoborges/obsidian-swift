@@ -283,6 +283,11 @@ import Testing
         plans.notes["Zettel/202611302331 Reunião.md"] = ""
         #expect(try plans.plan("obsidian://unique")
             == .write(NoteWrite(path: "202611302332.md", original: nil, text: ""), opens: true))
+        // A folder in the format keeps the time, and the path is numbered as in Obsidian.
+        plans.config.uniqueNotes.format = "YYYY/YYYYMMDDHHmm"
+        plans.notes["2026/202611302330.md"] = ""
+        #expect(try plans.plan("obsidian://unique")
+            == .write(NoteWrite(path: "2026/202611302330 1.md", original: nil, text: ""), opens: true))
         plans.config.uniqueNotes.format = "[nota]"
         plans.notes["nota.md"] = ""
         #expect(throws: URIProblem.noUniqueName("[nota]")) { try plans.plan("obsidian://unique") }
