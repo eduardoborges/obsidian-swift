@@ -14,7 +14,9 @@ import VaultKit
 /// - `bcol=show:KEY`, `hide:KEY`, `move:FROM>TO`, `name:KEY:NAME`
 /// - `blimit=N`, or `blimit=` for no limit
 /// - `bsearch=TEXT` types in the search field
-/// - `bcopy` runs Copy and prints both of its pasteboard types, `bcsv` prints what Export CSV writes
+/// - `bcopy` runs Copy and prints both of its pasteboard types, `bcsv` prints what Export CSV writes, and
+///   `bcsv=sheet` runs Export CSV… as the Results popover does, prints the window its save sheet hangs off and
+///   cancels it
 /// - `bnew` runs New and prints the note it opened, with its text
 /// - `bpanel=NAME` opens a toolbar popover (`views`, `results`, `sort`, `group`, `filter`, `properties`), and
 ///   `bpanel=` closes it
@@ -89,7 +91,19 @@ extension EditorDriver {
             print("drive=bcopy string=\((pasteboard.string(forType: .string) ?? "none").debugDescription)")
             print("drive=bcopy tabular=\((pasteboard.string(forType: .tabularText) ?? "none").debugDescription)")
         case "bcsv":
-            print("drive=bcsv \((document.table?.csv ?? "none").debugDescription)")
+            guard argument == "sheet" else {
+                print("drive=bcsv \((document.table?.csv ?? "none").debugDescription)")
+                break
+            }
+            document.openPanel = .results
+            try? await Task.sleep(for: .milliseconds(400))
+            document.openPanel = nil
+            document.exportCSV()
+            try? await Task.sleep(for: .milliseconds(600))
+            let window = NSApp.windows.first { $0.attachedSheet != nil }
+            print("drive=bcsv sheet=\(window.map { "\(type(of: $0)) main=\($0.isMainWindow)" } ?? "none")")
+            if let window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+            return true
         case "bnew":
             vault?.createNote(inViewOf: document)
             try? await Task.sleep(for: .milliseconds(300))

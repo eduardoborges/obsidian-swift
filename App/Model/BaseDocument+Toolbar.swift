@@ -325,7 +325,9 @@ extension BaseDocument {
                 self?.editError = "Couldn't export the CSV: \(error.localizedDescription)"
             }
         }
-        if let window = NSApp.keyWindow {
+        // The main window, since the key one can be the Results popover, which closes under the sheet. A popover
+        // never becomes the main window.
+        if let window = NSApp.mainWindow ?? NSApp.keyWindow {
             panel.beginSheetModal(for: window, completionHandler: save)
         } else {
             save(panel.runModal())
