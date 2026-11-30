@@ -2,10 +2,9 @@ import SwiftUI
 import VaultKit
 
 /// A canvas embedded in a note, `![[Plan.canvas]]`: its cards' shapes and colors and its connections, without
-/// their text, as Obsidian shows one. A click opens the canvas. A size in the link (`|400` or `|400x300`) sets
-/// the embed's width and height. Obsidian documents sizes for images only, so this is the app's own choice. In a
-/// canvas's file card it fills the card, which names the file already, and takes no click: the board selects the
-/// card and opens the file on a double-click.
+/// their text, as Obsidian shows one. A click opens the canvas. As in Obsidian, which sizes only images, a size
+/// in the link changes nothing. In a canvas's file card it fills the card, which names the file already, and
+/// takes no click: the board selects the card and opens the file on a double-click.
 struct CanvasEmbedView: View {
     let request: EmbedRequest
     @Environment(\.embedFillsFrame) private var fillsFrame
@@ -46,7 +45,7 @@ struct CanvasEmbedView: View {
             .buttonStyle(.plain)
             // Reading view makes its text selectable, which would take the click on the canvas's name.
             .textSelection(.disabled)
-            .frame(maxWidth: request.embed.size.map { CGFloat($0.width) } ?? .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
             .pointerStyle(.link)
@@ -87,7 +86,7 @@ struct CanvasEmbedView: View {
             shapes
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ThumbnailLayout(content: scene?.bounds, height: request.embed.size?.height.map(CGFloat.init)) {
+            ThumbnailLayout(content: scene?.bounds) {
                 shapes
             }
         }
@@ -188,17 +187,15 @@ struct CanvasShapesThumbnail: View {
     }
 }
 
-/// As wide as it's offered, the note's column, and as tall as the canvas needs at that width, unless the link
-/// sets a height.
+/// As wide as it's offered, the note's column, and as tall as the canvas needs at that width.
 private struct ThumbnailLayout: Layout {
     let content: CGRect?
-    let height: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let offered = proposal.width ?? Typography.readableWidth
         let width = offered.isFinite ? offered : Typography.readableWidth
         let natural = content.map { CanvasThumbnail.height(for: $0, width: width) } ?? CanvasThumbnail.minimumHeight
-        return CGSize(width: width, height: height ?? natural)
+        return CGSize(width: width, height: natural)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

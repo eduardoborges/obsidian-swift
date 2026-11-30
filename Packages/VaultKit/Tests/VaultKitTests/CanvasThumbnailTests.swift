@@ -79,4 +79,10 @@ import Testing
         // An edge between nodes that aren't there draws nothing.
         #expect(try scene(#"{"edges":[{"id":"e","fromNode":"x","toNode":"y"}]}"#).bounds == nil)
     }
+
+    /// Obsidian sizes only image embeds, so the embed of a canvas keeps its own size.
+    @Test func aCanvasEmbedTakesNoSizeFromItsLink() {
+        #expect(Embed(WikiLink(inner: "Plan.canvas|400", isEmbed: true)).size == nil)
+        #expect(Embed(WikiLink(inner: "Plan.canvas|400x300", isEmbed: true)).size == nil)
+    }
 }
