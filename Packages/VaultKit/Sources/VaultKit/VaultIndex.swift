@@ -18,22 +18,26 @@ public actor VaultIndex {
     }
 
     private var entries: [String: Entry] = [:]
+    /// Paths that changed since `update` last returned, including the ones `records(for:)` read again.
+    private var unreported: Set<String> = []
     /// How many notes the index has read from disk. Tests use it to check that unchanged files stay unread.
     public private(set) var readCount = 0
 
     public init() {}
 
     /// Brings the index in line with `files`, every file the vault has: reads the notes that are new or
-    /// changed, and drops the files that are gone. Returns the paths whose entries changed.
+    /// changed, and drops the files that are gone. Returns the paths whose entries changed since the last
+    /// update, so a change that `records(for:)` picked up first is still reported once.
     @discardableResult
     public func update(files: [VaultItem]) -> Set<String> {
-        var changed = refresh(files)
+        refresh(files)
         let paths = Set(files.map(\.path))
         for path in entries.keys where !paths.contains(path) {
             entries[path] = nil
-            changed.insert(path)
+            unreported.insert(path)
         }
-        return changed
+        defer { unreported = [] }
+        return unreported
     }
 
     /// The base records for `files`, in their order, with any file that changed on disk read again first.
@@ -50,15 +54,13 @@ public actor VaultIndex {
         entries
     }
 
-    @discardableResult
-    private func refresh(_ files: [VaultItem]) -> Set<String> {
-        var changed: Set<String> = []
+    private func refresh(_ files: [VaultItem]) {
         var stale: [(file: VaultItem, stamp: FileStamp)] = []
         for file in files {
             guard let stamp = FileStamp(of: file.url) else {
                 // Gone since the tree was scanned.
                 if entries.removeValue(forKey: file.path) != nil {
-                    changed.insert(file.path)
+                    unreported.insert(file.path)
                 }
                 continue
             }
@@ -72,10 +74,9 @@ public actor VaultIndex {
         let built = stale.concurrentMap { Self.entry(for: $0.file, stamp: $0.stamp) }
         for entry in built {
             entries[entry.item.path] = entry
-            changed.insert(entry.item.path)
+            unreported.insert(entry.item.path)
         }
         readCount += stale.count { $0.file.kind == .note }
-        return changed
     }
 
     /// Reads after the `stat`. If the file changes in between, its next `stat` won't match and it is read again.

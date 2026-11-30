@@ -68,6 +68,19 @@ import Testing
         #expect(metadata.links == [IndexedLink(source: .wikiLink, target: "Duna")])
     }
 
+    @Test func reportsAChangeThatRecordsReadFirst() async throws {
+        let vault = try copyOfSampleVault()
+        let files = try VaultScanner.scan(vault).allFiles
+        let index = VaultIndex()
+        await index.update(files: files)
+
+        try Data("---\ntipo: livro\n---\n".utf8).write(to: vault.appending(path: "Leituras/Duna.md"))
+        _ = await index.records(for: files)
+
+        #expect(await index.update(files: files) == ["Leituras/Duna.md"])
+        #expect(await index.update(files: files).isEmpty)
+    }
+
     @Test func addsCreatedNotes() async throws {
         let vault = try copyOfSampleVault()
         let index = VaultIndex()
