@@ -7,8 +7,8 @@ import Yams
 /// Each change is made twice: on the tree Yams reads, which says what the file has to mean afterwards, and as
 /// edits to the file's lines (see `YAMLLines`). The edited text is read back and has to mean exactly that
 /// tree. When it doesn't, or the change lands where line edits aren't safe (inside a flow mapping, on an
-/// anchor or alias, in a layout `YAMLLines` doesn't follow), `BaseFileRewrite` writes the whole file again
-/// from the tree, and its comments are lost.
+/// anchor or alias, on a value that runs over several lines, in a layout `YAMLLines` doesn't follow),
+/// `BaseFileRewrite` writes the whole file again from the tree, and its comments are lost.
 public enum BaseFileWriter {
     /// Sets the summary under one column of a view, or removes it when `name` is `nil`.
     public static func settingSummary(_ name: String?, forColumn key: String, inView index: Int, of original: String) throws(BaseError) -> String {
@@ -585,7 +585,9 @@ extension YAMLLines {
         if Set(indexes).count == count { return [try removing(container)] }
         switch container.value {
         case .sequence(let sequence):
-            return indexes.map { removing(sequence.items[$0]) }
+            var edits: [Edit] = []
+            for index in indexes { edits.append(try removing(sequence.items[index])) }
+            return edits
         case .inline(let list):
             return [try removing(indexes, fromFlowList: list)]
         case .empty, .mapping:

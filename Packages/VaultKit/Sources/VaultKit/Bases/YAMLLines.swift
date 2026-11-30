@@ -6,9 +6,9 @@ import Yams
 /// quoting, blank lines and line breaks everywhere else stay byte for byte as they were.
 ///
 /// It follows the YAML that `.base` files use: block mappings and lists, comments, and values written in
-/// place (plain or quoted scalars, flow lists like `[a, b]`). A value that runs over several lines is kept
-/// whole, so it can be replaced or removed but not edited inside. Layouts it can't follow throw
-/// `Unsupported`, and so do edits inside a flow mapping or a node with an anchor, alias or tag.
+/// place (plain or quoted scalars, flow lists like `[a, b]`). Layouts it can't follow throw `Unsupported`,
+/// and so do edits that land inside a flow mapping, on a node with an anchor, alias or tag, or on a value
+/// that runs over several lines. Such values elsewhere in the file are skipped whole and left alone.
 struct YAMLLines {
     struct Unsupported: Error {
         let reason: String
@@ -490,7 +490,8 @@ extension YAMLLines {
         return result + text[position...]
     }
 
-    /// Puts `value` where the entry's value is, keeping the key and a comment on its line.
+    /// Puts `value` where the entry's value is, keeping the key and a comment on its line. Only a value that
+    /// sits on the key's line, or no value at all, can be replaced.
     func replacingValue(of entry: Entry, with value: String) throws(Unsupported) -> Edit {
         switch entry.value {
         case .empty:
@@ -500,8 +501,7 @@ extension YAMLLines {
         case .inline(let inline) where inline.line == entry.line && inline.lastLine == entry.line:
             return Edit(range: inline.range, replacement: value)
         case .inline, .mapping, .sequence:
-            // The old value takes more lines, and all of them give way to the new one on the key's line.
-            return Edit(range: entry.colonEnd..<lines[entry.lastLine].end, replacement: " " + value)
+            throw Unsupported(reason: "The value of \(entry.key) runs over several lines.")
         }
     }
 
@@ -509,11 +509,27 @@ extension YAMLLines {
     func removing(_ entry: Entry) throws(Unsupported) -> Edit {
         // The first key of a list item shares its line with the dash, so its lines can't go on their own.
         guard entry.startsLine else { throw Unsupported(reason: "\(entry.key) shares its line with a list dash.") }
+        guard !Self.hasMultiLineScalar(entry.value, startingOn: entry.line) else {
+            throw Unsupported(reason: "\(entry.key) holds a value that runs over several lines.")
+        }
         return removingLines(entry.line, through: entry.lastLine)
     }
 
-    func removing(_ item: Item) -> Edit {
-        removingLines(item.line, through: item.lastLine)
+    func removing(_ item: Item) throws(Unsupported) -> Edit {
+        guard !Self.hasMultiLineScalar(item.value, startingOn: item.line) else {
+            throw Unsupported(reason: "The item on line \(item.line + 1) runs over several lines.")
+        }
+        return removingLines(item.line, through: item.lastLine)
+    }
+
+    /// Whether a value written in place, here or anywhere under it, runs past the line of its key or dash.
+    private static func hasMultiLineScalar(_ value: Value, startingOn line: Int) -> Bool {
+        switch value {
+        case .empty: false
+        case .inline(let inline): inline.line != line || inline.lastLine != line
+        case .mapping(let mapping): mapping.entries.contains { hasMultiLineScalar($0.value, startingOn: $0.line) }
+        case .sequence(let sequence): sequence.items.contains { hasMultiLineScalar($0.value, startingOn: $0.line) }
+        }
     }
 
     private func removingLines(_ first: Int, through last: Int) -> Edit {

@@ -262,9 +262,23 @@ let trickyScalars = [
             == base.replacingOccurrences(of: "'valor * 2'\r\n", with: "'valor * 2'\r\n  mes: 'data.format(\"MM\")'\r\n"))
     }
 
-    @Test func replacesAValueThatTakesSeveralLines() throws {
-        let base = "formulas:\n  longa: |\n    if(lido,\n      0)\n  curta: 'x' # fica\nviews: []\n"
-        #expect(try formula("longa", "if(lido, 1)", in: base) == "formulas:\n  longa: 'if(lido, 1)'\n  curta: 'x' # fica\nviews: []\n")
+    /// A value over several lines can't be swapped line by line, so the file is written again from the tree.
+    @Test(arguments: [
+        "formulas:\n  longa: |\n    if(lido,\n      0)\n  curta: 'x' # fica\nviews: []\n",
+        "formulas:\n  longa: \"if(lido,\n    0)\"\n  curta: 'x' # fica\nviews: []\n",
+        "formulas:\n  longa: if(lido,\n    0)\n  curta: 'x' # fica\nviews: []\n",
+    ])
+    func rewritesAValueOverSeveralLines(_ base: String) throws {
+        let replaced = try BaseFileWriter.write(base) { root throws(BaseError) in try FormulaChange("longa", expression: "if(lido, 1)", in: root) }
+        #expect(replaced.rewritten)
+        #expect(try BaseFile.parse(replaced.text).formulas == ["longa": "if(lido, 1)", "curta": "x"])
+
+        let removed = try BaseFileWriter.write(base) { root throws(BaseError) in RemoveFormulaChange("longa", in: root) }
+        #expect(removed.rewritten)
+        #expect(try BaseFile.parse(removed.text).formulas == ["curta": "x"])
+
+        // Changing another formula leaves the long one as it is.
+        #expect(try formula("curta", "y", in: base) == base.replacingOccurrences(of: "'x'", with: "'y'"))
     }
 
     @Test(arguments: trickyScalars)
