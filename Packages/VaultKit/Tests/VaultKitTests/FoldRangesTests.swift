@@ -70,6 +70,13 @@ import Testing
         #expect(folds(text) == [#"## A → "um\n""#])
     }
 
+    /// Text that starts with a digit or a `*` without being a list marker can still be a setext heading.
+    @Test func aSetextHeadingThatStartsLikeAListItemEndsASection() {
+        #expect(folds("## A\nx\n\n2026 plan\n---\ny\n") == [#"## A → "x\n""#])
+        #expect(folds("## A\nx\n\n*Nota*\n---\ny\n") == [#"## A → "x\n""#])
+        #expect(folds("## A\nx\n\n+1 ideia\n===\ny\n") == [#"## A → "x\n""#])
+    }
+
     @Test func listsInQuotesDoNotFold() {
         #expect(folds("> - a\n>   - b\n") == [])
     }

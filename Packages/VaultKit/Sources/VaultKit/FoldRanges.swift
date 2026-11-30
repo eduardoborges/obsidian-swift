@@ -117,11 +117,14 @@ public struct FoldRanges: Equatable, Sendable {
             guard !items.contains(where: { NSLocationInRange(line.location, $0.body) }) else { return nil }
             let first = firstCharacter(after: line.location, limit: NSMaxRange(line), in: text)
             guard let first, first.column <= 3 else { return nil }
-            switch first.character {
-            case Code.hash: return Heading(level: level, line: line, isATX: true)
-            case Code.greaterThan, Code.dash, Code.plus, Code.star: return nil
-            default: return isDigit(first.character) ? nil : Heading(level: level, line: line, isATX: false)
+            if first.character == Code.hash {
+                return Heading(level: level, line: line, isATX: true)
             }
+            // A heading in a quote or on a list item's line, as in `> # A` or `- # A`, isn't a section's.
+            if first.character == Code.greaterThan || isListMarker(at: first.index, limit: NSMaxRange(line), in: text) {
+                return nil
+            }
+            return Heading(level: level, line: line, isATX: false)
         }
 
         var folds: [Fold] = []
@@ -187,6 +190,26 @@ public struct FoldRanges: Equatable, Sendable {
         }
         let spacing = column - markerEnd
         return index < end && (1...4).contains(spacing) ? column : markerEnd + 1
+    }
+
+    /// Whether a list marker starts at `index`: `-`, `+` or `*`, or up to nine digits and `.` or `)`, with a space,
+    /// a tab or the end of the line after it. Setext headings like `2026 plan` or `*Nota*` start otherwise.
+    private static func isListMarker(at index: Int, limit: Int, in text: NSString) -> Bool {
+        var end = index
+        let character = text.character(at: index)
+        if character == Code.dash || character == Code.plus || character == Code.star {
+            end += 1
+        } else {
+            while end < limit, end - index < 9, isDigit(text.character(at: end)) {
+                end += 1
+            }
+            guard end > index, end < limit,
+                  text.character(at: end) == Code.period || text.character(at: end) == Code.parenthesis else { return false }
+            end += 1
+        }
+        guard end < limit else { return true }
+        let next = text.character(at: end)
+        return next == Code.space || next == Code.tab || isLineBreak(next)
     }
 
     // MARK: Lines
