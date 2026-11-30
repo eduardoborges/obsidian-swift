@@ -65,6 +65,7 @@ struct QueryBlockView: View {
                 .font(.system(.callout, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .help(oneLineQuery)
             Spacer(minLength: 8)
             if let results = model.results, !model.isEmptyQuery {
                 Text(results.count == 1 ? "1 result" : "\(results.count) results")
@@ -74,7 +75,8 @@ struct QueryBlockView: View {
             Button {
                 vault.searchRequest = oneLineQuery
             } label: {
-                Image(systemName: "sidebar.left")
+                // Like an embed's Open button. The sidebar glyph is the one that shows and hides the sidebar.
+                Image(systemName: "arrow.up.forward.square")
             }
             .buttonStyle(.borderless)
             .help("Show in Search")
