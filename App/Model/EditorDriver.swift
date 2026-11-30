@@ -44,6 +44,9 @@ import VaultKit
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 ///
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
+///
+/// `rename=PATH>NAME`, `move=PATH>FOLDER`, `delete=PATH` and `newfolder` change files the way the File menu does,
+/// and further steps answer the questions they ask (see `driveFiles`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -155,6 +158,10 @@ enum EditorDriver {
             }
             if command == "canvas" {
                 guard await driveCanvas(argument) else { return }
+                continue
+            }
+            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto"].contains(command) {
+                guard await driveFiles(command, argument) else { return }
                 continue
             }
             if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {

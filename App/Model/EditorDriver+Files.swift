@@ -1,0 +1,79 @@
+#if DEBUG
+import AppKit
+import VaultKit
+
+extension EditorDriver {
+    /// Steps for renaming, moving and deleting, through the same `VaultModel` methods the menus use.
+    /// `rename=PATH>NAME` renames a file or folder, `move=PATH>FOLDER` moves it (an empty `FOLDER` is the vault
+    /// folder), `delete=PATH` deletes it, asking first when the vault says so, and `newfolder` creates a folder
+    /// next to the selection. `confirmdelete` answers the question with Delete, and `confirmdelete=stop` ticks
+    /// Don't ask again first. `links=update` or `links=skip` answers Update links in N files?, which a vault
+    /// that always updates links only asks when the app runs with `OS_ASK_LINKS=1`. `renamerow=PATH` starts
+    /// renaming a sidebar row in place, `renametitle` opens the rename popover under the title and
+    /// `moveto=PATH` opens Move To…. Each prints `drive=files …` with what the window shows and what it asks.
+    static func driveFiles(_ command: String, _ argument: String) async -> Bool {
+        guard let vault else {
+            print("drive=error no vault")
+            return false
+        }
+        let (path, rest) = argument.splitOnce(">")
+        let item = vault.tree.item(atPath: path)
+        switch command {
+        case "rename", "move", "delete", "renamerow", "moveto":
+            guard let item else {
+                print("drive=error no file: \(path)")
+                return false
+            }
+            switch command {
+            case "rename": await vault.rename(item, to: rest)
+            case "move": await vault.move(item, toFolder: rest)
+            case "delete": vault.requestDelete(item)
+            case "renamerow": vault.renamingPath = item.path
+            default: vault.movingItem = item
+            }
+        case "newfolder":
+            vault.createFolder()
+        case "renametitle":
+            vault.isRenamingTitle = true
+        case "confirmdelete":
+            guard let deletion = vault.pendingDeletion else {
+                print("drive=error no deletion to confirm")
+                return false
+            }
+            vault.delete(deletion.item, stopsAsking: argument == "stop")
+        case "links":
+            guard let request = vault.pendingLinkUpdate else {
+                print("drive=error no link update to answer")
+                return false
+            }
+            if argument == "update" {
+                vault.apply(request)
+            } else {
+                vault.pendingLinkUpdate = nil
+            }
+        default:
+            return false
+        }
+        // The index and the views catch up a few turns of the main queue later.
+        try? await Task.sleep(for: .milliseconds(600))
+        printFiles(vault)
+        return true
+    }
+
+    private static func printFiles(_ vault: VaultModel) {
+        let asks = [
+            vault.pendingDeletion.map { "delete \($0.item.path)" },
+            vault.pendingLinkUpdate.map { "update \($0.linkCount) links in \($0.fileCount) files" },
+            vault.errorMessage.map { "error \($0)" },
+        ].compactMap(\.self)
+        print("drive=files selection=\(vault.selection ?? "none") open=\(vault.openNote?.item.path ?? "none") dirty=\(vault.openNote?.isDirty ?? false) history=\(vault.history.back.map(\.path)) expanded=\(vault.expandedFolders.sorted()) renaming=\(vault.renamingPath ?? "none") asks=\(asks)")
+    }
+}
+
+private extension String {
+    func splitOnce(_ separator: Character) -> (String, String) {
+        guard let index = firstIndex(of: separator) else { return (self, "") }
+        return (String(self[..<index]), String(self[self.index(after: index)...]))
+    }
+}
+#endif

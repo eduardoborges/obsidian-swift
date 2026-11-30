@@ -39,6 +39,7 @@ struct ContentView: View {
                 vault.openVault(at: url)
             }
         }
+        .fileDialogs(vault)
         .alert(
             "Something went wrong",
             isPresented: Binding(get: { vault.errorMessage != nil }, set: { if !$0 { vault.errorMessage = nil } }),

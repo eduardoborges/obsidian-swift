@@ -62,6 +62,19 @@ final class VaultModel {
     /// a note's editor, a note in reading view, a base's table or an attachment.
     var pendingFocus: String?
 
+    // MARK: File operations in progress
+
+    /// The sidebar row whose name is being edited in place.
+    var renamingPath: String?
+    /// Shows the rename popover under the window's title.
+    var isRenamingTitle = false
+    /// The file or folder that Move To… picks a folder for.
+    var movingItem: VaultItem?
+    /// Waits for the user to confirm a deletion.
+    var pendingDeletion: PendingDeletion?
+    /// Links a rename or move broke, waiting for the user to say whether to update them.
+    var pendingLinkUpdate: PendingLinkUpdate?
+
     @ObservationIgnored private var watcher: VaultWatcher?
     @ObservationIgnored private var indexing: Task<Void, Never>?
     @ObservationIgnored private var needsIndexing = false
@@ -73,6 +86,8 @@ final class VaultModel {
     @ObservationIgnored private var treeSerial = 0
     /// True while Back or Forward opens a file, which the history already knows about.
     @ObservationIgnored var isMovingThroughHistory = false
+    /// True while the selection follows the open note to the path a move gave it, which keeps the note open.
+    @ObservationIgnored private var followsMove = false
     /// Whether changes to what the window shows are stored for the next launch. Off until the stored ones are
     /// back, so opening a vault doesn't overwrite them with an empty window.
     @ObservationIgnored var keepsWorkspace = false
@@ -81,7 +96,7 @@ final class VaultModel {
 
     var selection: String? {
         didSet {
-            guard selection != oldValue else { return }
+            guard selection != oldValue, !followsMove else { return }
             openSelection()
         }
     }
@@ -261,6 +276,64 @@ final class VaultModel {
         if let item = tree.item(atPath: path) {
             reveal(item)
         }
+    }
+
+    // MARK: Moved and deleted files
+
+    /// Points what the window shows and remembers at the paths `move` gave them: the open file, the selection,
+    /// the open folders, the history and the recent files. Runs right after the move, before a scan could drop
+    /// a selection it no longer finds.
+    func follow(_ move: FileMove) {
+        reloadTree()
+        expandedFolders = Set(expandedFolders.map { move.movedPath($0) ?? $0 })
+        history.follow(move)
+        recentFiles.follow(move)
+        if let root {
+            recentFiles.store(for: root)
+        }
+        if let anchor = pendingAnchor, let path = move.movedPath(anchor.path) {
+            pendingAnchor = NoteAnchor(path: path, subpath: anchor.subpath)
+        }
+        if let selected = pendingSelection, let path = move.movedPath(selected.path) {
+            pendingSelection = NoteSelection(path: path, range: selected.range, line: selected.line)
+        }
+        pendingFocus = pendingFocus.map { move.movedPath($0) ?? $0 }
+        if let path = renamingPath.flatMap(move.movedPath) {
+            renamingPath = path
+        }
+
+        guard let selected = selection, let path = move.movedPath(selected) else { return }
+        if let note = openNote, let item = tree.item(atPath: path) {
+            // The note stays open, with its edits and its place in the editor.
+            note.relocate(to: item)
+            followsMove = true
+            selection = path
+            followsMove = false
+            saveWorkspace()
+        } else {
+            // A base or canvas reads its file by path, so it opens again from the new one. The history knows it.
+            isMovingThroughHistory = true
+            selection = path
+            isMovingThroughHistory = false
+        }
+    }
+
+    /// Stops showing the open file if it's `path` or inside it, as before a delete. The open note is saved
+    /// first, and when it can't be, nothing changes and this returns false: closing it would keep its edits in a
+    /// conflicted copy beside a file that's going away.
+    func leaveFiles(inside path: String) -> Bool {
+        guard let selected = selection, selected == path || selected.hasPrefix(path + "/") else { return true }
+        if let note = openNote {
+            note.saveIfNeeded()
+            guard !note.isDirty else {
+                errorMessage = "“\(note.item.name)” has edits that couldn't be saved. Use the banner above the note to keep or drop them first."
+                return false
+            }
+        }
+        openBase?.commitEdit()
+        openNote = nil
+        selection = nil
+        return true
     }
 
     /// Saves the open note, or keeps its unsaved edits in a conflicted copy and says so.
