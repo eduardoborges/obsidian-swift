@@ -118,6 +118,9 @@ final class PDFViewerModel {
         self.vault = vault
         self.linkSource = linkSource
         pendingPage = page
+        #if DEBUG
+        EditorDriver.pdfViewers.add(self)
+        #endif
     }
 
     deinit {

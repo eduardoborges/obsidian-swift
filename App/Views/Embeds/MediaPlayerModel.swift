@@ -32,6 +32,9 @@ final class MediaPlayerModel {
 
     init(file: VaultItem) {
         self.file = file
+        #if DEBUG
+        EditorDriver.mediaPlayers.add(self)
+        #endif
     }
 
     deinit {

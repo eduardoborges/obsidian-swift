@@ -44,6 +44,9 @@ import VaultKit
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 ///
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
+///
+/// With a PDF, video or audio file on screen, alone or embedded, `pdf=ACTION` and `media=ACTION` work its
+/// toolbar or player and print its state (see `driveMedia`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -155,6 +158,10 @@ enum EditorDriver {
             }
             if command == "canvas" {
                 guard await driveCanvas(argument) else { return }
+                continue
+            }
+            if command == "pdf" || command == "media" {
+                guard await driveMedia(command, argument) else { return }
                 continue
             }
             if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {
