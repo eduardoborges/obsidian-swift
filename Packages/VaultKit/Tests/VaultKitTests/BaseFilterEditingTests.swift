@@ -64,10 +64,41 @@ import Testing
 
     @Test func readsTypedValues() {
         #expect(BaseFilterCondition.Value(typed: " 12.5 ", for: .number) == .number(12.5))
-        #expect(BaseFilterCondition.Value(typed: "doze", for: .number) == .text("doze"))
         #expect(BaseFilterCondition.Value(typed: "True", for: .checkbox) == .boolean(true))
+        #expect(BaseFilterCondition.Value(typed: "false", for: .checkbox) == .boolean(false))
         #expect(BaseFilterCondition.Value(typed: "2026-03-01", for: .date) == .date("2026-03-01"))
         #expect(BaseFilterCondition.Value(typed: " a ", for: .text) == .text(" a "))
+    }
+
+    /// Text that doesn't read as the type isn't turned into some other value. `lido != true` retyped as "yes" would
+    /// otherwise save `lido != false`, the opposite filter.
+    @Test func refusesTypedValuesThatDontFitTheType() {
+        #expect(BaseFilterCondition.Value(typed: "yes", for: .checkbox) == nil)
+        #expect(BaseFilterCondition.Value(typed: "", for: .checkbox) == nil)
+        #expect(BaseFilterCondition.Value(typed: "doze", for: .number) == nil)
+        #expect(BaseFilterCondition.Value(typed: "12/03/2026", for: .date) == nil)
+    }
+
+    @Test func findsAnItemByItsPath() {
+        let filters = BaseFilterItem.group(.and, [.condition("a"), .group(.or, [.condition("b")])])
+        #expect(filters.item(at: [1, 0]) == .condition("b"))
+        #expect(filters.item(at: [2]) == nil)
+        #expect(BaseFilterItem.condition("a").item(at: [0]) == .condition("a"))
+        #expect(BaseFilterItem.condition("a").item(at: [1]) == nil)
+    }
+
+    /// A condition moved to a property of another type gets a value of that type, not `lido == ""`.
+    @Test func convertsAValueToAnotherType() {
+        typealias Value = BaseFilterCondition.Value
+        #expect(Value.text("").converted(to: .checkbox) == .boolean(true))
+        #expect(Value.text("false").converted(to: .checkbox) == .boolean(false))
+        #expect(Value.text("12").converted(to: .number) == .number(12))
+        #expect(Value.text("doze").converted(to: .number) == .number(0))
+        #expect(Value.text("2026-03-01").converted(to: .date) == .date("2026-03-01"))
+        if case .date = Value.text("").converted(to: .dateTime) {} else { Issue.record("not a date") }
+        #expect(Value.number(3).converted(to: .text) == .text("3"))
+        #expect(Value.boolean(true).converted(to: .checkbox) == .boolean(true))
+        #expect(Value.date("2026-03-01").date != nil)
     }
 
     @Test func offersOperatorsByType() {

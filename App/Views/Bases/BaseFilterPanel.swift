@@ -128,6 +128,11 @@ private struct FilterConditionRow: View {
     @State private var showsExpression = false
     @State private var draft = ""
     @State private var value = ""
+    /// The date picked and not saved yet. Each save redraws the row, which would take the keyboard away from
+    /// the picker mid-date, so it saves when the picker loses the keyboard.
+    @State private var pickedDate: Date?
+    /// Why the typed value wasn't saved.
+    @State private var valueProblem: String?
     @FocusState private var focus: Field?
 
     private enum Field: Hashable {
@@ -136,26 +141,40 @@ private struct FilterConditionRow: View {
 
     var body: some View {
         let condition = BaseFilterCondition(parsing: expression)
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let condition, !showsExpression {
-                fields(condition)
-            } else {
-                expressionField
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let condition, !showsExpression {
+                    fields(condition)
+                } else {
+                    expressionField
+                }
+                Spacer(minLength: 0)
+                Button("Edit as Formula", systemImage: "chevron.left.forwardslash.chevron.right") {
+                    showsExpression.toggle()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(showsExpression || condition == nil ? Color.accentColor : .secondary)
+                .disabled(condition == nil)
+                .help(condition == nil ? "This filter only fits a formula" : "Edit the filter as a formula")
+                RemoveFilterButton(path: path, scope: scope, document: document)
             }
-            Spacer(minLength: 0)
-            Button("Edit as Formula", systemImage: "chevron.left.forwardslash.chevron.right") {
-                showsExpression.toggle()
+            if let valueProblem, !showsExpression {
+                Label(valueProblem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .foregroundStyle(showsExpression || condition == nil ? Color.accentColor : .secondary)
-            .disabled(condition == nil)
-            .help(condition == nil ? "This filter only fits a formula" : "Edit the filter as a formula")
-            RemoveFilterButton(path: path, scope: scope, document: document)
         }
         .onAppear {
             draft = expression
             value = condition?.value?.editingText ?? ""
+        }
+        .onChange(of: focus) { previous, _ in
+            if previous == .value, let condition { saveValue(condition) }
+        }
+        // Closing the popover takes the keyboard away without a focus change.
+        .onDisappear {
+            if let condition, condition.op.takesValue { saveValue(condition) }
         }
     }
 
@@ -169,6 +188,7 @@ private struct FilterConditionRow: View {
                     changed.property = key
                     let operators = BaseFilterCondition.Operator.choices(for: key, type: document.propertyType(of: key))
                     if !operators.contains(changed.op) { changed.op = operators[0] }
+                    changed.value = changed.op.takesValue ? (changed.value ?? .text("")).converted(to: valueType(of: changed)) : nil
                     save(changed)
                 }
             }
@@ -181,7 +201,7 @@ private struct FilterConditionRow: View {
             set: { op in
                 var changed = condition
                 changed.op = op
-                changed.value = op.takesValue ? (condition.value ?? .text("")) : nil
+                changed.value = op.takesValue ? (condition.value ?? .text("")).converted(to: valueType(of: changed)) : nil
                 save(changed)
             }
         )) {
@@ -192,13 +212,49 @@ private struct FilterConditionRow: View {
         .labelsHidden()
         .fixedSize()
         if condition.op.takesValue {
+            valueField(condition)
+        }
+    }
+
+    /// A checkbox's value is picked, a date's comes from a date picker, and anything else is typed.
+    @ViewBuilder
+    private func valueField(_ condition: BaseFilterCondition) -> some View {
+        let type = valueType(of: condition)
+        if type == .checkbox {
+            Picker("Value", selection: Binding(
+                get: { condition.value == .boolean(true) },
+                set: { isChecked in
+                    var changed = condition
+                    changed.value = .boolean(isChecked)
+                    save(changed)
+                }
+            )) {
+                Text("checked").tag(true)
+                Text("unchecked").tag(false)
+            }
+            .labelsHidden()
+            .fixedSize()
+        } else if type == .date || type == .dateTime, let date = condition.value?.date {
+            DatePicker(
+                "Value", selection: Binding(get: { pickedDate ?? date }, set: { pickedDate = $0 }),
+                displayedComponents: type == .dateTime ? [.date, .hourAndMinute] : .date
+            )
+            .labelsHidden()
+            .fixedSize()
+            .focused($focus, equals: .value)
+        } else {
             TextField("Value", text: $value, prompt: Text(type == .date || type == .dateTime ? "YYYY-MM-DD" : "Value"))
                 .focused($focus, equals: .value)
                 .frame(minWidth: 100)
-                .onSubmit { saveValue(condition, type: type) }
-                .onChange(of: focus) { previous, _ in
-                    if previous == .value { saveValue(condition, type: type) }
-                }
+                .onSubmit { saveValue(condition) }
+        }
+    }
+
+    /// The type the condition's value has: the property's, except for the file functions, which take text.
+    private func valueType(of condition: BaseFilterCondition) -> PropertyType? {
+        switch condition.op {
+        case .inFolder, .hasTag, .hasLink, .contains, .notContains, .startsWith, .endsWith: .text
+        default: document.propertyType(of: condition.property)
         }
     }
 
@@ -226,21 +282,41 @@ private struct FilterConditionRow: View {
         return choices.contains(condition.op) ? choices : choices + [condition.op]
     }
 
-    private func saveValue(_ condition: BaseFilterCondition, type: PropertyType?) {
+    /// Saves the date picked or the text typed. Text that doesn't fit the property's type stays in the field,
+    /// unsaved, and the line under the row says why.
+    private func saveValue(_ condition: BaseFilterCondition) {
         var changed = condition
-        changed.value = BaseFilterCondition.Value(typed: value, for: type)
+        let type = valueType(of: changed)
+        if let pickedDate {
+            changed.value = .date(pickedDate, withTime: type == .dateTime)
+        } else if type == .checkbox || ((type == .date || type == .dateTime) && condition.value?.date != nil) {
+            return
+        } else if value == condition.value?.editingText ?? "" {
+            // The text is as loaded. Saving it would still rewrite `paginas == "12"` as `paginas == 12`.
+            valueProblem = nil
+            return
+        } else if let typed = BaseFilterCondition.Value(typed: value, for: type) {
+            changed.value = typed
+        } else {
+            valueProblem = switch type {
+            case .number: "Type a number."
+            default: "Type a date, like 2026-03-01."
+            }
+            return
+        }
+        valueProblem = nil
         save(changed)
     }
 
     private func save(_ condition: BaseFilterCondition) {
         guard condition.expression != expression else { return }
-        document.setFilter(condition.expression, at: path, scope: scope)
+        document.setFilter(condition.expression, at: path, scope: scope, replacing: expression)
     }
 
     private func saveExpression() {
         let source = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !source.isEmpty, source != expression, FormulaPreview.problem(in: source) == nil else { return }
-        document.setFilter(source, at: path, scope: scope)
+        document.setFilter(source, at: path, scope: scope, replacing: expression)
     }
 
     static func label(_ op: BaseFilterCondition.Operator, type: PropertyType?) -> String {

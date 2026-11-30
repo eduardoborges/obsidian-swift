@@ -36,6 +36,16 @@ extension BaseFilterItem {
         return Node.mapping(root).node(at: scope.path[...]).flatMap { node in node.null == nil ? item(node) : nil }
     }
 
+    /// The item at `path`, item indexes from the top group. A filter written as one condition is item 0 of the
+    /// top group, as the Filter popover shows it.
+    public func item(at path: [Int]) -> BaseFilterItem? {
+        guard let index = path.first else { return self }
+        switch self {
+        case .group(_, let items): return items.indices.contains(index) ? items[index].item(at: Array(path.dropFirst())) : nil
+        default: return path == [0] ? self : nil
+        }
+    }
+
     private static func item(_ node: Node) -> BaseFilterItem {
         if let scalar = node.scalar, node.tag.rawValue == Tag.Name.str.rawValue {
             return .condition(scalar.string)
@@ -127,18 +137,48 @@ public struct BaseFilterCondition: Equatable, Sendable {
             }
         }
 
-        /// Reads text typed in the value field the way a property of `type` holds it.
-        public init(typed text: String, for type: PropertyType?) {
+        /// Reads text typed in the value field the way a property of `type` holds it. `nil` for text that isn't
+        /// a number, `true` or `false`, or a date, when the type asks for one, so a typo isn't saved as a filter
+        /// that means something else.
+        public init?(typed text: String, for type: PropertyType?) {
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
             switch type {
             case .number:
-                self = Double(text.trimmingCharacters(in: .whitespaces)).map(Value.number) ?? .text(text)
+                guard let number = Double(trimmed) else { return nil }
+                self = .number(number)
             case .checkbox:
-                self = .boolean(text.trimmingCharacters(in: .whitespaces).lowercased() == "true")
+                guard let bool = ["true": true, "false": false][trimmed.lowercased()] else { return nil }
+                self = .boolean(bool)
             case .date, .dateTime:
-                self = .date(text.trimmingCharacters(in: .whitespaces))
+                guard BaseDates.parse(trimmed) != nil else { return nil }
+                self = .date(trimmed)
             default:
                 self = .text(text)
             }
+        }
+
+        /// The value carried over to a property of `type`, as when a condition's property changes: kept when it
+        /// fits, read from its text when that works, and otherwise a starting value of that type.
+        public func converted(to type: PropertyType?) -> Value {
+            switch (type, self) {
+            case (.number, .number), (.checkbox, .boolean), (.date, .date), (.dateTime, .date): return self
+            case (.number, _): return Value(typed: editingText, for: .number) ?? .number(0)
+            case (.checkbox, _): return Value(typed: editingText, for: .checkbox) ?? .boolean(true)
+            case (.date, _), (.dateTime, _):
+                return Value(typed: editingText, for: type) ?? .date(BaseDates.format(BaseDates.today(), "YYYY-MM-DD"))
+            case (_, .text): return self
+            default: return .text(editingText)
+            }
+        }
+
+        /// The date a `date(...)` value names, for a date picker. `nil` for another value or text `date()` can't read.
+        public var date: Date? {
+            if case .date(let text) = self { BaseDates.parse(text) } else { nil }
+        }
+
+        /// `date("2026-01-31")`, or with the time for `withTime`: `date("2026-01-31 14:30")`.
+        public static func date(_ date: Date, withTime: Bool) -> Value {
+            .date(BaseDates.format(date, withTime ? "YYYY-MM-DD HH:mm" : "YYYY-MM-DD"))
         }
 
         var source: String {

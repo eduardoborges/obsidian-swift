@@ -236,7 +236,11 @@ extension BaseDocument {
         }
     }
 
-    func setFilter(_ expression: String, at item: [Int], scope: BaseFilterScope) {
+    /// Replaces the condition at `item` with `expression`. With `old`, only while the condition there is still
+    /// `old`: a row saves when it loses the keyboard, which can happen after its filter was removed and another
+    /// one took its place.
+    func setFilter(_ expression: String, at item: [Int], scope: BaseFilterScope, replacing old: String? = nil) {
+        if let old, filters(scope)?.item(at: item) != .condition(old) { return }
         changeBase("Change Filter", unsaved: "the filter wasn't saved") {
             try BaseFileWriter.settingFilter(expression, at: item, scope: scope, of: $0)
         }
