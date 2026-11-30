@@ -44,8 +44,8 @@ private struct MediaEmbedContent: View {
             ProgressView()
                 .controlSize(.small)
                 .frame(height: 32)
-        case .video(let size) where fillsFrame:
-            VideoPoster(model: model, size: size, open: request.open)
+        case .video where fillsFrame:
+            VideoPoster(model: model)
         case .video(let size):
             FittedMediaLayout(natural: size, maxHeight: MediaEmbedView.maxVideoHeight) {
                 PlayerView(player: model.player, controls: .inline)
@@ -54,11 +54,20 @@ private struct MediaEmbedContent: View {
             .contextMenu { EmbedFileMenu(request: request) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Video \(request.file.name)")
+        case .audio where fillsFrame:
+            AudioPlayerBar(model: model, title: request.file.name)
+                .padding(8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .audio:
             AudioPlayerBar(model: model, title: request.file.name)
-                .frame(maxWidth: fillsFrame ? .infinity : 480)
-                .frame(maxHeight: fillsFrame ? .infinity : nil)
+                .frame(maxWidth: 480)
                 .contextMenu { EmbedFileMenu(request: request) }
+        case .unplayable where fillsFrame:
+            // A click on a card selects it and a double-click opens the file, so this takes no click.
+            Label("Can't play “\(request.file.name)”", systemImage: request.kind == .audio ? "speaker.slash" : "film")
+                .foregroundStyle(.secondary)
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unplayable:
             EmbedFileChip(
                 request: request,
@@ -291,31 +300,26 @@ struct FittedMediaLayout: Layout {
 }
 
 /// A video's first frame with a play symbol, for a canvas card: the canvas scales its cards, which AVKit's view
-/// wouldn't follow. A click opens the video in its own pane.
+/// wouldn't follow. A click on the card selects it and a double-click opens the video, so this takes no click.
 private struct VideoPoster: View {
     let model: MediaPlayerModel
-    let size: CGSize
-    let open: () -> Void
     @State private var poster: NSImage?
 
     var body: some View {
-        Button(action: open) {
-            ZStack {
-                Color.black
-                if let poster {
-                    Image(nsImage: poster)
-                        .resizable()
-                        .scaledToFit()
-                }
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 44))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.5))
+        ZStack {
+            Color.black
+            if let poster {
+                Image(nsImage: poster)
+                    .resizable()
+                    .scaledToFit()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 44))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .black.opacity(0.5))
         }
-        .buttonStyle(.plain)
-        .help("Open “\(model.file.name)”")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement()
         .accessibilityLabel("Video \(model.file.name)")
         .task(id: model.file.url) {
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: model.file.url))
