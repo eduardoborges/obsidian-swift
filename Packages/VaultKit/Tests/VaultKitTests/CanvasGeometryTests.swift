@@ -110,6 +110,8 @@ import Testing
         #expect(bounds.minY == -50)
         // The curve's lowest point, well below the nodes.
         #expect(abs(bounds.maxY - 197.569) < 0.001)
+        #expect(canvas.nodeBounds == CGRect(x: -100, y: -50, width: 500, height: 150))
+        #expect(CanvasFile().nodeBounds == nil)
         #expect(canvas.curve(for: canvas.edges[1]) == nil)
     }
 

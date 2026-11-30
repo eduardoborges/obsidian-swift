@@ -144,7 +144,14 @@ extension CanvasFile {
         nodes.filter { $0.id != group.id && group.frame.contains($0.frame) }
     }
 
-    /// The rectangle around every node and edge. `nil` for an empty canvas.
+    /// The rectangle around the nodes alone, which Zoom to Fit frames, as in Obsidian. An edge that curves
+    /// out past the nodes can end up partly outside it. `nil` for a canvas without nodes.
+    public var nodeBounds: CGRect? {
+        let frames = nodes.map(\.frame)
+        return frames.dropFirst().reduce(frames.first) { $0?.union($1) }
+    }
+
+    /// The rectangle around every node and edge, everything a view draws. `nil` for an empty canvas.
     public var bounds: CGRect? {
         let nodesByID = nodesByID
         let frames = nodes.map(\.frame) + edges.compactMap { edge in
