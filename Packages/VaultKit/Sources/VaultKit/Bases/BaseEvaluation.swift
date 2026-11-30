@@ -321,6 +321,7 @@ final class RowEvaluation {
             case .url(let address, let shown): return .url(address, display: display ?? shown)
             default:
                 let text = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { return .null }
                 if BaseValue.isWebAddress(text) { return .url(text, display: display) }
                 return .link(Self.link(fromText: text, display: display))
             }
@@ -346,6 +347,7 @@ final class RowEvaluation {
             default:
                 // A path, a web address, or a link as text, like the `![[capa.png]]` an image property holds.
                 var text = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { return .null }
                 if BaseValue.isWebAddress(text) || query.recordsByPath[text] != nil { return .image(text) }
                 if text.hasPrefix("!") { text.removeFirst() }
                 let link = Self.link(fromText: text)
@@ -586,8 +588,10 @@ final class RowEvaluation {
     // MARK: Links
 
     /// The file a link points to, the way a click on the link goes in the note it's written in, or else in
-    /// the row's note.
+    /// the row's note. A link with no target points to its own note only when it names a heading, as
+    /// `[[#Enredo]]` does, so a property a template left empty points nowhere.
     func resolve(_ link: BaseLink) -> VaultItem? {
+        if link.subpath == nil, link.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let source = link.source ?? record?.item.path else { return query.resolver.resolve(link.wikiLink) }
         return query.resolver.resolve(link.wikiLink, from: source)
     }

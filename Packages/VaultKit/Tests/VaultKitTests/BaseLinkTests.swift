@@ -106,6 +106,27 @@ struct SyntheticVault {
         #expect(vault.evaluate(#"link("Plano").asFile()"#, at: nil) == .file("Casa/Plano.md"))
     }
 
+    /// A property a template left empty points nowhere. Only `[[#Heading]]` points to the note it's in.
+    @Test func readsBlankTextAsNoFile() {
+        let template = SyntheticVault([
+            "Notas/A.md": "---\nvazio: \"\"\nbranco: \"  \"\nsecao: \"[[#Enredo]]\"\n---\n",
+            "Notas/B.md": "",
+        ])
+        let note = "Notas/A.md"
+        for source in ["file('')", "file(vazio)", "file(branco)", "image(vazio)", "image(branco)", "link(vazio)", "link(branco)"] {
+            #expect(template.evaluate(source, at: note) == .null, "\(source)")
+        }
+        #expect(template.evaluate("link(vazio) == file", at: note) == .bool(false))
+        #expect(template.evaluate("[link(vazio)].contains(file)", at: note) == .bool(false))
+        #expect(template.evaluate("file(vazio).hasTag('x')", at: note) == .null)
+        #expect(template.evaluate("file.hasLink('')", at: note) == .bool(false))
+        #expect(template.evaluate("file.hasLink(vazio)", at: note) == .bool(false))
+
+        #expect(template.evaluate("file(secao)", at: note) == .file(note))
+        #expect(template.evaluate("secao == file", at: note) == .bool(true))
+        #expect(template.evaluate("link('#Enredo').asFile()", at: note) == .file(note))
+    }
+
     // MARK: Equality
 
     let places = SyntheticVault([
