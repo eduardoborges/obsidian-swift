@@ -31,6 +31,7 @@ struct EmbedRequest {
 enum EmbedViews {
     static let registered: [EmbedKind: (EmbedRequest) -> AnyView] = [
         .image: { AnyView(EmbedImageView(request: $0)) },
+        .base: { AnyView(BaseEmbedView.view(for: $0)) },
     ]
 }
 
@@ -59,8 +60,13 @@ struct EmbedRouter: View {
 }
 
 extension VaultModel {
-    /// Opens a file an embed shows, scrolled to the heading or block it names when it's a note.
+    /// Opens a file an embed shows, scrolled to the heading or block it names when it's a note, or on the view it
+    /// names when it's a base.
     func openEmbedded(_ file: VaultItem, subpath: String?) {
-        open(file, at: subpath.flatMap(LinkSubpath.init))
+        if file.kind == .base {
+            open(file, onView: subpath)
+        } else {
+            open(file, at: subpath.flatMap(LinkSubpath.init))
+        }
     }
 }

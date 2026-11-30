@@ -142,6 +142,9 @@ public struct BaseTable: Sendable {
 public final class BaseQuery {
     let base: BaseFile
     let basePath: String
+    /// The file `this` stands for: the base itself when it's open on its own, or the note that embeds it or
+    /// holds it in a code block.
+    let thisPath: String
     private(set) var records: [BaseRecord]
     private(set) var recordsByPath: [String: BaseRecord]
     let resolver: LinkResolver
@@ -168,9 +171,13 @@ public final class BaseQuery {
         var sourcesByPath: [String: [String]]?
     }
 
-    public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver, types: [String: PropertyType] = [:]) {
+    public init(
+        base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver, types: [String: PropertyType] = [:],
+        thisPath: String? = nil
+    ) {
         self.base = base
         self.basePath = basePath
+        self.thisPath = thisPath ?? basePath
         self.types = types
         let records = records.map { $0.typed(types) }
         self.records = records
@@ -273,7 +280,7 @@ public final class BaseQuery {
     /// The same notes under a changed base, so a new setting doesn't mean reading the vault again. `random()`
     /// keeps its numbers, so a formula's preview matches the table.
     public func with(_ base: BaseFile) -> BaseQuery {
-        let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver, types: types)
+        let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver, types: types, thisPath: thisPath)
         query.keepRandomNumbers(of: self)
         query.backlinkMap = backlinkMap
         return query

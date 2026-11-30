@@ -109,7 +109,7 @@ private struct BaseHeader: View {
     }
 }
 
-private struct BaseTableView: View {
+struct BaseTableView: View {
     let table: BaseTable
     let document: BaseDocument
     let vault: VaultModel
@@ -117,6 +117,8 @@ private struct BaseTableView: View {
     @FocusState private var focusedCell: BaseDocument.Cell?
     /// Groups folded shut, by `BaseTable.Group.id`.
     @State private var collapsed: Set<String> = []
+    /// How tall the rows are, which an embed takes as its height.
+    @State private var contentHeight: CGFloat = 0
 
     init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
@@ -131,7 +133,19 @@ private struct BaseTableView: View {
     }
 
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
+        if document.isEmbedded {
+            // An embed is as tall as its rows, as in Obsidian, so the note around it does the vertical scrolling,
+            // keyboard included.
+            scrollingGrid
+                .frame(height: contentHeight)
+        } else {
+            scrollingGrid
+                .scrollsWithKeyboard(takingFocusFor: document.item.path, in: vault)
+        }
+    }
+
+    private var scrollingGrid: some View {
+        ScrollView(document.isEmbedded ? .horizontal : [.horizontal, .vertical]) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(table.columns) { column in
@@ -141,8 +155,10 @@ private struct BaseTableView: View {
                             .lineLimit(1)
                             .cell(width: width(of: column), alignment: alignment(of: column))
                     }
-                    AddFormulaButton(document: document, vault: vault)
-                        .padding(.horizontal, 8)
+                    if !document.isEmbedded {
+                        AddFormulaButton(document: document, vault: vault)
+                            .padding(.horizontal, 8)
+                    }
                 }
                 Divider()
 
@@ -172,18 +188,15 @@ private struct BaseTableView: View {
                     rows(table.rows)
                 }
 
-                GridRow {
-                    ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
-                        SummaryCell(summary: table.summaries[index], column: column, document: document)
-                            .cell(width: width(of: column), alignment: alignment(of: column))
-                            .id(SummaryCell.anchor(for: column.key))
-                    }
+                // An embed can't add a summary, so without one it has no summary row.
+                if !document.isEmbedded || table.summaries.contains(where: { $0 != nil }) {
+                    summaryRow
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.bottom, 20)
+            .padding(.bottom, document.isEmbedded ? 4 : 20)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .scrollsWithKeyboard(takingFocusFor: document.item.path, in: vault)
         // The text field shows up in the same update that starts the edit, so focus moves on the next one.
         .onChange(of: document.editing) { _, cell in
             Task { focusedCell = cell }
@@ -192,6 +205,16 @@ private struct BaseTableView: View {
         .onChange(of: focusedCell) { previous, current in
             if let previous, current == nil, document.editing == previous {
                 document.commitEdit()
+            }
+        }
+    }
+
+    private var summaryRow: some View {
+        GridRow {
+            ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                SummaryCell(summary: table.summaries[index], column: column, document: document)
+                    .cell(width: width(of: column), alignment: alignment(of: column))
+                    .id(SummaryCell.anchor(for: column.key))
             }
         }
     }
@@ -250,9 +273,7 @@ private struct BaseCell: View {
             .help("Open \(row.item.name)")
         } else if !document.isEditable(value, column: column, row: row) {
             BaseValueView(value: value, vault: vault)
-                .help(column.isProperty
-                    ? "This value can't be written back exactly from here (a list item with a comma, say). Edit it in the note."
-                    : "The base works this out, so it can't be edited here.")
+                .help(readOnlyHelp)
         } else if document.columnTypes[column.key] == .checkbox {
             let isOn = value == .bool(true)
             Button {
@@ -285,6 +306,12 @@ private struct BaseCell: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Edits \(column.title)")
         }
+    }
+
+    private var readOnlyHelp: String {
+        if !column.isProperty { return "The base works this out, so it can't be edited here." }
+        if row.item.kind == .note, row.item.path == vault.openNote?.item.path { return "This is the note open here. Edit it in the note." }
+        return "This value can't be written back exactly from here (a list item with a comma, say). Edit it in the note."
     }
 
     private var prompt: String {
@@ -470,6 +497,9 @@ private struct SummaryCell: View {
     var body: some View {
         if column.key == "file.name" {
             Text("")
+        } else if document.isEmbedded {
+            // An embed can't change its base, so its summaries only show.
+            if summary != nil { label }
         } else {
             Menu {
                 ForEach(document.summaryChoices(for: column), id: \.self) { name in

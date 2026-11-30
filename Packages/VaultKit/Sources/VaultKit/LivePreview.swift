@@ -11,21 +11,25 @@ public struct LivePreview: Equatable, Sendable {
         public let revealRange: NSRange?
         /// Also reveal with the caret at the very start of `revealRange` (line-level syntax).
         public let revealsAtStart: Bool
+        /// Also reveal with the caret at the very end of `revealRange`, where the caret is still in a drawn code
+        /// block: on its last line, or where typing goes on in a block nothing closes.
+        public let revealsAtEnd: Bool
         /// Whole lines that take no height while hidden: code fences and the frontmatter.
         /// Other syntax can fill a line too (`- ` on an empty item), but that line has to stay.
         public let foldsLines: Bool
 
-        init(range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, foldsLines: Bool = false) {
+        init(range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, revealsAtEnd: Bool = false, foldsLines: Bool = false) {
             self.range = range
             self.revealRange = revealRange
             self.revealsAtStart = revealsAtStart
+            self.revealsAtEnd = revealsAtEnd
             self.foldsLines = foldsLines
         }
 
         /// False while `selection` is the caret or selection and touches `revealRange`.
         public func isHidden(for selection: NSRange) -> Bool {
             guard let revealRange else { return true }
-            return !LivePreview.selection(selection, touches: revealRange, includingStart: revealsAtStart)
+            return !LivePreview.selection(selection, touches: revealRange, includingStart: revealsAtStart, includingEnd: revealsAtEnd)
         }
     }
 
@@ -46,7 +50,8 @@ public struct LivePreview: Equatable, Sendable {
         public let kind: Kind
         /// The lines the block covers, line breaks included. For list items, only the first line.
         public let range: NSRange
-        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place.
+        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place. For a code block the
+        /// editor draws, the opening fence's line.
         public let markerRange: NSRange
         /// Nesting level of a list item.
         public let depth: Int
@@ -116,11 +121,12 @@ public struct LivePreview: Equatable, Sendable {
         }
     }
 
-    static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool) -> Bool {
+    static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool, includingEnd: Bool = false) -> Bool {
         let start = selection.location
         let end = NSMaxRange(selection)
         let lowerOK = includingStart ? end >= range.location : end > range.location
-        return lowerOK && start < NSMaxRange(range)
+        let upperOK = includingEnd ? start <= NSMaxRange(range) : start < NSMaxRange(range)
+        return lowerOK && upperOK
     }
 }
 
@@ -196,7 +202,7 @@ struct Analyzer {
                     addEmbed(Embed(markdownDestination: source, alt: image.plainText), nsRange, listDepth: listDepth > 0 ? listDepth - 1 : nil)
                 }
             case let code as CodeBlock:
-                addCodeBlock(language: code.language, nsRange)
+                addCodeBlock(language: code.language, nsRange, isTopLevel: code.parent is Document)
             case is HTMLBlock, is InlineHTML:
                 excluded.append(nsRange)
             case is ThematicBreak:
@@ -246,14 +252,23 @@ struct Analyzer {
         }
     }
 
-    private mutating func addCodeBlock(language: String?, _ range: NSRange) {
+    private mutating func addCodeBlock(language: String?, _ range: NSRange, isTopLevel: Bool) {
         let block = linesRange(range)
         excluded.append(block)
         let language = language.flatMap { $0.isEmpty ? nil : $0 }
-        blocks.append(.init(kind: .codeBlock(language: language), range: block, markerRange: NSRange(location: block.location, length: 0), depth: 0))
+        let opening = lineRange(at: block.location)
+        // A block the editor draws, like ```base, has its opening line as its marker: the drawing goes there.
+        let isRendered = language.map(LivePreview.renderedCodeLanguages.contains) == true && isFence(opening)
+        blocks.append(.init(
+            kind: .codeBlock(language: language), range: block,
+            markerRange: isRendered ? opening : NSRange(location: block.location, length: 0), depth: 0
+        ))
+        if isRendered {
+            hideRenderedCodeBlock(block, opening: opening, isTopLevel: isTopLevel)
+            return
+        }
 
         // Indented code blocks have no fences to hide.
-        let opening = lineRange(at: block.location)
         guard isFence(opening) else { return }
         hidden.append(.init(range: opening, revealRange: block, revealsAtStart: true, foldsLines: true))
 

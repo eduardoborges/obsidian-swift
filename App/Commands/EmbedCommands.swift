@@ -58,6 +58,8 @@ struct SelectedEmbed: Equatable {
     /// The editor's widget host, since each editor counts its widgets from one.
     let host: ObjectIdentifier
     let widgetID: Int
+    /// The Edit menu's name for `editLink`. A ```base block the editor draws has code to edit, not a link.
+    var editTitle = "Edit Embed Link"
     /// Puts the caret in the embed's Markdown, as Return does.
     let editLink: () -> Void
 
@@ -81,7 +83,7 @@ struct EmbedCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .pasteboard) {
-            Button("Edit Embed Link") { selectedEmbed?.editLink() }
+            Button(selectedEmbed?.editTitle ?? "Edit Embed Link") { selectedEmbed?.editLink() }
                 .disabled(selectedEmbed == nil)
         }
         CommandGroup(after: .newItem) {

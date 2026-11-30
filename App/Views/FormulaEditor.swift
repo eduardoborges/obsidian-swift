@@ -9,7 +9,8 @@ struct ColumnHeader: View {
     let vault: VaultModel
 
     var body: some View {
-        if let key = column.formulaKey {
+        // An embed can't change its base, so its formula columns are just titles.
+        if let key = column.formulaKey, !document.isEmbedded {
             let target = BaseDocument.FormulaTarget.formula(key)
             Button {
                 document.openFormulaEditor(target)

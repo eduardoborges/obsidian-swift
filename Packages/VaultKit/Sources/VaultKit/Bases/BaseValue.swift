@@ -157,13 +157,9 @@ public enum BaseValue: Equatable, Sendable {
         return String(number)
     }
 
-    /// The file a value stands for: a file, or `this`, an object that holds one under `file`.
+    /// The file a value stands for, `this` included.
     var filePath: String? {
-        switch self {
-        case .file(let path): path
-        case .object(let object): if case .file(let path)? = object["file"] { path } else { nil }
-        default: nil
-        }
+        if case .file(let path) = self { path } else { nil }
     }
 
     /// `==` in formulas. Numbers compare by value, everything else structurally, except links: as in Obsidian,
@@ -178,11 +174,9 @@ public enum BaseValue: Equatable, Sendable {
             case (nil, nil): return lhs.writtenTarget == rhs.writtenTarget
             default: return false
             }
-        case (.link(let link), .file), (.link(let link), .object), (.file, .link(let link)), (.object, .link(let link)):
+        case (.link(let link), .file), (.file, .link(let link)):
             let path = filePath ?? other.filePath
             return path != nil && resolve(link) == path
-        case (.file, .object), (.object, .file):
-            return filePath != nil && filePath == other.filePath
         // A URL compares by its address, with text too, whatever it shows.
         case (.url(let lhs, _), .url(let rhs, _)), (.url(let lhs, _), .string(let rhs)), (.string(let lhs), .url(let rhs, _)):
             return lhs == rhs

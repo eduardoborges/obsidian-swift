@@ -92,6 +92,13 @@ public struct BaseFile: Equatable, Sendable {
         )
     }
 
+    /// A ```base block in a note. Obsidian's editor indents with tabs, which YAML doesn't allow, so each tab that
+    /// starts a line reads as four spaces first, as Obsidian reads the block.
+    public static func parse(codeBlock code: String) throws(BaseError) -> BaseFile {
+        let indents = /^\t+/.anchorsMatchLineEndings()
+        return try parse(code.replacing(indents) { String(repeating: " ", count: 4 * $0.output.count) })
+    }
+
     /// `note.autor` and `autor` name the same column.
     /// `{property: data, direction: DESC}`, as `sort` items and `groupBy` are written.
     private static func order(_ value: Any) -> View.Order? {
@@ -119,6 +126,27 @@ public struct BaseFile: Equatable, Sendable {
         case "or": return .or(filters)
         default: return .not(filters)
         }
+    }
+
+    /// The base as Obsidian shows it. One without views, like the empty file Obsidian makes for a new base, shows a
+    /// table named View.
+    public func withDefaultView() -> BaseFile {
+        guard views.isEmpty else { return self }
+        var base = self
+        base.views = [View(type: "table", name: "View", filters: nil, order: [], limit: nil, summaries: [:])]
+        return base
+    }
+
+    /// The view `![[Base.base#Name]]` asks for, by its exact `name`, as Obsidian finds it. `nil` when no view has the
+    /// name.
+    public func viewIndex(named name: String) -> Int? {
+        views.firstIndex { $0.name == name }
+    }
+
+    /// Where the view shown at `index` under `name` is after the base is read again: still at `index` when the view
+    /// there has that name, so two views with the same name stay apart, or else the first view with the name.
+    public func viewIndex(following name: String, at index: Int) -> Int? {
+        views.indices.contains(index) && views[index].name == name ? index : viewIndex(named: name)
     }
 
     /// The header for a column: its display name, or the key without its `formula.` or `file.` prefix.

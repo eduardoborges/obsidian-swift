@@ -231,6 +231,7 @@ struct SizeReporting<Content: View>: View {
 enum EditorEmbedWidgets {
     static let registered: [EmbedKind: (EmbedRequest) -> any EditorWidgetContent] = [
         .image: { EmbedImageWidget(location: .file($0.file.url), embed: $0.embed, placement: .block) },
+        .base: { HostedWidgetContent(rootView: BaseEmbedView.view(for: $0)) },
     ]
 }
 
@@ -258,8 +259,8 @@ final class EditorWidgetHost {
         let id: Int
         /// Which widget this is, so a restyle can hand the view on to the same embed at a new place.
         let identity: AnyHashable
-        /// The embed as of the last restyle, moved along with the edits since.
-        var span: LivePreview.EmbedSpan
+        /// The embed or code block as of the last restyle, moved along with the edits since.
+        var span: WidgetSpan
         let placement: LiveWidgetAnchor.Placement
         let view: EditorWidgetView
         var anchor: LiveWidgetAnchor
@@ -274,7 +275,7 @@ final class EditorWidgetHost {
 
         var range: NSRange { span.range }
 
-        init(id: Int, identity: AnyHashable, span: LivePreview.EmbedSpan, placement: LiveWidgetAnchor.Placement,
+        init(id: Int, identity: AnyHashable, span: WidgetSpan, placement: LiveWidgetAnchor.Placement,
              view: EditorWidgetView, indent: CGFloat, open: (() -> Void)?, openFailed: (() -> Void)?) {
             self.id = id
             self.identity = identity
@@ -356,8 +357,12 @@ final class EditorWidgetHost {
         // The same embed can show more than once, so each identity keeps its widgets in the order of the text.
         var pool = Dictionary(grouping: reusable, by: \.identity)
         let text = storage.mutableString
-        for span in preview.embeds.sorted(by: { $0.range.location < $1.range.location }) {
-            let plan = plan(for: span, in: storage)
+        let spans = preview.embeds.map(WidgetSpan.embed) + preview.renderedCodeBlocks.map(WidgetSpan.codeBlock)
+        for span in spans.sorted(by: { $0.range.location < $1.range.location }) {
+            let plan = switch span {
+            case .embed(let embed): plan(for: embed, in: storage)
+            case .codeBlock(let block): plan(for: block, in: storage)
+            }
             let widget: Widget
             if let reused = pool[plan.identity]?.first {
                 pool[plan.identity]?.removeFirst()
@@ -391,7 +396,7 @@ final class EditorWidgetHost {
 
     /// A restyle can run while SwiftUI updates the editor, which can't change state then, so this waits a turn.
     private func publishEmbeds() {
-        let embeds = widgets.sorted { $0.range.location < $1.range.location }.map(\.span.embed)
+        let embeds = widgets.sorted { $0.range.location < $1.range.location }.compactMap(\.span.embed)
         guard embeds != publishedEmbeds else { return }
         publishedEmbeds = embeds
         DispatchQueue.main.async { [weak self] in
@@ -403,7 +408,10 @@ final class EditorWidgetHost {
     /// Called by a widget as it gains or loses the keyboard. Waits a turn, as `publishEmbeds` does.
     func selectionDidChange(to id: Int?) {
         let selected = id.map { id in
-            SelectedEmbed(host: ObjectIdentifier(self), widgetID: id) { [weak self] in self?.editSource(of: id) }
+            let isCodeBlock = widgets.first { $0.id == id }?.span.isCodeBlock == true
+            return SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: isCodeBlock ? "Edit Code" : "Edit Embed Link") { [weak self] in
+                self?.editSource(of: id)
+            }
         }
         DispatchQueue.main.async { [weak self] in
             self?.onSelectionChange(selected)
@@ -417,6 +425,9 @@ final class EditorWidgetHost {
         for span in embeds {
             guard let widget = widgets.first(where: { $0.range == span.range }), span.range.location < storage.length else { continue }
             storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: span.range.location, length: 1))
+        }
+        for widget in widgets where widget.span.embed == nil && widget.range.location < storage.length {
+            storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: widget.range.location, length: 1))
         }
     }
 

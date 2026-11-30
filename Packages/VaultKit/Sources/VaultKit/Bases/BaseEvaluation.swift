@@ -5,13 +5,27 @@ import Foundation
 final class RowEvaluation {
     private let query: BaseQuery
     let record: BaseRecord?
+    /// The row's file. `this` has one even when the index has no record for it.
+    private let path: String?
     private var formulas: [String: BaseValue] = [:]
     /// Formulas can use other formulas; this catches a formula that ends up using itself.
     private var formulasInProgress: Set<String> = []
+    private var thisEvaluation: RowEvaluation?
 
-    init(query: BaseQuery, record: BaseRecord?) {
+    init(query: BaseQuery, record: BaseRecord?, path: String? = nil) {
         self.query = query
         self.record = record
+        self.path = path ?? record?.item.path
+    }
+
+    /// The row of the file `this` stands for, which reads what follows `this.`. Made once per row, so a formula
+    /// that reads itself through `this.formula` stops.
+    private var thisRow: RowEvaluation {
+        if path == query.thisPath { return self }
+        if let thisEvaluation { return thisEvaluation }
+        let row = RowEvaluation(query: query, record: query.recordsByPath[query.thisPath], path: query.thisPath)
+        thisEvaluation = row
+        return row
     }
 
     func passes(_ filter: BaseFile.Filter) -> Bool {
@@ -71,6 +85,12 @@ final class RowEvaluation {
             return identifier(name, locals: locals)
         case .member(.identifier("formula"), let name) where locals["formula"] == nil:
             return formula(name)
+        // `this` is a file, but what follows its dot reads the row of that file, as in Obsidian: its properties,
+        // `this.note`, `this.file` and `this.formula`. Methods are the file's.
+        case .member(.member(.identifier("this"), "formula"), let name) where locals["this"] == nil:
+            return thisRow.formula(name)
+        case .member(.identifier("this"), let name) where locals["this"] == nil:
+            return thisRow.member(ofThis: name)
         case .member(let base, let name):
             return member(name, of: evaluate(base, locals: locals))
         // `formula['Type icon']` names a formula whose key a dot can't reach.
@@ -78,6 +98,16 @@ final class RowEvaluation {
             switch evaluate(index, locals: locals) {
             case .error(let message): return .error(message)
             case let name: return formula(name.text)
+            }
+        case .index(.member(.identifier("this"), "formula"), let index) where locals["this"] == nil:
+            switch evaluate(index, locals: locals) {
+            case .error(let message): return .error(message)
+            case let name: return thisRow.formula(name.text)
+            }
+        case .index(.identifier("this"), let index) where locals["this"] == nil:
+            switch evaluate(index, locals: locals) {
+            case .error(let message): return .error(message)
+            case let name: return thisRow.member(ofThis: name.text)
             }
         case .index(let base, let index):
             switch (evaluate(base, locals: locals), evaluate(index, locals: locals)) {
@@ -119,11 +149,17 @@ final class RowEvaluation {
     private func identifier(_ name: String, locals: [String: BaseValue]) -> BaseValue {
         if let value = locals[name] { return value }
         switch name {
-        case "file": return record.map { .file($0.item.path) } ?? .null
+        case "file": return path.map(BaseValue.file) ?? .null
         case "note": return .object(record?.properties ?? [:])
-        case "this": return .object(["file": .file(query.basePath)])
+        case "this": return .file(query.thisPath)
         default: return record?.properties[name] ?? .null
         }
+    }
+
+    /// `this.<name>`, read in this row: a name on its own, except that `formula` holds every formula.
+    private func member(ofThis name: String) -> BaseValue {
+        guard name == "formula" else { return identifier(name, locals: [:]) }
+        return .object(Dictionary(uniqueKeysWithValues: query.base.formulas.keys.map { ($0, formula($0)) }))
     }
 
     private func member(_ name: String, of value: BaseValue) -> BaseValue {
