@@ -139,7 +139,7 @@ private struct DetailView: View {
         } else if let base = vault.openBase {
             BaseView(document: base, vault: vault)
         } else if let item = vault.selectedItem, item.kind == .attachment {
-            AttachmentView(item: item)
+            AttachmentView(item: item, vault: vault)
         } else {
             ContentUnavailableView("No Note Selected", systemImage: "doc.text", description: Text("Pick a note in the sidebar."))
         }

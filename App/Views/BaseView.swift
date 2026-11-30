@@ -183,6 +183,7 @@ private struct BaseTableView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 20)
         }
+        .scrollsWithKeyboard(takingFocusFor: document.item.path, in: vault)
         // The text field shows up in the same update that starts the edit, so focus moves on the next one.
         .onChange(of: document.editing) { _, cell in
             Task { focusedCell = cell }

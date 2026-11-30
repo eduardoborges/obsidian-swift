@@ -60,12 +60,12 @@ struct NoteView: View {
     }
 
     private var takesFocus: Bool {
-        vault.pendingEditorFocus == note.item.path
+        vault.pendingFocus == note.item.path
     }
 
     private func clearFocus() {
-        if vault.pendingEditorFocus == note.item.path {
-            vault.pendingEditorFocus = nil
+        if vault.pendingFocus == note.item.path {
+            vault.pendingFocus = nil
         }
     }
 }
@@ -93,6 +93,7 @@ private struct ConflictBanner: View {
 
 struct AttachmentView: View {
     let item: VaultItem
+    let vault: VaultModel
 
     var body: some View {
         if let image = NSImage(contentsOf: item.url) {
@@ -103,6 +104,7 @@ struct AttachmentView: View {
                     .frame(maxWidth: image.size.width)
                     .padding(32)
             }
+            .scrollsWithKeyboard(takingFocusFor: item.path, in: vault)
         } else {
             ContentUnavailableView(item.name, systemImage: "doc", description: Text("This file type can't be shown yet."))
         }

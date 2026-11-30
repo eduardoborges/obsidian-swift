@@ -18,6 +18,7 @@ struct ReadingView: View {
                     .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
             }
+            .scrollsWithKeyboard(takingFocusFor: note.item.path, in: vault)
             .onAppear {
                 scrollToPendingAnchor(with: proxy)
                 scrollToPendingSelection(with: proxy)
