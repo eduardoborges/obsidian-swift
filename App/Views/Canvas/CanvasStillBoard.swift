@@ -262,8 +262,10 @@ enum CanvasPictureRenderer {
         guard let scene = viewer.scene else { return nil }
         switch area {
         case .wholeCanvas:
-            // Labels sit above their cards and groups, outside the nodes' frames.
+            // Labels sit above their cards and groups, outside the nodes' frames, and a connection's label can be
+            // wider than the cards it joins.
             let labels = scene.nodes.compactMap { CanvasMetrics.labelFrame(of: $0, zoom: 1) }
+                + scene.edges.compactMap(CanvasEdgeLayer.labelFrame)
             let drawn = labels.reduce(scene.bounds) { $0?.union($1) }
             return .wholeCanvas(drawn: drawn, scale: scale)
         case .visibleArea:

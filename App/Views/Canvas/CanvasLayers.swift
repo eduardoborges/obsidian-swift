@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VaultKit
 
@@ -44,6 +45,8 @@ struct CanvasEdgeLayer: View {
     let viewport: CanvasViewport
 
     private static let labelSize: CGFloat = 14
+    /// The most room a label's text takes before it wraps or is cut.
+    private static let labelLimit = CGSize(width: 320, height: 200)
 
     var body: some View {
         Canvas { context, size in
@@ -60,22 +63,40 @@ struct CanvasEdgeLayer: View {
             // Labels go last, over the lines and the shapes. Text under about 5 points can't be read.
             guard Self.labelSize * zoom >= 5 else { return }
             for edge in edges {
-                guard let label = edge.edge.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { continue }
+                guard let label = Self.label(of: edge) else { continue }
                 let text = context.resolve(Text(label).font(.system(size: Self.labelSize)).foregroundStyle(.secondary))
-                let textSize = text.measure(in: CGSize(width: 320, height: 200))
-                let center = edge.curve.midpoint
-                let pill = CGRect(
-                    x: center.x - textSize.width / 2 - 6,
-                    y: center.y - textSize.height / 2 - 3,
-                    width: textSize.width + 12,
-                    height: textSize.height + 6
-                )
+                let pill = Self.pill(around: text.measure(in: Self.labelLimit), at: edge.curve.midpoint)
                 context.fill(Path(roundedRect: pill, cornerRadius: 6), with: .color(CanvasMetrics.background))
                 context.draw(text, in: pill.insetBy(dx: 6, dy: 3))
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// Where `edge`'s label goes, in canvas units, with its text measured by AppKit. Export as Image keeps it
+    /// inside the picture.
+    static func labelFrame(of edge: CanvasScene.Edge) -> CGRect? {
+        guard let label = label(of: edge) else { return nil }
+        let text = NSAttributedString(string: label, attributes: [.font: NSFont.systemFont(ofSize: labelSize)])
+        let bounds = text.boundingRect(with: labelLimit, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let size = CGSize(width: ceil(bounds.width), height: ceil(min(bounds.height, labelLimit.height)))
+        return pill(around: size, at: edge.curve.midpoint)
+    }
+
+    private static func label(of edge: CanvasScene.Edge) -> String? {
+        guard let label = edge.edge.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+        return label
+    }
+
+    /// The rounded box behind a label's text, centered on the connection's midpoint.
+    private static func pill(around textSize: CGSize, at center: CGPoint) -> CGRect {
+        CGRect(
+            x: center.x - textSize.width / 2 - 6,
+            y: center.y - textSize.height / 2 - 3,
+            width: textSize.width + 12,
+            height: textSize.height + 6
+        )
     }
 
     private func drawEdges(in context: inout GraphicsContext, lineWidth: CGFloat) {
