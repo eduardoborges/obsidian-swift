@@ -142,8 +142,14 @@ let everyKindOfNode = tabbed(#"""
         #expect(rgb("#0a0") == [0, 170, 0])
         #expect(rgb("#11223380") == [17, 34, 51])
         #expect(rgb("12, 34, 255") == [12, 34, 255])
+        // Obsidian also reads these.
+        #expect(rgb("ff0000") == [255, 0, 0])
+        #expect(rgb("#f00f") == [255, 0, 0])
+        #expect(rgb("rgb(255, 0, 0)") == [255, 0, 0])
+        #expect(rgb("RGBA(1,2,3, 0.5)") == [1, 2, 3])
         #expect(CanvasColor(rawValue: " 3 ").preset == .yellow)
-        for unknown in ["0", "7", "01", "red", "#12345", "#ggg", "1, 2", "256, 0, 0", ""] {
+        // Digits alone name a preset, even ones that would read as hex.
+        for unknown in ["0", "7", "01", "123456", "red", "hsl(0, 100%, 50%)", "#12345", "f00", "#ggg", "1, 2", "256, 0, 0", ""] {
             #expect(!CanvasColor(rawValue: unknown).isKnown, "\(unknown)")
         }
         #expect(CanvasColor.rgb(red: 255, green: 8, blue: 160).rawValue == "#ff08a0")
@@ -225,7 +231,6 @@ let everyKindOfNode = tabbed(#"""
             .invalidValue(id: "a", key: "x"),
             .invalidValue(id: "a", key: "width"),
             .invalidValue(id: "a", key: "height"),
-            .invalidValue(id: "a", key: "color"),
             .invalidValue(id: "b", key: "file"),
             .invalidValue(id: "b", key: "x"),
             .invalidValue(id: "b", key: "color"),
@@ -255,6 +260,59 @@ let everyKindOfNode = tabbed(#"""
         var moved = canvas
         moved.nodes[1].x = 5
         #expect(moved.text == text.replacingOccurrences(of: #""x":1e300"#, with: #""x":5"#))
+    }
+
+    @Test func readsValuesAsLooselyAsObsidian() throws {
+        // A `null` opens a block, as Obsidian writes it.
+        let text = tabbed(#"""
+            {
+                "nodes":[
+                    {"id":"a","type":"file","file":"A.md","x":"120","y":" -40.5 ","width":250,"height":60,"color":""},
+                    {
+                        "id":"b",
+                        "type":"file",
+                        "file":"B.md",
+                        "subpath":null,
+                        "x":0,
+                        "y":0,
+                        "width":10,
+                        "height":10,
+                        "color":null
+                    },
+                    {"id":"c","type":"text","text":"","x":0,"y":0,"width":10,"height":10,"color":"0"},
+                    {"id":"d","type":"text","text":"","x":0,"y":0,"width":10,"height":10,"color":"red"}
+                ],
+                "edges":[
+                    {
+                        "id":"e",
+                        "fromNode":"a",
+                        "fromSide":null,
+                        "fromEnd":null,
+                        "toNode":"b",
+                        "toEnd":null,
+                        "color":null
+                    },
+                    {"id":"f","fromNode":"c","toNode":"d","label":""}
+                ]
+            }
+            """#)
+        let canvas = try CanvasFile(parsing: text)
+        #expect(canvas.problems.isEmpty)
+        #expect(canvas.nodes[0].box == [120, -40, 250, 60])
+        #expect(canvas.nodes[1].content == .file("B.md", subpath: nil))
+        #expect(canvas.nodes.map(\.color?.rawValue) == [nil, nil, "0", "red"])
+        #expect(canvas.nodes[2].color?.isKnown == false)
+        #expect(canvas.edges[0].from == CanvasEdge.End(node: "a", side: nil, shape: .none))
+        #expect(canvas.edges[0].to == CanvasEdge.End(node: "b", side: nil, shape: .arrow))
+        #expect(canvas.edges[0].color == nil)
+        #expect(canvas.edges[1].label == nil)
+
+        #expect(canvas.text == text)
+        var moved = canvas
+        moved.nodes[3].x = 5
+        #expect(moved.text == text.replacingOccurrences(of: #""id":"d","type":"text","text":"","x":0"#, with: #""id":"d","type":"text","text":"","x":5"#))
+        moved.nodes[0].x = 130
+        #expect(moved.text.contains(#""x":130,"y":" -40.5 ""#))
     }
 
     @Test func reportsDuplicateIDs() throws {

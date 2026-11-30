@@ -120,7 +120,7 @@ extension CanvasEdge {
                 shape: reader.optional("toEnd", as: CanvasEndShape.init(rawValue:)) ?? CanvasEndShape.arrow
             ),
             color: reader.color("color"),
-            label: reader.optional("label")
+            label: reader.optional("label").flatMap(CanvasValue.label)
         )
         self.json = json
         problems += reader.problems
@@ -146,9 +146,10 @@ private struct CanvasValueReader {
         optional(key) { $0 }
     }
 
-    /// `nil` when the key is missing. A value that doesn't read is reported and taken as missing.
+    /// `nil` when the key is missing or `null`, as in Obsidian. A value that doesn't read is reported and
+    /// taken as missing.
     mutating func optional<Value>(_ key: String, as read: (String) -> Value?) -> Value? {
-        guard let value = json[key] else { return nil }
+        guard let value = json[key], value != .null else { return nil }
         guard let string = value.string, let result = read(string) else {
             problems.append(.invalidValue(id: id, key: key))
             return nil
@@ -164,12 +165,10 @@ private struct CanvasValueReader {
         return value
     }
 
+    /// Any string reads, as Obsidian never rejects a color: one the app can't read draws without color.
     mutating func color(_ key: String) -> CanvasColor? {
-        let color = optional(key) { CanvasColor(rawValue: $0) }
-        if let color, !color.isKnown {
-            problems.append(.invalidValue(id: id, key: key))
-        }
-        return color
+        guard optional(key) != nil else { return nil }
+        return CanvasValue.color(json[key])
     }
 }
 
@@ -179,14 +178,23 @@ enum CanvasValue {
         value?.string
     }
 
-    /// Rounds half up, as Obsidian does with `Math.round`. A value too large to place on a board doesn't read.
+    /// Rounds half up, as Obsidian does with `Math.round`, which also reads a number in a string. A value too
+    /// large to place on a board doesn't read.
     static func coordinate(_ value: OrderedJSON?) -> Int? {
-        guard let number = value?.number, number.isFinite, abs(number) < 1e15 else { return nil }
+        let number = value?.number ?? value?.string.flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard let number, number.isFinite, abs(number) < 1e15 else { return nil }
         return Int((number + 0.5).rounded(.down))
     }
 
+    /// `nil` for an empty string too, which Obsidian takes for no color.
     static func color(_ value: OrderedJSON?) -> CanvasColor? {
-        value?.string.map(CanvasColor.init(rawValue:))
+        guard let string = value?.string, !string.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return CanvasColor(rawValue: string)
+    }
+
+    /// An empty label is no label: Obsidian neither draws nor saves it.
+    static func label(_ string: String) -> String? {
+        string.isEmpty ? nil : string
     }
 
     static func side(_ value: OrderedJSON?) -> CanvasSide? {

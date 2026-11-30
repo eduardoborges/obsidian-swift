@@ -153,25 +153,33 @@ public struct CanvasColor: RawRepresentable, Hashable, Sendable {
         return Preset.allCases.first { String($0.rawValue) == value }
     }
 
-    /// The color of a hex value (`#f00`, `#ff0000` or `#ff000080`, alpha ignored) or of `r, g, b`, which
-    /// Obsidian also reads. `nil` for a preset or a value the app doesn't know.
+    /// The color of a hex value, with or without `#` (`#f00`, `#ff0000`, `ff000080`, alpha ignored), or of
+    /// `rgb(r, g, b)` or `r, g, b`, as Obsidian reads them. `nil` for a preset or any other number, and for
+    /// `hsl()` and CSS color names, which Obsidian also draws but this app doesn't read yet.
     public var rgb: (red: UInt8, green: UInt8, blue: UInt8)? {
         let value = rawValue.trimmingCharacters(in: .whitespaces)
-        if value.hasPrefix("#") {
-            let hex = Array(value.dropFirst())
-            guard hex.allSatisfy(\.isHexDigit) else { return nil }
-            let pairs: [String] = switch hex.count {
-            case 3: hex.map { String([$0, $0]) }
-            case 6, 8: stride(from: 0, to: 6, by: 2).map { String(hex[$0...$0 + 1]) }
+        // Obsidian takes digits alone for a preset, even ones that would read as hex.
+        guard !value.allSatisfy({ $0.isASCII && $0.isWholeNumber }) else { return nil }
+
+        let hasHash = value.hasPrefix("#")
+        let hex = Array(hasHash ? value.dropFirst() : value[...])
+        if hex.allSatisfy({ $0.isASCII && $0.isHexDigit }) {
+            let pairs: [String] = switch (hex.count, hasHash) {
+            case (3, true), (4, true): hex.prefix(3).map { String([$0, $0]) }
+            case (6, _), (8, _): stride(from: 0, to: 6, by: 2).map { String(hex[$0...$0 + 1]) }
             default: []
             }
-            let components = pairs.compactMap { UInt8($0, radix: 16) }
-            return components.count == 3 ? (components[0], components[1], components[2]) : nil
+            return Self.color(pairs.compactMap { UInt8($0, radix: 16) })
         }
-        let components = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard components.count == 3, components.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCII) }) else { return nil }
-        let bytes = components.compactMap { UInt8($0) }
-        return bytes.count == 3 ? (bytes[0], bytes[1], bytes[2]) : nil
+
+        let function = /(?i)rgba?\s*\(\s*([0-9]+)\s*,\s*([0-9]+)\s*,\s*([0-9]+)\s*(?:,\s*[0-9.]+\s*)?\)/
+        let list = /([0-9]+)\s*,\s*([0-9]+)\s*,\s*([0-9]+)/
+        guard let match = value.wholeMatch(of: function) ?? value.wholeMatch(of: list) else { return nil }
+        return Self.color([match.1, match.2, match.3].compactMap { UInt8($0) })
+    }
+
+    private static func color(_ components: [UInt8]) -> (red: UInt8, green: UInt8, blue: UInt8)? {
+        components.count == 3 ? (components[0], components[1], components[2]) : nil
     }
 
     /// A preset or a color whose value the app can read.

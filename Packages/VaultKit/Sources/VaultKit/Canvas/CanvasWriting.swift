@@ -97,7 +97,7 @@ extension CanvasEdge {
             unless: CanvasValue.endShape(json["toEnd"]) ?? CanvasEndShape.arrow == to.shape
         )
         json.write("color", color.map { .string($0.rawValue) }, unless: CanvasValue.color(json["color"]) == color)
-        json.write("label", label.map(OrderedJSON.string), unless: CanvasValue.string(json["label"]) == label)
+        json.write("label", label.map(OrderedJSON.string), unless: CanvasValue.string(json["label"]).flatMap(CanvasValue.label) == label)
         return json
     }
 }
