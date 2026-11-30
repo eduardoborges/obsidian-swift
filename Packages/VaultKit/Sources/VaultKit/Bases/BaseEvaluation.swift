@@ -279,7 +279,6 @@ final class RowEvaluation {
             switch first {
             case .null: return .null
             case .date(let date): return .number(date.timeIntervalSince1970 * 1000)
-            case .duration(let duration): return .number(duration.milliseconds)
             // Empty text is 0, as in JavaScript, so a formula that gives "" adds nothing to a total.
             case .string(let string): return BaseValue.javaScriptNumber(string).map(BaseValue.number) ?? .error("\"\(string)\" isn't a number")
             default: return Self.number(first).map(BaseValue.number) ?? .error("A \(Self.typeName(first)) isn't a number")

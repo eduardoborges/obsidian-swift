@@ -101,7 +101,10 @@ public enum BaseValue: Equatable, Sendable {
         default: break
         }
         for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] where trimmed.lowercased().hasPrefix(prefix) {
-            return UInt64(trimmed.dropFirst(2), radix: radix).map { Double($0) }
+            // `UInt64(_:radix:)` takes a sign too, as in `0x+1F`, which JavaScript doesn't.
+            let digits = trimmed.dropFirst(2)
+            guard digits.allSatisfy(\.isHexDigit) else { return nil }
+            return UInt64(digits, radix: radix).map { Double($0) }
         }
         // Swift's own reader also takes `nan`, `inf` and hexadecimal fractions, which JavaScript doesn't.
         guard trimmed.allSatisfy({ "0123456789+-.eE".contains($0) }) else { return nil }

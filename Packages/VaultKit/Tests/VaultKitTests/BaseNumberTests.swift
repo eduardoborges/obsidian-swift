@@ -11,13 +11,13 @@ import Testing
         for (text, number) in numbers {
             #expect(evaluate("number(\"\(text)\")") == .number(number), "\(text)")
         }
-        for text in ["abc", "1,5", "12px", "nan", "NaN", "inf", "0x1p3", "-0x10", "1.2.3", "."] {
+        for text in ["abc", "1,5", "12px", "nan", "NaN", "inf", "0x1p3", "-0x10", "0x+1F", "0b-1", "0x", "1.2.3", "."] {
             #expect(evaluate("number(\"\(text)\")") == .error("\"\(text)\" isn't a number"), "\(text)")
         }
         #expect(evaluate("number(true)") == .number(1))
         #expect(evaluate("number(missing)") == .null)
-        #expect(evaluate(#"number(duration("1d"))"#) == .number(86_400_000))
-        #expect(evaluate(#"number(duration("1M"))"#) == .number(2_592_000_000))
+        // Obsidian's number() refuses a duration, and `.milliseconds` reads its length.
+        #expect(evaluate(#"number(duration("1d"))"#) == .error("A duration isn't a number"))
         #expect(evaluate("number([1])") == .error("A list isn't a number"))
         inZone("UTC") {
             #expect(evaluate(#"number(date("1970-01-02"))"#) == .number(86_400_000))
