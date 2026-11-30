@@ -21,10 +21,11 @@ extension EditorDriver {
     /// canvas does it through a double-click), `type:TEXT` types into the card being edited and `end` ends the
     /// edit. `drag:X1,Y1,X2,Y2` drags the mouse between two points of the window through the board's own
     /// handling, which moves a card, resizes it from its border, connects from a side's handle or draws a
-    /// selection box; a fifth value `shift`, `option` or `command` holds that key. `selectall`, `delete`,
-    /// `duplicate`, `group`, `color:N` (0 for none), `align:left|center|right|top|middle|bottom`, `undo`, `redo`
-    /// and `save` do what the menus do, `readonly:on|off` sets Read-Only, `snap:grid|objects|none` sets snapping,
-    /// and `label:EDGE,TEXT` gives a connection a label. `nodes` prints every node's id, type and frame, and
+    /// selection box; a fifth value `shift`, `option` or `command` holds that key. `selectall` and `delete` send
+    /// Select All and Delete to whatever has the keyboard, so `click` the board first. `duplicate`, `group`,
+    /// `color:N` (0 for none), `align:left|center|right|top|middle|bottom`, `undo`, `redo` and `save` do what
+    /// the menus do, `readonly:on|off` sets Read-Only, `snap:grid|objects|none` sets snapping, and
+    /// `label:EDGE,TEXT` gives a connection a label. `nodes` prints every node's id, type and frame, and
     /// every edge's ends, as the canvas holds them now. `conflict` moves the first card and, before the move
     /// saves, changes the file on disk, so the conflict banner shows.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
@@ -216,8 +217,11 @@ extension EditorDriver {
             default: []
             }
             drag(from: CGPoint(x: numbers[0], y: numbers[1]), to: CGPoint(x: numbers[2], y: numbers[3]), flags: flags)
-        case "selectall": viewer.selectAll()
-        case "delete": viewer.removeSelection()
+        // Through the responder chain, as Edit › Select All and the Delete key go, so the board's handlers run.
+        case "selectall":
+            guard NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: nil) else { return false }
+        case "delete":
+            guard NSApp.sendAction(#selector(NSText.delete(_:)), to: nil, from: nil) else { return false }
         case "duplicate": viewer.duplicateSelection()
         case "group": viewer.groupSelection()
         case "color":
