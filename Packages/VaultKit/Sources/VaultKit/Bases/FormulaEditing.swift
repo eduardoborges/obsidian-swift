@@ -42,7 +42,7 @@ public struct FormulaPreview: Equatable, Sendable {
     /// Why `expression` doesn't parse, or `nil` when it does or is empty. The parser's messages end by
     /// quoting the formula, which the editor shows right above, so that part is left out.
     public static func problem(in expression: String) -> String? {
-        let source = expression.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = BaseFormulaEdit.oneLine(expression)
         guard !source.isEmpty else { return nil }
         do {
             _ = try BaseExpression.parse(source)
@@ -56,9 +56,10 @@ public struct FormulaPreview: Equatable, Sendable {
 
 extension BaseQuery {
     /// Runs `expression` as the formula `key` over the rows at `paths`, with the base's other formulas, so
-    /// one that uses itself says so in its values.
+    /// one that uses itself says so in its values. It runs the text as saving writes it, on one line, so a
+    /// line break inside a string shows as the space it becomes.
     public func preview(_ expression: String, key: String, rows paths: [String]) -> FormulaPreview {
-        let source = expression.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = BaseFormulaEdit.oneLine(expression)
         guard !source.isEmpty else { return FormulaPreview(problem: nil, values: []) }
         if let problem = FormulaPreview.problem(in: source) {
             return FormulaPreview(problem: problem, values: [])

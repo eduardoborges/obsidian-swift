@@ -104,6 +104,18 @@ import Testing
         #expect(query.preview("if(lido, 1", key: "nova", rows: rows).problem == "Expected ',' or ')'")
     }
 
+    /// The file keeps a formula on one line, so the preview shows what the saved formula gives.
+    @Test func showsWhatTheSavedFormulaGives() throws {
+        let (_, query) = try query()
+        let expression = "\"a\nb \" + autor"
+        let preview = query.preview(expression, key: "nova", rows: ["Leituras/Duna.md"])
+        #expect(preview.values == [.string("a b Frank Herbert")])
+
+        let source = try String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+        let saved = try BaseFile.parse(try BaseFileWriter.saving(BaseFormulaEdit(key: nil, name: "nova", expression: expression), inView: 0, of: source))
+        #expect(query.preview(try #require(saved.formulas["nova"]), key: "nova", rows: ["Leituras/Duna.md"]) == preview)
+    }
+
     @Test func givesNothingForAnEmptyExpression() throws {
         let (_, query) = try query()
         #expect(query.preview("  \n", key: "nova", rows: rows) == FormulaPreview(problem: nil, values: []))
