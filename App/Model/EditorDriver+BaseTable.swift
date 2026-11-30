@@ -10,8 +10,13 @@ import VaultKit
 /// - `bwidth=KEY:WIDTH` gives a column a width, as dragging its header's edge does, and `bwidth=KEY:` gives it its own
 ///   width back. It prints the view's widths.
 /// - `bdrop=KEY>TARGET` drops the header of `KEY` on the header of `TARGET`, and prints the columns.
+/// - `bsel=GROUP:ROW:COLUMN` makes that cell the active one and gives the table the keyboard, as a click on a cell
+///   that isn't edited does. `bsel=-` selects nothing.
+/// - `bkey=KEY,KEY` presses keys in the window, each a name like `down`, `shift-right`, `cmd-down`, `tab`,
+///   `shift-tab`, `ctrl-space`, `return`, `escape` or `cmd-a`, and prints the selection and what has the keyboard
+///   after each one.
 extension EditorDriver {
-    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop"]
+    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey"]
 
     static func driveBaseTable(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -44,11 +49,91 @@ extension EditorDriver {
             guard keys.count == 2 else { return unknownTableStep(command, argument) }
             let moved = document.moveColumn(keys[0], onto: keys[1])
             print("drive=bdrop moved=\(moved) columns=\(document.table?.columns.map(\.key) ?? [])")
+        case "bsel":
+            let numbers = argument.split(separator: ":").compactMap { Int($0) }
+            if numbers.count == 3 {
+                document.select(BaseDocument.Position(group: numbers[0], row: numbers[1], column: numbers[2]))
+                document.tableFocusRequest += 1
+            } else {
+                document.selection = nil
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            print("drive=bsel \(selectionSummary(of: document))")
+        case "bkey":
+            for name in argument.split(separator: ",").map(String.init) {
+                guard sendTableKey(name) else { return unknownTableStep(command, name) }
+                try? await Task.sleep(for: .milliseconds(300))
+                print("drive=bkey \(name) \(selectionSummary(of: document))")
+            }
         default:
             return false
         }
         if let error = document.editError { print("drive=edit-error \(error)") }
         return true
+    }
+
+    /// The active cell, the block selected, the cell being edited and the view that has the keyboard.
+    private static func selectionSummary(of document: BaseDocument) -> String {
+        let keyboard = NSApp.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        guard let selection = document.selection else { return "selection=none editing=\(document.editing?.key ?? "none") keyboard=\(keyboard)" }
+        let active = selection.active
+        let cell = document.activeCell.map { "\($0.path)#\($0.key)" } ?? "?"
+        return "active=\(active.group):\(active.row):\(active.column) cell=\(cell) rows=\(selection.rows) columns=\(selection.columns)"
+            + " editing=\(document.editing.map { "\($0.path)#\($0.key)" } ?? "none") keyboard=\(keyboard)"
+    }
+
+    /// Presses a key in the key window, with its modifiers, as the keyboard would.
+    private static func sendTableKey(_ name: String) -> Bool {
+        var parts = name.split(separator: "-").map(String.init)
+        let keyName = parts.removeLast()
+        var flags: NSEvent.ModifierFlags = []
+        for modifier in parts {
+            switch modifier {
+            case "shift": flags.insert(.shift)
+            case "cmd": flags.insert(.command)
+            case "ctrl": flags.insert(.control)
+            case "opt": flags.insert(.option)
+            default: return false
+            }
+        }
+        let function = { (key: Int) in String(UnicodeScalar(UInt16(key))!) }
+        let keys: [String: (code: UInt16, characters: String)] = [
+            "up": (126, function(NSUpArrowFunctionKey)),
+            "down": (125, function(NSDownArrowFunctionKey)),
+            "left": (123, function(NSLeftArrowFunctionKey)),
+            "right": (124, function(NSRightArrowFunctionKey)),
+            "pageup": (116, function(NSPageUpFunctionKey)),
+            "pagedown": (121, function(NSPageDownFunctionKey)),
+            "home": (115, function(NSHomeFunctionKey)),
+            "end": (119, function(NSEndFunctionKey)),
+            "tab": (48, flags.contains(.shift) ? "\u{19}" : "\t"),
+            "return": (36, "\r"),
+            "escape": (53, "\u{1b}"),
+            "space": (49, " "),
+            "delete": (51, "\u{7f}"),
+            "a": (0, "a"),
+            "c": (8, "c"),
+            "v": (9, "v"),
+        ]
+        guard let key = keys[keyName], let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible) else { return false }
+        if [123, 124, 125, 126, 115, 116, 119, 121].contains(key.code) { flags.formUnion([.function, .numericPad]) }
+        let down = keyEvent(.keyDown, key, flags, in: window)
+        // Command keys go to the menus first, as they do from the keyboard.
+        if !(flags.contains(.command) && NSApp.mainMenu?.performKeyEquivalent(with: down) == true) {
+            window.sendEvent(down)
+        }
+        window.sendEvent(keyEvent(.keyUp, key, flags, in: window))
+        return true
+    }
+
+    private static func keyEvent(
+        _ type: NSEvent.EventType, _ key: (code: UInt16, characters: String), _ flags: NSEvent.ModifierFlags, in window: NSWindow
+    ) -> NSEvent {
+        NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: key.characters,
+            charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
+        )!
     }
 
     private static func unknownTableStep(_ command: String, _ argument: String) -> Bool {

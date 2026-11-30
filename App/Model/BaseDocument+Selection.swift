@@ -1,0 +1,111 @@
+import Foundation
+import VaultKit
+
+/// The keyboard's place in the table and the cells selected with it, as Obsidian's table keeps them. Only a base
+/// open on its own has one: in an embed the keyboard belongs to the note around it.
+extension BaseDocument {
+    typealias Position = BaseCellSelection.Position
+
+    /// What a key does to the table. `BaseTableKeyboard` reads them off the keyboard and the driver by name.
+    enum TableKey: Equatable {
+        case move(BaseCellSelection.Move, extending: Bool)
+        /// Command-A: every cell of the group.
+        case selectGroup
+        /// Control-Space: the selected columns, all the way down.
+        case selectColumns
+        /// Shift-Space: the selected rows, all the way across.
+        case selectRows
+        /// Return: edits the active cell, checks or unchecks a checkbox, or opens a formula's editor.
+        case activate
+        /// Escape: only the active cell stays selected.
+        case collapse
+    }
+
+    var tableShape: BaseTableShape {
+        table.map { BaseTableShape($0, folded: foldedGroups) } ?? BaseTableShape(rowCounts: [], columnCount: 0)
+    }
+
+    /// The cell the keyboard is on.
+    var activeCell: Cell? {
+        guard let selection, let table, let row = table.row(at: selection.active) else { return nil }
+        return Cell(path: row.item.path, key: table.columns[selection.active.column].key)
+    }
+
+    var hasSelection: Bool { !isEmbedded && selection != nil }
+
+    /// A click on a cell makes it the active one. A Shift-click selects as far as it.
+    func select(_ position: Position, extending: Bool = false) {
+        guard !isEmbedded else { return }
+        if extending, let selection {
+            self.selection = selection.extending(to: position)
+        } else {
+            selection = BaseCellSelection(position)
+        }
+    }
+
+    /// A click on a cell makes it the active cell and starts editing it, when it can be edited and isn't a
+    /// checkbox. With Shift it selects as far as the cell instead. Says whether the cell is being edited.
+    @discardableResult
+    func click(_ cell: Cell, at position: Position, extending: Bool) -> Bool {
+        let extending = extending && hasSelection
+        select(position, extending: extending)
+        guard !extending, isEditable(cell), columnTypes[cell.key] != .checkbox else { return false }
+        beginEditing(cell)
+        return true
+    }
+
+    /// Selects cell `key` of the note at `path`, as a click on it does.
+    func select(_ cell: Cell, extending: Bool = false) {
+        guard let position = table?.position(ofRow: cell.path, column: cell.key) else { return }
+        select(position, extending: extending)
+    }
+
+    /// Does what `key` does, and says whether it did anything, so a key that doesn't apply goes on to the
+    /// window.
+    @discardableResult
+    func perform(_ key: TableKey) -> Bool {
+        guard !isEmbedded else { return false }
+        let shape = tableShape
+        // As in Obsidian, the first key that moves lands on the first cell, whatever it is.
+        guard let current = selection?.fitted(to: shape) else {
+            guard case .move = key, let first = BaseCellSelection.first(in: shape) else { return false }
+            selection = first
+            return true
+        }
+        switch key {
+        case .move(let move, let extending):
+            selection = current.moving(move, extending: extending, in: shape)
+        case .selectGroup:
+            selection = current.selectingGroup(in: shape)
+        case .selectColumns:
+            selection = current.selectingColumns(in: shape)
+        case .selectRows:
+            selection = current.selectingRows(in: shape)
+        case .collapse:
+            guard !current.isSingleCell else { return false }
+            selection = current.collapsed
+        case .activate:
+            return activate(current)
+        }
+        return true
+    }
+
+    /// Return on the active cell. With more than one cell selected it does nothing, as in Obsidian.
+    private func activate(_ selection: BaseCellSelection) -> Bool {
+        guard selection.isSingleCell, let table, let row = table.row(at: selection.active) else { return false }
+        let column = table.columns[selection.active.column]
+        if let formula = column.formulaKey {
+            guard canEditFormulas else { return false }
+            openFormulaEditor(.formula(formula))
+            return true
+        }
+        let cell = Cell(path: row.item.path, key: column.key)
+        guard isEditable(cell) else { return false }
+        if columnTypes[column.key] == .checkbox {
+            toggle(cell)
+        } else {
+            beginEditing(cell)
+        }
+        return true
+    }
+}

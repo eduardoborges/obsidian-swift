@@ -43,6 +43,10 @@ struct BaseView: View {
                             .onChange(of: document.formulaEditor) { _, target in
                                 if let target { proxy.scrollTo(target.anchor) }
                             }
+                            // The keyboard can move onto a cell out of sight.
+                            .onChange(of: document.selection?.active) {
+                                if let cell = document.activeCell { proxy.scrollTo(BaseTableView.cellAnchor(for: cell)) }
+                            }
                             // Base › Summarize can open Add Summary on a column out of sight too.
                             .onChange(of: document.summaryEditor) { _, key in
                                 if let key { proxy.scrollTo(BaseTableView.headerAnchor(for: key)) }
@@ -136,9 +140,7 @@ struct BaseTableView: View {
     let document: BaseDocument
     let vault: VaultModel
     private let alignments: [String: Alignment]
-    @FocusState private var focusedCell: BaseDocument.Cell?
-    /// Groups folded shut, by `BaseTable.Group.id`.
-    @State private var collapsed: Set<String> = []
+    @FocusState private var focus: BaseTableFocus?
     /// How tall the rows are, which an embed takes as its height.
     @State private var contentHeight: CGFloat = 0
     /// The width of a column while its header's edge is being dragged.
@@ -166,7 +168,7 @@ struct BaseTableView: View {
                 .frame(height: contentHeight)
         } else {
             scrollingGrid
-                .scrollsWithKeyboard(takingFocusFor: document.item.path, in: vault)
+                .baseTableKeyboard(document: document, vault: vault, focus: $focus)
         }
     }
 
@@ -205,11 +207,11 @@ struct BaseTableView: View {
                 Divider()
 
                 if let groups = table.groups {
-                    ForEach(groups) { group in
-                        let isCollapsed = collapsed.contains(group.id)
+                    ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
+                        let isCollapsed = document.foldedGroups.contains(group.id)
                         GridRow {
                             GroupHeader(group: group, isCollapsed: isCollapsed, vault: vault) {
-                                if isCollapsed { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
+                                if isCollapsed { document.foldedGroups.remove(group.id) } else { document.foldedGroups.insert(group.id) }
                             }
                             .gridCellColumns(table.columns.count)
                         }
@@ -224,11 +226,11 @@ struct BaseTableView: View {
                         }
                         Divider()
                         if !isCollapsed {
-                            rows(group.rows)
+                            rows(group.rows, inGroup: groupIndex)
                         }
                     }
                 } else {
-                    rows(table.rows)
+                    rows(table.rows, inGroup: 0)
                 }
 
                 // The summary bar shows once a column has a summary, as in Obsidian. A header's Summarize menu adds one.
@@ -242,11 +244,11 @@ struct BaseTableView: View {
         }
         // The text field shows up in the same update that starts the edit, so focus moves on the next one.
         .onChange(of: document.editing) { _, cell in
-            Task { focusedCell = cell }
+            if let cell { Task { focus = .cell(cell) } }
         }
         // Clicking away from a cell saves it, as in Notion.
-        .onChange(of: focusedCell) { previous, current in
-            if let previous, current == nil, document.editing == previous {
+        .onChange(of: focus) { previous, current in
+            if case .cell(let cell) = previous, current != previous, document.editing == cell {
                 document.commitEdit()
             }
         }
@@ -262,25 +264,37 @@ struct BaseTableView: View {
         }
     }
 
-    private func rows(_ rows: [BaseTable.Row]) -> some View {
-        ForEach(rows) { row in
+    private func rows(_ rows: [BaseTable.Row], inGroup group: Int) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { rowIndex, row in
             GridRow {
                 ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                    let cell = BaseDocument.Cell(path: row.item.path, key: column.key)
                     BaseCell(
-                        cell: BaseDocument.Cell(path: row.item.path, key: column.key),
+                        cell: cell,
+                        position: BaseCellSelection.Position(group: group, row: rowIndex, column: index),
                         value: row.cells[index],
                         row: row,
                         column: column,
                         alignment: alignment(of: column),
                         document: document,
                         vault: vault,
-                        focus: $focusedCell
+                        focus: $focus
                     )
                     .cell(width: width(of: column), alignment: alignment(of: column))
+                    .selectableCell(
+                        at: BaseCellSelection.Position(group: group, row: rowIndex, column: index),
+                        cell: cell, document: document, focus: $focus
+                    )
+                    .id(Self.cellAnchor(for: cell))
                 }
             }
             Divider()
         }
+    }
+
+    /// The id to scroll to when the keyboard moves onto a cell.
+    static func cellAnchor(for cell: BaseDocument.Cell) -> String {
+        "cell:" + cell.path + "\u{1F}" + cell.key
     }
 
     /// The id to scroll to before a popover opens on a column's header.
@@ -302,13 +316,14 @@ struct BaseTableView: View {
 
 private struct BaseCell: View {
     let cell: BaseDocument.Cell
+    let position: BaseCellSelection.Position
     let value: BaseValue
     let row: BaseTable.Row
     let column: BaseTable.Column
     let alignment: Alignment
     let document: BaseDocument
     let vault: VaultModel
-    var focus: FocusState<BaseDocument.Cell?>.Binding
+    var focus: FocusState<BaseTableFocus?>.Binding
 
     @State private var isHovered = false
 
@@ -328,6 +343,7 @@ private struct BaseCell: View {
         } else if document.columnTypes[column.key] == .checkbox {
             let isOn = value == .bool(true)
             Button {
+                document.select(position)
                 document.toggle(cell)
             } label: {
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
@@ -342,16 +358,29 @@ private struct BaseCell: View {
                 .labelsHidden()
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
-                .focused(focus, equals: cell)
-                .onSubmit { document.commitEdit() }
-                .onExitCommand { document.cancelEdit() }
+                .focused(focus, equals: .cell(cell))
+                .onSubmit {
+                    if document.commitEdit() { returnToTable() }
+                }
+                .onExitCommand {
+                    document.cancelEdit()
+                    returnToTable()
+                }
+                // Tab saves the cell and moves on to the next one, as in Obsidian.
+                .onKeyPress(keys: [.tab, BaseTableFocus.backtab]) { press in
+                    guard !document.isEmbedded, document.commitEdit() else { return .ignored }
+                    let back = press.key == BaseTableFocus.backtab || press.modifiers.contains(.shift)
+                    document.perform(.move(back ? .previous : .next, extending: false))
+                    returnToTable()
+                    return .handled
+                }
                 .padding(.horizontal, 4)
                 .background(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 1.5))
         } else {
             BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
                 .frame(maxWidth: .infinity, minHeight: 16, alignment: alignment)
                 .contentShape(Rectangle())
-                .onTapGesture { document.beginEditing(cell) }
+                .onTapGesture { click() }
                 .background(RoundedRectangle(cornerRadius: 4).fill(isHovered ? Color.primary.opacity(0.06) : .clear).padding(-4))
                 .onHover { isHovered = $0 }
                 .accessibilityAddTraits(.isButton)
@@ -361,6 +390,17 @@ private struct BaseCell: View {
 
     private var isTags: Bool {
         column.key == "file.tags" || document.columnTypes[column.key] == .tags
+    }
+
+    private func click() {
+        if !document.click(cell, at: position, extending: NSEvent.modifierFlags.contains(.shift)) {
+            returnToTable()
+        }
+    }
+
+    /// The keyboard goes back to the table once the cell is saved or let go, so the arrows move on from it.
+    private func returnToTable() {
+        if !document.isEmbedded { focus.wrappedValue = .table }
     }
 
     private var readOnlyHelp: String {

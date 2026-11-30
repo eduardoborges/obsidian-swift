@@ -74,6 +74,15 @@ final class BaseDocument {
     var searchFocusRequest = 0
     /// Worked out once per table, since every cell in a column asks for it.
     private(set) var columnTypes: [String: PropertyType] = [:]
+    /// The cell the keyboard is on and the cells selected with it, by place in the table, as Obsidian keeps
+    /// them. See `BaseDocument+Selection`.
+    var selection: BaseCellSelection?
+    /// Groups folded shut, by `BaseTable.Group.id`. The keyboard skips their rows.
+    var foldedGroups: Set<String> = [] {
+        didSet { selection = selection.flatMap { $0.fitted(to: tableShape) } }
+    }
+    /// Goes up each time something asks for the table to take the keyboard, like the driver.
+    var tableFocusRequest = 0
 
     private unowned let vault: VaultModel
     /// Read by the table's extensions, such as a summary's preview.
@@ -204,6 +213,8 @@ final class BaseDocument {
             (column.key, declaredTypes[column.key] ?? .inferred(forKey: column.key, from: table.rows.map { $0.cells[index] }))
         })
         self.table = table
+        // The keyboard stays where it was, as in Obsidian, even when an edit moves the row it was on.
+        selection = selection.flatMap { $0.fitted(to: tableShape) }
     }
 
     /// Every column a view can show: the notes' properties, the base's formulas, then the file fields.
