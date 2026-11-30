@@ -201,8 +201,10 @@ public struct MarkdownTable: Equatable, Sendable {
         let markdown = Self.escaped(text)
         let index = lineIndex(ofRow: position.row)
         let line = lines[index]
-        if let cell = cell(at: position) {
-            guard cell.content != markdown else { return nil }
+        let cell = cell(at: position)
+        // A short row reads as if it had the empty cells it leaves out.
+        guard (cell?.content ?? "") != markdown else { return nil }
+        if let cell {
             // A backslash right before the pipe would escape it.
             let touchesPipe = NSMaxRange(cell.contentRange) == NSMaxRange(cell.range)
             if !cell.content.isEmpty, !markdown.isEmpty, !(touchesPipe && markdown.hasSuffix("\\")) {

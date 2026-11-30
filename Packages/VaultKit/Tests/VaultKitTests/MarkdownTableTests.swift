@@ -112,6 +112,19 @@ import Testing
         #expect(cleared == "| a |     |\n| --- | --- |\n|     |     |\n| 1 |\n")
     }
 
+    /// Leaving a cell without typing writes nothing, even a cell that a short row leaves out.
+    @Test func writesNothingForACellThatKeepsItsText() throws {
+        for text in [note, "| A | B | C |\n| - | - | - |\n| 1 |\n| 1 | 2 | 3 | 4 |\n", "| a | b |\r\n| - | - |\r\n| 1 |\r\nloose |\r\n"] {
+            let table = try table(text)
+            for row in 0..<table.rowCount {
+                for column in 0..<table.columnCount {
+                    let cell = at(row, column)
+                    #expect(table.settingText(table.text(at: cell), at: cell) == nil, "\(text.debugDescription) \(row),\(column)")
+                }
+            }
+        }
+    }
+
     @Test func keepsTheWayARowWritesItsPipes() throws {
         let compact = "|a|b|\n|---|---|\n|1||\n"
         #expect(try applying(table(compact).settingText("2", at: at(1, 1)), to: compact) == "|a|b|\n|---|---|\n|1|2|\n")
