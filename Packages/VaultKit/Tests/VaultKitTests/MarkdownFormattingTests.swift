@@ -76,6 +76,36 @@ import Testing
         #expect(toggle(.italic, "_it|alic_") == "it|alic")
     }
 
+    @Test func unwrapsTheSpanAroundTheCaretOrSelection() {
+        #expect(toggle(.bold, "Read **two wo|rds** now") == "Read two wo|rds now")
+        #expect(toggle(.bold, "**hel|lo world**") == "hel|lo world")
+        #expect(toggle(.bold, "**hello ⟦world⟧**") == "hello ⟦world⟧")
+        #expect(toggle(.bold, "**a *b|* c**") == "a *b|* c")
+        #expect(toggle(.italic, "Read *two wo|rds* now") == "Read two wo|rds now")
+        #expect(toggle(.strikethrough, "~~one tw|o~~") == "one tw|o")
+        #expect(toggle(.highlight, "A ==very impor|tant== note") == "A very impor|tant note")
+        #expect(toggle(.code, "Run `git sta|tus` now") == "Run git sta|tus now")
+        // Two lines of one span share its delimiters.
+        #expect(toggle(.bold, "**a⟦b\nc⟧d**") == "a⟦b\nc⟧d")
+    }
+
+    @Test func leavesDelimitersThatDontPairAlone() {
+        #expect(toggle(.italic, "2 * |3 * 4") == "2 * *|3* * 4")
+        #expect(toggle(.highlight, "x == |y == z") == "x == ==|y== == z")
+        #expect(toggle(.italic, "snake_ca|se_name") == "*snake_ca|se_name*")
+    }
+
+    @Test func takesAWholeLinkOrTagAtTheCaret() {
+        #expect(toggle(.bold, "see [[No|te]]") == "see **[[No|te]]**")
+        #expect(toggle(.bold, "see **[[No|te]]**") == "see [[No|te]]")
+        #expect(toggle(.italic, "#ta|g") == "*#ta|g*")
+    }
+
+    @Test func takesInTheSpansASelectionReaches() {
+        #expect(toggle(.bold, "⟦**a** b⟧") == "**⟦a b⟧**")
+        #expect(toggle(.bold, "**hel⟦lo** wo⟧rld") == "**hel⟦lo wo⟧**rld")
+    }
+
     @Test func anEmptyPairToTypeIntoComesAndGoes() {
         #expect(toggle(.bold, "um | três") == "um **|** três")
         #expect(toggle(.bold, "um **|** três") == "um | três")

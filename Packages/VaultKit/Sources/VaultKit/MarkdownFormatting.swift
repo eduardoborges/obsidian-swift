@@ -42,9 +42,11 @@ public enum MarkdownFormatting {
     // MARK: Inline
 
     /// Wraps the selection in the style's delimiters, or takes them off when it already has them, inside or just
-    /// outside the selection. Without a selection, the word at the caret; with no word there, an empty pair to type
-    /// into, or the empty pair the caret sits in goes. Each line of a selection gets its own pair, past its list
-    /// marker or heading marks, since the style can't run from one block into the next.
+    /// outside the selection, or around the phrase it's in. Without a selection it works on the word at the caret, or
+    /// on the whole link or tag that word is part of. With no word there, it types an empty pair, or removes the empty
+    /// pair the caret sits in. Each line of a selection gets its own pair, past its list marker or heading marks,
+    /// since the style can't run from one block into the next. A span of the style that the selection reaches into
+    /// joins the new one.
     public static func toggle(_ style: InlineStyle, in text: String, selection: NSRange) -> TextChange? {
         let nsText = text as NSString
         let delimiter = style.delimiter
@@ -64,7 +66,7 @@ public enum MarkdownFormatting {
         }
 
         let targets: [NSRange] = if selection.length == 0 {
-            wordRange(at: selection.location, in: nsText).map { [$0] } ?? []
+            wordRange(at: selection.location, in: nsText).map { word in [inlineMatch(holding: word, in: nsText) ?? word] } ?? []
         } else {
             lines(covering: selection, in: nsText).compactMap { line in
                 let start = max(selection.location, contentStart(of: line, in: nsText))
@@ -75,19 +77,44 @@ public enum MarkdownFormatting {
         guard !targets.isEmpty else { return nil }
 
         // The delimiters can sit inside the selection or the word too, as after wrapping two lines and selecting
-        // from the first one's text to the last one's.
+        // from the first one's text to the last one's. Or further out, when the caret is in one word of a styled
+        // phrase.
         let cores = targets.map { core(of: $0, style, in: nsText) }
-        let found = cores.map { styled($0, style, in: nsText) }
+        let lineRanges = targets.map { EditingRules.contentRange(ofLineAt: $0.location, in: nsText) }
+        let spans = spans(of: style, in: text, lines: lineRanges)
+        let found: [StyledSpan?] = cores.map { core in
+            if let count = styled(core, style, in: nsText) {
+                StyledSpan(open: NSRange(location: core.location - count, length: count), close: NSRange(location: NSMaxRange(core), length: count))
+            } else {
+                span(around: core, in: spans)
+            }
+        }
         let isStyled = found.allSatisfy { $0 != nil }
 
         var edits: [TextEdit] = []
-        for (index, target) in targets.enumerated() {
-            if isStyled, let count = found[index] {
-                edits.append(TextEdit(range: NSRange(location: cores[index].location - count, length: count), replacement: "", caret: nil))
-                edits.append(TextEdit(range: NSRange(location: NSMaxRange(cores[index]), length: count), replacement: "", caret: nil))
-            } else if found[index] == nil {
-                edits.append(TextEdit(range: NSRange(location: target.location, length: 0), replacement: delimiter, caret: nil))
-                edits.append(TextEdit(range: NSRange(location: NSMaxRange(target), length: 0), replacement: delimiter, caret: nil))
+        if isStyled {
+            // Lines of one span share its delimiters.
+            var delimiters: [NSRange] = []
+            for case let span? in found {
+                for range in [span.open, span.close] where !delimiters.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+                    delimiters.append(range)
+                }
+            }
+            edits = delimiters.sorted { $0.location < $1.location }.map { TextEdit(range: $0, replacement: "", caret: nil) }
+        } else {
+            for (index, target) in targets.enumerated() where found[index] == nil {
+                // Spans of the style that the target reaches into, on its line, end up inside the new pair, so
+                // their own delimiters go.
+                let reached = spans.filter { span in
+                    NSIntersectionRange(span.range, target).length > 0
+                        && NSIntersectionRange(span.range, lineRanges[index]) == span.range
+                }
+                let start = reached.map(\.range.location).reduce(target.location, min)
+                let end = reached.map { NSMaxRange($0.range) }.reduce(NSMaxRange(target), max)
+                edits.append(TextEdit(range: NSRange(location: start, length: 0), replacement: delimiter, caret: nil))
+                edits += reached.flatMap { [$0.open, $0.close] }.sorted { $0.location < $1.location }
+                    .map { TextEdit(range: $0, replacement: "", caret: nil) }
+                edits.append(TextEdit(range: NSRange(location: end, length: 0), replacement: delimiter, caret: nil))
             }
         }
 
