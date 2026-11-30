@@ -64,7 +64,8 @@ struct BacklinksInspector: View {
             } primaryAction: { rows in
                 rows.first.map(vault.open)
             }
-            .focusedValue(\.linkMention, linkSelectedMention)
+            .focusedValue(\.openSelectedRow, openSelection)
+            .focusedValue(\.linkSelectedMention, linkSelection)
         } else {
             ContentUnavailableView("No Note Selected", systemImage: "link", description: Text("Open a note to see what links to it."))
         }
@@ -117,27 +118,27 @@ struct BacklinksInspector: View {
 
     @ViewBuilder
     private func menu(for row: InspectorRow) -> some View {
-        switch row {
-        case .source(let source, _):
-            Button("Open “\(source.name)”") { vault.open(row) }
-        case .mention(let mention, let source, let kind):
-            Button("Show in “\(source.name)”") { vault.open(row) }
-            if kind == .unlinked {
-                Button("Link Mention") { link(mention, in: source) }
-                    .disabled(linkedSources.contains(source.path))
-            }
-        case .outgoing(let link):
-            Button(link.file.map { "Open “\($0.name)”" } ?? "Show Link in Note") { vault.open(row) }
+        Button(row.openTitle) { vault.open(row) }
+        if case .mention(let mention, let source, .unlinked) = row {
+            Button("Link Mention") { link(mention, in: source) }
+                .disabled(linkedSources.contains(source.path))
+        }
+    }
+
+    /// For the menu bar: opens the selected row.
+    private var openSelection: SelectedRowAction? {
+        selection.map { row in
+            SelectedRowAction(row: row, title: row.openTitle) { vault.open(row) }
         }
     }
 
     /// For the menu bar: links the selected row while it is an unlinked mention the list shows.
-    private var linkSelectedMention: LinkMentionAction? {
-        guard case .mention(let mention, let source, .unlinked)? = selection,
+    private var linkSelection: SelectedRowAction? {
+        guard let selection, case .mention(let mention, let source, .unlinked) = selection,
               !linkedSources.contains(source.path),
               backlinks?.unlinked.contains(where: { $0.source == source && $0.mentions.contains(mention) }) == true
         else { return nil }
-        return LinkMentionAction(mention: mention, source: source) { link(mention, in: source) }
+        return SelectedRowAction(row: selection, title: "Link Mention") { link(mention, in: source) }
     }
 
     private func link(_ mention: Mention, in source: VaultItem) {
@@ -181,6 +182,14 @@ private enum InspectorRow: Hashable {
     case source(VaultItem, Kind)
     case mention(Mention, in: VaultItem, Kind)
     case outgoing(OutgoingLink)
+
+    var openTitle: String {
+        switch self {
+        case .source(let source, _): "Open “\(source.name)”"
+        case .mention(_, let source, _): "Show in “\(source.name)”"
+        case .outgoing(let link): link.file.map { "Open “\($0.name)”" } ?? "Show Link in Note"
+        }
+    }
 }
 
 private extension VaultModel {
@@ -202,10 +211,10 @@ private extension VaultModel {
     }
 }
 
-/// Links the unlinked mention selected in the backlinks inspector.
-struct LinkMentionAction: Equatable {
-    let mention: Mention
-    let source: VaultItem
+/// Something the menu bar can do with the row selected in the backlinks inspector.
+struct SelectedRowAction: Equatable {
+    let row: AnyHashable
+    let title: String
     let perform: () -> Void
 
     func callAsFunction() {
@@ -214,24 +223,32 @@ struct LinkMentionAction: Equatable {
 
     // The menu bar updates only when the selection does.
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.mention == rhs.mention && lhs.source == rhs.source
+        lhs.row == rhs.row && lhs.title == rhs.title
     }
 }
 
 extension FocusedValues {
+    /// Set while the backlinks inspector's list has focus and a row is selected.
+    @Entry var openSelectedRow: SelectedRowAction?
     /// Set while the backlinks inspector's list has focus and an unlinked mention is selected.
-    @Entry var linkMention: LinkMentionAction?
+    @Entry var linkSelectedMention: SelectedRowAction?
 }
 
-/// Link Mention in the Edit menu, for the mention selected in the backlinks inspector.
+/// Menu bar commands for the row selected in the backlinks inspector: File › Open, and Edit › Link Mention.
 struct BacklinksCommands: Commands {
-    @FocusedValue(\.linkMention) private var linkMention
+    @FocusedValue(\.openSelectedRow) private var openSelectedRow
+    @FocusedValue(\.linkSelectedMention) private var linkSelectedMention
 
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            // Return opens the row too, so this needs no shortcut.
+            Button(openSelectedRow?.title ?? "Open Selected Mention") { openSelectedRow?() }
+                .disabled(openSelectedRow == nil)
+        }
         CommandGroup(after: .textEditing) {
-            Button("Link Mention") { linkMention?() }
+            Button("Link Mention") { linkSelectedMention?() }
                 .keyboardShortcut("l", modifiers: [.command, .option])
-                .disabled(linkMention == nil)
+                .disabled(linkSelectedMention == nil)
         }
     }
 }
