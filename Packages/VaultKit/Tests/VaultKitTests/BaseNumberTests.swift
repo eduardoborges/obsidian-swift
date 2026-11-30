@@ -15,7 +15,7 @@ import Testing
             #expect(evaluate("number(\"\(text)\")") == .error("\"\(text)\" isn't a number"), "\(text)")
         }
         #expect(evaluate("number(true)") == .number(1))
-        #expect(evaluate("number(missing)") == .number(0))
+        #expect(evaluate("number(missing)") == .null)
         #expect(evaluate(#"number(duration("1d"))"#) == .number(86_400_000))
         #expect(evaluate(#"number(duration("1M"))"#) == .number(2_592_000_000))
         #expect(evaluate("number([1])") == .error("A list isn't a number"))
@@ -26,13 +26,12 @@ import Testing
 
     @Test func turnsNaNIntoAnError() {
         #expect(evaluate("0 / 0") == .error("Can't use / on 0 and 0"))
-        #expect(evaluate("missing / missing") == .error("Can't use / on an empty value and an empty value"))
         #expect(evaluate("(0 / 0).toFixed(2)") == .error("Can't use / on 0 and 0"))
         #expect(evaluate("5 % 0") == .error("Can't use % on 5 and 0"))
         #expect(evaluate("[1 / 0, -1 / 0].sum()") == .error("The sum isn't a number"))
         #expect(evaluate("(1 / 0).toFixed(2)") == .string("Infinity"))
         #expect(BaseValue(yaml: Double.nan) == .error("Not a number"))
-        #expect(evaluate(#"(duration("1d") * (1 / missing)).days"#) == .error("The duration is too long"))
+        #expect(evaluate(#"(duration("1d") * (1 / 0)).days"#) == .error("The duration is too long"))
         #expect(evaluate(#"(duration("1h") * number("1e300") * number("1e300")).hours"#) == .error("The duration is too long"))
         // Obsidian reads a field from now to now plus the duration, and 10 billion days ends past any date.
         #expect(evaluate(#"(duration("1d") * 10000000000).days"#) == .error("The duration is too long"))

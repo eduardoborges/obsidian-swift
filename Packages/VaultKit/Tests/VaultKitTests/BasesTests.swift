@@ -50,13 +50,24 @@ import Testing
     }
 
     @Test func survivesInfinityAndNaN() {
-        // A missing value counts as 0, so this divides by zero.
-        #expect(evaluate(#""█".repeat(1 / missing)"#) == .error("repeat() needs a count from 0 to 10000"))
-        #expect(evaluate("[1, 2][1 / missing]") == .null)
+        #expect(evaluate(#""█".repeat(1 / 0)"#) == .error("repeat() needs a count from 0 to 10000"))
+        #expect(evaluate("[1, 2][1 / 0]") == .null)
         // JavaScript gives NaN for 0 / 0, which a cell would print as "NaN".
-        #expect(evaluate("[1, 2, 3].slice(0 / missing)") == .error("Can't use / on 0 and an empty value"))
-        #expect(evaluate("(1 / missing).toString()") == .string("Infinity"))
-        #expect(evaluate("1.5.toFixed(1 / missing)") == .string("2"))
+        #expect(evaluate("[1, 2, 3].slice(0 / 0)") == .error("Can't use / on 0 and 0"))
+        #expect(evaluate("(1 / 0).toString()") == .string("Infinity"))
+        #expect(evaluate("1.5.toFixed(1 / 0)") == .string("2"))
+    }
+
+    /// As in Obsidian, arithmetic with a missing value gives nothing, except that `+` with text joins it as "".
+    @Test func leavesArithmeticWithAMissingValueEmpty() {
+        #expect(evaluate("missing + 1") == .null)
+        #expect(evaluate("1 / missing") == .null)
+        #expect(evaluate("0 / missing") == .null)
+        #expect(evaluate("-missing") == .null)
+        #expect(evaluate("[1] + missing") == .null)
+        #expect(evaluate(#"duration("1d") * missing"#) == .null)
+        #expect(evaluate("now() - missing") == .null)
+        #expect(evaluate(#""a" + missing"#) == .string("a"))
     }
 
     @Test func turnsMistakesIntoErrorValues() {

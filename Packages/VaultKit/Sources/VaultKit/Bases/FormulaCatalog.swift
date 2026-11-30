@@ -45,7 +45,7 @@ public struct FormulaCatalog: Sendable {
             Entry("if(condition, then, else)", "The second value when the condition is true, otherwise the third"),
             Entry("today()", "Today's date"),
             Entry("now()", "The date and time now"),
-            Entry("date(text)", "The date a text like 2026-11-30 or 2026-11-30T14:30 names"),
+            Entry("date(text)", "The date a text like 2026-11-30, 2026-11-30T14:30 or 20261130 names, or nothing if it names none"),
             Entry("duration(text)", "A length of time, like \"1 week\" or \"3d\""),
             Entry("number(value)", "The value as a number. Empty text is 0, and a date or a duration gives its milliseconds"),
             Entry("min(numbers…)", "The smallest of the numbers"),

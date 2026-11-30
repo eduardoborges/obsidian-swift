@@ -275,18 +275,24 @@ enum BaseDates {
     }
 
     /// What `date()` reads: `2026-11-01`, `2026-11-01 14:30:00`, or ISO 8601 like `2026-11-01T14:30`, with
-    /// seconds, milliseconds and a zone (`Z`, `-03:00`) when it has them. A time without a zone is local, as
-    /// Moment reads it. YAML timestamps fit too, so frontmatter dates come through here.
+    /// seconds, milliseconds and a zone (`Z`, `-03:00`) when it has them, and the bare digits `20261101` and
+    /// `202611011430`. A time without a zone is local, as Obsidian reads it. YAML timestamps fit too, so
+    /// frontmatter dates come through here.
     static func parse(_ text: String) -> Date? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Most text a formula or a property hands over isn't a date, and the pattern costs far more than this.
-        guard let first = text.utf8.first, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(first),
-              let match = text.wholeMatch(of: datePattern),
+        guard let first = text.utf8.first, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(first) else { return nil }
+        if let date = parseDigits(text) { return date }
+        guard let match = text.wholeMatch(of: datePattern),
               let year = Int(match.year), let month = Int(match.month), let day = Int(match.day) else { return nil }
         let hour = match.hour.flatMap { Int($0) } ?? 0
         let minute = match.minute.flatMap { Int($0) } ?? 0
         let second = match.second.flatMap { Int($0) } ?? 0
-        guard (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second) else { return nil }
+        let fraction = match.fraction.flatMap { Double("0." + $0) } ?? 0
+        // JavaScript's `Date` takes any day up to 31 and rolls it over, so 30 February is 2 March, and 24:00 is
+        // the midnight that ends the day.
+        guard (1...12).contains(month), (1...31).contains(day), (0...59).contains(minute), (0...59).contains(second),
+              (0...23).contains(hour) || (hour == 24 && minute == 0 && second == 0 && fraction == 0) else { return nil }
 
         var calendar = calendar
         if let zone = match.zone {
@@ -294,16 +300,25 @@ enum BaseDates {
             calendar.timeZone = timeZone
         }
         let components = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
-        // The calendar rolls 31 November over to 1 December, which Moment calls an invalid date.
-        guard let date = calendar.date(from: components),
-              calendar.dateComponents([.year, .month, .day], from: date) == DateComponents(year: year, month: month, day: day)
+        return calendar.date(from: components)?.addingTimeInterval(fraction)
+    }
+
+    /// Obsidian's `date()` also reads eight digits as a date and twelve as a date and time, with JavaScript's
+    /// `new Date(year, month, day, hour, minute)`, which rolls any field over.
+    private static func parseDigits(_ text: String) -> Date? {
+        guard text.count == 8 || text.count == 12, text.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
         else { return nil }
-        let fraction = match.fraction.flatMap { Double("0." + $0) } ?? 0
-        return date.addingTimeInterval(fraction)
+        let digits = Array(text)
+        func number(_ range: Range<Int>) -> Int { Int(String(digits[range]))! }
+        let components = DateComponents(
+            year: number(0..<4), month: number(4..<6), day: number(6..<8),
+            hour: text.count == 12 ? number(8..<10) : 0, minute: text.count == 12 ? number(10..<12) : 0
+        )
+        return calendar.date(from: components)
     }
 
     /// Built once: a regex literal inside a function is compiled again on every call.
-    nonisolated(unsafe) private static let datePattern = /(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})(?:(?:[Tt]|[ \t]+)(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,](?<fraction>[0-9]+))?)?[ \t]*(?<zone>[Zz]|[+-][0-9]{1,2}(?::?[0-9]{2})?)?)?/
+    nonisolated(unsafe) private static let datePattern = /(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})(?:(?:[Tt]|[ \t]+)(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,](?<fraction>[0-9]+))?)?[ \t]*(?<zone>[Zz]|[+-](?:[0-9]{2}(?::?[0-9]{2})?|[0-9]))?)?/
 
     /// `Z`, `-03:00`, `+0530` or `-3` in seconds east of UTC.
     private static func offset(_ zone: String) -> Int? {

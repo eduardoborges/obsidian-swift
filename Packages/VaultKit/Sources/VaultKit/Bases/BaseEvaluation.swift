@@ -206,11 +206,13 @@ final class RowEvaluation {
             return Self.checked(duration.multiplied(by: 1 / divisor))
         case ("+", .list(let lhs), .list(let rhs)): return .list(lhs + rhs)
         case ("+", .string, _), ("+", _, .string): return .string(left.text + right.text)
+        // As in Obsidian, arithmetic with a missing value gives nothing, so a row without the property shows an
+        // empty cell.
+        case (_, .null, _), (_, _, .null): return .null
         default: break
         }
 
         let problem = "Can't use \(operation) on \(left.text.isEmpty ? "an empty value" : left.text) and \(right.text.isEmpty ? "an empty value" : right.text)"
-        // As in JavaScript, a missing value counts as 0 in arithmetic.
         guard let lhs = Self.number(left), let rhs = Self.number(right) else { return .error(problem) }
         let result: BaseValue
         switch operation {
@@ -264,13 +266,18 @@ final class RowEvaluation {
         case "today": return .date(BaseDates.today())
         case "now": return .date(BaseDates.now())
         case "date":
-            if case .date = first { return first }
-            return BaseDates.parse(first.text).map(BaseValue.date) ?? .error("\"\(first.text)\" isn't a date")
+            switch first {
+            case .date, .null: return first
+            // Obsidian leaves the cell empty for text that isn't a date, so `(date(due) - today()).days` is empty too.
+            case .string(let text): return BaseDates.parse(text).map(BaseValue.date) ?? .null
+            default: return .error("date() reads text, not a \(Self.typeName(first))")
+            }
         case "duration":
             if case .duration = first { return first }
             return BaseDuration(first.text).map(BaseValue.duration) ?? .error("\"\(first.text)\" isn't a duration")
         case "number":
             switch first {
+            case .null: return .null
             case .date(let date): return .number(date.timeIntervalSince1970 * 1000)
             case .duration(let duration): return .number(duration.milliseconds)
             // Empty text is 0, as in JavaScript, so a formula that gives "" adds nothing to a total.

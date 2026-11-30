@@ -135,15 +135,31 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
-    @Test func refusesTextThatIsntADate() {
+    /// Obsidian's `date()` gives nothing back for a missing value or for text that isn't a date, so a formula
+    /// built on it leaves the cell empty.
+    @Test func givesNothingForTextThatIsntADate() {
         inZone("UTC") {
-            for text in ["", "amanhã", "2025-02-30", "2025-13-01", "2025-12-31 24:00", "2025-12-31T23:60", "31/12/2025", "2025-12-31 23"] {
-                guard case .error = evaluate("date(\"\(text)\")") else {
-                    Issue.record("\(text) should not be a date")
-                    continue
-                }
+            for text in ["", "amanhã", "2025-13-01", "2025-02-32", "2025-12-31 24:01", "2025-12-31T23:60", "31/12/2025", "2025-12-31 23", "2026-11-30T14:30+053", "2025123"] {
+                #expect(evaluate("date(\"\(text)\")") == .null, "\(text)")
             }
+            #expect(evaluate("date(missing)") == .null)
+            #expect(evaluate("(date(due) - today()).days.round(0)", on: note("titulo: Sem prazo")) == .null)
+            #expect(evaluate("date(5)") == .error("date() reads text, not a number"))
             #expect(evaluate(#"date(" 2025-12-31 ") == date("2025-12-31")"#) == .bool(true))
+        }
+    }
+
+    /// As JavaScript's `Date` reads them: a day up to 31 rolls over into the next month, 24:00 ends the day, and
+    /// bare digits are a date or a date and time.
+    @Test(arguments: testZones) func readsDatesTheWayJavaScriptDoes(zone: String) {
+        inZone(zone) {
+            func shown(_ text: String) -> BaseValue {
+                evaluate("date(\"\(text)\").format(\"YYYY-MM-DD HH:mm\")")
+            }
+            #expect(shown("2025-02-30") == .string("2025-03-02 00:00"))
+            #expect(shown("2025-12-31 24:00") == .string("2026-01-01 00:00"))
+            #expect(shown("20251231") == .string("2025-12-31 00:00"))
+            #expect(shown("202512312359") == .string("2025-12-31 23:59"))
         }
     }
 
