@@ -49,7 +49,8 @@ extension LivePreview {
 
         /// Steps out of the embed's widget. Next to a block, the caret goes to the end of the line above or the
         /// start of the line below, unless that line is another block of `blocks`, which gets selected in turn,
-        /// since the caret would show its text.
+        /// since the caret would show its text. The frontmatter counts as the start of the note, since the caret
+        /// in it would open the YAML in place of the properties.
         public func exit(forward: Bool, in text: NSString, blocks: [EmbedSpan]) -> Exit {
             guard let lines else { return .caret(forward ? NSMaxRange(range) : range.location) }
             if forward {
@@ -59,7 +60,14 @@ extension LivePreview {
                 return blocks.first { $0.lines?.location == next }.map { .block($0.range) } ?? .caret(next)
             }
             guard lines.location > 0 else { return .none }
-            return blocks.first { $0.lines.map(NSMaxRange) == lines.location }.map { .block($0.range) } ?? .caret(caretBefore(in: text))
+            if let block = blocks.first(where: { $0.lines.map(NSMaxRange) == lines.location }) {
+                return .block(block.range)
+            }
+            let caret = caretBefore(in: text)
+            if let frontmatter = Frontmatter.find(in: text as String), caret < NSRange(frontmatter.blockRange, in: text as String).upperBound {
+                return .none
+            }
+            return .caret(caret)
         }
 
         /// Where text typed or pasted while the embed's widget is selected goes, so it joins neither the embed nor

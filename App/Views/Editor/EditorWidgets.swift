@@ -583,8 +583,8 @@ final class EditorWidgetHost {
         }
     }
 
-    /// Esc goes back to the text after the widget, or before it, without showing a block's text. Between two
-    /// blocks the caret goes back to where it was.
+    /// Esc goes back to the text after the widget, or before it, without showing a block's text or the YAML. With
+    /// neither around, the caret goes back to where it was.
     func deselect(_ id: Int) {
         guard let textView, let widget = widget(id) else { return }
         for forward in [true, false] {

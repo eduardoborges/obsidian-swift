@@ -129,12 +129,19 @@ import Testing
         let (a, b, c, d) = (spans[0], spans[1], spans[2], spans[3])
 
         #expect(a.exit(forward: true, in: text, blocks: blocks) == .caret(text.range(of: "- Item").location))
+        #expect(a.exit(forward: false, in: text, blocks: blocks) == .none)
         #expect(b.exit(forward: true, in: text, blocks: blocks) == .block(c.range))
         #expect(c.exit(forward: false, in: text, blocks: blocks) == .block(b.range))
         #expect(b.exit(forward: false, in: text, blocks: blocks) == .caret(NSMaxRange(text.range(of: "- Item"))))
         #expect(c.exit(forward: true, in: text, blocks: blocks) == .caret(text.range(of: "- Fim").location))
         #expect(d.exit(forward: true, in: text, blocks: blocks) == .none)
         #expect(embeds("![[a.png]]\nTexto")[0].exit(forward: false, in: "![[a.png]]\nTexto", blocks: []) == .none)
+
+        // Esc tries forward, then backward, and stays put when neither is text.
+        let stacked = "---\ntags: diario\n---\n![[a.png]]\n![[b.png]]\n" as NSString
+        let stackedBlocks = embeds(stacked as String)
+        #expect(stackedBlocks[0].exit(forward: true, in: stacked, blocks: stackedBlocks) == .block(stackedBlocks[1].range))
+        #expect(stackedBlocks[0].exit(forward: false, in: stacked, blocks: stackedBlocks) == .none)
 
         let inline = try #require(embeds("Ícone ![[x.png]] aqui").first)
         #expect(inline.exit(forward: true, in: "Ícone ![[x.png]] aqui", blocks: blocks) == .caret(NSMaxRange(inline.range)))
