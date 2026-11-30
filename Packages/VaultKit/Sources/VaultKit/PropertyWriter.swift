@@ -200,11 +200,11 @@ public enum PropertyWriter {
               let keyLine = KeyLine(text[lineRanges[index]]) else { return nil }
 
         // The old value can go on below the key: indented lines (a block list, a multi-line string, a
-        // nested map) or `- item` lines at the key's own indent. Blank lines count only between them.
+        // nested map) or `- item` lines at the key's own indent. Blank lines and comments count only between them.
         var last = index
         for next in lineRanges.indices.dropFirst(index + 1) {
             let line = text[lineRanges[next]]
-            if line.allSatisfy(\.isWhitespace) { continue }
+            if line.allSatisfy(\.isWhitespace) || line.first == "#" { continue }
             let isIndented = line.first == " " || line.first == "\t"
             guard isIndented || (keyLine.value.isEmpty && isSequenceItem(line)) else { break }
             last = next

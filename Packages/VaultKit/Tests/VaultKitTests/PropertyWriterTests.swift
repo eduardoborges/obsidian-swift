@@ -145,6 +145,10 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         #expect(PropertyWriter.removing("a", in: "---\na: 1\n---\nTexto") == "---\n---\nTexto")
         #expect(PropertyWriter.removing("a", in: "---\n# fonte: livro\na: 1\nb: 2\n---\n") == "---\n# fonte: livro\nb: 2\n---\n")
         #expect(PropertyWriter.removing("n", in: "---\r\nn: 1\r\nm: 2\r\n---\r\n") == "---\r\nm: 2\r\n---\r\n")
+        // A comment between a key and its items is part of the value, so no item is left behind.
+        let commented = "---\ntags:\n# my tags\n- a\n- b\n# about the title\ntitle: T\n---\n"
+        #expect(PropertyWriter.removing("tags", in: commented) == "---\n# about the title\ntitle: T\n---\n")
+        #expect(PropertyWriter.setting("tags", to: .list([.string("x")]), in: commented) == "---\ntags:\n  - x\n# about the title\ntitle: T\n---\n")
     }
 
     /// A pill's x and the add field change one item. The others stay as written, with their quotes and comments,
