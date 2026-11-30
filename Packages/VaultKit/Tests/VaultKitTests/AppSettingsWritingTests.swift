@@ -131,6 +131,24 @@ import Testing
         #expect(try String(contentsOf: AppSettings.file(inVault: vault), encoding: .utf8) == "{\n  \"alwaysUpdateLinks\": false\n}")
     }
 
+    /// `JSONSerialization` reads UTF-16 and skips a byte order mark, so it takes both files for objects. The
+    /// writer works on UTF-8 text with no mark and must refuse them rather than read past the end of the text.
+    @Test func leavesAFileItCantEditInPlaceAlone() throws {
+        let utf16 = try #require("{\n  \"vimMode\": true\n}".data(using: .utf16LittleEndian))
+        let twoMarks = Data([0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF]) + Data(#"{"vimMode": true}"#.utf8)
+        for data in [utf16, twoMarks] {
+            let vault = try vaultWithSettings([:])
+            let file = AppSettings.file(inVault: vault)
+            try data.write(to: file)
+            #expect(throws: JSONObjectTextError.notAnObject) {
+                try AppSettings.update(inVault: vault) { $0.useMarkdownLinks = true }
+            }
+            #expect(try Data(contentsOf: file) == data)
+        }
+        #expect(throws: JSONObjectTextError.notAnObject) { try JSONObjectText(#"{"a": 1} {"b": 2}"#) }
+        #expect(throws: JSONObjectTextError.notAnObject) { try JSONObjectText(#"{"a": "1}"#) }
+    }
+
     @Test func leavesABrokenFileAlone() throws {
         let vault = try vaultWithSettings(["app.json": "not json"])
         #expect(throws: JSONObjectTextError.notAnObject) {

@@ -40,9 +40,9 @@ extension AppSettings {
             guard value != field.value(self) else { continue }
             changed = true
             if let value {
-                object.set(field.key, to: value)
+                try object.set(field.key, to: value)
             } else {
-                object.remove(field.key)
+                try object.remove(field.key)
             }
         }
         return changed ? object.text : text

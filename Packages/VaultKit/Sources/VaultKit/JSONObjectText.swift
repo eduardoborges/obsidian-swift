@@ -27,19 +27,25 @@ struct JSONObjectText {
     private struct Member {
         let key: String
         let keyStart: Int
+        let keyEnd: Int
         let valueStart: Int
         let valueEnd: Int
     }
 
+    /// The scan must accept the same bytes as `JSONSerialization`. That parser also reads UTF-16 and skips a
+    /// byte order mark, which the scan doesn't, so `init` refuses text like that instead of walking past its end.
     init(_ text: String) throws(JSONObjectTextError) {
-        guard (try? JSONSerialization.jsonObject(with: Data(text.utf8))) is [String: Any] else { throw .notAnObject }
+        let bytes = Array(text.utf8)
+        guard Self.scan(bytes) != nil, (try? JSONSerialization.jsonObject(with: Data(bytes))) is [String: Any] else {
+            throw .notAnObject
+        }
         self.text = text
     }
 
     /// Replaces the key's value, or adds the key after the last one.
-    mutating func set(_ key: String, to value: JSONValue) {
+    mutating func set(_ key: String, to value: JSONValue) throws(JSONObjectTextError) {
         var bytes = Array(text.utf8)
-        let (members, objectStart, objectEnd) = Self.scan(bytes)
+        let (members, objectStart, objectEnd) = try Self.layout(of: bytes)
         // JSON.parse keeps a repeated key's last value, so that's the one to change.
         if let member = members.last(where: { $0.key == key }) {
             let indent = Self.lineIndent(before: member.keyStart, in: bytes)
@@ -50,7 +56,7 @@ struct JSONObjectText {
             let isOneLine = !bytes[objectStart..<first.keyStart].contains(0x0A)
             // The first key's indentation and the spacing around its colon.
             let indent = Self.lineIndent(before: first.keyStart, in: bytes)
-            let colon = String(decoding: bytes[Self.skipString(bytes, from: first.keyStart)..<first.valueStart], as: UTF8.self)
+            let colon = String(decoding: bytes[first.keyEnd..<first.valueStart], as: UTF8.self)
             let unit = Self.indentUnit(members: members, in: bytes)
             // On one line, as in `{"a": 1}`, the new key follows with a space.
             let gap = isOneLine ? " " : Self.newline(in: bytes) + indent
@@ -64,10 +70,10 @@ struct JSONObjectText {
     }
 
     /// Takes the key and its value out, with the comma that went with them. A repeated key goes every time.
-    mutating func remove(_ key: String) {
+    mutating func remove(_ key: String) throws(JSONObjectTextError) {
         var bytes = Array(text.utf8)
         while true {
-            let (members, objectStart, objectEnd) = Self.scan(bytes)
+            let (members, objectStart, objectEnd) = try Self.layout(of: bytes)
             guard let index = members.lastIndex(where: { $0.key == key }) else { break }
             if members.count == 1 {
                 bytes.replaceSubrange(objectStart..<objectEnd, with: "{}".utf8)
@@ -119,34 +125,47 @@ struct JSONObjectText {
 
     // MARK: Reading the layout
 
-    /// The top-level members, and where the object starts and ends. Expects valid JSON, which `init` checked.
-    private static func scan(_ bytes: [UInt8]) -> (members: [Member], start: Int, end: Int) {
-        var position = skipWhitespace(bytes, from: 0)
-        let start = position
-        position += 1
+    /// `init` checked the text, and each change keeps it an object, so this only throws on a bug.
+    private static func layout(of bytes: [UInt8]) throws(JSONObjectTextError) -> (members: [Member], start: Int, end: Int) {
+        guard let layout = scan(bytes) else { throw .notAnObject }
+        return layout
+    }
+
+    /// The top-level members, and where the object starts and ends. Nil unless the text is one object with
+    /// whitespace around it. It only skips over values, so `JSONSerialization` checks those.
+    private static func scan(_ bytes: [UInt8]) -> (members: [Member], start: Int, end: Int)? {
+        let start = skipWhitespace(bytes, from: 0)
+        guard byte(at: start, in: bytes) == UInt8(ascii: "{") else { return nil }
         var members: [Member] = []
-        while true {
-            position = skipWhitespace(bytes, from: position)
-            if bytes[position] == UInt8(ascii: "}") { break }
-            if bytes[position] == UInt8(ascii: ",") {
-                position += 1
-                continue
+        var position = skipWhitespace(bytes, from: start + 1)
+        while byte(at: position, in: bytes) != UInt8(ascii: "}") {
+            if !members.isEmpty {
+                guard byte(at: position, in: bytes) == UInt8(ascii: ",") else { return nil }
+                position = skipWhitespace(bytes, from: position + 1)
             }
             let keyStart = position
-            let keyEnd = skipString(bytes, from: position)
+            guard byte(at: keyStart, in: bytes) == UInt8(ascii: "\""), let keyEnd = skipString(bytes, from: keyStart) else { return nil }
+            let colon = skipWhitespace(bytes, from: keyEnd)
+            guard byte(at: colon, in: bytes) == UInt8(ascii: ":") else { return nil }
+            let valueStart = skipWhitespace(bytes, from: colon + 1)
+            guard let valueEnd = skipValue(bytes, from: valueStart) else { return nil }
             let key = (try? JSONDecoder().decode(String.self, from: Data(bytes[keyStart..<keyEnd]))) ?? ""
-            position = skipWhitespace(bytes, from: keyEnd) + 1
-            let valueStart = skipWhitespace(bytes, from: position)
-            let valueEnd = skipValue(bytes, from: valueStart)
-            members.append(Member(key: key, keyStart: keyStart, valueStart: valueStart, valueEnd: valueEnd))
-            position = valueEnd
+            members.append(Member(key: key, keyStart: keyStart, keyEnd: keyEnd, valueStart: valueStart, valueEnd: valueEnd))
+            position = skipWhitespace(bytes, from: valueEnd)
         }
-        return (members, start, position + 1)
+        let end = position + 1
+        guard skipWhitespace(bytes, from: end) == bytes.count else { return nil }
+        return (members, start, end)
     }
 
     private static let whitespace: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0D]
     /// What ends a number, `true`, `false` or `null`.
     private static let scalarEnds: Set<UInt8> = whitespace.union(Array(",}]".utf8))
+
+    /// Nil past the end of the text.
+    private static func byte(at position: Int, in bytes: [UInt8]) -> UInt8? {
+        position < bytes.count ? bytes[position] : nil
+    }
 
     private static func skipWhitespace(_ bytes: [UInt8], from start: Int) -> Int {
         var position = start
@@ -156,26 +175,36 @@ struct JSONObjectText {
         return position
     }
 
-    /// From an opening quote to just past its closing quote.
-    private static func skipString(_ bytes: [UInt8], from start: Int) -> Int {
+    /// From an opening quote to just past its closing quote. Nil when the string doesn't close.
+    private static func skipString(_ bytes: [UInt8], from start: Int) -> Int? {
         var position = start + 1
-        while bytes[position] != UInt8(ascii: "\"") {
-            position += bytes[position] == UInt8(ascii: "\\") ? 2 : 1
+        while position < bytes.count {
+            switch bytes[position] {
+            case UInt8(ascii: "\""): return position + 1
+            case UInt8(ascii: "\\"): position += 2
+            default: position += 1
+            }
         }
-        return position + 1
+        return nil
     }
 
-    private static func skipValue(_ bytes: [UInt8], from start: Int) -> Int {
-        switch bytes[start] {
+    /// Nil when the value doesn't end before the text does.
+    private static func skipValue(_ bytes: [UInt8], from start: Int) -> Int? {
+        switch byte(at: start, in: bytes) {
+        case nil:
+            return nil
         case UInt8(ascii: "\""):
             return skipString(bytes, from: start)
         case UInt8(ascii: "{"), UInt8(ascii: "["):
             var depth = 0
             var position = start
             repeat {
-                switch bytes[position] {
+                switch byte(at: position, in: bytes) {
+                case nil:
+                    return nil
                 case UInt8(ascii: "\""):
-                    position = skipString(bytes, from: position)
+                    guard let end = skipString(bytes, from: position) else { return nil }
+                    position = end
                     continue
                 case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
                 case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
