@@ -63,7 +63,7 @@ private struct CanvasMenuBarItems: View {
     var body: some View {
         CanvasAddMenu(viewer: viewer)
         Divider()
-        CanvasEditMenu(viewer: viewer, showsShortcuts: true)
+        CanvasEditMenu(viewer: viewer, inMenuBar: true)
         Divider()
         Menu("Jump to Group") {
             ForEach(viewer.groups) { group in

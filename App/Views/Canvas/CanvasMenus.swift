@@ -65,13 +65,17 @@ struct CanvasAddMenu: View {
 struct CanvasEditMenu: View {
     let viewer: CanvasViewer
     var clickPoint: CGPoint?
-    /// The menu bar shows the shortcuts that work there.
-    var showsShortcuts = false
+    /// The menu bar keeps the commands for any selection in place, turned off while nothing they act on is
+    /// selected, and shows the shortcuts that work there. A context menu lists only what applies.
+    var inMenuBar = false
 
     var body: some View {
         let node = viewer.selectedNode
         let edge = viewer.selectedEdge
         let nodeCount = viewer.selectedNodes.count
+        // Off while a card's text is being edited, so the shortcuts don't act on the card being typed in. A
+        // command that can't act gives up its shortcut, since a menu item that's off still takes the key.
+        let canGroup = viewer.isEditable && nodeCount > 0 && viewer.editing == nil
         // Moving the view works on a read-only canvas too.
         if let edge {
             Button("Follow Connection") { viewer.followConnection(edge, near: clickPoint) }
@@ -98,30 +102,31 @@ struct CanvasEditMenu: View {
                 }
                 .pickerStyle(.menu)
             }
-            if viewer.hasSelection {
+            if inMenuBar || viewer.hasSelection {
                 CanvasColorMenu(viewer: viewer)
+                    .disabled(!viewer.hasSelection)
             }
-            if nodeCount > 0 {
+            if inMenuBar || nodeCount > 0 {
                 Divider()
-                // Off while a card's text is being edited, so the shortcuts don't act on the card being typed in.
                 Group {
                     // ⌘G is Find Next everywhere on the Mac, and the PDF menu's Go to Page takes ⌥⌘G.
                     Button("Group Cards") { viewer.groupSelection() }
-                        .keyboardShortcut(showsShortcuts ? KeyboardShortcut("g", modifiers: [.command, .control]) : nil)
+                        .keyboardShortcut(inMenuBar && canGroup ? KeyboardShortcut("g", modifiers: [.command, .control]) : nil)
                     Button("Duplicate") { viewer.duplicateSelection() }
-                        .keyboardShortcut(showsShortcuts ? KeyboardShortcut("d") : nil)
+                        .keyboardShortcut(inMenuBar && canGroup ? KeyboardShortcut("d") : nil)
                 }
-                .disabled(viewer.editing != nil)
-            }
-            if nodeCount > 0 {
+                .disabled(!canGroup)
                 CanvasSizeMenu(viewer: viewer)
+                    .disabled(nodeCount == 0)
             }
-            if nodeCount > 1 {
+            if inMenuBar || nodeCount > 1 {
                 CanvasLayoutMenus(viewer: viewer)
+                    .disabled(nodeCount < 2)
             }
-            if viewer.hasSelection {
+            if inMenuBar || viewer.hasSelection {
                 Divider()
                 Button("Remove") { viewer.removeSelection() }
+                    .disabled(!viewer.hasSelection)
             }
         }
         .disabled(!viewer.isEditable)
