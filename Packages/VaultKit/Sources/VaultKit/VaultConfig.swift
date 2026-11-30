@@ -208,35 +208,37 @@ public struct AppSettings: Equatable, Sendable {
     struct Field {
         let key: String
         let read: (inout AppSettings, Any) -> Void
+        /// What to write for the property, or nil to leave the key out.
+        let value: (AppSettings) -> JSONValue?
 
         static func bool(_ key: String, _ property: WritableKeyPath<AppSettings, Bool>) -> Field {
             Field(key: key) { settings, value in
                 if let value = value as? Bool { settings[keyPath: property] = value }
-            }
+            } value: { .bool($0[keyPath: property]) }
         }
 
         static func optionalBool(_ key: String, _ property: WritableKeyPath<AppSettings, Bool?>) -> Field {
             Field(key: key) { settings, value in
                 if let value = value as? Bool { settings[keyPath: property] = value }
-            }
+            } value: { $0[keyPath: property].map(JSONValue.bool) }
         }
 
         static func string(_ key: String, _ property: WritableKeyPath<AppSettings, String>) -> Field {
             Field(key: key) { settings, value in
                 if let value = value as? String { settings[keyPath: property] = value }
-            }
+            } value: { .string($0[keyPath: property]) }
         }
 
         static func choice<Choice: RawRepresentable<String>>(_ key: String, _ property: WritableKeyPath<AppSettings, Choice>) -> Field {
             Field(key: key) { settings, value in
                 if let value = (value as? String).flatMap(Choice.init) { settings[keyPath: property] = value }
-            }
+            } value: { .string($0[keyPath: property].rawValue) }
         }
 
         static func strings(_ key: String, _ property: WritableKeyPath<AppSettings, [String]>) -> Field {
             Field(key: key) { settings, value in
                 if let value = value as? [String] { settings[keyPath: property] = value }
-            }
+            } value: { .strings($0[keyPath: property]) }
         }
     }
 
