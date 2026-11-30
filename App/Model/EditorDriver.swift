@@ -7,7 +7,8 @@ import VaultKit
 ///
 /// `OS_DRIVE` holds steps separated by `|`: `after=TEXT` puts the caret after the first `TEXT`,
 /// `select=TEXT` selects it, `type=TEXT` types it one character at a time, `toggle=TEXT` clicks the
-/// checkbox on the line holding `TEXT`, `follow=TEXT` clicks the link on `TEXT`, `compose=´é` types `é`
+/// checkbox on the line holding `TEXT`, `follow=TEXT` clicks the link on `TEXT`, `link=TEXT` prints the
+/// link and color on `TEXT` without clicking (a bare URL would open the browser), `compose=´é` types `é`
 /// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
 /// typing (as a click does), `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
@@ -185,6 +186,17 @@ enum EditorDriver {
                 print("drive=followed \(argument)")
                 // The editor for the next note replaces this one.
                 return
+            case "link":
+                let found = text.range(of: argument)
+                guard found.location != NSNotFound, let storage = textView.textStorage else {
+                    print("drive=error not found: \(argument)")
+                    return
+                }
+                let link = storage.attribute(.link, at: found.location, effectiveRange: nil)
+                // Only system colors have a name; asking another color for one raises.
+                let color = (storage.attribute(.foregroundColor, at: found.location, effectiveRange: nil) as? NSColor)
+                    .map { $0.type == .catalog ? $0.colorNameComponent : "\($0)" } ?? "none"
+                print("drive=link \(argument): \(link.map { "\($0)" } ?? "none"), color \(color)")
             case "bench":
                 await bench(lines: Int(argument) ?? 5000, in: textView)
             case "walk":

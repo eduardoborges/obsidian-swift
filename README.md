@@ -62,3 +62,5 @@ OS_DRIVE="after=Quick switcher|newline|type=Sync" scripts/snapshot.sh out.png "P
 ```
 
 `Imagens e anexos.md` in the sample vault has one embed of each kind, for checking reading view. There, `OS_DRIVE` takes `embed=NAME`, which clicks an embed, `replace=SOURCE>TARGET`, which copies one vault file over another so you can watch an embedded image reload, and `embeds`, which prints what File › Embedded Files lists.
+
+`Projetos/Revisão de PRs.md` has bare URLs, `%%` comments and block ids. There, `link=TEXT` prints the link and color on `TEXT` without clicking it, so checking a web link doesn't open the browser.
