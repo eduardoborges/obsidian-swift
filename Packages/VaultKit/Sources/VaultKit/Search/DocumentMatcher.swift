@@ -183,9 +183,17 @@ final class DocumentMatcher {
         switch term.field {
         case .fileName: name(document.item.url.lastPathComponent, matches: term)
         case .path: name(document.item.path, matches: term)
-        case .nameOrContent: name(document.item.name, matches: term)
+        case .nameOrContent: name(wordTarget, matches: term)
         case .content: false
         }
+    }
+
+    /// Where a plain word looks besides the text: a note's path without `.md`, as in Obsidian, and the
+    /// name of any other file.
+    private var wordTarget: String {
+        let item = document.item
+        guard item.kind == .note else { return item.name }
+        return String(item.path.dropLast(item.url.lastPathComponent.count)) + item.name
     }
 
     private func name(_ name: String, matches term: SearchTerm) -> Bool {

@@ -24,7 +24,7 @@ public indirect enum SearchQuery: Hashable, Sendable {
 
 public struct SearchTerm: Hashable, Sendable {
     public enum Field: Hashable, Sendable {
-        /// A plain word, found in the file's name or in its text.
+        /// A plain word, found in a note's path or text, or in another file's name.
         case nameOrContent
         /// `content:`
         case content

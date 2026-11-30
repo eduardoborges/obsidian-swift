@@ -46,6 +46,16 @@ import Testing
         #expect(try search("meeting", notes).nameMatches.map(\.item.path) == ["Meeting.md"])
     }
 
+    @Test func aWordMatchesTheFoldersANoteIsIn() throws {
+        let notes = ["Pessoal/Saúde/Treino.md": "pernas", "Pessoal/Outro.md": "nada", "Saude.md": ""]
+        let results = try search("saude", notes, attachments: ["Pessoal/Saúde/exame.pdf"])
+        #expect(results.nameMatches.map(\.item.path) == ["Saude.md", "Pessoal/Saúde/Treino.md"])
+        #expect(results.contentMatches.isEmpty)
+        #expect(try paths("pessoal treino", notes) == ["Pessoal/Saúde/Treino.md"])
+        // A note's extension isn't part of its path here.
+        #expect(try search("md", ["Note.md": "text"]).isEmpty)
+    }
+
     @Test func aPhraseMatchesAsWritten() throws {
         let notes = ["a.md": "Star Wars", "b.md": "wars and stars"]
         #expect(try paths("\"star wars\"", notes) == ["a.md"])
