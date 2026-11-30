@@ -82,6 +82,8 @@ final class EmbedImageLoader {
 
     /// `nil` when the address can't be reached or doesn't send an image.
     func image(from url: URL) async -> LoadedImage? {
+        // App Transport Security blocks plain http, so the request would only fail.
+        guard !url.isInsecureWebAddress else { return nil }
         if let entry = cache.object(forKey: url as NSURL) {
             return entry.image
         }
@@ -165,4 +167,8 @@ private extension LoadedImage {
             self.init(image: image, naturalSize: image.size, isAnimated: isAnimated)
         }
     }
+}
+
+extension URL {
+    var isInsecureWebAddress: Bool { scheme?.lowercased() == "http" }
 }

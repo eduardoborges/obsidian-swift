@@ -90,7 +90,9 @@ struct EmbedImageView: View {
         case (.failed, .web(let url, let embed, let context)):
             // A link, since there's no file to show in a chip.
             Text(InlineText.attributed([InlineRun(text: embed.displayText, kind: .embed(embed))], context: context))
-                .help("Couldn't load the image from \(url.host() ?? "the web"). Click to open it in the browser.")
+                .help(url.isInsecureWebAddress
+                      ? "The app doesn't load images from http addresses, since the connection isn't secure. Click to open this one in the browser."
+                      : "Couldn't load the image from \(url.host() ?? "the web"). Click to open it in the browser.")
         }
     }
 
