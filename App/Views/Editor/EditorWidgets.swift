@@ -727,7 +727,7 @@ extension EditorWidgetHost {
             identity: EmbedIdentity(embed: embed, target: file.path, isBlock: span.isAlone),
             placement: placement,
             indent: span.isAlone ? indent(for: span, in: storage) : 0,
-            label: "\(kind.title), \(name)",
+            label: kind == .image ? caption(of: embed) ?? "\(kind.title), \(name)" : "\(kind.title), \(name)",
             help: "Double-click to open “\(name)”",
             isImage: kind == .image,
             open: request.open,
@@ -739,6 +739,15 @@ extension EditorWidgetHost {
             ],
             makeContent: makeContent
         )
+    }
+
+    /// The text the note gives an image, as reading view reads it out: the alt text, or an alias that isn't a size.
+    private func caption(of embed: Embed) -> String? {
+        let text = switch embed.source {
+        case .wiki(let link): link.size == nil ? link.alias : nil
+        case .markdown(_, let alt): alt
+        }
+        return text?.isEmpty == false ? text : nil
     }
 
     /// A block starts where its line's text would: past a list item's or a quote's indent.
