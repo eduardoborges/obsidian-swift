@@ -45,7 +45,11 @@ enum MathScanner {
         // round usually does, and its parse is the one the note needs anyway.
         var spans: [MathSpan] = []
         for _ in 0..<4 {
-            let found = find(in: text, from: start, document: document, map: map, formulas: spans)
+            var found = find(in: text, from: start, document: document, map: map, formulas: spans)
+            // A formula inside one the last round found and this one doesn't was read from a parse that had that
+            // text masked, without its bold or strikethrough. It waits for the next round's parse, which shows it.
+            let gone = spans.filter { !found.contains($0) }
+            found.removeAll { span in gone.contains { $0.range.overlaps(span.range) } }
             guard found != spans else { return (spans, true) }
             spans = found
             document = parse(spans.isEmpty ? text : masking(spans, in: text))

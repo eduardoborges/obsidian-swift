@@ -97,6 +97,12 @@ import Testing
         #expect(formulas("a \t~~b $c# H $xh$\n-~~ d$") == ["c# H $xh"])
     }
 
+    /// The first round reads `    $$` in the list item as a block over the last line. The second has no list, since
+    /// `1. $$` closes the top block, and its parse still has the last line masked, so it has no strikethrough there.
+    @Test func aFormulaReadFromAMaskedLineWaitsForTheRealParse() {
+        #expect(formulas("$$\n1. $$\n\n    $$\na ~~b $c~~ d$\n") == ["1."])
+    }
+
     /// Obsidian strikes through only with `~~`.
     @Test func aSingleTildeStrikesNothing() {
         #expect(formulas("a ~b $c~ d$") == ["c~ d"])
