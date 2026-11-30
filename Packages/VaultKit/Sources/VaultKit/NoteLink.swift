@@ -7,6 +7,8 @@ public enum NoteLink: Equatable, Sendable {
     /// An `obsidian://` or `obsidian-swift://` link, which the app runs itself rather than handing it to the
     /// system, so a click in a note never reaches Obsidian.app.
     case uri(URL)
+    /// A `#tag` in a note, without the `#`. A click searches the vault for it, as in Obsidian.
+    case tag(String)
 
     private static let scheme = "vault-link"
 
@@ -24,6 +26,8 @@ public enum NoteLink: Equatable, Sendable {
             self = .wiki(WikiLink(target: value("target") ?? "", heading: value("heading")))
         case "path":
             self = .path(value("path") ?? "")
+        case "tag":
+            self = .tag(value("name") ?? "")
         default:
             return nil
         }
@@ -43,6 +47,9 @@ public enum NoteLink: Equatable, Sendable {
         case .path(let path):
             components.host = "path"
             components.queryItems = [URLQueryItem(name: "path", value: path)]
+        case .tag(let name):
+            components.host = "tag"
+            components.queryItems = [URLQueryItem(name: "name", value: name)]
         case .uri:
             return nil
         }

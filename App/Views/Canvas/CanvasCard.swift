@@ -264,7 +264,7 @@ struct CanvasMarkdown: View {
                 return
             }
             vault.reveal(item)
-        case .uri:
+        case .uri, .tag:
             vault.follow(link, from: context.notePath)
         }
     }

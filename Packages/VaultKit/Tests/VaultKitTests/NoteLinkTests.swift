@@ -13,6 +13,12 @@ import Testing
         #expect(NoteLink(url: url) == .wiki(link))
     }
 
+    @Test(arguments: ["ideia", "ideia/visual", "café_2026", "a&b=c"])
+    func tagsSurviveTheURLRoundTrip(name: String) throws {
+        let url = try #require(NoteLink.tag(name).url)
+        #expect(NoteLink(url: url) == .tag(name))
+    }
+
     @Test func markdownPathsStayInsideTheVault() throws {
         let url = try #require(NoteLink.url(forMarkdownDestination: "Projetos/Roteiro%20do%20app.md"))
         #expect(NoteLink(url: url) == .path("Projetos/Roteiro%20do%20app.md"))

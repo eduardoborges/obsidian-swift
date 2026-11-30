@@ -771,6 +771,14 @@ enum LiveStyles {
             }
         }
 
+        // A click on a tag searches the vault for it, as in reading view.
+        for span in preview.styles where span.role == .tag && span.range.length > 1 {
+            let name = text.substring(with: NSRange(location: span.range.location + 1, length: span.range.length - 1))
+            if let url = NoteLink.tag(name).url {
+                storage.addAttribute(.link, value: url, range: span.range)
+            }
+        }
+
         // A callout colors its whole block, so the comments in it get their own colors back. Styles list every
         // comment before any marker.
         var comments: [NSRange] = []

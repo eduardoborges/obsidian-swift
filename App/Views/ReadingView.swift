@@ -305,9 +305,10 @@ struct InlineText: View {
                 if !link.target.isEmpty, context.resolver.resolve(link) == nil {
                     piece.foregroundColor = Color.accentColor.opacity(0.55)
                 }
-            case .tag:
+            case .tag(let name):
                 piece.foregroundColor = .purple
                 piece.backgroundColor = Color.purple.opacity(0.12)
+                piece.link = NoteLink.tag(name).url
             case .embed(let embed):
                 // An embed the line can't show, as in a table cell, reads as a link to its file. A missing one
                 // shows as the note writes it.
