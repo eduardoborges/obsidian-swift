@@ -24,11 +24,7 @@ struct BaseView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     BaseToolbar(document: document, vault: vault)
                     if let note = document.viewTypeNote {
-                        Label(note, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout)
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 6)
+                        WarningLine(text: note)
                     }
                     if let editError = document.editError {
                         Label(editError, systemImage: "exclamationmark.circle.fill")
@@ -38,11 +34,7 @@ struct BaseView: View {
                             .padding(.bottom, 6)
                     }
                     ForEach(base.problems + table.problems, id: \.self) { problem in
-                        Label(problem, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout)
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 6)
+                        WarningLine(text: problem)
                     }
                     Divider()
                     ScrollViewReader { proxy in
@@ -115,6 +107,22 @@ struct BaseView: View {
         .onChange(of: vault.indexGeneration) {
             Task { await document.load() }
         }
+    }
+}
+
+/// A warning over the table. Only the symbol is orange: orange text on a light background is too faint to read.
+private struct WarningLine: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .font(.callout)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 6)
     }
 }
 
