@@ -314,6 +314,7 @@ func copyOfSampleVault() throws -> URL {
     @Test func resolvesAMarkdownPathToAHeading() {
         #expect(resolver.resolve(markdownPath: "Áreas/Saúde/Treino.md#Semana%20atual", from: "Bem-vindo.md")?.path
             == "Áreas/Saúde/Treino.md")
-        #expect(resolver.resolve(markdownPath: "#Semana%20atual", from: "Bem-vindo.md") == nil)
+        // A Markdown link to a heading in the same note points to that note, like `[[#Semana atual]]`.
+        #expect(resolver.resolve(markdownPath: "#Semana%20atual", from: "Bem-vindo.md")?.path == "Bem-vindo.md")
     }
 }
