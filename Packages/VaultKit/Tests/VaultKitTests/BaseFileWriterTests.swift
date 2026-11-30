@@ -451,6 +451,16 @@ let trickyScalars = [
         #expect(try column("file.name", in: "views:\n  - type: table\n") == "views:\n  - type: table\n    order:\n      - file.name\n")
     }
 
+    /// A view's new keys go where Obsidian has them: `order` after `filters` and `groupBy`, and `summaries`
+    /// after `sort` and `limit`.
+    @Test func putsNewViewKeysWhereObsidianDoes() throws {
+        let base = "views:\n  - type: table\n    name: T\n    filters: 'nota > 3'\n    groupBy:\n      property: autor\n      direction: ASC\n    sort:\n      - property: nota\n        direction: DESC\n    limit: 10\n    columnSize:\n      file.name: 200\n"
+        #expect(try column("autor", in: base)
+            == base.replacingOccurrences(of: "direction: ASC\n", with: "direction: ASC\n    order:\n      - file.name\n      - autor\n"))
+        #expect(try summary("Sum", "nota", in: base)
+            == base.replacingOccurrences(of: "limit: 10\n", with: "limit: 10\n    summaries:\n      nota: Sum\n"))
+    }
+
     @Test func leavesAColumnThatsThere() throws {
         #expect(try BaseFileWriter.addingColumn("autor", toView: 0, of: source) == source)
         let prefixed = "views:\n  - type: table\n    order: [note.autor]\n"

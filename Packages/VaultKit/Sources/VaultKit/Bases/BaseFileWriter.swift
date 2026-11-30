@@ -620,9 +620,9 @@ extension YAMLLines {
         }
     }
 
-    /// The keys of a base and of each of its views, in the order Obsidian writes them.
+    /// The keys of a base and of each of its views, in the order bases that Obsidian wrote usually have them.
     static let baseKeys = ["filters", "formulas", "properties", "summaries", "views"]
-    static let viewKeys = ["type", "name", "limit", "groupBy", "filters", "order", "sort", "summaries", "columnSize"]
+    static let viewKeys = ["type", "name", "filters", "groupBy", "order", "sort", "limit", "summaries", "columnSize"]
 
     func view(_ index: Int) throws(Unsupported) -> Mapping {
         guard case .sequence(let views)? = root["views"]?.value, views.items.indices.contains(index),
