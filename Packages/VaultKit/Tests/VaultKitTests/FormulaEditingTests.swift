@@ -324,7 +324,7 @@ import Testing
         }
     }
 
-    /// The base reads only a text display name, so `2026` shows as the key. Changing the expression leaves it.
+    /// The base reads only a text display name, so `2026` shows as the key. Changing only the expression keeps it in the file.
     @Test func keepsADisplayNameThatIsNotText() throws {
         let source = "formulas:\n  ano: 'paginas'\nproperties:\n  formula.ano:\n    displayName: 2026\n"
         var edit = BaseFormulaEdit("ano", in: try BaseFile.parse(source))
