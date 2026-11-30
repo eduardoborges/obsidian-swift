@@ -64,6 +64,12 @@ import Testing
         #expect(preview.links.map(\.target) == [.markdown("https://obsidian.md"), .markdown("http://www.obsidian.md")])
     }
 
+    @Test func linksBareURLsNextToEmphasisAndComments() {
+        let text = "_https://under.com_ e https://x.com/a%%c%%"
+        let nsText = text as NSString
+        #expect(LivePreview.analyze(text).links.map { nsText.substring(with: $0.range) } == ["https://under.com", "https://x.com/a"])
+    }
+
     @Test func linksAnAutolinksAddressAndKeepsItsBrackets() {
         let text = "veja <https://obsidian.md> agora"
         #expect(visible(text, caret: 0) == text)

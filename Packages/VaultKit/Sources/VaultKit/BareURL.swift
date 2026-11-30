@@ -58,7 +58,7 @@ extension BareURL {
               hostStart != start || scalars.distance(from: start, to: hostEnd) > 4 else { return nil }
 
         var end = hostEnd
-        while end < scalars.endIndex, !scalars[end].properties.isWhitespace, scalars[end] != "<" {
+        while end < scalars.endIndex, !scalars[end].properties.isWhitespace, scalars[end] != "<", !opensComment(in: scalars, at: end) {
             end = scalars.index(after: end)
         }
         end = trimmingTrailingPunctuation(in: scalars, from: start, to: end)
@@ -93,6 +93,11 @@ extension BareURL {
                 break
             }
             index = scalars.index(after: index)
+        }
+        // A host can't end in `_`, so those are emphasis closing around the URL, as in `_https://x.com_`.
+        while index > start, scalars[scalars.index(before: index)] == "_" {
+            index = scalars.index(before: index)
+            underscores -= 1
         }
         // cmark-gfm lets underscores through in a very long domain, so its check stays linear.
         if underscoresBefore + underscores > 0, periods <= 10 { return nil }
@@ -133,6 +138,12 @@ extension BareURL {
             }
         }
         return end
+    }
+
+    /// `%%` opens a comment, which reading view takes out before it looks for URLs. It's never valid in a URL.
+    private static func opensComment(in scalars: String.UnicodeScalarView, at index: String.Index) -> Bool {
+        let next = scalars.index(after: index)
+        return scalars[index] == "%" && next < scalars.endIndex && scalars[next] == "%"
     }
 
     /// A letter or digit, or any other character that isn't whitespace or punctuation.

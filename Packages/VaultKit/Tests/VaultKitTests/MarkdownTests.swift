@@ -363,6 +363,18 @@ import Testing
         #expect(urls(in: text) == [url])
     }
 
+    // The editor scans the raw note, where emphasis marks and comments are still there. Reading view gets the
+    // text without them and finds the same address.
+    @Test(arguments: [
+        ("_https://under.com_", "https://under.com"),
+        ("__https://bold-under.com__", "https://bold-under.com"),
+        ("_www.x.com_", "www.x.com"),
+        ("veja https://x.com/a%%c%%", "https://x.com/a"),
+    ])
+    func endsBeforeSyntaxThatIsntPartOfTheAddress(text: String, url: String) {
+        #expect(urls(in: text) == [url])
+    }
+
     @Test(arguments: [
         "https://", "só https:// aqui", "xhttps://x.com", "2https://x.com", "https://-x", "www.", "awww.x.com", "Www.x.com",
         "www.x_y.com", "https://a.b_c.d", "mailto:a@b.com", "#tag/https://x.com", "[[https://x.com]]", "a@www.x.com",
