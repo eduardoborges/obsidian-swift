@@ -183,8 +183,8 @@ final class RowEvaluation {
         default: right
         }
         switch operation {
-        case "==": return .bool(left.equals(right))
-        case "!=": return .bool(!left.equals(right))
+        case "==": return .bool(equal(left, right))
+        case "!=": return .bool(!equal(left, right))
         case "<": return .bool(left.compare(right) == .orderedAscending)
         case ">": return .bool(left.compare(right) == .orderedDescending)
         case "<=": return .bool([.orderedAscending, .orderedSame].contains(left.compare(right)))
@@ -456,9 +456,9 @@ final class RowEvaluation {
     private func listMethod(_ name: String, _ list: [BaseValue], _ values: [BaseValue]) -> BaseValue {
         let first = values.first ?? .null
         switch name {
-        case "contains": return .bool(list.contains { $0.equals(first) })
-        case "containsAll": return .bool(values.allSatisfy { value in list.contains { $0.equals(value) } })
-        case "containsAny": return .bool(values.contains { value in list.contains { $0.equals(value) } })
+        case "contains": return .bool(list.contains { equal($0, first) })
+        case "containsAll": return .bool(values.allSatisfy { value in list.contains { equal($0, value) } })
+        case "containsAny": return .bool(values.contains { value in list.contains { equal($0, value) } })
         case "join": return .string(list.map(\.text).joined(separator: first.text))
         case "reverse": return .list(list.reversed())
         case "slice": return .list(Array(Self.slice(list, values)))
@@ -532,10 +532,10 @@ final class RowEvaluation {
             return .bool(file?.properties[values.first?.text ?? ""] != nil)
         case "hasLink":
             let targetPath: String? = switch values.first {
-            case .file(let other): other
             case .link(let link): resolve(link)?.path
             case .string(let text): query.recordsByPath[text] != nil ? text : resolve(Self.link(fromText: text))?.path
-            default: nil
+            case let value?: value.filePath
+            case nil: nil
             }
             guard let targetPath else { return .bool(false) }
             // The file's own links resolve from where they're written.
@@ -553,6 +553,11 @@ final class RowEvaluation {
     func resolve(_ link: BaseLink) -> VaultItem? {
         guard let source = record?.item.path else { return query.resolver.resolve(link.wikiLink) }
         return query.resolver.resolve(link.wikiLink, from: source)
+    }
+
+    /// `==`, where a link stands for the file it points to.
+    private func equal(_ lhs: BaseValue, _ rhs: BaseValue) -> Bool {
+        lhs.equals(rhs) { resolve($0)?.path }
     }
 
     /// What `link()` reads: a path like `Leituras/Duna`, with a heading after `#` if it has one, or a whole

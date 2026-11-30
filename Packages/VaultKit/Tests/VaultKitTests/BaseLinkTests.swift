@@ -23,13 +23,14 @@ struct SyntheticVault {
         resolver = LinkResolver(tree: items)
     }
 
-    func query(_ base: String = "") -> BaseQuery {
-        BaseQuery(base: try! BaseFile.parse(base), basePath: "Base.base", records: records, resolver: resolver)
+    /// `basePath` is the file `this` stands for.
+    func query(_ base: String = "", basePath: String = "Base.base") -> BaseQuery {
+        BaseQuery(base: try! BaseFile.parse(base), basePath: basePath, records: records, resolver: resolver)
     }
 
     /// Runs `source` for the row of the file at `path`, or for no row when it's `nil`, as a summary does.
-    func evaluate(_ source: String, at path: String?, base: String = "") -> BaseValue {
-        let query = query(base)
+    func evaluate(_ source: String, at path: String?, base: String = "", this: String = "Base.base") -> BaseValue {
+        let query = query(base, basePath: this)
         return RowEvaluation(query: query, record: path.map { path in query.records.first { $0.item.path == path }! })
             .evaluate(source)
     }
@@ -103,5 +104,51 @@ struct SyntheticVault {
         #expect(vault.evaluate(#"link("Plano").asFile()"#, at: "Trabalho/Reunião.md") == .file("Trabalho/Plano.md"))
         #expect(vault.evaluate(#"file("Plano")"#, at: "Trabalho/Reunião.md") == .file("Trabalho/Plano.md"))
         #expect(vault.evaluate(#"link("Plano").asFile()"#, at: nil) == .file("Casa/Plano.md"))
+    }
+
+    // MARK: Equality
+
+    let places = SyntheticVault([
+        "Lugares.md": "",
+        "Lugares/Café Girondino.md": "---\ntipo: [\"[[Lugares]]\", \"[[Cafés|café]]\"]\nperto: \"[[Lugares/Praça]]\"\n---\n",
+        "Lugares/Praça.md": "---\ntipo: \"[[Lugares.md]]\"\n---\n",
+        "Lugares/Museu.md": "---\ntipo: \"[[Outros]]\"\n---\n",
+        "Base.base": nil,
+    ])
+
+    /// Two links are equal when they point to the same file, or, when neither points anywhere, when they're
+    /// written the same.
+    @Test func comparesLinksByTheirFile() {
+        let cafe = "Lugares/Café Girondino.md"
+        #expect(places.evaluate(#"link("Praça") == link("Lugares/Praça")"#, at: cafe) == .bool(true))
+        #expect(places.evaluate(#"perto == link("[[Praça|a praça]]")"#, at: cafe) == .bool(true))
+        #expect(places.evaluate(#"link("Praça") != link("Lugares")"#, at: cafe) == .bool(true))
+        #expect(places.evaluate(#"link("Cafés") == link("Cafés")"#, at: cafe) == .bool(true))
+        #expect(places.evaluate(#"link("Cafés") == link("Cafés#Menu")"#, at: cafe) == .bool(false))
+        // One that points to a file and one that doesn't never match, even with the same name.
+        #expect(places.evaluate(#"link("Praça") == link("Lugares/Praça/")"#, at: cafe) == .bool(false))
+        // Text still compares with the target, as before.
+        #expect(places.evaluate(#"perto == "Lugares/Praça""#, at: cafe) == .bool(true))
+    }
+
+    @Test func comparesALinkWithAFileOrThis() {
+        let cafe = "Lugares/Café Girondino.md"
+        #expect(places.evaluate(#"perto == file("Lugares/Praça.md")"#, at: cafe) == .bool(true))
+        #expect(places.evaluate(#"file("Lugares/Praça.md") == perto"#, at: cafe) == .bool(true))
+        #expect(places.evaluate(#"perto == file("Lugares/Museu.md")"#, at: cafe) == .bool(false))
+        #expect(places.evaluate("perto == this", at: cafe, this: "Lugares/Praça.md") == .bool(true))
+        #expect(places.evaluate("perto != this", at: cafe) == .bool(true))
+        #expect(places.evaluate("file == this", at: cafe, this: cafe) == .bool(true))
+        #expect(places.evaluate("this == file", at: cafe, this: "Lugares.md") == .bool(false))
+    }
+
+    /// The official Places base lists the notes whose `type` holds a link to the note it's embedded in.
+    @Test func findsThisInAListOfLinks() {
+        let notes = ["Lugares/Café Girondino.md", "Lugares/Praça.md", "Lugares/Museu.md"]
+        let found = notes.filter { places.evaluate("list(tipo).contains(this)", at: $0, this: "Lugares.md") == .bool(true) }
+        #expect(found == ["Lugares/Café Girondino.md", "Lugares/Praça.md"])
+        #expect(places.evaluate(#"tipo.containsAll(this, link("Cafés"))"#, at: notes[0], this: "Lugares.md") == .bool(true))
+        #expect(places.evaluate(#"tipo.containsAny(file("Lugares/Museu.md"), this)"#, at: notes[0], this: "Lugares.md") == .bool(true))
+        #expect(places.evaluate(#"[perto].contains(file("Lugares/Praça.md"))"#, at: notes[0]) == .bool(true))
     }
 }

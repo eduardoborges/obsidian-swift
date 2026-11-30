@@ -137,9 +137,32 @@ public enum BaseValue: Equatable, Sendable {
         return String(number)
     }
 
-    /// `==` in formulas. Numbers compare by value, everything else structurally.
-    func equals(_ other: BaseValue) -> Bool {
+    /// The file a value stands for: a file, or `this`, an object that holds one under `file`.
+    var filePath: String? {
+        switch self {
+        case .file(let path): path
+        case .object(let object): if case .file(let path)? = object["file"] { path } else { nil }
+        default: nil
+        }
+    }
+
+    /// `==` in formulas. Numbers compare by value, everything else structurally, except links: as in Obsidian,
+    /// two links are equal when they point to the same file, or when neither points anywhere and they're
+    /// written the same, and a link equals a file, or `this`, when it points to it. `resolve` gives the path
+    /// of the file a link points to.
+    func equals(_ other: BaseValue, resolve: (BaseLink) -> String?) -> Bool {
         switch (self, other) {
+        case (.link(let lhs), .link(let rhs)):
+            switch (resolve(lhs), resolve(rhs)) {
+            case (let lhs?, let rhs?): return lhs == rhs
+            case (nil, nil): return lhs.writtenTarget == rhs.writtenTarget
+            default: return false
+            }
+        case (.link(let link), .file), (.link(let link), .object), (.file, .link(let link)), (.object, .link(let link)):
+            let path = filePath ?? other.filePath
+            return path != nil && resolve(link) == path
+        case (.file, .object), (.object, .file):
+            return filePath != nil && filePath == other.filePath
         case (.link(let link), .string(let text)), (.string(let text), .link(let link)):
             return LinkResolver.normalized(link.target) == LinkResolver.normalized(text)
         case (.date(let date), .string(let text)), (.string(let text), .date(let date)):

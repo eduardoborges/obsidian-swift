@@ -41,6 +41,11 @@ public struct BaseLink: Equatable, Sendable {
         return "[[\(target)\(subpath)\(alias)]]"
     }
 
+    /// The target and heading as written, for comparing links that point to no file.
+    var writtenTarget: String {
+        (target + (subpath.map { "#" + $0 } ?? "")).precomposedStringWithCanonicalMapping
+    }
+
     /// What a cell shows: the display text, or the target and its heading as reading view shows them.
     public var label: String {
         wikiLink.displayText
