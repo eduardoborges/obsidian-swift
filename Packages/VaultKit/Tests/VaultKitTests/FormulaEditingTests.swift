@@ -56,3 +56,82 @@ import Testing
         #expect(RowEvaluation(query: query, record: record).evaluate("formula.\(key) + 1") == .number(1361))
     }
 }
+
+@Suite struct FormulaPreviewTests {
+    let tree = try! VaultScanner.scan(sampleVault)
+
+    func query() throws -> (BaseFile, BaseQuery) {
+        let text = try String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+        let base = try BaseFile.parse(text)
+        return (base, BaseQuery(base: base, basePath: "Leituras.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree)))
+    }
+
+    let rows = ["Leituras/Duna.md", "Leituras/Sapiens.md", "Bem-vindo.md", "Not/There.md"]
+
+    @Test func givesTheValueForEachRow() throws {
+        let (_, query) = try query()
+        let preview = query.preview("paginas * 2", key: "dobro", rows: rows)
+        #expect(preview.problem == nil)
+        #expect(preview.values == [.number(1360), .number(928), .number(0), .null])
+    }
+
+    @Test func usesTheOtherFormulas() throws {
+        let (_, query) = try query()
+        let preview = query.preview("formula.restantes + 1", key: "nova", rows: Array(rows.prefix(2)))
+        #expect(preview.values == [.number(1), .number(465)])
+    }
+
+    @Test func replacesTheFormulaBeingEdited() throws {
+        let (base, query) = try query()
+        let preview = query.preview("'sem estrelas'", key: "estrelas", rows: ["Leituras/Duna.md"])
+        #expect(preview.values == [.string("sem estrelas")])
+        // The query itself still has the saved formula.
+        let table = query.table(for: base.views[0])
+        #expect(table.rows[1].cells[4] == .string("★★★★★"))
+    }
+
+    @Test func reportsAFormulaThatUsesItself() throws {
+        let (_, query) = try query()
+        let preview = query.preview("formula.nova + 1", key: "nova", rows: ["Leituras/Duna.md"])
+        #expect(preview.problem == nil)
+        #expect(preview.values == [.error("Formula nova uses itself")])
+    }
+
+    @Test func saysWhyItDoesNotParse() throws {
+        let (_, query) = try query()
+        #expect(query.preview("if(lido, 'sim", key: "nova", rows: rows) == FormulaPreview(problem: "Unclosed string", values: []))
+        #expect(query.preview("paginas *", key: "nova", rows: rows).problem == "Unexpected end of formula")
+        #expect(query.preview("if(lido, 1", key: "nova", rows: rows).problem == "Expected ',' or ')'")
+    }
+
+    @Test func givesNothingForAnEmptyExpression() throws {
+        let (_, query) = try query()
+        #expect(query.preview("  \n", key: "nova", rows: rows) == FormulaPreview(problem: nil, values: []))
+    }
+
+    @Test func listsThePropertiesOfTheRows() throws {
+        let (_, query) = try query()
+        #expect(query.propertyKeys(of: ["Leituras/Duna.md", "Not/There.md"]) == ["autor", "inicio", "lido", "nota", "paginas", "tags", "tipo"])
+    }
+}
+
+@Suite struct FormulaPreviewPerformanceTests {
+    /// The preview runs on every keystroke in the editor, over a base's whole set of notes.
+    @Test func previewOverManyNotes() throws {
+        let records = (0..<2000).map { index in
+            BaseRecord(
+                item: VaultItem(url: URL(filePath: "/tmp/Nota \(index).md"), path: "Nota \(index).md", kind: .note, children: nil),
+                properties: ["paginas": .number(Double(index))], tags: [], links: [], size: 0, created: nil, modified: nil
+            )
+        }
+        let base = try BaseFile.parse("formulas:\n  dobro: 'paginas * 2'\n")
+        let query = BaseQuery(base: base, basePath: "", records: records, resolver: LinkResolver(tree: []))
+        let paths = records.prefix(5).map(\.item.path)
+        var preview: FormulaPreview?
+        let time = ContinuousClock().measure {
+            for _ in 0..<100 { preview = query.preview("formula.dobro + paginas", key: "nova", rows: paths) }
+        }
+        #expect(preview?.values.last == .number(12))
+        print("perf: 2000 notes, formula preview of 5 rows \(time / 100)")
+    }
+}
