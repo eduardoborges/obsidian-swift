@@ -39,6 +39,8 @@ public struct QuickOpenCatalog: Sendable {
         let path: FuzzyText
         /// Where the name starts in `path`.
         let nameOffset: Int
+        /// A base's name and path with `.base`, for a query that types its file name.
+        let withExtension: (name: FuzzyText, path: FuzzyText)?
         let aliases: [(text: String, fuzzy: FuzzyText)]
     }
 
@@ -77,6 +79,7 @@ public struct QuickOpenCatalog: Sendable {
                 name: FuzzyText(item.name),
                 path: FuzzyText(path),
                 nameOffset: path.count - item.name.count,
+                withExtension: item.kind == .base ? (FuzzyText(item.url.lastPathComponent), FuzzyText(item.path)) : nil,
                 aliases: aliases.map { ($0, FuzzyText($0)) }
             ))
             takenNames.formUnion(([item.name, path, item.path] + aliases).map(LinkResolver.normalized))
@@ -128,16 +131,22 @@ public struct QuickOpenCatalog: Sendable {
         }
 
         consider(entry.name, .name)
+        if let withExtension = entry.withExtension {
+            consider(withExtension.name, .name)
+        }
         for alias in entry.aliases {
             consider(alias.fuzzy, .alias, alias: alias.text)
         }
         consider(entry.path, .path)
+        if let withExtension = entry.withExtension {
+            consider(withExtension.path, .path)
+        }
         guard let best else { return nil }
 
-        // A match through the folders shows only the letters it found in the name.
-        let highlights = best.field == .path
-            ? best.match.positions.filter { $0 >= entry.nameOffset }.map { $0 - entry.nameOffset }
-            : best.match.positions
+        // The row shows the name or alias without folders or `.base`, so only the letters found there count.
+        let title = best.alias ?? entry.item.name
+        let offset = best.field == .path ? entry.nameOffset : 0
+        let highlights = best.match.positions.map { $0 - offset }.filter { (0..<title.count).contains($0) }
         return Candidate(
             file: QuickOpenFile(item: entry.item, alias: best.alias, highlights: highlights),
             score: best.match.score,

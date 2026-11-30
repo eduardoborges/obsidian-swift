@@ -57,8 +57,13 @@ public struct NewNoteName: Hashable, Sendable {
     public init(_ typed: String) throws(NewNoteNameError) {
         var components = typed.split(separator: "/", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        if let last = components.last, last.lowercased().hasSuffix(".md") {
-            components[components.count - 1] = String(last.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let last = components.last?.lowercased() {
+            if last.hasSuffix(".md") {
+                components[components.count - 1] = String(components[components.count - 1].dropLast(3))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if last.hasSuffix(".base") {
+                throw .baseExtension
+            }
         }
 
         if components.count == 1, components[0].isEmpty {
@@ -96,6 +101,8 @@ public enum NewNoteNameError: Error, Equatable, LocalizedError {
     /// The vault hides files and folders whose names start with a dot.
     case startsWithDot
     case reservedCharacter(Character)
+    /// Such as `Leituras.base`, which would make `Leituras.base.md`.
+    case baseExtension
 
     public var errorDescription: String? {
         switch self {
@@ -103,6 +110,7 @@ public enum NewNoteNameError: Error, Equatable, LocalizedError {
         case .emptyFolder: "A folder in the name is empty or “..”."
         case .startsWithDot: "A name that starts with “.” would hide the note."
         case .reservedCharacter(let character): "A note’s name can’t contain “\(character)”."
+        case .baseExtension: "A name ending in “.base” is for a base, not a note."
         }
     }
 }

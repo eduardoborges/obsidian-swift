@@ -46,6 +46,8 @@ import Testing
         #expect(try NewNoteName("Nova ideia.md").components == ["Nova ideia"])
         #expect(try NewNoteName("Nova ideia.MD").components == ["Nova ideia"])
         #expect(try NewNoteName("Projetos / Nova ideia").components == ["Projetos", "Nova ideia"])
+        // Typed with `.md`, it names a note after all.
+        #expect(try NewNoteName("Leituras.base.md").components == ["Leituras.base"])
     }
 
     @Test func goesInTheGivenFolderUnlessTheNameHasOne() throws {
@@ -65,6 +67,8 @@ import Testing
         #expect(throws: NewNoteNameError.startsWithDot) { try NewNoteName(".oculta") }
         #expect(throws: NewNoteNameError.reservedCharacter(":")) { try NewNoteName("Reunião 10:30") }
         #expect(throws: NewNoteNameError.reservedCharacter("?")) { try NewNoteName("Por quê?") }
+        #expect(throws: NewNoteNameError.baseExtension) { try NewNoteName("Leituras.base") }
+        #expect(throws: NewNoteNameError.baseExtension) { try NewNoteName("Saúde/Exames.BASE") }
     }
 
     @Test func createsTheNoteAndItsFolders() throws {
