@@ -1,0 +1,64 @@
+import Foundation
+
+/// The files a window opened, to go back and forward through as in a browser. Each entry is a file and the
+/// heading or block it opened at.
+public struct NavigationHistory: Equatable, Sendable {
+    public struct Entry: Hashable, Sendable {
+        /// The file's vault path.
+        public let path: String
+        /// Nil for the top of the file.
+        public let subpath: LinkSubpath?
+
+        public init(path: String, subpath: LinkSubpath? = nil) {
+            self.path = path
+            self.subpath = subpath
+        }
+    }
+
+    /// The entries behind `current`, the most recent last.
+    public private(set) var back: [Entry] = []
+    public private(set) var current: Entry?
+    /// The entries ahead of `current`, the next one last.
+    public private(set) var forward: [Entry] = []
+
+    /// How many entries `back` keeps. The oldest go first.
+    public static let limit = 100
+
+    public init() {}
+
+    public var canGoBack: Bool { !back.isEmpty }
+    public var canGoForward: Bool { !forward.isEmpty }
+
+    /// Records opening `entry`. Going somewhere new drops the entries ahead, and opening the current entry
+    /// again records nothing.
+    public mutating func visit(_ entry: Entry) {
+        guard entry != current else { return }
+        if let current {
+            back.append(current)
+            if back.count > Self.limit {
+                back.removeFirst(back.count - Self.limit)
+            }
+        }
+        current = entry
+        forward.removeAll()
+    }
+
+    /// Steps back to the most recent entry `isAvailable` accepts, and drops the ones it passes over, like a file
+    /// deleted since. Nil, with nothing changed, when no entry is available.
+    public mutating func goBack(where isAvailable: (Entry) -> Bool = { _ in true }) -> Entry? {
+        guard let index = back.lastIndex(where: isAvailable) else { return nil }
+        if let current { forward.append(current) }
+        current = back[index]
+        back.removeSubrange(index...)
+        return current
+    }
+
+    /// Steps forward the same way `goBack` steps back.
+    public mutating func goForward(where isAvailable: (Entry) -> Bool = { _ in true }) -> Entry? {
+        guard let index = forward.lastIndex(where: isAvailable) else { return nil }
+        if let current { back.append(current) }
+        current = forward[index]
+        forward.removeSubrange(index...)
+        return current
+    }
+}
