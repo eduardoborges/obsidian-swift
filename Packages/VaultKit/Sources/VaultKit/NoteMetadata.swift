@@ -33,11 +33,16 @@ public struct IndexedLink: Hashable, Sendable {
 public struct NoteMetadata: Equatable, Sendable {
     public struct Heading: Equatable, Sendable {
         public let level: Int
+        /// As reading view shows it, without its Markdown: `Fase 2` for `## Fase **2**`.
         public let text: String
+        /// As the note writes it: `Fase **2**`. A link to the heading names it this way, since `text` also has
+        /// curly quotes where the note has straight ones.
+        public let written: String
 
-        public init(level: Int, text: String) {
+        public init(level: Int, text: String, written: String? = nil) {
             self.level = level
             self.text = text
+            self.written = written ?? text
         }
     }
 
@@ -184,7 +189,8 @@ struct BodyScan {
         let range = markup.range.flatMap(note.map.range(of:))
         switch markup {
         case let heading as Markdown.Heading:
-            headings.append(.init(level: heading.level, text: heading.plainText.trimmingCharacters(in: .whitespaces)))
+            let written = range.map { AnchorLocator.writtenText(of: note.text[$0]).trimmingCharacters(in: .whitespaces) }
+            headings.append(.init(level: heading.level, text: heading.plainText.trimmingCharacters(in: .whitespaces), written: written))
         case is InlineCode, is CodeBlock, is HTMLBlock, is InlineHTML:
             if let range { excluded.append(range) }
             return

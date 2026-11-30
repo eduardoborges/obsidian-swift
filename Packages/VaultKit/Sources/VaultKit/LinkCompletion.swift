@@ -197,8 +197,8 @@ extension LinkCompletionContext {
             replacement = link(to: file, subpath: nil, alias: nil, formatter: formatter, notePath: notePath)
         case .alias(let alias, let file):
             replacement = link(to: file, subpath: nil, alias: alias, formatter: formatter, notePath: notePath)
-        case .heading(let heading, _, let file):
-            replacement = link(to: file, subpath: LinkCompletion.subpath(forHeading: heading), alias: nil, formatter: formatter, notePath: notePath)
+        case .heading(let heading, let file):
+            replacement = link(to: file, subpath: LinkCompletion.subpath(forHeading: heading.written), alias: nil, formatter: formatter, notePath: notePath)
         case .block(let block, let file):
             replacement = link(to: file, subpath: "^" + (block.id ?? blockID ?? ""), alias: nil, formatter: formatter, notePath: notePath)
         }
@@ -217,10 +217,11 @@ extension LinkCompletionContext {
 }
 
 extension LinkCompletion {
-    /// The subpath a link writes for `heading`. `#`, `|`, `^`, `[` and `]` would end or break the link, so they
-    /// become spaces. Links read punctuation in a heading as a space, so the link still finds it.
+    /// The subpath a link writes for a heading, from the heading as the note writes it. `#`, `|`, `^`, `[`, `]` and
+    /// `\` would end or break the link, so they become spaces. Links read punctuation in a heading as a space, so
+    /// the link still finds it.
     static func subpath(forHeading heading: String) -> String {
-        heading.map { "#|^[]".contains($0) ? " " : String($0) }.joined()
+        heading.map { "#|^[]\\".contains($0) ? " " : String($0) }.joined()
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
     }

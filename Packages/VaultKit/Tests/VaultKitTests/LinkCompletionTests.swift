@@ -157,7 +157,7 @@ private func context(_ text: String) -> LinkCompletionContext? {
         let file = LinkSuggestion(kind: .file(treino))
         #expect(try pick(file, in: "| a | [[Treix‸no\\|Academia]] | b |") == "| a | [[Treino\\|Academia]] | b |")
         #expect(try pick(file, in: "| a | [[Tre\\‸|Academia]] | b |") == "| a | [[Treino\\|Academia]] | b |")
-        let heading = LinkSuggestion(kind: .heading("Semana atual", level: 2, file: treino))
+        let heading = LinkSuggestion(kind: .heading(.init(level: 2, text: "Semana atual"), file: treino))
         #expect(try pick(heading, in: "| a | [[Treino#Sem‸ana\\|x]] | b |") == "| a | [[Treino#Semana atual\\|x]] | b |")
     }
 
@@ -178,15 +178,15 @@ private func context(_ text: String) -> LinkCompletionContext? {
     }
 
     @Test func appendsTheHeading() throws {
-        #expect(try pick(LinkSuggestion(kind: .heading("Semana atual", level: 2, file: treino)), in: "[[Treino#sem") == "[[Treino#Semana atual]]")
-        #expect(try pick(LinkSuggestion(kind: .heading("Semana atual", level: 2, file: treino)), in: "[[##sem") == "[[Treino#Semana atual]]")
+        #expect(try pick(LinkSuggestion(kind: .heading(.init(level: 2, text: "Semana atual"), file: treino)), in: "[[Treino#sem") == "[[Treino#Semana atual]]")
+        #expect(try pick(LinkSuggestion(kind: .heading(.init(level: 2, text: "Semana atual"), file: treino)), in: "[[##sem") == "[[Treino#Semana atual]]")
         // A heading in the note being edited leaves the note out.
-        #expect(try pick(LinkSuggestion(kind: .heading("Plano", level: 2, file: Self.files[6])), in: "[[#pla") == "[[#Plano]]")
+        #expect(try pick(LinkSuggestion(kind: .heading(.init(level: 2, text: "Plano"), file: Self.files[6])), in: "[[#pla") == "[[#Plano]]")
     }
 
     @Test func writesAHeadingWithLinkSyntaxSoItStillResolves() throws {
         let heading = "Q&A [draft] | v2 #1"
-        let written = try pick(LinkSuggestion(kind: .heading(heading, level: 2, file: treino)), in: "[[Treino#q")
+        let written = try pick(LinkSuggestion(kind: .heading(.init(level: 2, text: heading), file: treino)), in: "[[Treino#q")
         #expect(written == "[[Treino#Q&A draft v2 1]]")
         let link = try #require(InlineScanner.matches(in: written).first)
         guard case .wikiLink(let wikiLink) = link.kind, let subpath = wikiLink.subpath else {
@@ -194,6 +194,31 @@ private func context(_ text: String) -> LinkCompletionContext? {
             return
         }
         #expect(AnchorLocator.locate(subpath, in: "# Treino\n## \(heading)\ntext") != nil)
+    }
+
+    /// The link names the heading as the note writes it: its Markdown and straight quotes, which reading view
+    /// shows otherwise, stay.
+    @Test func writesTheHeadingAsTheNoteWritesIt() throws {
+        let headings: [(source: String, link: String)] = [
+            ("What's next...", "What's next..."),
+            ("Say \"hi\"", "Say \"hi\""),
+            ("A -- B", "A -- B"),
+            ("The _important_ part", "The _important_ part"),
+            ("[Docs](https://example.com) setup", "Docs (https://example.com) setup"),
+            ("Fase **2** ##", "Fase **2**"),
+        ]
+        for (source, expected) in headings {
+            let note = "# Treino\n## \(source)\ntext"
+            let heading = try #require(NoteMetadata(text: note).headings.last)
+            let written = try pick(LinkSuggestion(kind: .heading(heading, file: treino)), in: "[[Treino#q")
+            #expect(written == "[[Treino#\(expected)]]")
+            let link = try #require(InlineScanner.matches(in: written).first)
+            guard case .wikiLink(let wikiLink) = link.kind, let subpath = wikiLink.subpath else {
+                Issue.record("not a link: \(written)")
+                continue
+            }
+            #expect(AnchorLocator.locate(subpath, in: note)?.line == 1, "\(written)")
+        }
     }
 
     @Test func linksABlockByItsId() throws {

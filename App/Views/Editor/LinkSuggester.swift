@@ -417,7 +417,7 @@ final class LinkSuggester {
             return folder(of: file)
         case .alias(_, let file):
             return "Alias of “\(file.name)”"
-        case .heading(_, _, let file), .block(_, let file):
+        case .heading(_, let file), .block(_, let file):
             return isVaultWide ? file.name : nil
         case .tag:
             return nil
@@ -426,7 +426,7 @@ final class LinkSuggester {
 
     private func badge(for suggestion: LinkSuggestion) -> String? {
         switch suggestion.kind {
-        case .heading(_, let level, _): "H\(level)"
+        case .heading(let heading, _): "H\(heading.level)"
         case .tag(_, let count): "\(count)"
         default: nil
         }
@@ -487,8 +487,8 @@ final class LinkSuggester {
             return "\(suggestion.title), \(kind)" + (folder(of: file).map { ", in \($0)" } ?? "")
         case .alias(let alias, let file):
             return "\(alias), alias of \(file.name)"
-        case .heading(let text, let level, let file):
-            return "\(text), heading level \(level), in \(file.name)"
+        case .heading(let heading, let file):
+            return "\(heading.text), heading level \(heading.level), in \(file.name)"
         case .block(let block, let file):
             return "\(block.text), block in \(file.name)"
         case .tag(let tag, let count):

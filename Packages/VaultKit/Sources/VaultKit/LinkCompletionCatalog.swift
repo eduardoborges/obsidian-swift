@@ -6,7 +6,7 @@ public struct LinkSuggestion: Equatable, Sendable {
         case file(VaultItem)
         /// An alias of a note, which a pick writes as `[[Real name|Alias]]`.
         case alias(String, file: VaultItem)
-        case heading(String, level: Int, file: VaultItem)
+        case heading(NoteMetadata.Heading, file: VaultItem)
         case block(NoteBlock, file: VaultItem)
         /// A tag, without `#`, and how many notes have it.
         case tag(String, count: Int)
@@ -30,7 +30,7 @@ public struct LinkSuggestion: Equatable, Sendable {
         switch kind {
         case .file(let file): Self.title(of: file)
         case .alias(let alias, _): alias
-        case .heading(let text, _, _): text
+        case .heading(let heading, _): heading.text
         case .block(let block, _): block.text
         case .tag(let tag, _): "#" + tag
         }
@@ -39,7 +39,7 @@ public struct LinkSuggestion: Equatable, Sendable {
     /// The file the row links to. Nil for a tag.
     public var file: VaultItem? {
         switch kind {
-        case .file(let file), .alias(_, let file), .heading(_, _, let file), .block(_, let file): file
+        case .file(let file), .alias(_, let file), .heading(_, let file), .block(_, let file): file
         case .tag: nil
         }
     }
@@ -228,7 +228,7 @@ public struct LinkCompletionCatalog: Sendable {
             }
             .prefix(limit)
             .map { LinkSuggestion(
-                kind: .heading($0.entry.heading.text, level: $0.entry.heading.level, file: $0.entry.file.item),
+                kind: .heading($0.entry.heading, file: $0.entry.file.item),
                 highlights: $0.match.positions,
                 isExcluded: $0.entry.file.isExcluded
             ) }
@@ -237,7 +237,7 @@ public struct LinkCompletionCatalog: Sendable {
     /// One note's headings that match `query`, best first, or all of them in order for an empty query.
     public static func headings(_ headings: [NoteMetadata.Heading], in file: VaultItem, matching query: String, limit: Int) -> [LinkSuggestion] {
         ranked(headings, text: \.text, matching: query, limit: limit) { heading, highlights in
-            LinkSuggestion(kind: .heading(heading.text, level: heading.level, file: file), highlights: highlights)
+            LinkSuggestion(kind: .heading(heading, file: file), highlights: highlights)
         }
     }
 
