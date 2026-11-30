@@ -145,7 +145,8 @@ final class AttachmentInserter {
     }
 
     private func isInsideCode(_ location: Int) -> Bool {
-        tracker?.isInsideCode(location) ?? false
+        guard let tracker, let text = textView?.string as NSString? else { return false }
+        return AttachmentImporter.isInCode(location, in: text, tracker: tracker)
     }
 
     private func start(_ payload: Payload, at target: NSRange, actionName: String) {

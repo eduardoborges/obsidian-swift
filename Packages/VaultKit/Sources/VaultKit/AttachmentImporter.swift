@@ -185,6 +185,18 @@ public struct AttachmentImporter: Sendable {
         return scheme == "http" || scheme == "https"
     }
 
+    /// Whether a paste or drop at `location` lands in code, where only text goes in. The tracker leaves out the very
+    /// end of a note that ends in a code block nobody has closed yet, which is where the caret is right after typing
+    /// the opening fence. The editing rules count it as code, and so does this.
+    public static func isInCode(_ location: Int, in text: NSString, tracker: LivePreviewTracker) -> Bool {
+        if tracker.isInsideCode(location) {
+            return true
+        }
+        guard location == text.length else { return false }
+        let lineStart = text.lineRange(for: NSRange(location: location, length: 0)).location
+        return EditingRules.isInsideFencedCode(text, at: lineStart)
+    }
+
     /// Where `target` is after `edit`. The target is the place a paste or drop goes once its files are copied. Nil
     /// when the edit replaced text inside it, as a reload from disk does.
     public static func target(_ target: NSRange, after edit: LivePreviewTracker.Edit) -> NSRange? {

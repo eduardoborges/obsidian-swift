@@ -203,6 +203,23 @@ import UniformTypeIdentifiers
         #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: false) == nil)
     }
 
+    @Test(arguments: [
+        // Right after typing the opening fence at the end of the note, and further into that block.
+        ("Intro\n\n```swift\n‸", true),
+        ("Intro\n\n```swift\nlet x = 1\n‸", true),
+        ("Intro\n\n```swift\nlet x = 1‸", true),
+        ("Intro\n\n```swift\n\n‸let x = 1\n```\n", true),
+        // Past a block that's closed, and in plain text.
+        ("Intro\n\n```swift\nlet x = 1\n```\n‸", false),
+        ("Intro\n\n```swift\nlet x = 1\n```\n\nDepois‸", false),
+        ("Intro‸", false),
+    ])
+    func pastesOnlyTextInCode(marked: String, isInCode: Bool) {
+        let location = (marked as NSString).range(of: "‸").location
+        let text = marked.replacingOccurrences(of: "‸", with: "") as NSString
+        #expect(AttachmentImporter.isInCode(location, in: text, tracker: LivePreviewTracker(text)) == isInCode)
+    }
+
     @Test func movesThePlaceAPasteGoesWithTheEditsMeanwhile() {
         let caret = NSRange(location: 10, length: 0)
         // Typing before it, at it and after it.
