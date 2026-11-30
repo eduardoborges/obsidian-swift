@@ -4,10 +4,17 @@ import Foundation
 public enum NoteLink: Equatable, Sendable {
     case wiki(WikiLink)
     case path(String)
+    /// An `obsidian://` or `obsidian-swift://` link, which the app runs itself rather than handing it to the
+    /// system, so a click in a note never reaches Obsidian.app.
+    case uri(URL)
 
     private static let scheme = "vault-link"
 
     public init?(url: URL) {
+        if let scheme = url.scheme?.lowercased(), ObsidianURI.schemes.contains(scheme) {
+            self = .uri(url)
+            return
+        }
         guard url.scheme == Self.scheme,
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         let value = { (name: String) in items.first { $0.name == name }?.value }
@@ -23,6 +30,7 @@ public enum NoteLink: Equatable, Sendable {
     }
 
     public var url: URL? {
+        if case .uri(let url) = self { return url }
         var components = URLComponents()
         components.scheme = Self.scheme
         switch self {
@@ -35,6 +43,8 @@ public enum NoteLink: Equatable, Sendable {
         case .path(let path):
             components.host = "path"
             components.queryItems = [URLQueryItem(name: "path", value: path)]
+        case .uri:
+            return nil
         }
         return components.url
     }

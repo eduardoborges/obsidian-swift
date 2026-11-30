@@ -242,6 +242,8 @@ struct CanvasMarkdown: View {
                 return
             }
             vault.reveal(item)
+        case .uri:
+            vault.follow(link, from: context.notePath)
         }
     }
 }

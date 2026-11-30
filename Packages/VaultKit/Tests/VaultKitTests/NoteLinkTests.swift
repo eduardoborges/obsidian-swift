@@ -25,4 +25,12 @@ import Testing
         #expect(url.scheme == "https")
         #expect(NoteLink(url: url) == nil)
     }
+
+    @Test func obsidianLinksStayInTheApp() throws {
+        let url = try #require(NoteLink.url(forMarkdownDestination: "obsidian://open?vault=Notas&file=Treino"))
+        #expect(NoteLink(url: url) == .uri(url))
+        #expect(NoteLink.uri(url).url == url)
+        let own = try #require(URL(string: "OBSIDIAN-SWIFT://search?query=x"))
+        #expect(NoteLink(url: own) == .uri(own))
+    }
 }
