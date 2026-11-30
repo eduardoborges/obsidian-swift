@@ -12,6 +12,12 @@ public struct BaseFile: Equatable, Sendable {
     }
 
     public struct View: Equatable, Sendable {
+        public struct Order: Equatable, Sendable {
+            /// A column key, like `data` or `formula.mes`.
+            public var property: String
+            public var ascending: Bool
+        }
+
         public var type: String
         public var name: String
         public var filters: Filter?
@@ -20,6 +26,10 @@ public struct BaseFile: Equatable, Sendable {
         public var limit: Int?
         /// Column key to summary name, built in (`Sum`) or defined in the file's `summaries`.
         public var summaries: [String: String]
+        /// Sorts rows by the first property, then the next one on ties.
+        public var sort: [Order] = []
+        /// Splits the rows into one group per value of this property.
+        public var groupBy: Order?
     }
 
     public var filters: Filter?
@@ -65,7 +75,9 @@ public struct BaseFile: Equatable, Sendable {
                 summaries: Dictionary(
                     (view["summaries"] as? [String: Any] ?? [:]).map { (columnKey($0.key), String(describing: $0.value)) },
                     uniquingKeysWith: { first, _ in first }
-                )
+                ),
+                sort: (view["sort"] as? [Any] ?? []).compactMap(order),
+                groupBy: view["groupBy"].flatMap(order)
             )
         }
 
@@ -81,6 +93,13 @@ public struct BaseFile: Equatable, Sendable {
     }
 
     /// `note.autor` and `autor` name the same column.
+    /// `{property: data, direction: DESC}`, as `sort` items and `groupBy` are written.
+    private static func order(_ value: Any) -> View.Order? {
+        guard let dictionary = value as? [String: Any], let property = dictionary["property"] else { return nil }
+        let direction = (dictionary["direction"] as? String)?.uppercased()
+        return View.Order(property: columnKey(String(describing: property)), ascending: direction != "DESC")
+    }
+
     static func columnKey(_ key: String) -> String {
         key.hasPrefix("note.") ? String(key.dropFirst(5)) : key
     }

@@ -83,6 +83,8 @@ private struct BaseTableView: View {
     let vault: VaultModel
     private let alignments: [String: Alignment]
     @FocusState private var focusedCell: BaseDocument.Cell?
+    /// Groups folded shut, by `BaseTable.Group.id`.
+    @State private var collapsed: Set<String> = []
 
     init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
@@ -110,23 +112,30 @@ private struct BaseTableView: View {
                 }
                 Divider()
 
-                ForEach(table.rows) { row in
-                    GridRow {
-                        ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
-                            BaseCell(
-                                cell: BaseDocument.Cell(path: row.item.path, key: column.key),
-                                value: row.cells[index],
-                                row: row,
-                                column: column,
-                                alignment: alignment(of: column),
-                                document: document,
-                                vault: vault,
-                                focus: $focusedCell
-                            )
-                            .cell(width: width(of: column), alignment: alignment(of: column))
+                if let groups = table.groups {
+                    ForEach(groups) { group in
+                        let isCollapsed = collapsed.contains(group.id)
+                        GridRow {
+                            GroupHeader(group: group, isCollapsed: isCollapsed, vault: vault) {
+                                if isCollapsed { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
+                            }
+                            .gridCellColumns(table.columns.count)
+                        }
+                        Divider()
+                        if !isCollapsed {
+                            rows(group.rows)
+                            if group.summaries.contains(where: { $0 != nil }) {
+                                GridRow {
+                                    ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                                        GroupSummaryCell(summary: group.summaries[index])
+                                            .cell(width: width(of: column), alignment: alignment(of: column))
+                                    }
+                                }
+                            }
                         }
                     }
-                    Divider()
+                } else {
+                    rows(table.rows)
                 }
 
                 GridRow {
@@ -148,6 +157,27 @@ private struct BaseTableView: View {
             if let previous, current == nil, document.editing == previous {
                 document.commitEdit()
             }
+        }
+    }
+
+    private func rows(_ rows: [BaseTable.Row]) -> some View {
+        ForEach(rows) { row in
+            GridRow {
+                ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                    BaseCell(
+                        cell: BaseDocument.Cell(path: row.item.path, key: column.key),
+                        value: row.cells[index],
+                        row: row,
+                        column: column,
+                        alignment: alignment(of: column),
+                        document: document,
+                        vault: vault,
+                        focus: $focusedCell
+                    )
+                    .cell(width: width(of: column), alignment: alignment(of: column))
+                }
+            }
+            Divider()
         }
     }
 
@@ -298,6 +328,63 @@ private struct HTMLLabelView: View {
     }
 }
 
+/// The line above a group: its value and how many rows it has. The chevron folds the group.
+private struct GroupHeader: View {
+    let group: BaseTable.Group
+    let isCollapsed: Bool
+    let vault: VaultModel
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: toggle) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                    .frame(width: 14, height: 14)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(isCollapsed ? "Expand group" : "Collapse group")
+
+            if group.value.isEmpty {
+                Text("Empty")
+                    .foregroundStyle(.secondary)
+            } else {
+                BaseValueView(value: group.value, vault: vault)
+                    .fontWeight(.semibold)
+            }
+            Text("\(group.rows.count)")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+    }
+}
+
+/// A group's own total for one column, under its last row.
+private struct GroupSummaryCell: View {
+    let summary: BaseTable.Summary?
+
+    var body: some View {
+        if let summary {
+            Text(SummaryCell.text(for: summary.value))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help("\(summary.name): \(SummaryCell.text(for: summary.value))")
+        } else {
+            Text("")
+        }
+    }
+}
+
 /// The total under a column. A click opens the summaries that fit the column, as in Notion.
 private struct SummaryCell: View {
     let summary: BaseTable.Summary?
@@ -354,7 +441,7 @@ private struct SummaryCell: View {
         }
     }
 
-    private static func text(for value: BaseValue) -> String {
+    static func text(for value: BaseValue) -> String {
         switch value {
         case .number(let number): number.formatted(.number.precision(.fractionLength(0...2)))
         case .date(let date): date.formatted(BaseValueView.dateStyle)

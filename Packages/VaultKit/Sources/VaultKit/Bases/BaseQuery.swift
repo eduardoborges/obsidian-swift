@@ -84,8 +84,20 @@ public struct BaseTable: Sendable {
         public let value: BaseValue
     }
 
+    /// The rows that share one value of the view's `groupBy` property, with their own summaries.
+    public struct Group: Identifiable, Sendable {
+        /// `.null` for the rows that have no value.
+        public let value: BaseValue
+        public let rows: [Row]
+        public let summaries: [Summary?]
+        public var id: String { value.isEmpty ? "" : value.text }
+    }
+
     public let columns: [Column]
+    /// Every row, in the order the table shows them, group after group.
     public let rows: [Row]
+    /// `nil` when the view doesn't group its rows.
+    public let groups: [Group]?
     /// One per column, `nil` where the view asks for none.
     public let summaries: [Summary?]
     /// Filters that failed. Each one hid its rows, so the table says why.
@@ -117,27 +129,89 @@ public final class BaseQuery {
             let row = RowEvaluation(query: self, record: record)
             return [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
         }
-        // Sorting isn't in Obsidian's syntax docs, so rows are sorted by name, like the file tree.
-        matching.sort { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        matching = sorted(matching, by: view.sort)
         if let limit = view.limit {
             matching = Array(matching.prefix(limit))
         }
 
-        let rows = matching.map { record in
+        var rows = matching.map { record in
             let row = RowEvaluation(query: self, record: record)
             return BaseTable.Row(item: record.item, cells: keys.map { row.column($0) }, readOnlyKeys: record.inexactKeys)
         }
-        let summaries = keys.enumerated().map { index, key in
-            view.summaries[key].map { name in
-                BaseTable.Summary(name: name, value: summary(name, of: rows.map { $0.cells[index] }))
+        var groups: [BaseTable.Group]?
+        if let groupBy = view.groupBy {
+            groups = grouped(rows, records: matching, by: groupBy).map { value, rows in
+                BaseTable.Group(value: value, rows: rows, summaries: summaries(of: rows, keys: keys, view: view))
             }
+            rows = groups?.flatMap(\.rows) ?? rows
         }
         return BaseTable(
             columns: keys.map { .init(key: $0, title: base.title(for: $0)) },
             rows: rows,
-            summaries: summaries,
+            groups: groups,
+            summaries: summaries(of: rows, keys: keys, view: view),
             problems: filterProblems
         )
+    }
+
+    /// Rows follow the file names, like the file tree, unless the view sorts them.
+    private func sorted(_ records: [BaseRecord], by sort: [BaseFile.View.Order]) -> [BaseRecord] {
+        let keyed = records.map { record in
+            let row = RowEvaluation(query: self, record: record)
+            return (record: record, values: sort.map { row.column($0.property) })
+        }
+        return keyed.sorted { lhs, rhs in
+            for (index, order) in sort.enumerated() {
+                let result = Self.compare(lhs.values[index], rhs.values[index], ascending: order.ascending)
+                if result != .orderedSame { return result == .orderedAscending }
+            }
+            return lhs.record.item.name.localizedStandardCompare(rhs.record.item.name) == .orderedAscending
+        }.map(\.record)
+    }
+
+    /// Groups keep the order of their rows. Rows whose values read the same share a group.
+    private func grouped(_ rows: [BaseTable.Row], records: [BaseRecord], by order: BaseFile.View.Order) -> [(BaseValue, [BaseTable.Row])] {
+        var groups: [(value: BaseValue, rows: [BaseTable.Row])] = []
+        var indexByText: [String: Int] = [:]
+        for (row, record) in zip(rows, records) {
+            let value = RowEvaluation(query: self, record: record).column(order.property)
+            let text = value.isEmpty ? "" : value.text
+            if let index = indexByText[text] {
+                groups[index].rows.append(row)
+            } else {
+                indexByText[text] = groups.count
+                groups.append((value.isEmpty ? .null : value, [row]))
+            }
+        }
+        return groups
+            .sorted { Self.compare($0.value, $1.value, ascending: order.ascending) == .orderedAscending }
+            .map { ($0.value, $0.rows) }
+    }
+
+    /// Empty values go last in both directions. Values that can't be compared, like a number and a
+    /// text, compare as text.
+    static func compare(_ lhs: BaseValue, _ rhs: BaseValue, ascending: Bool) -> ComparisonResult {
+        switch (lhs.isEmpty, rhs.isEmpty) {
+        case (true, true): return .orderedSame
+        case (true, false): return .orderedDescending
+        case (false, true): return .orderedAscending
+        case (false, false): break
+        }
+        let result = lhs.compare(rhs) ?? lhs.text.localizedStandardCompare(rhs.text)
+        guard !ascending else { return result }
+        switch result {
+        case .orderedAscending: return .orderedDescending
+        case .orderedDescending: return .orderedAscending
+        case .orderedSame: return .orderedSame
+        }
+    }
+
+    private func summaries(of rows: [BaseTable.Row], keys: [String], view: BaseFile.View) -> [BaseTable.Summary?] {
+        keys.enumerated().map { index, key in
+            view.summaries[key].map { name in
+                BaseTable.Summary(name: name, value: summary(name, of: rows.map { $0.cells[index] }))
+            }
+        }
     }
 
     /// The same notes under a changed base, so a new setting doesn't mean reading the vault again.
