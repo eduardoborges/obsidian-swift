@@ -216,7 +216,7 @@ public final class BaseQuery {
         var evaluations = matching.map(\.row)
         let terms = BaseTable.searchTerms(in: search)
         if !terms.isEmpty {
-            let found = rows.indices.filter { rows[$0].matches(terms) }
+            let found = rows.indices.filter { rows[$0].matches(terms, keys: keys) }
             rows = found.map { rows[$0] }
             evaluations = found.map { evaluations[$0] }
         }

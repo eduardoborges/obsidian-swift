@@ -47,6 +47,27 @@ import Testing
         #expect(try table(search: "livro").rows.isEmpty)
     }
 
+    /// The name column shows the note's name without `.md`, so `.md` isn't something a row shows.
+    @Test func searchesTheNameAsShown() throws {
+        #expect(try table(search: ".md").rows.isEmpty)
+        #expect(try table(search: "hobbit").rows.map(\.item.name) == ["O Hobbit"])
+    }
+
+    /// Dates and numbers match as the table draws them, and as notes write them.
+    @Test func searchesDatesAndNumbersAsShown() throws {
+        let row = BaseTable.Row(
+            item: VaultItem(url: URL(filePath: "/v/Duna.md"), path: "Duna.md", kind: .note),
+            cells: [.string("Duna.md"), .date(BaseDates.parse("2026-09-02")!), .number(1500)], readOnlyKeys: []
+        )
+        let keys = ["file.name", "inicio", "paginas"]
+        let english = Locale(identifier: "en_US")
+        #expect(row.matches(["Sep", "2026"], keys: keys, locale: english))
+        #expect(row.matches(["1,500"], keys: keys, locale: english))
+        #expect(row.matches(["set."], keys: keys, locale: Locale(identifier: "pt_BR")))
+        #expect(row.matches(["2026-09-02", "1500"], keys: keys, locale: english))
+        #expect(!row.matches(["md"], keys: keys, locale: english))
+    }
+
     @Test func totalsOnlyTheRowsFound() throws {
         let found = try table(search: "herbert")
         #expect(found.summaries[2]?.value == .number(680))

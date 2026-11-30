@@ -324,11 +324,11 @@ struct BaseValueView: View {
             Image(systemName: isOn ? "checkmark.square.fill" : "square")
                 .foregroundStyle(isOn ? Color.accentColor : .secondary)
                 .accessibilityLabel(isOn ? "Yes" : "No")
-        case .number(let number):
-            Text(number.formatted(.number.precision(.fractionLength(0...2))))
+        case .number:
+            Text(value.shownText())
                 .monospacedDigit()
-        case .date(let date):
-            Text(date.formatted(Self.dateStyle))
+        case .date:
+            Text(value.shownText())
         case .list(let items):
             Text(items.map(\.text).joined(separator: ", "))
                 .lineLimit(1)
@@ -336,9 +336,9 @@ struct BaseValueView: View {
             Button(link.label) { vault.follow(link.wikiLink) }
                 .buttonStyle(.link)
                 .help("Open \(link.target)")
-        case .url(let address, let display):
+        case .url(let address, _):
             if let url = URL(string: address) {
-                Link(Self.text(of: display) ?? address, destination: url)
+                Link(value.shownText(), destination: url)
                     .lineLimit(1)
                     .help(address)
             } else {
@@ -364,17 +364,6 @@ struct BaseValueView: View {
                 .lineLimit(1)
         }
     }
-
-    private static func text(of display: BaseLink.Display?) -> String? {
-        switch display {
-        case .text(let text): text
-        case .icon(let name): name
-        case nil: nil
-        }
-    }
-
-    /// In local time, where the base reads its dates. A date property is local midnight.
-    static let dateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
 }
 
 /// `html()` output: a colored label when a span with a background wraps it, as bases made in Obsidian do,
@@ -535,8 +524,7 @@ private struct SummaryCell: View {
 
     static func text(for value: BaseValue) -> String {
         switch value {
-        case .number(let number): number.formatted(.number.precision(.fractionLength(0...2)))
-        case .date(let date): date.formatted(BaseValueView.dateStyle)
+        case .number, .date: value.shownText()
         default: value.text
         }
     }

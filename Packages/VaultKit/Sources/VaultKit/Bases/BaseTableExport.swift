@@ -47,16 +47,46 @@ extension BaseTable {
 }
 
 extension BaseTable.Row {
-    /// Whether some shown value contains each term, ignoring case and accents.
-    func matches(_ terms: [String]) -> Bool {
-        let texts = cells.map(\.exportText)
+    /// Whether some cell of the columns `keys` contains each term, ignoring case and accents.
+    func matches(_ terms: [String], keys: [String], locale: Locale = .current) -> Bool {
+        let texts = searchTexts(keys: keys, locale: locale)
         return terms.allSatisfy { term in
             texts.contains { $0.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+
+    /// The text each cell shows, with the name column as the note's name without `.md`. Numbers and dates also
+    /// count as notes write them, `1500` and `2026-09-02`, since that's what people type.
+    private func searchTexts(keys: [String], locale: Locale) -> [String] {
+        zip(keys, cells).flatMap { key, value -> [String] in
+            if key == "file.name" { return [item.name] }
+            switch value {
+            case .number, .date: return [value.shownText(locale: locale), value.text]
+            default: return [value.shownText(locale: locale)]
+            }
         }
     }
 }
 
 extension BaseValue {
+    /// The text the table draws for the value. Numbers have at most two decimals and group their digits, and
+    /// dates read like "Sep 2, 2026", both as `locale` writes them. Values drawn as something other than text,
+    /// like a checkbox, give their plain text.
+    public func shownText(locale: Locale = .current) -> String {
+        switch self {
+        case .number(let number): number.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        case .date(let date): date.formatted(Self.shownDateStyle.locale(locale))
+        case .link(let link): link.label
+        case .url(let address, .text(let display)?): display.isEmpty ? address : display
+        case .url(let address, .icon(let name)?): name.isEmpty ? address : name
+        case .error: ""
+        default: text
+        }
+    }
+
+    /// In local time, where the base reads its dates. A date property is local midnight.
+    static let shownDateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
+
     /// The text a copied or exported cell holds: a link's label rather than its target, and nothing for an
     /// error, whose message isn't the note's data.
     var exportText: String {
