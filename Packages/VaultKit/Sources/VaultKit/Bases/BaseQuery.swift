@@ -75,6 +75,22 @@ extension BaseRecord {
     }
 }
 
+extension BaseRecord {
+    /// The record with its properties read as the vault declares them, so a date property written as
+    /// `'2026-11-01'` is a date.
+    func typed(_ types: [String: PropertyType]) -> BaseRecord {
+        guard !types.isEmpty else { return self }
+        var properties = properties
+        for (key, value) in properties {
+            if let type = types[key] { properties[key] = type.reading(value) }
+        }
+        return BaseRecord(
+            item: item, properties: properties, tags: tags, links: links, size: size, created: created, modified: modified,
+            inexactKeys: inexactKeys
+        )
+    }
+}
+
 /// One view of a base, worked out: its columns, the rows that pass the filters, and the summary under each column.
 public struct BaseTable: Sendable {
     public struct Column: Identifiable, Sendable {
@@ -128,15 +144,19 @@ public final class BaseQuery {
     private(set) var records: [BaseRecord]
     private(set) var recordsByPath: [String: BaseRecord]
     let resolver: LinkResolver
+    /// The property types `.obsidian/types.json` declares.
+    let types: [String: PropertyType]
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
     /// What `random()` gives each note, by path. Obsidian draws new numbers each time a view loads, so a
     /// note's number is the same in its filters, sort, group and cells until then.
     private var randomNumbers: [String: Double] = [:]
 
-    public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver) {
+    public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver, types: [String: PropertyType] = [:]) {
         self.base = base
         self.basePath = basePath
+        self.types = types
+        let records = records.map { $0.typed(types) }
         self.records = records
         self.resolver = resolver
         recordsByPath = Dictionary(records.map { ($0.item.path, $0) }, uniquingKeysWith: { first, _ in first })
@@ -237,7 +257,7 @@ public final class BaseQuery {
     /// The same notes under a changed base, so a new setting doesn't mean reading the vault again. `random()`
     /// keeps its numbers, so a formula's preview matches the table.
     public func with(_ base: BaseFile) -> BaseQuery {
-        let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver)
+        let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver, types: types)
         query.randomNumbers = randomNumbers
         return query
     }
@@ -259,6 +279,7 @@ public final class BaseQuery {
     /// Swaps in a fresh copy of a file the app just changed, so the table updates without reading the
     /// whole vault again.
     public func replace(_ record: BaseRecord) {
+        let record = record.typed(types)
         if let index = records.firstIndex(where: { $0.item.path == record.item.path }) {
             records[index] = record
         } else {

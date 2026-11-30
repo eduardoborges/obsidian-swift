@@ -82,7 +82,7 @@ final class BaseDocument {
 
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
         self.base = base
-        let query = BaseQuery(base: base, basePath: item.path, records: records, resolver: vault.resolver)
+        let query = BaseQuery(base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes)
         for write in writesDuringLoads where write.serial > startSerial {
             query.replace(BaseRecord.load(write.item))
         }
