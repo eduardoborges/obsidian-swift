@@ -40,6 +40,13 @@ struct ContentView: View {
             }
         }
         .fileDialogs(vault)
+        .onChange(of: vault.searchRequest) {
+            // An `obsidian://search` link fills the sidebar's search field.
+            guard let query = vault.searchRequest else { return }
+            vault.searchRequest = nil
+            search = query
+            focusSearch()
+        }
         .onChange(of: vault.renamingPath) {
             // A row is renamed in place, so the sidebar has to show, with the file tree rather than search results.
             guard vault.renamingPath != nil else { return }

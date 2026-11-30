@@ -8,6 +8,7 @@ struct ObsidianSwiftApp: App {
         Window("Obsidian Swift", id: "main") {
             ContentView(vault: vault)
                 .task { vault.start() }
+                .onOpenURL { vault.openIncoming($0) }
         }
         .defaultSize(width: 1240, height: 800)
         .commands {
@@ -22,6 +23,7 @@ struct ObsidianSwiftApp: App {
             PropertyCommands()
             PDFCommands()
             AttachmentCommands(vault: vault)
+            URICommands(vault: vault, links: ObsidianLinks.shared)
         }
     }
 }

@@ -55,6 +55,8 @@ import VaultKit
 ///
 /// With a PDF, video or audio file on screen, alone or embedded, `pdf=ACTION` and `media=ACTION` work its
 /// toolbar or player and print its state (see `driveMedia`).
+///
+/// `uri=LINK`, `incoming=LINK` and `route=LINK` run `obsidian://` links (see `driveURI`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -180,6 +182,10 @@ enum EditorDriver {
             }
             if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop"].contains(command) {
                 guard await driveFiles(command, argument) else { return }
+                continue
+            }
+            if ["uri", "incoming", "route"].contains(command) {
+                guard await driveURI(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

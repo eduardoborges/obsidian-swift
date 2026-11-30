@@ -171,6 +171,8 @@ import Testing
         #expect(url?.absoluteString == "myapp://x-callback-url/done?name=Nota&url=obsidian%3A%2F%2Fopen%3Fvault%3Da%26file%3Db")
         #expect(ObsidianURI.callbackURL("myapp://done?id=1", adding: ["name": "a b"])?.absoluteString == "myapp://done?id=1&name=a%20b")
         #expect(ObsidianURI.callbackURL("not a url", adding: ["name": "a"]) == nil)
+        #expect(ObsidianURI.callbackURL("file:///Applications/Calculator.app", adding: ["name": "a"]) == nil)
+        #expect(ObsidianURI.callbackURL("obsidian://new?name=loop", adding: ["name": "a"]) == nil)
     }
 
     @Test func writesMarkdownLinks() {

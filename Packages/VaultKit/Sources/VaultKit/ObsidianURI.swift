@@ -241,9 +241,11 @@ extension ObsidianURI {
     }
 
     /// `callback` with `parameters` added to its query, encoded like `encodeURIComponent`. Nil when `callback`
-    /// isn't a URL with a scheme.
+    /// isn't a URL with a scheme, or is one a callback mustn't open: a `file:` URL would launch whatever it
+    /// points to, and an Obsidian link would come straight back.
     public static func callbackURL(_ callback: String, adding parameters: KeyValuePairs<String, String>) -> URL? {
-        guard let base = URL(string: callback), base.scheme != nil else { return nil }
+        guard let base = URL(string: callback), let scheme = base.scheme?.lowercased(),
+              scheme != "file", !schemes.contains(scheme) else { return nil }
         let query = parameters.map { "\(encoded($0.key))=\(encoded($0.value))" }.joined(separator: "&")
         guard !query.isEmpty else { return base }
         let separator = callback.contains("?") ? (callback.hasSuffix("?") || callback.hasSuffix("&") ? "" : "&") : "?"
