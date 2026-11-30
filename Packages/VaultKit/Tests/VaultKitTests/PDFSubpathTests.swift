@@ -64,6 +64,25 @@ import Testing
         #expect(PDFSubpath(try #require(markdown.subpath)) == PDFSubpath(page: 2, height: 250))
     }
 
+    @Test func keepsThePageThroughTheURLAClickedLinkCarries() throws {
+        for heading in ["page=3&height=400", "height=400&page=3", "page=2&selection=4,0,4,12"] {
+            let url = try #require(NoteLink.wiki(WikiLink(target: "Anexos/manual.pdf", heading: heading)).url)
+            guard case .wiki(let link) = NoteLink(url: url) else {
+                Issue.record("expected a wikilink from \(url)")
+                continue
+            }
+            #expect(link.target == "Anexos/manual.pdf")
+            #expect(link.heading == heading)
+        }
+
+        let url = try #require(NoteLink.url(forMarkdownDestination: "Anexos/manual.pdf#page=3&height=400"))
+        guard case .path(let destination) = NoteLink(url: url) else {
+            Issue.record("expected a path from \(url)")
+            return
+        }
+        #expect(PDFSubpath(try #require(MarkdownLinkDestination(destination)).subpath) == PDFSubpath(page: 3, height: 400))
+    }
+
     @Test func writesTheTextAfterTheHash() {
         #expect(PDFSubpath(page: 3).text == "page=3")
         #expect(PDFSubpath(height: 400).text == "height=400")
