@@ -125,7 +125,7 @@ private struct PropertyKey: View {
                 .onExitCommand { model.renaming = nil }
                 .onChange(of: focus.wrappedValue) { old, new in
                     if old == .key(key), new != .key(key), model.renaming == key {
-                        model.rename(key, to: draft)
+                        model.rename(key, to: draft, takesFocus: false)
                     }
                 }
                 .accessibilityLabel("Name of the property \(key)")
@@ -188,7 +188,7 @@ private struct NewPropertyRow: View {
                 .onSubmit { model.commitNewProperty() }
                 .onExitCommand { model.cancelNewProperty() }
                 .onChange(of: focus.wrappedValue) { old, new in
-                    if old == .newProperty, new != .newProperty { model.commitNewProperty() }
+                    if old == .newProperty, new != .newProperty { model.commitNewProperty(takesFocus: false) }
                 }
                 .accessibilityLabel("Name of the new property")
                 .help("Type a name, or pick one other notes use")

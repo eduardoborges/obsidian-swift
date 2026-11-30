@@ -109,7 +109,9 @@ final class PropertiesPanelModel {
         write(.removeItem(key, at: index))
     }
 
-    func rename(_ key: String, to newKey: String) {
+    /// With `takesFocus`, as after Return, the keyboard goes to the renamed row. Clicking elsewhere leaves it where it
+    /// went.
+    func rename(_ key: String, to newKey: String, takesFocus: Bool = true) {
         renaming = nil
         let name = newKey.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, name != key else { return }
@@ -119,7 +121,9 @@ final class PropertiesPanelModel {
         }
         problem = nil
         write(.rename(key, to: name))
-        focusRequest = .row(name)
+        if takesFocus {
+            focusRequest = .row(name)
+        }
     }
 
     func setType(_ type: PropertyType, of key: String) {
@@ -153,9 +157,9 @@ final class PropertiesPanelModel {
         focusRequest = .newProperty
     }
 
-    /// Adds the property named so far, or drops the row when it has no name. A name the note has already goes
-    /// to that property instead.
-    func commitNewProperty() {
+    /// Adds the property named so far, or drops the row when it has no name. With `takesFocus`, as after Return, the
+    /// keyboard goes to the property's field, or to the one the note already has by that name.
+    func commitNewProperty(takesFocus: Bool = true) {
         guard let draft = newProperty else { return }
         newProperty = nil
         let name = draft.trimmingCharacters(in: .whitespaces)
@@ -164,7 +168,9 @@ final class PropertiesPanelModel {
             problem = nil
             write(.add(name))
         }
-        focusRequest = .row(name)
+        if takesFocus {
+            focusRequest = .row(name)
+        }
     }
 
     /// Esc in the name field: the row goes, and the keyboard goes back to the text.
