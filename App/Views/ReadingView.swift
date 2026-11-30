@@ -27,6 +27,7 @@ struct ReadingView: View {
                 scrollToPendingSelection(with: proxy)
             }
         }
+        .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
             guard let destination = NoteLink(url: url) else { return .systemAction }
             switch destination {
@@ -38,7 +39,7 @@ struct ReadingView: View {
     }
 
     private var context: BlockContext {
-        BlockContext(resolver: vault.resolver)
+        BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
     }
 
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
@@ -59,6 +60,10 @@ struct ReadingView: View {
 
 struct BlockContext {
     let resolver: LinkResolver
+    /// The note being read, which Markdown image paths are relative to.
+    var notePath = ""
+    /// Opens embedded files, and its index says when one changes on disk.
+    var vault: VaultModel?
 }
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
@@ -114,8 +119,8 @@ private struct BlockView: View {
         case .paragraph(let runs):
             inline(runs)
 
-        case .embed(let link):
-            EmbedView(link: link, context: context)
+        case .embed(let embed):
+            EmbedView(embed: embed, context: context)
 
         case .list(let list):
             ListView(list: list, context: context)
@@ -159,12 +164,17 @@ struct InlineText: View {
     let context: BlockContext
 
     var body: some View {
-        Text(attributed)
-            .lineSpacing(Typography.lineSpacing)
-            .fixedSize(horizontal: false, vertical: true)
+        if runs.contains(where: { context.imageLocation(for: $0) != nil }) {
+            InlineImageText(runs: runs, context: context)
+        } else {
+            Text(Self.attributed(runs, context: context))
+                .lineSpacing(Typography.lineSpacing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
-    private var attributed: AttributedString {
+    /// Also used for the text around images in a line.
+    static func attributed(_ runs: [InlineRun], context: BlockContext) -> AttributedString {
         runs.reduce(into: AttributedString()) { result, run in
             var piece = AttributedString(run.text)
             var intent: InlinePresentationIntent = []
@@ -188,6 +198,14 @@ struct InlineText: View {
             case .tag:
                 piece.foregroundColor = .purple
                 piece.backgroundColor = Color.purple.opacity(0.12)
+            case .embed(let embed):
+                // An embed the line can't show, as in a table cell, reads as a link to its file. A missing one
+                // shows as the note writes it.
+                if embed.remoteURL == nil, context.file(for: embed) == nil {
+                    piece = AttributedString(embed.linkText)
+                    piece.foregroundColor = Color.accentColor.opacity(0.55)
+                }
+                piece.link = context.linkURL(for: embed)
             }
 
             if !intent.isEmpty {
@@ -330,6 +348,7 @@ private struct TableView: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
+        .environment(\.inlineImageWidthLimit, Typography.readableWidth / 2)
         .clipShape(.rect(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
     }
@@ -351,31 +370,10 @@ private struct TableView: View {
 }
 
 private struct EmbedView: View {
-    let link: WikiLink
+    let embed: Embed
     let context: BlockContext
-    @State private var image: NSImage?
 
     var body: some View {
-        Group {
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: min(image.size.width, Typography.readableWidth))
-                    .clipShape(.rect(cornerRadius: 8))
-            } else if let file = context.resolver.resolve(link) {
-                Label(file.name, systemImage: "photo.badge.exclamationmark")
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
-                    .help("This file can't be shown as an image.")
-            } else {
-                InlineText(runs: [InlineRun(text: link.displayText, kind: .wikiLink(link))], context: context)
-            }
-        }
-        .task(id: link) {
-            image = context.resolver.resolve(link).flatMap { NSImage(contentsOf: $0.url) }
-        }
+        EmbedRouter(embed: embed, context: context)
     }
 }

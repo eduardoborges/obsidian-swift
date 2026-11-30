@@ -29,6 +29,9 @@ import VaultKit
 /// view has the keyboard, `key=NAME` (`up`, `down`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`)
 /// sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
+///
+/// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
+/// `embeds` prints File › Embedded Files (see `driveEmbeds`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -128,6 +131,10 @@ enum EditorDriver {
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
+                continue
+            }
+            if ["embed", "replace", "embeds"].contains(command) {
+                guard driveEmbeds(command, argument) else { return }
                 continue
             }
             guard let textView else {

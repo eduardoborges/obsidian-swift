@@ -311,12 +311,19 @@ struct Analyzer {
             let opening = link.isEmbed ? 3 : 2
             let inner = NSRange(location: range.location + opening, length: range.length - opening - 2)
             let pipe = nsText.range(of: "|", range: inner)
-            let visible = pipe.location == NSNotFound
-                ? inner
-                : NSRange(location: NSMaxRange(pipe), length: NSMaxRange(inner) - NSMaxRange(pipe))
+            let visible: NSRange
+            if pipe.location == NSNotFound {
+                visible = inner
+            } else if link.size != nil {
+                // `![[chart.png|300]]` shows the file's name, not its size. In a table the pipe is escaped.
+                let escaped = pipe.location > inner.location && nsText.character(at: pipe.location - 1) == 0x5C
+                visible = NSRange(location: inner.location, length: pipe.location - inner.location - (escaped ? 1 : 0))
+            } else {
+                visible = NSRange(location: NSMaxRange(pipe), length: NSMaxRange(inner) - NSMaxRange(pipe))
+            }
 
             hidden.append(.init(range: NSRange(location: range.location, length: visible.location - range.location), revealRange: range, revealsAtStart: false))
-            hidden.append(.init(range: NSRange(location: NSMaxRange(inner), length: 2), revealRange: range, revealsAtStart: false))
+            hidden.append(.init(range: NSRange(location: NSMaxRange(visible), length: NSMaxRange(range) - NSMaxRange(visible)), revealRange: range, revealsAtStart: false))
             links.append(.init(range: visible, target: .wiki(link)))
         }
     }

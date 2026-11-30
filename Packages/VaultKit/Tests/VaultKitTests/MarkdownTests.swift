@@ -54,7 +54,7 @@ import Testing
 
     @Test func turnsALoneEmbedIntoABlock() {
         let blocks = ReadingModel.blocks(for: "![[grafico-cargas.png]]")
-        #expect(blocks == [.embed(WikiLink(target: "grafico-cargas.png", isEmbed: true))])
+        #expect(blocks == [.embed(Embed(WikiLink(target: "grafico-cargas.png", isEmbed: true)))])
     }
 
     @Test func readsTasks() throws {

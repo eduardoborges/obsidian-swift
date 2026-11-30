@@ -32,8 +32,9 @@ public struct WikiLink: Equatable, Hashable, Sendable {
     }
 
     /// What reading view shows: the alias, or the target and its subpath, as in `Note › Plan › Week 1`.
+    /// An image's size isn't an alias.
     public var displayText: String {
-        if let alias, !alias.isEmpty { return alias }
+        if let alias, !alias.isEmpty, size == nil { return alias }
         guard let subpath else { return target }
         return target.isEmpty ? subpath.displayText : "\(target) › \(subpath.displayText)"
     }

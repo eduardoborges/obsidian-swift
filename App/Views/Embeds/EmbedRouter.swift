@@ -1,0 +1,67 @@
+import SwiftUI
+import VaultKit
+
+/// What an embed view gets: the file, the link that embeds it and the note around it.
+struct EmbedRequest {
+    let embed: Embed
+    let file: VaultItem
+    let context: BlockContext
+
+    var kind: EmbedKind { EmbedKind(file: file) }
+
+    /// The heading, `^block` or PDF fragment after `#`.
+    var subpath: String? { embed.subpath }
+
+    func open() {
+        context.vault?.openEmbedded(file, subpath: subpath)
+    }
+
+    func openInDefaultApp() {
+        NSWorkspace.shared.open(file.url)
+    }
+
+    func showInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+    }
+}
+
+/// The view each kind of file embeds as. A package that renders a kind adds its line here, as in
+/// `.pdf: { AnyView(PDFEmbedView(request: $0)) }`. A kind left out shows a card (notes, bases and canvases)
+/// or a file chip (the rest).
+enum EmbedViews {
+    static let registered: [EmbedKind: (EmbedRequest) -> AnyView] = [
+        .image: { AnyView(EmbedImageView(request: $0)) },
+    ]
+}
+
+/// Shows an embed on its own line in reading view, by the kind of file it resolves to.
+struct EmbedRouter: View {
+    let embed: Embed
+    let context: BlockContext
+
+    var body: some View {
+        if let url = embed.remoteURL {
+            EmbedImageView(webImage: url, embed: embed, context: context)
+        } else if let file = context.file(for: embed) {
+            let request = EmbedRequest(embed: embed, file: file, context: context)
+            if let view = EmbedViews.registered[request.kind] {
+                view(request)
+            } else {
+                switch request.kind {
+                case .note, .base, .canvas: EmbedCard(request: request)
+                default: EmbedFileChip(request: request)
+                }
+            }
+        } else {
+            InlineText(runs: [InlineRun(text: embed.displayText, kind: .embed(embed))], context: context)
+        }
+    }
+}
+
+extension VaultModel {
+    /// Opens a file an embed shows, scrolled to the heading it names when it's a note.
+    func openEmbedded(_ file: VaultItem, subpath: String?) {
+        pendingAnchor = file.kind == .note ? subpath.map { NoteAnchor(path: file.path, heading: $0) } : nil
+        reveal(file)
+    }
+}

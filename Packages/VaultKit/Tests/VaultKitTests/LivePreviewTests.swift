@@ -44,6 +44,11 @@ import Testing
         #expect(preview.links.first?.target == .wiki(WikiLink(target: "Saúde/Treino", alias: "treino")))
     }
 
+    @Test func showsAnImageEmbedsNameInsteadOfItsSize() {
+        let text = "![[grafico.png|300]] | ![[Nota|300]] | ![[tela.png\\|24]]"
+        #expect(visible(text, caret: text.utf16.count) == "grafico.png | 300 | tela.png")
+    }
+
     @Test func hidesMarkdownLinkTargets() {
         let text = "[Projetos](Projetos/Roteiro%20do%20app.md) fim"
         #expect(visible(text, caret: 0) == "Projetos fim")
@@ -119,7 +124,7 @@ import Testing
         #expect(preview.snappedCaret(0, movingBackward: false) == 4)
     }
 
-    @Test(arguments: ["Bem-vindo.md", "Ideias soltas.md", "Projetos/Roteiro do app.md", "Áreas/Saúde/Treino.md", "Diário/2026-11-29.md", "Rascunho vazio.md"])
+    @Test(arguments: ["Bem-vindo.md", "Ideias soltas.md", "Projetos/Roteiro do app.md", "Áreas/Saúde/Treino.md", "Diário/2026-11-29.md", "Rascunho vazio.md", "Imagens e anexos.md"])
     func hiddenRangesStayInsideEveryFixtureNote(path: String) throws {
         let text = try NoteStore.load(sampleVault.appending(path: path)).text
         let length = (text as NSString).length
