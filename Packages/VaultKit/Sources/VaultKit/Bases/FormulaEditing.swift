@@ -125,6 +125,11 @@ extension BaseQuery {
         return FormulaPreview(problem: nil, values: values)
     }
 
+    /// The type most notes give the property `key`.
+    public func inferredType(of key: String) -> PropertyType {
+        PropertyType.inferred(forKey: key, from: records.compactMap { $0.properties[key] })
+    }
+
     /// The properties of the notes the base's own filters let in, whichever view shows them, sorted by name.
     public func propertyKeys() -> [String] {
         var keys: Set<String> = []

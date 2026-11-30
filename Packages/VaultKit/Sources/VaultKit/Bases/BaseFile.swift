@@ -117,7 +117,7 @@ public struct BaseFile: Equatable, Sendable {
         return value.isEmpty ? nil : value.text
     }
 
-    static func columnKey(_ key: String) -> String {
+    public static func columnKey(_ key: String) -> String {
         key.hasPrefix("note.") ? String(key.dropFirst(5)) : key
     }
 

@@ -22,6 +22,16 @@ import Testing
         return query.table(for: base.views[0], search: search)
     }
 
+    /// The toolbar words a sort's direction and picks filter operators by the type most notes give a property.
+    @Test func infersAPropertysTypeFromTheNotes() throws {
+        let base = try BaseFile.parse("views:\n  - type: table\n    name: T\n")
+        let query = BaseQuery(base: base, basePath: "T.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        #expect(query.inferredType(of: "paginas") == .number)
+        #expect(query.inferredType(of: "inicio") == .date)
+        #expect(query.inferredType(of: "lido") == .checkbox)
+        #expect(query.inferredType(of: "autor") == .text)
+    }
+
     // MARK: Search
 
     @Test func keepsTheRowsWhoseShownValuesMatch() throws {
