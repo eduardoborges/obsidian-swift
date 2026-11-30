@@ -118,6 +118,7 @@ struct FilesAndLinksSettingsTab: View {
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove \(filter)")
                         .help("Stop excluding “\(filter)”")
                     }
                 }

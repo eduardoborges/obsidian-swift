@@ -224,10 +224,12 @@ struct QuickOpenPanel: View {
             case .folder: "folder"
             case .attachment: "file"
             }
+            // The row's dimming says this too, which VoiceOver can't see.
+            let excluded = file.isExcluded ? ", excluded" : ""
             if let alias = file.alias {
-                return "\(alias), alias of \(kind) \(file.item.name), in \(location(of: row))"
+                return "\(alias), alias of \(kind) \(file.item.name), in \(location(of: row))\(excluded)"
             }
-            return "\(file.item.name), \(kind), in \(location(of: row))"
+            return "\(file.item.name), \(kind), in \(location(of: row))\(excluded)"
         case .create(let name):
             return "Create note \(name.name) in \(location(of: row))"
         }
