@@ -45,3 +45,11 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
+      # URL types can't come from INFOPLIST_KEY_ settings, so each configuration adds its own to the generated
+      # Info.plist. Only Release claims obsidian://, which Obsidian.app owns on a Mac that has both, so a
+      # development build never competes for it. Both open obsidian-swift://.
+      configs:
+        Debug:
+          INFOPLIST_FILE: Config/Info-Debug.plist
+        Release:
+          INFOPLIST_FILE: Config/Info-Release.plist
