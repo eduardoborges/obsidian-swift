@@ -95,8 +95,8 @@ final class AttachmentInserter {
 
     // MARK: Drop
 
-    /// What a drag over the text would do: copy when it holds files and the point isn't in code. Nil leaves the drag
-    /// to the text view, as for text.
+    /// What a drag over the text would do: copy when it holds files and the point isn't in code. Nil when it can't
+    /// add anything there.
     func dragOperation(for info: NSDraggingInfo) -> NSDragOperation? {
         guard let textView, info.draggingSource as? NSTextView !== textView,
               info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: Self.fileURLsOnly),
@@ -107,7 +107,7 @@ final class AttachmentInserter {
         return operations.first { allowed.contains($0) } ?? []
     }
 
-    /// Adds the files of a drag at the point it was dropped. Returns false to leave the drop to the text view.
+    /// Adds the files of a drag at the point it was dropped. Returns false when it adds nothing.
     func drop(_ info: NSDraggingInfo) -> Bool {
         guard let textView, let operation = dragOperation(for: info), !operation.isEmpty,
               let urls = Self.fileURLs(on: info.draggingPasteboard) else { return false }
@@ -323,16 +323,18 @@ extension LiveTextView {
         updateDragTypeRegistration()
     }
 
+    /// Files only. The text view would drop text at the raw drop point, which can fall inside hidden syntax, such as
+    /// an embed's Markdown, and cut it in two. The text view picks a drag's type among the types it can read, and
+    /// `.fileURL` isn't one of them, so the list also has the pasteboard's older name for file URLs.
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        let types = super.acceptableDragTypes
-        return types.contains(.fileURL) ? types : types + [.fileURL]
+        [.fileURL, .init("NSFilenamesPboardType")]
     }
 
     override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
-        attachments?.dragOperation(for: dragInfo) ?? super.dragOperation(for: dragInfo, type: type)
+        attachments?.dragOperation(for: dragInfo) ?? []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        attachments?.drop(sender) == true || super.performDragOperation(sender)
+        attachments?.drop(sender) == true
     }
 }
