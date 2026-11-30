@@ -368,6 +368,11 @@ final class BaseDocument {
     /// `BaseDocument+Table`.
     var summaryEditor: String?
     var summaryDrafts: [String: SummaryDraft] = [:]
+    /// Widths given to an embed's columns, by view and column. An embed can't write its base, so they last until it
+    /// goes away.
+    var embeddedColumnWidths: [Int: [String: Int]] = [:]
+    /// The column whose Resize Column… alert is up.
+    var columnToResize: String?
     /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
     private var formulaPropertyKeys: [String] = []
 

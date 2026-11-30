@@ -3,7 +3,7 @@ import Testing
 import Yams
 @testable import VaultKit
 
-/// What the table writes into its base: summaries the base defines. Each change goes in line by
+/// What the table writes into its base: column widths and summaries the base defines. Each change goes in line by
 /// line, so the comments have to stay.
 @Suite struct BaseTableWriterTests {
     let source = """
@@ -21,6 +21,57 @@ import Yams
               valor: Sum
 
         """
+
+    // MARK: Column widths
+
+    @Test func readsColumnSizeAsObsidianWritesIt() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: T
+                columnSize:
+                  file.name: 505
+                  note.area: 139.6
+                  formula.brl: 0
+                  topic: wide
+            """)
+        // `note.` goes, as in `order`; a width that isn't a number above zero doesn't count.
+        #expect(base.views[0].columnSize == ["file.name": 505, "area": 140])
+    }
+
+    @Test func writesANewWidthUnderTheViewWithNoteInItsKey() throws {
+        let written = try BaseFileWriter.settingColumnWidth(212, forColumn: "valor", inView: 0, of: source)
+        #expect(written == source.replacingOccurrences(of: "      valor: Sum\n", with: "      valor: Sum\n    columnSize:\n      note.valor: 212\n"))
+        #expect(try BaseFile.parse(written).views[0].columnSize == ["valor": 212])
+
+        let both = try BaseFileWriter.settingColumnWidth(300, forColumn: "file.name", inView: 0, of: written)
+        #expect(both.hasSuffix("    columnSize:\n      note.valor: 212\n      file.name: 300\n"))
+        #expect(both.hasPrefix("# Contas\n"))
+        #expect(both.contains("name: Todas # a vista principal\n"))
+    }
+
+    @Test func keepsTheSpellingAKeyHas() throws {
+        let spelled = source + "    columnSize:\n      valor: 120 # estreita\n"
+        let written = try BaseFileWriter.settingColumnWidth(180, forColumn: "note.valor", inView: 0, of: spelled)
+        #expect(written == source + "    columnSize:\n      valor: 180 # estreita\n")
+    }
+
+    @Test func resetsAWidth() throws {
+        let two = source + "    columnSize:\n      note.valor: 120\n      file.name: 300\n"
+        let one = try BaseFileWriter.settingColumnWidth(nil, forColumn: "valor", inView: 0, of: two)
+        #expect(one == source + "    columnSize:\n      file.name: 300\n")
+        // The last width takes the key along.
+        #expect(try BaseFileWriter.settingColumnWidth(nil, forColumn: "file.name", inView: 0, of: one) == source)
+        // A column without a width leaves the file alone.
+        #expect(try BaseFileWriter.settingColumnWidth(nil, forColumn: "formula.brl", inView: 0, of: one) == one)
+    }
+
+    @Test func writesWidthsLineByLine() throws {
+        let written = try BaseFileWriter.write(source) { root throws(BaseError) in
+            SetChange(["views", 0, "columnSize", "note.valor"], to: .integer(150), in: root)
+        }
+        #expect(!written.rewritten)
+    }
 
     // MARK: Custom summaries
 

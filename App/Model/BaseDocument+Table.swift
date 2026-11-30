@@ -1,7 +1,7 @@
 import Foundation
 import VaultKit
 
-/// What the table itself changes in the base: the summaries a column's menu adds.
+/// What the table itself changes in the base: the summaries a column's menu adds and its columns' widths.
 extension BaseDocument {
     /// A summary being defined in Add Summary: its name and its formula over the column's `values`.
     struct SummaryDraft: Equatable {
@@ -67,5 +67,33 @@ extension BaseDocument {
     /// Whether a summary the base defines already has this name, which saving gives the new formula.
     func definesSummary(named name: String) -> Bool {
         base?.summaries[name.trimmingCharacters(in: .whitespaces)] != nil
+    }
+}
+
+// MARK: Column widths
+
+extension BaseDocument {
+    /// Obsidian draws no column narrower than this, whatever `columnSize` says.
+    static let minimumColumnWidth = 100
+
+    /// The width the view gives column `key`, or `nil` for the table's own.
+    func columnWidth(of key: String) -> Int? {
+        let width = isEmbedded ? embeddedColumnWidths[viewIndex]?[key] : currentView?.columnSize[key]
+        return width.map { max($0, Self.minimumColumnWidth) }
+    }
+
+    /// Gives column `key` a width, or its own width back for `nil`. A base on its own keeps it in the view's
+    /// `columnSize`, where Obsidian keeps it, as one step for Undo. An embed keeps it until it goes away.
+    func setColumnWidth(_ width: Int?, forColumn key: String) {
+        let width = width.map { max($0, Self.minimumColumnWidth) }
+        guard !isEmbedded else {
+            embeddedColumnWidths[viewIndex, default: [:]][key] = width
+            return
+        }
+        guard width != currentView?.columnSize[key] else { return }
+        let index = viewIndex
+        changeBase(width == nil ? "Reset Column Size" : "Resize Column", unsaved: "the column's width wasn't saved") {
+            try BaseFileWriter.settingColumnWidth(width, forColumn: key, inView: index, of: $0)
+        }
     }
 }

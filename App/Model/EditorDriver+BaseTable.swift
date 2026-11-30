@@ -7,8 +7,10 @@ import VaultKit
 ///
 /// - `sumadd=KEY/NAME/FORMULA` runs Add Summary on column `KEY`, prints its preview and saves it. The formula
 ///   can hold `/` but not `|`.
+/// - `bwidth=KEY:WIDTH` gives a column a width, as dragging its header's edge does, and `bwidth=KEY:` gives it its own
+///   width back. It prints the view's widths.
 extension EditorDriver {
-    static let baseTableSteps: Set = ["sumadd"]
+    static let baseTableSteps: Set = ["sumadd", "bwidth"]
 
     static func driveBaseTable(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -30,6 +32,12 @@ extension EditorDriver {
             document.saveSummary()
             let summaries = document.table?.summaries.compactMap { $0.map { "\($0.name)=\($0.value.text)" } } ?? []
             print("drive=sumadd editor=\(document.summaryEditor ?? "closed") summaries=\(summaries)")
+        case "bwidth":
+            let parts = argument.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2 else { return unknownTableStep(command, argument) }
+            document.setColumnWidth(Int(parts[1]), forColumn: parts[0])
+            let widths = document.table?.columns.map { "\($0.key)=\(document.columnWidth(of: $0.key).map(String.init) ?? "auto")" } ?? []
+            print("drive=bwidth \(widths)")
         default:
             return false
         }

@@ -86,6 +86,7 @@ struct BaseView: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .columnResizeAlert(document: document)
         .task(id: document.item.path) {
             if document.undoManager == nil {
                 // The window's stack may still hold typing from the note shown before. Its text view is gone,
@@ -140,6 +141,8 @@ struct BaseTableView: View {
     @State private var collapsed: Set<String> = []
     /// How tall the rows are, which an embed takes as its height.
     @State private var contentHeight: CGFloat = 0
+    /// The width of a column while its header's edge is being dragged.
+    @State private var liveWidths: [String: CGFloat] = [:]
 
     init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
@@ -184,6 +187,12 @@ struct BaseTableView: View {
                             }
                             .summaryEditor(for: column, document: document, vault: vault)
                             .id(Self.headerAnchor(for: column.key))
+                            .overlay(alignment: .trailing) {
+                                ColumnResizeHandle(
+                                    column: column, width: width(of: column), document: document,
+                                    liveWidth: Binding(get: { liveWidths[column.key] }, set: { liveWidths[column.key] = $0 })
+                                )
+                            }
                     }
                     if !document.isEmbedded {
                         AddFormulaButton(document: document, vault: vault)
@@ -276,8 +285,11 @@ struct BaseTableView: View {
         "header:" + key
     }
 
+    /// The width being dragged, the one the view saves, or the table's own.
     private func width(of column: BaseTable.Column) -> CGFloat {
-        column.key == "file.name" ? 180 : 110
+        if let live = liveWidths[column.key] { return live }
+        if let saved = document.columnWidth(of: column.key) { return CGFloat(saved) }
+        return column.key == "file.name" ? 180 : 110
     }
 
     private func alignment(of column: BaseTable.Column) -> Alignment {

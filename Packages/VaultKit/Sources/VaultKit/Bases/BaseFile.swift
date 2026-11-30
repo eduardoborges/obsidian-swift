@@ -33,6 +33,9 @@ public struct BaseFile: Equatable, Sendable {
         /// The groups to show, in this order, by their value's text, with `nil` for the files that have no
         /// value. `nil` shows every group in `groupBy`'s order, and an empty list hides them all.
         public var groupOrder: [String?]? = nil
+        /// Column key to the width a table view gives it, in points, from the `columnSize` Obsidian writes when a
+        /// column is resized.
+        public var columnSize: [String: Int] = [:]
     }
 
     public var filters: Filter?
@@ -81,7 +84,8 @@ public struct BaseFile: Equatable, Sendable {
                 ),
                 sort: (view["sort"] as? [Any] ?? []).compactMap(order),
                 groupBy: view["groupBy"].flatMap(order),
-                groupOrder: (view["groupOrder"] as? [Any]).map { $0.map(groupValue) }
+                groupOrder: (view["groupOrder"] as? [Any]).map { $0.map(groupValue) },
+                columnSize: columnSizes(view["columnSize"])
             )
         }
 
@@ -109,6 +113,16 @@ public struct BaseFile: Equatable, Sendable {
         guard let dictionary = value as? [String: Any], let property = dictionary["property"] else { return nil }
         let direction = (dictionary["direction"] as? String)?.uppercased()
         return View.Order(property: columnKey(String(describing: property)), ascending: direction != "DESC")
+    }
+
+    /// `columnSize` as Obsidian reads it: a width above zero for each column, by key. Anything else is left out.
+    private static func columnSizes(_ value: Any?) -> [String: Int] {
+        var sizes: [String: Int] = [:]
+        for (key, width) in value as? [String: Any] ?? [:] {
+            let width = (width as? Int) ?? (width as? Double).flatMap { $0.isFinite ? Int($0.rounded()) : nil }
+            if let width, width > 0 { sizes[columnKey(key)] = width }
+        }
+        return sizes
     }
 
     /// A `groupOrder` item as the text of the group it names. `null` names the files without a value.
