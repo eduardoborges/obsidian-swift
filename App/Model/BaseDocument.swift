@@ -114,7 +114,7 @@ final class BaseDocument {
         do {
             switch source {
             case .file: base = try BaseFile.parse(try String(contentsOf: item.url, encoding: .utf8))
-            case .codeBlock(let yaml): base = try BaseFile.parse(yaml)
+            case .codeBlock(let yaml): base = try BaseFile.parse(codeBlock: yaml)
             }
         } catch let error as BaseError {
             loadError = error.message

@@ -100,6 +100,18 @@ import Testing
         #expect(query.table(for: base.views[1]).rows.map(\.item.name) == ["DAS setembro"])
     }
 
+    /// Obsidian's editor indents with tabs, which YAML doesn't allow, so a ```base block reads each tab at the start of
+    /// a line as four spaces, as Obsidian does. A `.base` file doesn't.
+    @Test func readsTabsInACodeBlockAsSpaces() throws {
+        let yaml = "filters:\n\tand:\n\t\t- file.inFolder(\"Empresa\")\r\nviews:\n\t- type: table\n\t  name: Table\n"
+        let base = try BaseFile.parse(codeBlock: yaml)
+        #expect(base.filters == .and([.expression(#"file.inFolder("Empresa")"#)]))
+        #expect(base.views.map(\.name) == ["Table"])
+        #expect(throws: BaseError.self) { try BaseFile.parse(yaml) }
+        // Only the tabs that indent: one inside a value stays.
+        #expect(try BaseFile.parse(codeBlock: "formulas:\n\tsep: \"a\tb\"\n").formulas == ["sep": "a\tb"])
+    }
+
     @Test func findsTheViewAnEmbedNames() throws {
         let base = try BaseFile.parse("""
             views:
@@ -146,7 +158,7 @@ import Testing
         let yaml = try #require(ReadingModel.blocks(for: text).lazy.compactMap { block -> String? in
             if case .code("base", let code) = block { code } else { nil }
         }.first)
-        let block = try BaseFile.parse(yaml)
+        let block = try BaseFile.parse(codeBlock: yaml)
         #expect(block.problems.isEmpty)
         let table = BaseQuery(base: block, basePath: note, records: records, resolver: resolver, thisPath: note).table(for: block.views[0])
         #expect(table.rows.map(\.item.name) == ["Duna"])
