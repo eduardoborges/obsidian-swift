@@ -34,9 +34,11 @@ struct CanvasEditingOverlay: View {
                 drawPending(pending, from: source, in: &context, viewport: viewport, size: size)
             }
             for node in viewer.nodesWithHandles {
+                // No bigger than the area that grabs it, which shrinks on a card that's small on screen.
+                let radius = min(5, viewer.handleRadius(of: node))
                 for side in CanvasSide.allCases {
                     let center = viewer.handlePoint(of: node, side: side)
-                    let dot = CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)
+                    let dot = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
                     context.fill(Path(ellipseIn: dot), with: .color(CanvasMetrics.background))
                     context.stroke(Path(ellipseIn: dot), with: .color(accent), lineWidth: 2)
                 }

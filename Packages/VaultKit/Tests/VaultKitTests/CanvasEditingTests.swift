@@ -342,6 +342,37 @@ private let board = tabbed(#"""
         #expect(CanvasHandle.topRight.isCorner && !CanvasHandle.left.isCorner)
     }
 
+    /// The share of the card where a press moves it rather than resizing it, sampled on a grid of points.
+    private func movableShare(of card: CGRect, zoom: CGFloat) -> Double {
+        let tolerance = CanvasHandle.reach(5, zoom: zoom, in: card)
+        var movable = 0, total = 0
+        for x in stride(from: card.minX + 0.5, to: card.maxX, by: 1) {
+            for y in stride(from: card.minY + 0.5, to: card.maxY, by: 1) {
+                total += 1
+                if CanvasHandle.at(CGPoint(x: x, y: y), of: card, tolerance: tolerance) == nil { movable += 1 }
+            }
+        }
+        return Double(movable) / Double(total)
+    }
+
+    @Test(arguments: CanvasViewport.zoomLevels)
+    func leavesTheMiddleOfACardToMoveItAtAnyZoom(zoom: CGFloat) {
+        for card in [CGRect(origin: .zero, size: CanvasNode.textCardSize), CGRect(origin: .zero, size: CanvasNode.minimumSize)] {
+            let center = CGPoint(x: card.midX, y: card.midY)
+            #expect(CanvasHandle.at(center, of: card, tolerance: CanvasHandle.reach(5, zoom: zoom, in: card)) == nil)
+            // A connection handle sits on each side's middle, and doesn't reach the center either.
+            #expect(CanvasHandle.reach(8, zoom: zoom, in: card) < min(card.width, card.height) / 2)
+            #expect(movableShare(of: card, zoom: zoom) >= 0.4, "zoom \(zoom), card \(card.size)")
+        }
+    }
+
+    @Test func keepsTheBorderAsWideOnScreenAsItCan() {
+        let card = CGRect(origin: .zero, size: CanvasNode.textCardSize)
+        #expect(CanvasHandle.reach(5, zoom: 1, in: card) == 5)
+        #expect(CanvasHandle.reach(5, zoom: 0.5, in: card) == 10)
+        #expect(CanvasHandle.reach(5, zoom: 2, in: CGRect(origin: .zero, size: CanvasNode.minimumSize)) == 2.5)
+    }
+
     @Test func resizesFromASideOrACorner() {
         let minimum = CanvasNode.minimumSize
         #expect(CanvasHandle.right.resizing(frame, by: CGSize(width: 50, height: 30), keepingRatio: false, minimum: minimum)

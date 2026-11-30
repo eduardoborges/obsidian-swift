@@ -423,9 +423,11 @@ extension CanvasViewer {
 
     // MARK: Hit testing for editing
 
-    /// How close to a side's middle, in points, the pointer has to be to grab a connection handle.
+    /// How close to a side's middle, in points, the pointer has to be to grab a connection handle, on a card big
+    /// enough on screen.
     static let handleRadius: CGFloat = 8
-    /// How close to a card's border, in points, the pointer has to be to resize it.
+    /// How close to a card's border, in points, the pointer has to be to resize it, on a card big enough on
+    /// screen. `CanvasHandle.reach` narrows it on a small one.
     static let resizeTolerance: CGFloat = 5
 
     /// The nodes that show their connection handles: the one under the pointer and a lone selected one.
@@ -436,17 +438,24 @@ extension CanvasViewer {
         return ids.filter { seen.insert($0).inserted }.compactMap { scene.node(withID: $0) }
     }
 
-    /// Where a connection handle sits, in view points: just outside the middle of the side.
+    /// Where a connection handle sits, in view points: on the middle of the side.
     func handlePoint(of node: CanvasNode, side: CanvasSide) -> CGPoint {
         viewport.viewPoint(node.anchor(on: side), in: size)
+    }
+
+    /// How close to a node's handle, in view points, a press grabs it. Smaller on a card that's small on screen,
+    /// so the handles leave its middle free to move it.
+    func handleRadius(of node: CanvasNode) -> CGFloat {
+        CanvasHandle.reach(Self.handleRadius, zoom: viewport.zoom, in: node.frame) * viewport.zoom
     }
 
     /// The connection handle under a point of the board.
     func connectionHandle(atViewPoint point: CGPoint) -> (node: CanvasNode, side: CanvasSide)? {
         for node in nodesWithHandles {
+            let radius = handleRadius(of: node)
             for side in CanvasSide.allCases {
                 let handle = handlePoint(of: node, side: side)
-                if hypot(point.x - handle.x, point.y - handle.y) <= Self.handleRadius {
+                if hypot(point.x - handle.x, point.y - handle.y) <= radius {
                     return (node, side)
                 }
             }
@@ -459,11 +468,12 @@ extension CanvasViewer {
     func resizeHandle(atViewPoint point: CGPoint) -> (node: CanvasNode, handle: CanvasHandle)? {
         guard isEditable, let scene else { return nil }
         let canvasPoint = canvasPoint(point)
-        let tolerance = Self.resizeTolerance / viewport.zoom
         // Selected cards are on top, then the rest from the top of the stack.
         let ordered = scene.nodes.filter { selectedNodes.contains($0.id) && !$0.isGroup }.reversed()
             + scene.nodes.filter { !selectedNodes.contains($0.id) || $0.isGroup }.reversed()
-        for node in ordered where node.frame.insetBy(dx: -tolerance, dy: -tolerance).contains(canvasPoint) {
+        for node in ordered {
+            let tolerance = CanvasHandle.reach(Self.resizeTolerance, zoom: viewport.zoom, in: node.frame)
+            guard node.frame.insetBy(dx: -tolerance, dy: -tolerance).contains(canvasPoint) else { continue }
             guard let handle = CanvasHandle.at(canvasPoint, of: node.frame, tolerance: tolerance) else {
                 // Inside a card, away from its border: the card takes the click. A group lets cards over it be found.
                 if node.isGroup { continue }

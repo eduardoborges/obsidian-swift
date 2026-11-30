@@ -33,6 +33,13 @@ public enum CanvasHandle: CaseIterable, Sendable {
         (movesMinX || movesMaxX) && (movesMinY || movesMaxY)
     }
 
+    /// How far from a card's border, in canvas units, a press resizes it or grabs a connection handle: `points`
+    /// on screen at `zoom`, but no more than a sixth of the card's shorter side. Zoomed far out, a fixed number
+    /// of points would cover the whole card, and a press anywhere on it would resize it instead of moving it.
+    public static func reach(_ points: CGFloat, zoom: CGFloat, in frame: CGRect) -> CGFloat {
+        min(points / zoom, min(frame.width, frame.height) / 6)
+    }
+
     /// The handle under the point: within `tolerance` of the frame's border, inside or out. Corners take a
     /// square `tolerance` and a bit along each side, so they're easy to grab.
     public static func at(_ point: CGPoint, of frame: CGRect, tolerance: CGFloat) -> CanvasHandle? {
