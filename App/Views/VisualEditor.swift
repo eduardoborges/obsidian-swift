@@ -502,6 +502,20 @@ private enum LiveStyles {
             }
         }
 
+        // A callout colors its whole block, so the comments in it get their own colors back. Styles list every
+        // comment before any marker.
+        var comments: [NSRange] = []
+        for span in preview.styles {
+            switch span.role {
+            case .comment:
+                comments.append(span.range)
+                storage.addAttribute(.foregroundColor, value: MarkdownStyles.commentColor, range: span.range)
+            case .marker where comments.contains(where: { NSLocationInRange(span.range.location, $0) }):
+                storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: span.range)
+            default:
+                break
+            }
+        }
         applyLinks(preview.links, resolver: resolver, to: storage)
     }
 

@@ -155,12 +155,16 @@ struct BodyScan {
                 continue
             }
             guard !isExcluded(match.range) else { continue }
-            syntax.append(match.range)
             switch match.kind {
             case .wikiLink(let link):
+                syntax.append(match.range)
                 links.append((match.range, IndexedLink(source: .wikiLink, target: link.target, subpath: link.heading, isEmbed: link.isEmbed)))
             case .tag(let tag):
+                syntax.append(match.range)
                 tags.append(tag)
+            case .url:
+                // A bare URL links outside the vault, and a note's name in it still counts as a mention.
+                break
             }
         }
         links.sort { $0.range.lowerBound < $1.range.lowerBound }

@@ -312,7 +312,7 @@ public final class LivePreviewTracker {
         var end: Int { start + length }
         /// Everything below is relative to `start`, so the region can move without being touched. Each kind comes
         /// in two parts, which `LivePreview.analyze` lists apart: what the Markdown parse found, then the
-        /// wikilinks and tags.
+        /// wikilinks, tags, bare URLs and comments.
         var spans: [SyntaxSpan] = []
         var markers: [SyntaxSpan] = []
         var hidden: [LivePreview.HiddenSyntax] = []
@@ -415,6 +415,11 @@ public final class LivePreviewTracker {
         let nsString = string as NSString
         let atNoteStart = range.location == 0
         let note = ParsedNote(string, detectsFrontmatter: atNoteStart)
+        // A comment depends on the lines before it, so none may cross into another region: a region then starts
+        // outside every comment, and its analysis holds on its own.
+        let comments = note.comments()
+        let commentRanges = comments.map { NSRange($0, in: string) }
+        let commentLookup = CommentRanges(ranges: commentRanges.map { $0.location..<NSMaxRange($0) })
 
         struct Segment {
             var start: Int
@@ -435,7 +440,7 @@ public final class LivePreviewTracker {
                 let lineStart = note.map.lineStart(of: ownRange.lowerBound)
                 let offset = string.utf16.distance(from: string.startIndex, to: lineStart)
                 if previousHasRange, reach <= lineStart, (extent?.lowerBound ?? lineStart) >= lineStart,
-                   offset > segments[segments.count - 1].start {
+                   offset > segments[segments.count - 1].start, !commentLookup.isInside(offset) {
                     blockStarts.insert(offset)
                     segments.append(Segment(start: offset))
                 }
@@ -474,6 +479,7 @@ public final class LivePreviewTracker {
 
         var regions: [Region] = []
         var matchIndex = 0
+        var commentIndex = 0
         for (index, segment) in merged.enumerated() {
             let end = index + 1 < merged.count ? merged[index + 1].start : nsString.length
             var matches: [InlineMatch] = []
@@ -481,9 +487,14 @@ public final class LivePreviewTracker {
                 matches.append(inline[matchIndex])
                 matchIndex += 1
             }
+            var regionComments: [Range<String.Index>] = []
+            while commentIndex < comments.count, commentRanges[commentIndex].location < end {
+                regionComments.append(comments[commentIndex])
+                commentIndex += 1
+            }
 
-            var analyzer = Analyzer(note: note)
-            var collector = SpanCollector(text: string, map: note.map)
+            var analyzer = Analyzer(note: note, comments: commentRanges)
+            var collector = SpanCollector(text: string, map: note.map, comments: comments)
             if index == 0, let frontmatter = note.frontmatter {
                 analyzer.addFrontmatter(frontmatter)
                 collector.addFrontmatter(frontmatter)
@@ -493,8 +504,8 @@ public final class LivePreviewTracker {
                 collector.visit(markup)
             }
             let parsed = (hidden: analyzer.hidden.count, links: analyzer.links.count, spans: collector.spans.count, markers: collector.markers.count)
-            analyzer.addWikiLinks(matches)
-            collector.addObsidianSyntax(matches)
+            analyzer.addInlineLinks(matches)
+            collector.addObsidianSyntax(matches, comments: regionComments)
 
             let offset = -segment.start
             var region = Region(start: segment.start, length: end - segment.start)

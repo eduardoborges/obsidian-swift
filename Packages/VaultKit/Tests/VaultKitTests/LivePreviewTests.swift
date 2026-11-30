@@ -55,9 +55,101 @@ import Testing
         #expect(LivePreview.analyze(text).links.first?.target == .markdown("Projetos/Roteiro%20do%20app.md"))
     }
 
-    @Test func leavesAutolinksAlone() {
-        let text = "veja https://obsidian.md agora"
+    @Test func linksBareURLsWithoutHidingAnything() {
+        let text = "veja https://obsidian.md agora, ou www.obsidian.md."
         #expect(visible(text, caret: 0) == text)
+        let preview = LivePreview.analyze(text)
+        let nsText = text as NSString
+        #expect(preview.links.map { nsText.substring(with: $0.range) } == ["https://obsidian.md", "www.obsidian.md"])
+        #expect(preview.links.map(\.target) == [.markdown("https://obsidian.md"), .markdown("http://www.obsidian.md")])
+    }
+
+    @Test func endsABareURLWhereTheTextReadingViewSeesEnds() {
+        let text = "_https://under.com_ e https://x.com/a%%c%% https://y.com/b`código` https://z.com/c[d](e) https://w.com/a|b"
+        let nsText = text as NSString
+        // Markdown's own links come first, then what `InlineScanner` finds.
+        #expect(LivePreview.analyze(text).links.map { nsText.substring(with: $0.range) } == [
+            "d", "https://under.com", "https://x.com/a", "https://y.com/b", "https://z.com/c", "https://w.com/a|b",
+        ])
+        guard case .paragraph(let runs) = ReadingModel.blocks(for: text).first else {
+            Issue.record("expected a paragraph")
+            return
+        }
+        #expect(runs.compactMap { if case .link = $0.kind { $0.text } else { nil } } == [
+            "https://under.com", "https://x.com/a", "https://y.com/b", "https://z.com/c", "d", "https://w.com/a|b",
+        ])
+        #expect(SyntaxHighlighter.spans(in: text).filter { $0.role == .link }.map { nsText.substring(with: $0.range) } == [
+            "[d](e)", "https://under.com", "https://x.com/a", "https://y.com/b", "https://z.com/c", "https://w.com/a|b",
+        ])
+    }
+
+    @Test func endsABareURLAtATableCellsPipe() {
+        let text = "| PR | estado |\n|---|---|\n|https://github.com/o/r/pull/1|ok|"
+        let link = LivePreview.analyze(text).links.first
+        #expect(link.map { (text as NSString).substring(with: $0.range) } == "https://github.com/o/r/pull/1")
+        #expect(link?.target == .markdown("https://github.com/o/r/pull/1"))
+    }
+
+    @Test func linksAnAutolinksAddressAndKeepsItsBrackets() {
+        let text = "veja <https://obsidian.md> agora"
+        #expect(visible(text, caret: 0) == text)
+        let link = LivePreview.analyze(text).links.first
+        #expect(link.map { (text as NSString).substring(with: $0.range) } == "https://obsidian.md")
+        #expect(link?.target == .markdown("https://obsidian.md"))
+    }
+
+    @Test func leavesURLsInCodeAndInsideOtherLinksAlone() {
+        let text = "`https://a.com` [b](https://b.com) ![c](https://c.com/i.png) [[https://d.com]] <span title=\"https://e.com\"> https://f.com\n```\nhttps://g.com\n```"
+        let preview = LivePreview.analyze(text)
+        let nsText = text as NSString
+        #expect(preview.links.map { nsText.substring(with: $0.range) } == ["b", "https://d.com", "https://f.com"])
+        #expect(preview.links.last?.target == .markdown("https://f.com"))
+    }
+
+    @Test func dimsBlockIDsAndHidesNothing() {
+        let text = "Texto ^resumo\n\n**a** ^b\n\n> citação\n\n^c"
+        let preview = LivePreview.analyze(text)
+        let markers = preview.styles.filter { $0.role == .marker }.map { (text as NSString).substring(with: $0.range) }
+        #expect(markers.filter { $0.hasPrefix("^") } == ["^resumo", "^b", "^c"])
+        #expect(visible(text, caret: 0).contains("^resumo"))
+    }
+
+    @Test(arguments: ["a ^x_y", "valor^x", "**a**^x", "```\na ^x\n```", "`a ^x`"])
+    func leavesTextThatIsntABlockIDUndimmed(text: String) {
+        let preview = LivePreview.analyze(text)
+        #expect(!preview.styles.contains { $0.role == .marker && (text as NSString).substring(with: $0.range).hasPrefix("^") })
+    }
+
+    @Test func showsCommentsWhole() {
+        let text = "a %%**b** [[L]] #t https://x.com [c](d)%% e\n\n%%\n# h\n\n- [ ] t\n> q\n%%\nf"
+        #expect(visible(text, caret: 0) == text)
+        let preview = LivePreview.analyze(text)
+        #expect(preview.links.isEmpty)
+        #expect(preview.blocks.isEmpty)
+        let comments = preview.styles.filter { $0.role == .comment }.map { (text as NSString).substring(with: $0.range) }
+        #expect(comments == ["%%**b** [[L]] #t https://x.com [c](d)%%", "%%\n# h\n\n- [ ] t\n> q\n%%"])
+    }
+
+    @Test func leavesACommentInALinkLabelOutOfTheLink() {
+        let text = "[a %%b%% c](https://x.com)"
+        let links = LivePreview.analyze(text).links
+        #expect(links.map { (text as NSString).substring(with: $0.range) } == ["a ", " c"])
+        #expect(links.allSatisfy { $0.target == .markdown("https://x.com") })
+    }
+
+    @Test func anUnclosedCommentRunsToTheEnd() {
+        let text = "a\n\n%% rascunho\n\n# h\n- item"
+        let preview = LivePreview.analyze(text)
+        #expect(preview.blocks.isEmpty)
+        #expect(preview.styles.filter { $0.role == .comment }.map(\.range) == [NSRange(location: 3, length: (text as NSString).length - 3)])
+        #expect(preview.styles.filter { $0.role == .marker }.map(\.range) == [NSRange(location: 3, length: 2)])
+    }
+
+    @Test func leavesPercentSignsInCodeAlone() {
+        let text = "`%%a%%` x\n```\n%%\n```\ny [[L]]"
+        let preview = LivePreview.analyze(text)
+        #expect(!preview.styles.contains { $0.role == .comment })
+        #expect(preview.links.count == 1)
     }
 
     @Test func collapsesCodeFencesUntilTheCaretIsInside() {

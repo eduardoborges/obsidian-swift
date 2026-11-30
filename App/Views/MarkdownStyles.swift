@@ -13,6 +13,9 @@ enum MarkdownStyles {
 
     static let codeFont = NSFont.monospacedSystemFont(ofSize: Typography.codeSize, weight: .regular)
 
+    /// `%%Comments%%` stay readable for editing, a step dimmer than the text around them.
+    static let commentColor = NSColor.secondaryLabelColor
+
     /// Restyles `range`, the whole note by default, from scratch. The spans have to fall inside it.
     static func apply(_ spans: [SyntaxSpan], to storage: NSTextStorage, in range: NSRange? = nil) {
         storage.setAttributes(baseAttributes, range: range ?? NSRange(location: 0, length: storage.length))
@@ -51,6 +54,8 @@ enum MarkdownStyles {
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.range)
             case .marker:
                 storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: span.range)
+            case .comment:
+                storage.addAttribute(.foregroundColor, value: commentColor, range: span.range)
             }
         }
     }
