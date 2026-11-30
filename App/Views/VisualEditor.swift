@@ -53,6 +53,8 @@ struct VisualEditor: NSViewRepresentable {
     let properties: PropertiesPanelModel
     /// The vault's Properties in document setting, passed so a change to it updates the editor.
     var propertiesDisplay = AppSettings.PropertiesInDocument.visible
+    /// The vault's Readable line length setting.
+    var readableLineLength = true
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -116,6 +118,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.suggester.notePath = notePath
         coordinator.update(resolver)
         coordinator.updateDisplay()
+        (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
         coordinator.widgets.reload(generation: indexGeneration)
         coordinator.widgets.onEmbedsChange = onEmbedsChange
         coordinator.widgets.onSelectionChange = onEmbedSelection
@@ -1061,6 +1064,13 @@ final class LiveTextView: NSTextView {
         super.setSpellingState(value, range: charRange)
     }
 
+    /// Keeps lines `Typography.readableWidth` at most, Obsidian's Readable line length.
+    var readableLineLength = true {
+        didSet {
+            if readableLineLength != oldValue { layoutHeader() }
+        }
+    }
+
     /// Sits above the first line and scrolls with the text.
     var header: NSView? {
         didSet {
@@ -1080,7 +1090,7 @@ final class LiveTextView: NSTextView {
     /// The inset is the same at the top and the bottom, so the header's room also shows up as extra space
     /// after the last line. Harmless, and simpler than moving the text container by hand.
     func layoutHeader() {
-        let side = max(Typography.horizontalMargin, (bounds.width - Typography.readableWidth) / 2)
+        let side = Typography.sideInset(forWidth: bounds.width, readable: readableLineLength)
         let padding = textContainer?.lineFragmentPadding ?? 0
         var headerHeight: CGFloat = 0
         if let header {

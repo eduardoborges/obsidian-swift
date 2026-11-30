@@ -18,7 +18,7 @@ struct ReadingView: View {
                     BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
                 }
                     .font(.system(size: Typography.bodySize))
-                    .frame(maxWidth: Typography.readableWidth, alignment: .leading)
+                    .frame(maxWidth: Typography.lineWidth(readable: vault.config.readableLineLength), alignment: .leading)
                     .padding(.horizontal, Typography.horizontalMargin)
                     .padding(.vertical, 28)
                     .frame(maxWidth: .infinity)
