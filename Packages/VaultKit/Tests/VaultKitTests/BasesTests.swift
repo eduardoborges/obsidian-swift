@@ -127,6 +127,16 @@ import Testing
         #expect(row.evaluate("note.paginas > 500") == .bool(true))
     }
 
+    /// `link.linksTo(file)` is true when the linked note links to `file`. The link pointing at `file` doesn't count.
+    @Test func checksTheLinksOfALinkedNote() throws {
+        let (_, query) = try query()
+        let row = RowEvaluation(query: query, record: try #require(query.records.first { $0.item.name == "Sapiens" }))
+        #expect(row.evaluate(#"link("Duna").linksTo(file("Ideias soltas.md"))"#) == .bool(true))
+        #expect(row.evaluate(#"link("Ideias soltas").linksTo(file("Ideias soltas.md"))"#) == .bool(false))
+        #expect(row.evaluate(#"link("Duna").linksTo(file("Bem-vindo.md"))"#) == .bool(false))
+        #expect(row.evaluate(#"link("Nota que não existe").linksTo(file("Ideias soltas.md"))"#) == .bool(false))
+    }
+
     @Test func readsColumnKeysAsNamesNotFormulas() throws {
         let base = try BaseFile.parse("views:\n  - type: table\n    name: T\n    order: [file.name, due-date]\n")
         let note = try #require(tree.item(atPath: "Bem-vindo.md"))

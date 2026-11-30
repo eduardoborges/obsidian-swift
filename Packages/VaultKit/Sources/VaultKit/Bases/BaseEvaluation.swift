@@ -303,8 +303,9 @@ final class RowEvaluation {
             switch name {
             case "asFile": return query.resolver.resolve(WikiLink(target: target)).map { .file($0.path) } ?? .null
             case "linksTo":
-                guard case .file(let path) = first else { return .bool(false) }
-                return .bool(query.resolver.resolve(WikiLink(target: target))?.path == path)
+                // Whether the note the link points to has a link to the file, as Obsidian defines it.
+                guard let linked = query.resolver.resolve(WikiLink(target: target)) else { return .bool(false) }
+                return fileMethod("hasLink", path: linked.path, values)
             default: break
             }
         case .object(let object):

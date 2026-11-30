@@ -114,7 +114,7 @@ public struct FormulaCatalog: Sendable {
             Entry("asLink()", "A link to the file", on: [.file]),
 
             Entry("asFile()", "The file the link points to", on: [.link]),
-            Entry("linksTo(file)", "Whether the link points to the file", on: [.link]),
+            Entry("linksTo(file)", "Whether the linked note links to the file", on: [.link]),
 
             Entry("keys()", "The object's keys, sorted", on: [.object]),
             Entry("values()", "The object's values, in the order of its keys", on: [.object]),
