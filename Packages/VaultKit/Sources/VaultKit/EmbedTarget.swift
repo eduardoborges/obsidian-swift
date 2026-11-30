@@ -131,41 +131,16 @@ public struct Embed: Hashable, Sendable {
 }
 
 extension LinkResolver {
-    /// The vault file an embed shows. A Markdown path is tried relative to the note and to the vault root,
-    /// then by file name the way a wikilink is, since the "Shortest path when possible" link format can leave
-    /// just the name. `./` and `../` start from the note's folder.
+    /// The vault file an embed in the note at `notePath` shows. A Markdown path resolves like a Markdown
+    /// link's, so `./` and `../` start from the note's folder and a path that matches nothing falls back to
+    /// the file's name, which the "Shortest path when possible" link format can leave on its own.
     public func resolve(_ embed: Embed, from notePath: String) -> VaultItem? {
         switch embed.source {
         case .wiki(let link):
             return resolve(link)
         case .markdown(let destination, _):
             guard embed.remoteURL == nil else { return nil }
-            if let file = resolve(markdownPath: destination, from: notePath) {
-                return file
-            }
-            let (path, _) = destination[...].splitOnce("#")
-            guard let decoded = path.removingPercentEncoding else { return nil }
-            return resolve(WikiLink(target: Self.vaultPath(of: decoded, from: notePath) ?? decoded))
+            return resolve(markdownPath: destination, from: notePath)
         }
-    }
-
-    /// `../Anexos/x.png` from `Projetos/Nota.md` is `Anexos/x.png`. `nil` when the path has no `.` or `..`
-    /// folders, or climbs above the vault folder.
-    private static func vaultPath(of path: String, from notePath: String) -> String? {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
-
-        var folders = notePath.split(separator: "/").dropLast()
-        for part in parts {
-            switch part {
-            case ".", "":
-                continue
-            case "..":
-                guard folders.popLast() != nil else { return nil }
-            default:
-                folders.append(part)
-            }
-        }
-        return folders.joined(separator: "/")
     }
 }
