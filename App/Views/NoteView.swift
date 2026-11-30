@@ -61,6 +61,7 @@ struct NoteView: View {
             }
         }
         .focusedSceneValue(\.propertiesPanel, canAddProperty ? properties : nil)
+        .focusedSceneValue(\.noteFolding, canFold ? folding : nil)
         .onAppear {
             propertySettings.readFiles()
             #if DEBUG
@@ -94,6 +95,11 @@ struct NoteView: View {
     /// What folds, from the vault's Fold heading and Fold indent settings.
     private var foldKinds: FoldRanges.Kinds {
         FoldRanges.Kinds(foldHeading: vault.config.foldHeading, foldIndent: vault.config.foldIndent)
+    }
+
+    /// The source editor shows the note's text as it is, with nothing folded.
+    private var canFold: Bool {
+        vault.mode == .editing && !vault.showsMarkdownSource
     }
 
     private var hasBanner: Bool {
