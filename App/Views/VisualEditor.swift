@@ -375,7 +375,10 @@ struct VisualEditor: NSViewRepresentable {
                 NSSound.beep()
                 return false
             }
-            if range.length > 0, let typed = replacementString, suggester.wrapsSelectionInBrackets,
+            // Undo and Redo put back a `[` over a range too, and an accent being composed replaces its own text.
+            if range.length > 0, let typed = replacementString, !textView.hasMarkedText(),
+               textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
+               suggester.wrapsSelectionInBrackets,
                let wrap = LinkCompletion.wrapping(range, in: textView.string, typing: typed) {
                 DispatchQueue.main.async { [weak self] in
                     self?.apply(wrap.edit)

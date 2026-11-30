@@ -88,7 +88,7 @@ final class LinkSuggester {
     }
 
     /// Finds the rows for `context` again. The index is an actor and the vault's blocks take a moment, so the rows
-    /// come back later, and a context that changed meanwhile drops them.
+    /// come back later, and the list drops rows found for a context that has changed since.
     private func refresh() {
         guard let context else { return }
         search?.cancel()
@@ -120,13 +120,14 @@ final class LinkSuggester {
         case .block(let target, let query):
             guard let items = await noteItems(target: target, for: context) else { return [] }
             // A link can't usefully point at the block it sits in.
-            let blocks = items.blocks.filter { target.isEmpty ? !NSLocationInRange(context.range.location, $0.range) : true }
+            let isThisNote = isSamePath(items.file.path, notePath)
+            let blocks = items.blocks.filter { !isThisNote || !NSLocationInRange(context.range.location, $0.range) }
             return LinkCompletionCatalog.blocks(blocks, in: items.file, matching: query, limit: limit)
         }
     }
 
-    /// The catalog for the index as it is now. While a newer one is built the one before it answers, and the rows
-    /// update once the new one is ready.
+    /// The catalog for the index as it is now. While a newer one builds, the old one answers, and the rows update
+    /// once the new one is ready.
     private func currentSource() async -> Source? {
         guard let vault else { return nil }
         if let source, source.generation == vault.indexGeneration {
@@ -201,18 +202,17 @@ final class LinkSuggester {
         if let noteItems, noteItems.key == key {
             return (noteItems.file, noteItems.headings, noteItems.blocks)
         }
-        let file: VaultItem?
+        let file = target.isEmpty
+            ? vault.tree.item(atPath: notePath)
+            : vault.resolver.resolve(WikiLink(target: target), from: notePath)
         let text: String?
-        if target.isEmpty {
-            file = vault.tree.item(atPath: notePath)
+        if let file, isSamePath(file.path, notePath) {
+            // `[[#` and a link to this note by its name.
             text = textView.string
+        } else if let file, file.kind == .note {
+            text = await vault.index.entry(atPath: file.path)?.text
         } else {
-            file = vault.resolver.resolve(WikiLink(target: target), from: notePath)
-            if let file, file.kind == .note {
-                text = await vault.index.entry(atPath: file.path)?.text
-            } else {
-                text = nil
-            }
+            text = nil
         }
         guard let file, let text else { return nil }
         let (headings, blocks) = await Task.detached {
@@ -333,7 +333,8 @@ final class LinkSuggester {
     /// Writes the link or tag for the row at `index` in place of what was typed. A block without an id gets one first:
     /// in the editor for the note being edited, so the id and the link are one step for Undo, or else in its file.
     func pick(_ index: Int) {
-        guard let context, suggestions.indices.contains(index), let textView, let vault,
+        // Rows found for an earlier query could belong to another kind of link than the one typed now.
+        guard let context, shownContext == context, suggestions.indices.contains(index), let textView, let vault,
               let source = source else {
             NSSound.beep()
             return
