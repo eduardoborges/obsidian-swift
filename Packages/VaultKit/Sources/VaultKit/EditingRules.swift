@@ -101,6 +101,16 @@ public enum EditingRules {
         return TextEdit(range: NSRange(location: start, length: caret - start), replacement: "- [ ] ", caret: start + 6)
     }
 
+    /// Typing the third `-` of `---` on the first line of an empty note starts its properties, as in Obsidian: the
+    /// dashes go, and the editor opens a new property in the panel instead. The note gets its frontmatter once the
+    /// property has a name.
+    public static func startsProperties(in text: String, at caret: Int, typing typed: String) -> TextEdit? {
+        let nsText = text as NSString
+        guard typed == "-", caret == 2, nsText.length >= 2, nsText.substring(to: 2) == "--",
+              nsText.substring(from: 2).allSatisfy(\.isWhitespace) else { return nil }
+        return TextEdit(range: NSRange(location: 0, length: nsText.length), replacement: "", caret: 0)
+    }
+
     /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else.
     private static let markerOnly = try! NSRegularExpression(
         pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*(?:[-*+][ \t]+(?:\\[[ xX]\\][ \t]+)?|\\d{1,9}[.)][ \t]+|#{1,6}[ \t]+)|\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*)?"

@@ -302,6 +302,16 @@ import Testing
         #expect(EditingRules.indent(in: "- b\n\t- c", at: 8, outdent: false) == nil)
     }
 
+    @Test func threeDashesInAnEmptyNoteStartProperties() {
+        #expect(EditingRules.startsProperties(in: "--", at: 2, typing: "-") == TextEdit(range: NSRange(location: 0, length: 2), replacement: "", caret: 0))
+        #expect(EditingRules.startsProperties(in: "--\n", at: 2, typing: "-")?.range == NSRange(location: 0, length: 3))
+        // Anywhere else, `---` is a rule or a fence.
+        #expect(EditingRules.startsProperties(in: "--\nTexto", at: 2, typing: "-") == nil)
+        #expect(EditingRules.startsProperties(in: "Texto\n--", at: 8, typing: "-") == nil)
+        #expect(EditingRules.startsProperties(in: "-", at: 1, typing: "-") == nil)
+        #expect(EditingRules.startsProperties(in: "--", at: 2, typing: " ") == nil)
+    }
+
     @Test func turnsBracketsIntoATask() {
         let edit = EditingRules.shortcut(in: "[]", at: 2, typing: " ")
         #expect(apply(edit, to: "[]") == "- [ ] ")
