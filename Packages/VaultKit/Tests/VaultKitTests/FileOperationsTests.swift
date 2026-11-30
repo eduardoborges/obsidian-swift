@@ -186,6 +186,15 @@ import Testing
         #expect(exists(".trash/Áreas/Saúde/Treino.md"))
     }
 
+    @Test func fallsBackToTheVaultsTrash() throws {
+        // The system trash fails, as on a volume without one, so the file goes to the vault's trash.
+        try FileOperations.delete(try item("Ideias soltas.md"), inVault: vault, option: .system) { _ in
+            throw CocoaError(.featureUnsupported)
+        }
+        #expect(!exists("Ideias soltas.md"))
+        #expect(exists(".trash/Ideias soltas.md"))
+    }
+
     @Test func deletesForGood() throws {
         try FileOperations.delete(try item("Áreas"), inVault: vault, option: .none)
         #expect(!exists("Áreas"))

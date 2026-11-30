@@ -119,9 +119,22 @@ public enum FileOperations {
     /// Deletes `item` the way the vault's Deleted files setting asks: to the system trash, to the vault's
     /// `.trash` folder, or for good. A folder goes with everything in it.
     public static func delete(_ item: VaultItem, inVault root: URL, option: AppSettings.TrashOption) throws {
+        try delete(item, inVault: root, option: option) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    }
+
+    /// `systemTrash` moves a file to the system trash. Tests make it fail.
+    static func delete(
+        _ item: VaultItem, inVault root: URL, option: AppSettings.TrashOption, systemTrash: (URL) throws -> Void
+    ) throws {
         switch option {
         case .system:
-            try coordinatedDelete(item.url) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+            do {
+                try coordinatedDelete(item.url, systemTrash)
+            } catch {
+                // Obsidian's `Vault.trash` falls back to the vault's trash when the system's can't take the file, as
+                // on a volume without a Trash.
+                try delete(item, inVault: root, option: .local, systemTrash: systemTrash)
+            }
         case .local:
             let trash = root.appending(path: ".trash")
             try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
