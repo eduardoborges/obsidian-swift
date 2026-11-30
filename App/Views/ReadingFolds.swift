@@ -65,7 +65,7 @@ private struct FoldableRow: ViewModifier {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     content
                     if isFolded {
-                        FoldEllipsis(title: title) { folds.toggle(line) }
+                        FoldEllipsis { folds.toggle(line) }
                     }
                 }
             }
@@ -119,7 +119,6 @@ struct FoldChevron: View {
 
 /// The ellipsis after a folded heading or list item, which unfolds it.
 struct FoldEllipsis: View {
-    let title: String
     let toggle: () -> Void
 
     var body: some View {
@@ -133,6 +132,7 @@ struct FoldEllipsis: View {
         }
         .buttonStyle(.plain)
         .help("Show the folded lines")
-        .accessibilityLabel("Unfold \(title)")
+        // The chevron on the same line does the same thing, and VoiceOver would read it twice.
+        .accessibilityHidden(true)
     }
 }

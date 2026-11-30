@@ -52,12 +52,12 @@ final class FoldGutter {
         setNeedsPositioning()
     }
 
-    /// The buttons that show, for VoiceOver, in the order of the note.
+    /// The buttons that show to VoiceOver, in the order of the note.
     var shownButtons: [FoldButton] {
         controls.flatMap { control in
             [chevrons[control.fold.header.location], control.showsChip ? chips[control.fold.header.location] : nil].compactMap { $0 }
         }
-        .filter { !$0.isHidden }
+        .filter { !$0.isHidden && $0.isAccessibilityElement() }
     }
 
     private func makeButton(_ style: FoldButton.Style, header: Int) -> FoldButton {
@@ -169,6 +169,8 @@ final class FoldButton: NSButton {
             title = "…"
             font = .systemFont(ofSize: 11, weight: .semibold)
             contentTintColor = .secondaryLabelColor
+            // The chevron on the same line does the same thing, and VoiceOver would read it twice.
+            setAccessibilityElement(false)
         }
     }
 

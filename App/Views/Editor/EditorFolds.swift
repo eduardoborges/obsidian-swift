@@ -293,11 +293,16 @@ final class EditorFolds: NSObject {
         return FoldRanges(text, blocks: callouts, kinds: .callouts)
     }
 
-    /// The text of a fold's first line without its Markdown marks.
+    /// The text of a fold's first line without its Markdown marks. A callout with no title uses its type, which is
+    /// what shows as its title.
     private func title(of fold: Fold) -> String {
         let line = text.substring(with: NSRange(location: fold.header.location, length: FoldRanges.lineContentEnd(fold.header, in: text) - fold.header.location))
-        return line.replacing(/^[ \t>]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[.\][ \t]+)?|\[![^\]]*\][+-]?[ \t]*)?/, with: "")
+        let title = line.replacing(/^[ \t>]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[.\][ \t]+)?|\[![^\]]*\][+-]?[ \t]*)?/, with: "")
             .trimmingCharacters(in: .whitespaces)
+        if title.isEmpty, fold.isCallout, let type = line.firstMatch(of: /\[!([^\]]+)\]/) {
+            return String(type.1).capitalized
+        }
+        return title
     }
 
     // MARK: Saving
