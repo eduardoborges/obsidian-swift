@@ -152,11 +152,51 @@ final class EditorWidgetView: NSView {
         }
     }
 
+    // MARK: Edit menu
+
+    // Without these the text view under the widget would cut, copy, paste or delete its own selection, which can be
+    // anywhere in the note.
+
+    @objc func copy(_ sender: Any?) {
+        host?.copy(widgetID)
+    }
+
+    @objc func cut(_ sender: Any?) {
+        host?.copy(widgetID)
+        host?.delete(widgetID, actionName: "Cut")
+    }
+
+    /// Pastes where typing would go: after the widget, or on a new line under a block.
+    @objc func paste(_ sender: Any?) {
+        host?.insert(from: widgetID) { $0.paste(sender) }
+    }
+
+    @objc func pasteAsPlainText(_ sender: Any?) {
+        host?.insert(from: widgetID) { $0.pasteAsPlainText(sender) }
+    }
+
+    @objc func delete(_ sender: Any?) {
+        host?.delete(widgetID)
+    }
+
+    override func selectAll(_ sender: Any?) {
+        host?.selectAll(from: widgetID)
+    }
+
     override func doCommand(by selector: Selector) {
         if responds(to: selector) {
             super.doCommand(by: selector)
         } else {
             NSSound.beep()
+        }
+    }
+}
+
+extension EditorWidgetView: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(paste(_:)), #selector(pasteAsPlainText(_:)): host?.canPaste(menuItem) ?? false
+        default: true
         }
     }
 }

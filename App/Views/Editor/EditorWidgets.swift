@@ -567,7 +567,7 @@ final class EditorWidgetHost {
     }
 
     /// Takes the embed out of the note as one step that Undo brings back.
-    func delete(_ id: Int) {
+    func delete(_ id: Int, actionName: String = "Delete") {
         guard let textView, let widget = widget(id), let storage = textView.textStorage else { return }
         let range = widget.span.deletionRange(in: storage.mutableString)
         guard NSMaxRange(range) <= storage.length else { return }
@@ -575,7 +575,29 @@ final class EditorWidgetHost {
         guard textView.shouldChangeText(in: range, replacementString: "") else { return }
         storage.replaceCharacters(in: range, with: "")
         textView.didChangeText()
+        textView.undoManager?.setActionName(actionName)
         textView.setSelectedRange(NSRange(location: range.location, length: 0))
+    }
+
+    /// Puts the embed's Markdown on the pasteboard, so pasting it in a note embeds the same file.
+    func copy(_ id: Int) {
+        guard let textView, let widget = widget(id) else { return }
+        let text = textView.string as NSString
+        guard NSMaxRange(widget.range) <= text.length else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text.substring(with: widget.range), forType: .string)
+    }
+
+    /// Whether the text could take what's on the pasteboard, for Paste with a widget selected.
+    func canPaste(_ item: NSMenuItem) -> Bool {
+        textView?.validateMenuItem(item) ?? false
+    }
+
+    /// Select All selects the note's text, as it does with the caret in it.
+    func selectAll(from id: Int) {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        textView.selectAll(nil)
     }
 
     func open(_ id: Int) {
