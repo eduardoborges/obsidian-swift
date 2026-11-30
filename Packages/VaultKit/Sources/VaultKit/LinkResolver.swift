@@ -1,16 +1,20 @@
 import Foundation
 
-/// Finds the file a link points to, the way Obsidian does.
+/// Finds the file a link points to, the way Obsidian's `getLinkpathDest` does in version 1.15.
 ///
 /// From the note that holds it, a link resolves in this order:
 /// 1. An empty target, as in `[[#Heading]]`, is the note itself.
-/// 2. A target that starts with `./` or `../` is relative to the note's folder, and no other match is tried.
-/// 3. A vault path, as in `[[Projetos/Roteiro do app]]`, wins over any other match. An Obsidian developer said so
-///    on its forum, and the help pages don't cover it.
-/// 4. Otherwise any file whose path ends with the target. When several do, the one whose folder shares the
-///    most folders with the note's folder wins, then the shortest path, then the first in alphabetical order.
-///    Obsidian doesn't document how it breaks that tie. This order keeps `[[2026-10-09]]` written in one
-///    journal folder pointing at the daily note in that same folder.
+/// 2. Only files with the link's name count: `[[Saúde/Treino]]` looks at the files named `Treino.md`. When the
+///    target is a bare name and one file has it, that file wins.
+/// 3. A target that starts with `./` or `../` is first tried as a path from the note's folder. `../` stops at
+///    the vault folder.
+/// 4. Then a vault path, with or without a leading slash. A target that starts with a slash stops here.
+/// 5. Then any file whose path ends with the target, even partway through a folder name. Files whose path
+///    starts with the note's folder come first, again without checking for a whole folder name, then the
+///    shortest path in UTF-16 units. So a link in `💼 Trabalho/🎫 Tickets` to a daily note that both
+///    `💼 Trabalho/📓 Diario` and `🏠 Pessoal/📓 Diario` have goes to `🏠 Pessoal`, the shorter path.
+///    Obsidian breaks a tie by the order it loaded the files, which this can't know, so the first path in
+///    alphabetical order wins instead.
 ///
 /// Matching ignores case and Unicode normalization.
 public struct LinkResolver: Sendable {
@@ -19,12 +23,21 @@ public struct LinkResolver: Sendable {
         /// The path as links write it: notes without `.md`, attachments with their extension.
         let linkPath: String
         let fullPath: String
-        let folders: [Substring]
+        /// Obsidian compares JavaScript string lengths, which count UTF-16 units: most emoji count two.
+        let length: Int
+
+        init(_ file: VaultItem) {
+            let path = file.path.precomposedStringWithCanonicalMapping
+            self.file = file
+            fullPath = path.lowercased()
+            linkPath = file.kind == .note ? String(fullPath.dropLast(3)) : fullPath
+            length = path.utf16.count
+        }
 
         /// The tie-break between files that match a link equally well: the shortest path, then alphabetical.
+        /// Both paths are NFC already, so comparing their bytes is enough, and faster than `<` on `String`.
         static func comesFirst(_ lhs: Entry, _ rhs: Entry) -> Bool {
-            let (lhsLength, rhsLength) = (lhs.file.path.count, rhs.file.path.count)
-            return lhsLength != rhsLength ? lhsLength < rhsLength : lhs.fullPath < rhs.fullPath
+            lhs.length != rhs.length ? lhs.length < rhs.length : lhs.fullPath.utf8.lexicographicallyPrecedes(rhs.fullPath.utf8)
         }
     }
 
@@ -36,13 +49,7 @@ public struct LinkResolver: Sendable {
     private let entriesByPath: [String: Entry]
 
     public init(tree: [VaultItem]) {
-        let entries = tree.allFiles
-            .map { (file: VaultItem) -> Entry in
-                let linkPath = Self.normalized(Self.linkPath(of: file))
-                let fullPath = Self.normalized(file.path)
-                return Entry(file: file, linkPath: linkPath, fullPath: fullPath, folders: Self.folders(of: fullPath))
-            }
-            .sorted(by: Entry.comesFirst)
+        let entries = tree.allFiles.map(Entry.init).sorted(by: Entry.comesFirst)
         var entriesByName: [String: [Entry]] = [:]
         for entry in entries {
             for name in Set([Self.fileName(in: entry.linkPath), Self.fileName(in: entry.fullPath)]) {
@@ -63,7 +70,8 @@ public struct LinkResolver: Sendable {
     }
 
     /// Whether `[[Treino]]`, `[[Saúde/Treino]]` or `[[grafico-cargas.png]]` points to any file, without knowing
-    /// which note holds it. With several matches the shortest path wins. An empty target matches nothing.
+    /// which note holds it. It resolves as if from a note in the vault folder, so with several matches the
+    /// shortest path wins. An empty target matches nothing.
     public func resolve(_ link: WikiLink) -> VaultItem? {
         resolve(target: link.target, from: nil)
     }
@@ -82,11 +90,10 @@ public struct LinkResolver: Sendable {
     }
 
     /// The shortest target that points to `file` from any note: its name when no other file has it, or else its
-    /// vault path. Notes leave out `.md`. Obsidian resolves both whatever its tie-break between same-named files.
-    /// A shorter tail of the path, like `Saúde/Treino`, resolves here, but nothing confirms Obsidian resolves it.
+    /// vault path. Notes leave out `.md`. Obsidian's shortest link format writes the same.
     public func linkTarget(for file: VaultItem) -> String {
         let name = file.kind == .note ? file.name : file.url.lastPathComponent
-        return matches(for: Self.normalized(name)).count == 1 ? name : Self.linkPath(of: file)
+        return entriesByName[Self.normalized(name)]?.count == 1 ? name : Self.linkPath(of: file)
     }
 
     /// The path as a wikilink writes it: notes without `.md`, other files with their extension.
@@ -103,69 +110,61 @@ public struct LinkResolver: Sendable {
     }
 
     private func resolve(target: String, from sourcePath: String?, fallingBackToName: Bool = false) -> VaultItem? {
-        var target = Self.normalized(target)
+        let target = Self.normalized(target)
         guard !target.isEmpty else {
             return sourcePath.flatMap { entriesByPath[Self.normalized($0)]?.file }
         }
-        if target.hasPrefix("./") || target.hasPrefix("../") {
-            if let path = Self.path(target, relativeTo: Self.folders(ofSource: sourcePath)), let entry = entriesByPath[path] {
-                return entry.file
-            }
-        } else {
-            // A path from the vault folder may start with a slash.
-            if target.hasPrefix("/") {
-                target = String(target.drop { $0 == "/" })
-            }
-            if let entry = entriesByPath[target] {
-                return entry.file
-            }
-            if let entry = closest(of: matches(for: target), to: sourcePath) {
-                return entry.file
-            }
+        let sourceFolder = sourcePath.map { Self.folder(of: Self.normalized($0)) } ?? ""
+        if let entry = match(for: target, from: sourceFolder) {
+            return entry.file
         }
         guard fallingBackToName else { return nil }
-        return closest(of: matches(for: Self.fileName(in: target)), to: sourcePath)?.file
+        return match(for: Self.fileName(in: target), from: sourceFolder)?.file
     }
 
-    /// The files whose link path or full path is `target` or ends with `/target`, in tie-break order.
-    private func matches(for target: String) -> [Entry] {
-        let suffix = "/" + target
-        return entriesByName[Self.fileName(in: target)]?.filter { entry in
-            entry.linkPath == target || entry.fullPath == target
-                || entry.linkPath.hasSuffix(suffix) || entry.fullPath.hasSuffix(suffix)
-        } ?? []
+    /// Steps 2 to 5 of the type's order. `target` and `sourceFolder` are normalized.
+    private func match(for target: String, from sourceFolder: String) -> Entry? {
+        let candidates = entriesByName[Self.fileName(in: target)] ?? []
+        // Most links name a file no other file shares.
+        if candidates.count <= 1, !target.contains("/") {
+            return candidates.first
+        }
+
+        var path = target
+        var folder = sourceFolder
+        if path.hasPrefix("./") || path.hasPrefix("../") {
+            (path, folder) = Self.path(path, relativeTo: folder)
+            if let entry = entriesByPath[path] { return entry }
+        }
+        if path.hasPrefix("/") {
+            path.removeFirst()
+        }
+        if let entry = entriesByPath[path] { return entry }
+        guard !target.hasPrefix("/") else { return nil }
+
+        let matches = candidates.filter { $0.linkPath.hasSuffix(path) || $0.fullPath.hasSuffix(path) }
+        return matches.first { $0.fullPath.hasPrefix(folder) } ?? matches.first
     }
 
-    /// The match whose folder shares the most leading folders with the source's folder. On a tie, the first.
-    private func closest(of matches: [Entry], to sourcePath: String?) -> Entry? {
-        // Most links match one file. Backlinks resolve every link in the vault, so the source's folders,
-        // which cost a normalization, are only worked out for the few that match more.
-        guard matches.count > 1 else { return matches.first }
-        let sourceFolders = Self.folders(ofSource: sourcePath)
-        var best: Entry?
-        var bestShared = -1
-        for entry in matches {
-            let shared = zip(entry.folders, sourceFolders).prefix { $0 == $1 }.count
-            if shared > bestShared {
-                best = entry
-                bestShared = shared
+    /// A target that starts with `./` or `../`, read from `folder` the way Obsidian does: the path from the vault
+    /// folder, and the folder the leading `./` or `../` steps end in, with a trailing slash. Only those leading
+    /// steps count, and `../` stops at the vault folder.
+    private static func path(_ target: String, relativeTo folder: String) -> (path: String, folder: String) {
+        var target = Substring(target)
+        var folder = Substring(folder)
+        if target.hasPrefix("./../") {
+            target = target.dropFirst(2)
+        }
+        if target.hasPrefix("./") {
+            target = target.dropFirst(2)
+        } else {
+            while target.hasPrefix("../") {
+                target = target.dropFirst(3)
+                folder = folder[..<(folder.lastIndex(of: "/") ?? folder.startIndex)]
             }
         }
-        return best
-    }
-
-    /// `target` taken from `folders`, with `.` and `..` worked out. Nil when it climbs above the vault folder.
-    private static func path(_ target: String, relativeTo folders: [Substring]) -> String? {
-        var components = folders
-        for component in target.split(separator: "/", omittingEmptySubsequences: true) {
-            switch component {
-            case ".": continue
-            case "..":
-                guard components.popLast() != nil else { return nil }
-            default: components.append(component)
-            }
-        }
-        return components.joined(separator: "/")
+        let prefix = folder.isEmpty ? "" : folder + "/"
+        return (prefix + target, prefix)
     }
 
     /// Obsidian matches links case-insensitively. Names are NFC-normalized too, since file
@@ -179,12 +178,10 @@ public struct LinkResolver: Sendable {
         return String(path[path.index(after: slash)...])
     }
 
-    private static func folders(of path: String) -> [Substring] {
-        path.split(separator: "/").dropLast()
-    }
-
-    private static func folders(ofSource sourcePath: String?) -> [Substring] {
-        sourcePath.map { folders(of: normalized($0)) } ?? []
+    /// Everything before the last slash, or nothing for a file in the vault folder.
+    private static func folder(of path: String) -> String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<slash])
     }
 }
 

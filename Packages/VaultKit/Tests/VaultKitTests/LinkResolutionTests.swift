@@ -19,6 +19,7 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
     let resolver = LinkResolver(tree: vaultFiles([
         "💼 Trabalho/📓 Diario/2026-10-09.md",
         "💼 Trabalho/📁 Projetos/Ata.md",
+        "💼 Trabalho/Pauta.md",
         "🏠 Pessoal/📓 Diario/2026-10-09.md",
         "🏠 Pessoal/📓 Diario/2026-10-10.md",
         "Inbox.md",
@@ -28,14 +29,22 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
         resolver.resolve(WikiLink(target: target, heading: heading), from: source)?.path
     }
 
-    @Test func prefersTheFileInTheSourcesOwnFolders() {
-        #expect(resolve("2026-10-09", from: "💼 Trabalho/📁 Projetos/Ata.md") == "💼 Trabalho/📓 Diario/2026-10-09.md")
+    @Test func prefersFilesUnderTheSourcesFolder() {
+        #expect(resolve("2026-10-09", from: "💼 Trabalho/Pauta.md") == "💼 Trabalho/📓 Diario/2026-10-09.md")
         #expect(resolve("2026-10-09", from: "🏠 Pessoal/📓 Diario/2026-10-10.md") == "🏠 Pessoal/📓 Diario/2026-10-09.md")
-        #expect(resolve("📓 Diario/2026-10-09", from: "💼 Trabalho/📁 Projetos/Ata.md") == "💼 Trabalho/📓 Diario/2026-10-09.md")
+        #expect(resolve("📓 Diario/2026-10-09", from: "💼 Trabalho/Pauta.md") == "💼 Trabalho/📓 Diario/2026-10-09.md")
+    }
+
+    /// Obsidian looks only at whether a path starts with the source's folder, not at the folders the two share.
+    /// From `💼 Trabalho/📁 Projetos`, neither daily note's path starts with that folder, so the shorter one wins,
+    /// although the other one shares `💼 Trabalho`. The vault this app was built for has 119 such links.
+    @Test func ignoresFoldersSharedAboveTheSourcesOwn() {
+        #expect(resolve("2026-10-09", from: "💼 Trabalho/📁 Projetos/Ata.md") == "🏠 Pessoal/📓 Diario/2026-10-09.md")
+        #expect(resolve("📓 Diario/2026-10-09", from: "💼 Trabalho/📁 Projetos/Ata.md") == "🏠 Pessoal/📓 Diario/2026-10-09.md")
     }
 
     @Test func breaksATieByTheShortestPathThenAlphabetically() {
-        // From the vault folder neither journal is closer, and 🏠 Pessoal is the shorter path.
+        // From the vault folder every path starts with the source's folder, and 🏠 Pessoal is the shorter path.
         #expect(resolve("2026-10-09", from: "Inbox.md") == "🏠 Pessoal/📓 Diario/2026-10-09.md")
         #expect(resolver.resolve(WikiLink(target: "2026-10-09"))?.path == "🏠 Pessoal/📓 Diario/2026-10-09.md")
 
@@ -43,10 +52,21 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
         #expect(resolver.resolve(WikiLink(target: "Nota"), from: "Inbox.md")?.path == "A/Nota.md")
     }
 
-    @Test func comparesWholeFolderNames() {
-        let resolver = LinkResolver(tree: vaultFiles(["Trabalho antigo/Nota.md", "Trabalho/Sub/Nota.md"]))
-        #expect(resolver.resolve(WikiLink(target: "Nota"), from: "Trabalho/Ata.md")?.path == "Trabalho/Sub/Nota.md")
-        #expect(resolver.resolve(WikiLink(target: "Nota"), from: "trabalho antigo/Ata.md")?.path == "Trabalho antigo/Nota.md")
+    /// JavaScript's `length`: the family emoji is one character but eight UTF-16 units.
+    @Test func measuresPathsInUTF16Units() {
+        let resolver = LinkResolver(tree: vaultFiles(["👨‍👩‍👧/Nota.md", "Abcdef/Nota.md"]))
+        #expect(resolver.resolve(WikiLink(target: "Nota"), from: "X.md")?.path == "Abcdef/Nota.md")
+    }
+
+    @Test func comparesTheSourcesFolderAsPlainText() {
+        let resolver = LinkResolver(tree: vaultFiles(["Trabalho antigo/Nota.md", "Outra/Nota.md"]))
+        #expect(resolver.resolve(WikiLink(target: "Nota"), from: "Trabalho/Ata.md")?.path == "Trabalho antigo/Nota.md")
+        #expect(resolver.resolve(WikiLink(target: "Nota"), from: "Lixo/Ata.md")?.path == "Outra/Nota.md")
+    }
+
+    @Test func matchesAPathEndingPartwayThroughAFolderName() {
+        #expect(resolve("Diario/2026-10-09", from: "💼 Trabalho/Pauta.md") == "💼 Trabalho/📓 Diario/2026-10-09.md")
+        #expect(resolve("Pessoal/📓 Diario/2026-10-10", from: "Inbox.md") == "🏠 Pessoal/📓 Diario/2026-10-10.md")
     }
 
     @Test func pointsAnEmptyTargetAtTheSourceNote() {
@@ -54,17 +74,30 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
         #expect(resolver.resolve(WikiLink(target: "", heading: "Pauta")) == nil)
     }
 
-    @Test func resolvesRelativePathsFromTheSourceFolderOnly() {
-        let resolver = LinkResolver(tree: vaultFiles(["Nota.md", "A/Nota.md", "A/Sub/X.md", "C/X.md"]))
+    @Test func resolvesRelativePathsFromTheSourceFolder() {
+        let resolver = LinkResolver(tree: vaultFiles(["Nota.md", "A/Nota.md", "A/Sub/X.md", "C/X.md", "D/Ideia.md"]))
         func resolve(_ target: String, from source: String) -> String? {
             resolver.resolve(WikiLink(target: target), from: source)?.path
         }
         #expect(resolve("./Nota", from: "A/X.md") == "A/Nota.md")
         #expect(resolve("../Nota", from: "A/Sub/X.md") == "A/Nota.md")
         #expect(resolve("../../Nota", from: "A/Sub/X.md") == "Nota.md")
-        #expect(resolve("./Sub/../Nota.md", from: "A/X.md") == "A/Nota.md")
-        #expect(resolve("../../../Nota", from: "A/Sub/X.md") == nil)
+        #expect(resolve("./../Nota", from: "A/Sub/X.md") == "A/Nota.md")
+        // `../` stops at the vault folder.
+        #expect(resolve("../../../Nota", from: "A/Sub/X.md") == "Nota.md")
+        #expect(resolve("../Nota", from: "X.md") == "Nota.md")
+        // A path that misses goes on to the other steps, still from the folder it ended in.
+        #expect(resolve("./Ideia", from: "X.md") == "D/Ideia.md")
         #expect(resolve("./Nota", from: "C/X.md") == nil)
+        // Only the leading steps count, like in Obsidian.
+        #expect(resolve("./Sub/../Nota", from: "A/X.md") == nil)
+    }
+
+    @Test func stopsAtTheVaultPathForATargetWithALeadingSlash() {
+        let resolver = LinkResolver(tree: vaultFiles(["Áreas/Saúde/Treino.md"]))
+        #expect(resolver.resolve(WikiLink(target: "/Áreas/Saúde/Treino"), from: "X.md")?.path == "Áreas/Saúde/Treino.md")
+        #expect(resolver.resolve(WikiLink(target: "/Treino"), from: "X.md") == nil)
+        #expect(resolver.resolve(WikiLink(target: "/Saúde/Treino"), from: "X.md") == nil)
     }
 
     @Test func letsAVaultPathWinOverACloserFile() {
@@ -113,7 +146,7 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
     }
 
     @Test func resolvesIndexedLinksFromTheNoteThatHoldsThem() {
-        let links = OutgoingLink.links(in: "[[2026-10-09]] e [x](2026-10-09.md)", at: "💼 Trabalho/📁 Projetos/Ata.md", resolver: resolver)
+        let links = OutgoingLink.links(in: "[[2026-10-09]] e [x](2026-10-09.md)", at: "💼 Trabalho/Pauta.md", resolver: resolver)
         #expect(links.map { $0.file?.path } == ["💼 Trabalho/📓 Diario/2026-10-09.md"])
         #expect(links.first?.mentions.count == 2)
     }
