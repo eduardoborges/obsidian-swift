@@ -163,6 +163,10 @@ public enum FileOperations {
     /// Copies `item` next to itself and returns the copy's vault path. The copy is named the way Obsidian names a
     /// new file whose name is taken: `Treino 1.md`, then `Treino 2.md` and so on. A folder is copied with everything
     /// in it, and a dot in its name doesn't start an extension.
+    ///
+    /// The copy gets files of its own where the original reaches them through a symbolic link, so editing the copy
+    /// leaves the original alone. Only a link the vault doesn't follow, as one to a folder inside the vault, stays
+    /// a link in the copy.
     @discardableResult
     public static func duplicate(_ item: VaultItem, inVault root: URL) throws -> String {
         let folder = parent(of: item.path)
@@ -174,11 +178,54 @@ public enum FileOperations {
             writingItemAt: url, options: .forReplacing,
             error: &coordinationError
         ) { source, destination in
-            do { try FileManager.default.copyItem(at: source, to: destination) } catch { copyError = error }
+            do {
+                try copyFollowingLinks(from: source, to: destination, vault: resolvedComponents(root), around: [])
+            } catch {
+                copyError = error
+            }
         }
         if let error = coordinationError ?? copyError { throw error }
         let name = url.lastPathComponent
         return folder.isEmpty ? name : folder + "/" + name
+    }
+
+    /// Copies `source` to `destination`, hidden files included. `copyItem` would copy a link as a link, which leaves
+    /// the copy pointing at the original's files. So a link to a file, or to a folder the vault scan follows, is
+    /// copied as what it leads to. A link to a folder that overlaps the vault or a folder the copy is inside
+    /// (`around`) stays a link, as the scan leaves it out, and a loop of links ends there.
+    private static func copyFollowingLinks(from source: URL, to destination: URL, vault: [String], around: [[String]]) throws {
+        let values = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+        var original = source
+        var isFolder = values.isDirectory == true
+        if values.isSymbolicLink == true {
+            let target = source.resolvingSymlinksInPath()
+            // A broken link has nothing to copy but itself.
+            guard let targetValues = try? target.resourceValues(forKeys: [.isDirectoryKey]) else {
+                try FileManager.default.copyItem(at: source, to: destination)
+                return
+            }
+            isFolder = targetValues.isDirectory == true
+            let targetComponents = resolvedComponents(target)
+            let overlaps = ([vault] + around).contains { targetComponents.starts(with: $0) || $0.starts(with: targetComponents) }
+            if isFolder, overlaps {
+                try FileManager.default.copyItem(at: source, to: destination)
+                return
+            }
+            original = target
+        }
+        guard isFolder else {
+            try FileManager.default.copyItem(at: original, to: destination)
+            return
+        }
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        let inside = around + [resolvedComponents(original)]
+        for child in try FileManager.default.contentsOfDirectory(at: original, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey]) {
+            try copyFollowingLinks(from: child, to: destination.appending(path: child.lastPathComponent), vault: vault, around: inside)
+        }
+    }
+
+    private static func resolvedComponents(_ url: URL) -> [String] {
+        url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
     }
 
     /// Creates a file named `name`, or `Untitled 1.canvas` and so on when that's taken, holding `contents`, in the
