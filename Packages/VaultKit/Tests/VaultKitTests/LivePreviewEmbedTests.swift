@@ -11,6 +11,16 @@ import Testing
         (text as NSString).substring(with: span.range)
     }
 
+    /// The text left visible with the caret at `caret`.
+    func visible(_ text: String, caret: Int) -> String {
+        let hidden = LivePreview.analyze(text).hiddenRanges(for: NSRange(location: caret, length: 0))
+        let nsText = text as NSString
+        return (0..<nsText.length)
+            .filter { index in !hidden.contains { $0.contains(index) } }
+            .map { nsText.substring(with: NSRange(location: $0, length: 1)) }
+            .joined()
+    }
+
     @Test func findsAnEmbedAloneOnItsLine() throws {
         let text = "Antes\n\n![[paisagem.png|300]]\n\nDepois"
         let span = try #require(embeds(text).first)
@@ -95,5 +105,34 @@ import Testing
         let span = try #require(embeds(text as String).first)
         #expect(span.caretBefore(in: text) == 0)
         #expect(span.caretAfter == text.range(of: "Depois").location)
+    }
+
+    @Test func showsAnEmbedInALineOnlyWithTheCaretInside() throws {
+        let text = "Ícone ![[icone.png|20]] no meio"
+        let span = try #require(embeds(text).first)
+        #expect(visible(text, caret: 0) == "Ícone  no meio")
+        #expect(visible(text, caret: span.caretBefore(in: text as NSString)) == "Ícone  no meio")
+        #expect(visible(text, caret: span.caretAfter) == "Ícone  no meio")
+        #expect(visible(text, caret: span.editingCaret) == text)
+    }
+
+    /// A block shows its text with the caret anywhere on its line, so the caret never sits beside the picture.
+    @Test func showsABlockWithTheCaretOnItsLine() throws {
+        let text = "- Item\n  ![[tela.png]]\nDepois"
+        let nsText = text as NSString
+        let span = try #require(embeds(text).first)
+        let hidden = "Item\n  \nDepois"
+        #expect(visible(text, caret: span.caretBefore(in: nsText)) == hidden)
+        #expect(visible(text, caret: span.caretAfter) == hidden)
+        #expect(visible(text, caret: nsText.range(of: "  ![[").location) == "Item\n  ![[tela.png]]\nDepois")
+        #expect(visible(text, caret: span.editingCaret) == "Item\n  ![[tela.png]]\nDepois")
+        #expect(visible(text, caret: NSMaxRange(span.range)) == "Item\n  ![[tela.png]]\nDepois")
+    }
+
+    @Test func hidesAMarkdownImageWithItsAltText() throws {
+        let text = "Veja ![um *ícone*|24](Anexos/icone.png) aqui"
+        #expect(visible(text, caret: 0) == "Veja  aqui")
+        let span = try #require(embeds(text).first)
+        #expect(visible(text, caret: span.editingCaret) == text)
     }
 }

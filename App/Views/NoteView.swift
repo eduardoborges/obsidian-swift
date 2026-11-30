@@ -17,6 +17,7 @@ struct NoteView: View {
             case .editing:
                 VisualEditor(
                     text: $note.text, isComposing: $note.isComposing, resolver: vault.resolver,
+                    notePath: note.item.path, vault: vault, indexGeneration: vault.indexGeneration,
                     selection: selection, onSelect: clearSelection, takesFocus: takesFocus, onFocus: clearFocus
                 ) { link in
                     switch link {

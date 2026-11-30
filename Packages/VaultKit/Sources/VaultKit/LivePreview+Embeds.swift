@@ -45,6 +45,11 @@ extension LivePreview {
             return before.allSatisfy({ $0 == " " || $0 == "\t" }) ? lines : range
         }
 
+        /// The same embed `delta` characters further on, after an edit before it.
+        public func offset(by delta: Int) -> EmbedSpan {
+            mapRanges { NSRange(location: $0.location + delta, length: $0.length) }
+        }
+
         func mapRanges(_ transform: (NSRange) -> NSRange) -> EmbedSpan {
             EmbedSpan(range: transform(range), embed: embed, lines: lines.map(transform), listDepth: listDepth)
         }
@@ -52,8 +57,12 @@ extension LivePreview {
 }
 
 extension Analyzer {
+    /// The editor draws the file in place of the whole embed, so all of its text hides until the caret is inside
+    /// it, or anywhere on the lines of a block.
     mutating func addEmbed(_ embed: Embed, _ range: NSRange, listDepth: Int?) {
-        embeds.append(.init(range: range, embed: embed, lines: linesIfAlone(range), listDepth: listDepth))
+        let lines = linesIfAlone(range)
+        embeds.append(.init(range: range, embed: embed, lines: lines, listDepth: listDepth))
+        hidden.append(.init(range: range, revealRange: lines ?? range, revealsAtStart: lines != nil))
     }
 
     /// The lines `range` is on, when nothing else is on them but indentation and the marks of lists, tasks and
