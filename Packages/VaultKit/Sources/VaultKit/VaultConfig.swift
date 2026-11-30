@@ -54,8 +54,7 @@ public struct VaultConfig: Equatable, Sendable {
         app[keyPath: keyPath]
     }
 
-    /// Whether Excluded files hides `path` from search and ranks it last in suggestions. To check many paths,
-    /// keep `app.excludedFiles` and ask it, so its patterns are read once.
+    /// Whether Excluded files hides `path` from search and ranks it last in suggestions.
     public func isExcluded(_ path: String) -> Bool {
         app.excludedFiles.contains(path)
     }
@@ -141,7 +140,11 @@ public struct AppSettings: Equatable, Sendable {
     public var promptDelete = true
     public var showUnsupportedFiles = false
     /// Excluded files: path prefixes such as `Arquivo/`, or regular expressions between slashes.
-    public var userIgnoreFilters: [String] = []
+    public var userIgnoreFilters: [String] = [] {
+        didSet { excludedFiles = ExcludedFiles(userIgnoreFilters) }
+    }
+    /// `userIgnoreFilters` with their patterns compiled once, since suggestions check every file as you type.
+    public private(set) var excludedFiles = ExcludedFiles([])
     /// Whether `obsidian://` URLs may call back through `x-success` and `x-error`.
     public var uriCallbacks = false
 
@@ -184,10 +187,6 @@ public struct AppSettings: Equatable, Sendable {
 
     public static func file(inVault root: URL) -> URL {
         VaultConfig.folder(inVault: root).appending(path: "app.json")
-    }
-
-    public var excludedFiles: ExcludedFiles {
-        ExcludedFiles(userIgnoreFilters)
     }
 
     /// Where a new note goes, from `newFileLocation` and `newFileFolderPath`.
@@ -270,8 +269,10 @@ public struct AppSettings: Equatable, Sendable {
 
 /// Obsidian's Excluded files, which search leaves out and suggestions rank last.
 public struct ExcludedFiles: Equatable, Sendable {
-    /// As written in the setting: a path prefix such as `Arquivo/`, which also excludes `Arquivo.md`, or a
-    /// regular expression between slashes such as `/\.excalidraw/`, which matches anywhere in the path.
+    /// As written in the setting: a path prefix such as `Arquivo/`, or a regular expression between slashes
+    /// such as `/\.excalidraw/`, which matches anywhere in the path. Like Obsidian, both ignore case, spaces
+    /// around a filter don't count, and an empty one excludes nothing. A prefix is plain text, so `Arquivo`
+    /// also excludes `Arquivo.md` and `Arquivos/`.
     public let filters: [String]
     private let prefixes: [String]
     private let patterns: [Pattern]
@@ -285,14 +286,15 @@ public struct ExcludedFiles: Equatable, Sendable {
         self.filters = filters
         var prefixes: [String] = []
         var patterns: [Pattern] = []
-        for filter in filters where !filter.isEmpty {
+        for filter in filters.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !filter.isEmpty {
             if filter.count > 2, filter.hasPrefix("/"), filter.hasSuffix("/") {
                 // A pattern that doesn't compile excludes nothing.
-                if let regex = try? NSRegularExpression(pattern: String(filter.dropFirst().dropLast())) {
+                let pattern = String(filter.dropFirst().dropLast())
+                if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
                     patterns.append(Pattern(regex: regex))
                 }
             } else {
-                prefixes.append(filter.precomposedStringWithCanonicalMapping)
+                prefixes.append(filter)
             }
         }
         self.prefixes = prefixes
@@ -301,11 +303,12 @@ public struct ExcludedFiles: Equatable, Sendable {
 
     /// `path` is relative to the vault, like `Arquivo/2020/Nota.md`.
     public func contains(_ path: String) -> Bool {
-        guard !filters.isEmpty else { return false }
-        let path = path.precomposedStringWithCanonicalMapping
-        if prefixes.contains(where: path.hasPrefix) {
+        // Foundation's comparison also treats composed and decomposed accents as equal.
+        if prefixes.contains(where: { path.range(of: $0, options: [.anchored, .caseInsensitive]) != nil }) {
             return true
         }
+        guard !patterns.isEmpty else { return false }
+        let path = path.precomposedStringWithCanonicalMapping
         let range = NSRange(path.startIndex..., in: path)
         return patterns.contains { $0.regex.firstMatch(in: path, range: range) != nil }
     }

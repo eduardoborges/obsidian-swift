@@ -187,12 +187,22 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
 
         #expect(config.isExcluded("Arquivo/2020/Nota.md"))
         #expect(config.isExcluded("Arquivo.md"))
+        #expect(config.isExcluded("Arquivos/Nota.md"))
         #expect(!config.isExcluded("Projetos/Arquivo/Nota.md"))
         #expect(config.isExcluded("Saúde/Treino.md"))
         #expect(config.isExcluded("Desenhos/Plano.excalidraw.md"))
         #expect(!config.isExcluded("Desenhos/Plano.md"))
         #expect(!config.isExcluded("[/Nota.md"))
         #expect(!VaultConfig().isExcluded("Arquivo/Nota.md"))
+    }
+
+    @Test func matchesExcludedFilesLikeObsidian() {
+        let excluded = ExcludedFiles(["arquivo/", " Lixo/ ", #"/\.EXCALIDRAW/"#, "   "])
+        #expect(excluded.contains("Arquivo/x.md"))
+        #expect(!excluded.contains("Arquivo.md"))
+        #expect(excluded.contains("Lixo/x.md"))
+        #expect(excluded.contains("Desenhos/a.excalidraw.md"))
+        #expect(!excluded.contains("Nota.md"))
     }
 
     @Test func knowsTheFormatsObsidianAccepts() {
