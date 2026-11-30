@@ -68,11 +68,11 @@ public struct HTMLLabel: Equatable, Sendable {
         return (Double((value >> 16) & 0xFF) / 255, Double((value >> 8) & 0xFF) / 255, Double(value & 0xFF) / 255)
     }
 
-    /// The markup without its tags, and with the common entities turned back into characters.
+    /// The markup without its tags, and with its entities turned back into characters in one pass, so
+    /// `&amp;lt;` reads as `&lt;`, as `HTMLMarkup` shows it. `&nbsp;` is a plain space here.
     public static func plainText(_ html: String) -> String {
         let withoutTags = html.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
-        let entities = ["&nbsp;": " ", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&amp;": "&"]
-        return entities.reduce(withoutTags) { text, entity in text.replacingOccurrences(of: entity.key, with: entity.value) }
+        return HTMLMarkup.decodingEntities(withoutTags.replacingOccurrences(of: "&nbsp;", with: " "))
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

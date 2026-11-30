@@ -44,6 +44,14 @@ import Testing
         #expect(HTMLMarkup("</b><b>a").runs == [Run(text: "a", isBold: true)])
     }
 
+    /// `html(escapeHTML(x))` shows x as written, in the cell and in the text that sorts and groups it.
+    @Test func readsEachEntityOnce() {
+        let escaped = "&amp;lt; &amp;gt; &amp;quot; &amp;#39; &amp;apos; &amp;nbsp; &amp;amp;"
+        #expect(HTMLLabel.plainText(escaped) == "&lt; &gt; &quot; &#39; &apos; &nbsp; &amp;")
+        #expect(HTMLLabel(escaped).text == HTMLMarkup(escaped).plainText)
+        #expect(HTMLLabel.plainText("a&nbsp;b &#8212; c") == "a b — c")
+    }
+
     /// The label real bases draw, with the style they write: one span with a background around the text.
     @Test func keepsTheSingleSpanLabel() {
         let html = "<span style='background:#cc092f;color:#fff;padding:2px 10px;border-radius:999px;font-size:0.85em;white-space:nowrap'>Conta de luz</span>"
