@@ -726,19 +726,21 @@ private extension LinkResolver {
 
 enum LiveStyles {
     static let listIndent: CGFloat = 26
-    static let quoteIndent: CGFloat = 20
-    static let calloutIndent: CGFloat = 36
+    /// How far left of a quote's or callout's text the lists inside it start, so their bullets line up with it.
+    static let listInsetInQuote: CGFloat = 8
 
     /// Restyles `range`, which has to hold whole blocks: everything in `preview` falls inside it.
     static func apply(_ preview: LivePreview, resolver: LinkResolver, to storage: NSTextStorage, in range: NSRange) {
         MarkdownStyles.apply(preview.styles, to: storage, in: range)
         let text = storage.mutableString
+        let nesting = BlockNesting(preview.blocks)
 
-        for block in preview.blocks {
+        for (index, block) in preview.blocks.enumerated() {
             switch block.kind {
             case .bullet, .ordered, .task:
-                let indent = listIndent * CGFloat(block.depth + 1)
-                setIndent(indent, on: block.range, in: storage)
+                let container = nesting.containers[index]
+                let indent = listIndent * CGFloat(block.depth + 1) + (container.map { $0.textIndent - listInsetInQuote } ?? 0)
+                setIndent(indent, on: block.range, in: storage, trailing: -(container?.textTrailing ?? 0), spacing: container?.isCallout == true ? 2 : 0)
                 if case .task(isDone: true) = block.kind {
                     let content = NSRange(location: NSMaxRange(block.markerRange), length: NSMaxRange(block.range) - NSMaxRange(block.markerRange))
                     storage.addAttributes([
@@ -747,10 +749,12 @@ enum LiveStyles {
                     ], range: content)
                 }
             case .quote:
-                setIndent(quoteIndent, on: block.range, in: storage)
+                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: false, inside: nil)
+                setIndent(frame.textIndent, on: block.range, in: storage, trailing: -frame.textTrailing)
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: block.range)
             case .callout(let kind, _):
-                setIndent(calloutIndent, on: block.range, in: storage, trailing: -14, spacing: 2)
+                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: true, inside: nil)
+                setIndent(frame.textIndent, on: block.range, in: storage, trailing: -frame.textTrailing, spacing: 2)
                 storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: block.range)
                 let titleLine = text.lineRange(for: NSRange(location: block.range.location, length: 0))
                 storage.addAttributes([
@@ -937,7 +941,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let container = textContainers.first else { return }
 
-        for block in blocks(forGlyphRange: glyphsToShow) {
+        let blocks = blocks(forGlyphRange: glyphsToShow)
+        let nesting = BlockNesting(blocks)
+        for (index, block) in blocks.enumerated() {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
             guard NSIntersectionRange(glyphs, glyphsToShow).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
             let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
@@ -947,11 +953,19 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 NSColor.quaternarySystemFill.setFill()
                 NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -6), xRadius: 8, yRadius: 8).fill()
             case .callout(let kind, _):
+                let nested = nesting.frames[index]
+                let box = NSRect(
+                    x: frame.minX + (nested?.boxInset ?? 0), y: frame.minY,
+                    width: frame.width - (nested?.boxInset ?? 0) - (nested?.boxTrailing ?? 0), height: frame.height
+                )
+                // A box inside another stays clear of the outer one's edges, above and below.
+                let overhang: CGFloat = block.depth > 0 ? 4 : 8
                 CalloutAppearance(kind: kind).color.withAlphaComponent(0.1).setFill()
-                NSBezierPath(roundedRect: frame.insetBy(dx: 0, dy: -8), xRadius: 10, yRadius: 10).fill()
+                NSBezierPath(roundedRect: box.insetBy(dx: 0, dy: -overhang), xRadius: 10, yRadius: 10).fill()
             case .quote:
+                let x = frame.minX + (nesting.frames[index]?.boxInset ?? 0) + 4
                 NSColor.controlAccentColor.setFill()
-                NSBezierPath(roundedRect: NSRect(x: frame.minX + 4, y: frame.minY, width: 3, height: frame.height), xRadius: 1.5, yRadius: 1.5).fill()
+                NSBezierPath(roundedRect: NSRect(x: x, y: frame.minY, width: 3, height: frame.height), xRadius: 1.5, yRadius: 1.5).fill()
             case .rule:
                 NSColor.separatorColor.setFill()
                 NSRect(x: frame.minX, y: frame.midY, width: frame.width, height: 1).fill()
@@ -982,7 +996,11 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             case .callout(let kind, _):
                 guard let rect = markerRect(for: block) else { continue }
                 let appearance = CalloutAppearance(kind: kind)
-                drawSymbol(appearance.symbol, color: appearance.color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
+                let icon = rect.offsetBy(dx: origin.x, dy: origin.y)
+                drawSymbol(appearance.symbol, color: appearance.color, in: icon)
+                if let placeholder = calloutPlaceholder(for: block) {
+                    placeholder.draw(at: NSPoint(x: icon.maxX + 8, y: icon.midY - placeholder.size().height / 2))
+                }
             case .codeBlock(let language?):
                 guard let container = textContainers.first,
                       let rect = bounds(of: glyphs, in: container) else { continue }

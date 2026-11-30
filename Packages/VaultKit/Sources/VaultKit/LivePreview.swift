@@ -61,7 +61,7 @@ public struct LivePreview: Equatable, Sendable {
         /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place. A numbered item's
         /// number, or a numbered task's box. For a code block the editor draws, the opening fence's line.
         public let markerRange: NSRange
-        /// Nesting level of a list item.
+        /// Nesting level of a list item, or of a quote or callout inside another one.
         public let depth: Int
     }
 
@@ -177,7 +177,7 @@ struct Analyzer {
         if let frontmatter = note.frontmatter {
             addFrontmatter(frontmatter)
         }
-        visit(note.document, listDepth: 0, insideQuote: false)
+        visit(note.document, listDepth: 0, quoteDepth: 0)
         addInlineLinks(inline)
         addMath(note.math)
     }
@@ -189,9 +189,9 @@ struct Analyzer {
         excluded.append(range)
     }
 
-    mutating func visit(_ markup: Markup, listDepth: Int, insideQuote: Bool) {
+    mutating func visit(_ markup: Markup, listDepth: Int, quoteDepth: Int) {
         var childDepth = listDepth
-        var childInsideQuote = insideQuote
+        var childQuoteDepth = quoteDepth
 
         if let range = markup.range.flatMap(map.range(of:)) {
             let nsRange = NSRange(range, in: text)
@@ -231,9 +231,9 @@ struct Analyzer {
                 // A table in a list or a quote stays text, with what's in its cells.
                 if table.parent is Document, addRenderedTable(nsRange) { return }
                 blocks.append(.init(kind: .table, range: linesRange(nsRange), markerRange: NSRange(location: nsRange.location, length: 0), depth: 0))
-            case is BlockQuote where !insideQuote:
-                addQuote(nsRange)
-                childInsideQuote = true
+            case is BlockQuote:
+                addQuote(nsRange, depth: quoteDepth)
+                childQuoteDepth = quoteDepth + 1
             case let item as Markdown.ListItem:
                 addListItem(item, nsRange, depth: listDepth)
                 listItems.add(nsRange, depth: listDepth)
@@ -246,7 +246,7 @@ struct Analyzer {
         // An image hides whole, alt text included.
         guard markup.childrenHaveSourceRanges, !(markup is Markdown.Image) else { return }
         for child in markup.children {
-            visit(child, listDepth: childDepth, insideQuote: childInsideQuote)
+            visit(child, listDepth: childDepth, quoteDepth: childQuoteDepth)
         }
     }
 
@@ -299,7 +299,10 @@ struct Analyzer {
         }
     }
 
-    private mutating func addQuote(_ range: NSRange) {
+    /// A quote, or a callout when its first line names a type right after its own `>`. The outermost quote hides
+    /// the `>` of every line, its nested quotes' included, so a quote inside another one only hides its callout's
+    /// type and draws as a box or bar inside the outer one.
+    private mutating func addQuote(_ range: NSRange, depth: Int) {
         let block = linesRange(range)
         var kind = LivePreview.Block.Kind.quote
         var firstMarker = NSRange(location: block.location, length: 0)
@@ -314,15 +317,25 @@ struct Analyzer {
             defer { isFirstLine = false }
             // Lazy continuation lines have no `>` of their own.
             guard var marker = match(Patterns.quoteMarker, at: line.location, limit: NSMaxRange(line))?.range else { continue }
-            if isFirstLine, let callout = match(Patterns.calloutMarker, at: NSMaxRange(marker), limit: NSMaxRange(line)) {
+            if isFirstLine, quoteLevels(in: marker) == depth + 1,
+               let callout = match(Patterns.calloutMarker, at: NSMaxRange(marker), limit: NSMaxRange(line)) {
                 let sign = callout.range(at: 2).length > 0 ? CalloutFold(rawValue: nsText.substring(with: callout.range(at: 2))) : nil
                 kind = .callout(kind: nsText.substring(with: callout.range(at: 1)).lowercased(), fold: sign)
+                if depth > 0 {
+                    hidden.append(.init(range: callout.range, revealRange: nil, revealsAtStart: false))
+                }
                 marker = NSUnionRange(marker, callout.range)
             }
             if isFirstLine { firstMarker = marker }
+            guard depth == 0 else { break }
             hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
         }
-        blocks.append(.init(kind: kind, range: block, markerRange: firstMarker, depth: 0))
+        blocks.append(.init(kind: kind, range: block, markerRange: firstMarker, depth: depth))
+    }
+
+    /// How many quotes deep a line's `>` marks go.
+    private func quoteLevels(in marker: NSRange) -> Int {
+        nsText.substring(with: marker).count { $0 == ">" }
     }
 
     private mutating func addListItem(_ item: Markdown.ListItem, _ range: NSRange, depth: Int) {

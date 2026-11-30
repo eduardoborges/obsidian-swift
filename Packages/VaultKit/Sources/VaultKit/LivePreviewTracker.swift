@@ -542,7 +542,7 @@ public final class LivePreviewTracker {
                 collector.addFrontmatter(frontmatter)
             }
             for markup in segment.markups {
-                analyzer.visit(markup, listDepth: 0, insideQuote: false)
+                analyzer.visit(markup, listDepth: 0, quoteDepth: 0)
                 collector.visit(markup)
             }
             let parsed = (
