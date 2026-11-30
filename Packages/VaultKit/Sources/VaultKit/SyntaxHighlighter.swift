@@ -50,6 +50,8 @@ struct ParsedNote {
     let document: Document
     /// The formulas, for a note parsed with `readsMath`. The parse saw them blanked out (see `MathScanner`).
     let math: [MathSpan]
+    /// False when the formulas and the parse kept changing each other and the scan gave up.
+    let mathSettled: Bool
 
     /// `detectsFrontmatter` is false for a piece of a note that doesn't start at its top.
     init(_ text: String, detectsFrontmatter: Bool = true, readsMath: Bool = false) {
@@ -67,7 +69,7 @@ struct ParsedNote {
         }
         var document = parse(text)
         let bodyStart = frontmatter?.blockRange.upperBound ?? text.startIndex
-        math = readsMath ? MathScanner.spans(in: text, from: bodyStart, document: &document, map: map, parse: parse) : []
+        (math, mathSettled) = readsMath ? MathScanner.spans(in: text, from: bodyStart, document: &document, map: map, parse: parse) : ([], true)
         self.document = document
     }
 }

@@ -126,4 +126,19 @@ import Testing
         tracker.update(text, after: .init(range: NSRange(location: location, length: length), changeInLength: length))
         #expect(tracker.preview == LivePreview.analyze(text as String))
     }
+
+    /// `$$-->` under `<!--` opens a block in one round of the scan, and the next round's parse puts it back in the
+    /// HTML comment, so the rounds never agree and what they find may hang on any part of the note. The tracker
+    /// then analyzes the whole note, on that edit and the next.
+    @Test(arguments: [(5, "x"), (6, "x"), (7, "\n")])
+    func theTrackerRereadsANoteWhoseFormulasNeverSettle(location: Int, insertion: String) {
+        let text = NSMutableString(string: "<!--\n$$-->\n\nA $x$\n\nB\n\nC $y$\n")
+        let tracker = LivePreviewTracker(text)
+        for (location, insertion) in [(location, insertion), (text.length, "D $z$\n")] {
+            text.insert(insertion, at: location)
+            let length = (insertion as NSString).length
+            tracker.update(text, after: .init(range: NSRange(location: location, length: length), changeInLength: length))
+            #expect(tracker.preview == LivePreview.analyze(text as String))
+        }
+    }
 }

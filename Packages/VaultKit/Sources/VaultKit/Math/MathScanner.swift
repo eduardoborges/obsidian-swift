@@ -35,9 +35,10 @@ public struct MathSpan: Equatable, Sendable {
 enum MathScanner {
     /// The formulas in `text` from `start`, which has to be where a line starts, in the order they come.
     /// `document` is `text` parsed as it is, and it comes back as `parse` reads `text` with the formulas masked.
+    /// `settled` is false when the rounds below never agreed, so the formulas may hang on text far from them.
     static func spans(in text: String, from start: String.Index, document: inout Document, map: SourceMap,
-                      parse: (String) -> Document) -> [MathSpan] {
-        guard text.utf8[start...].contains(UInt8(ascii: "$")) else { return [] }
+                      parse: (String) -> Document) -> (spans: [MathSpan], settled: Bool) {
+        guard text.utf8[start...].contains(UInt8(ascii: "$")) else { return ([], true) }
         // Obsidian reads a `$$` block before fences, comments and HTML, and a formula before a `%%` that starts in
         // it. cmark doesn't, so a fence inside a block runs to the end of the note, past later formulas. Each round
         // reads the parse of the text with the last round's formulas masked, until two rounds agree. The second
@@ -45,11 +46,11 @@ enum MathScanner {
         var spans: [MathSpan] = []
         for _ in 0..<4 {
             let found = find(in: text, from: start, document: document, map: map, formulas: spans)
-            guard found != spans else { break }
+            guard found != spans else { return (spans, true) }
             spans = found
             document = parse(spans.isEmpty ? text : masking(spans, in: text))
         }
-        return spans
+        return (spans, false)
     }
 
     /// The formulas in `text`, with `document` its parse and `formulas` what that parse has masked.

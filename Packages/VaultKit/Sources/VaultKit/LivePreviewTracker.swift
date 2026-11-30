@@ -51,6 +51,9 @@ public final class LivePreviewTracker {
     private var regions: [Region] = []
     /// How many times each label may be defined, by `labelKey`.
     private var definedLabels: [String: Int] = [:]
+    /// False when the last analysis of the whole note found formulas that may hang on text far from them (see
+    /// `MathScanner.spans`), so its regions don't stand alone and the next edit analyzes the whole note again.
+    private var mathSettled = true
 
     public init(_ text: NSString) {
         reset(text)
@@ -58,7 +61,9 @@ public final class LivePreviewTracker {
 
     /// Analyzes all of `text`.
     public func reset(_ text: NSString) {
-        regions = Self.analyze(text, in: NSRange(location: 0, length: text.length)).regions
+        let window = Self.analyze(text, in: NSRange(location: 0, length: text.length))
+        regions = window.regions
+        mathSettled = window.mathSettled
         definedLabels = [:]
         for label in regions.flatMap(\.definitions) {
             definedLabels[label, default: 0] += 1
@@ -72,7 +77,7 @@ public final class LivePreviewTracker {
     @discardableResult
     public func update(_ text: NSString, after edit: Edit) -> NSRange {
         let replacedEnd = NSMaxRange(edit.range) - edit.changeInLength
-        guard text.length == length + edit.changeInLength, edit.range.location >= 0,
+        guard mathSettled, text.length == length + edit.changeInLength, edit.range.location >= 0,
               NSMaxRange(edit.range) <= text.length, replacedEnd >= edit.range.location, replacedEnd <= length else {
             reset(text)
             return NSRange(location: 0, length: text.length)
@@ -122,7 +127,7 @@ public final class LivePreviewTracker {
                 last += 1
                 continue
             }
-            if !(first == 0 && reachesEnd), !standsAlone(window, at: start, replacing: first...last, in: text) {
+            if !(first == 0 && reachesEnd), !window.mathSettled || !standsAlone(window, at: start, replacing: first...last, in: text) {
                 first = 0
                 last = regions.count - 1
                 continue
@@ -135,6 +140,7 @@ public final class LivePreviewTracker {
             for label in window.regions.flatMap(\.definitions) {
                 definedLabels[label, default: 0] += 1
             }
+            mathSettled = window.mathSettled
             regions.replaceSubrange(first...last, with: window.regions.map { region in
                 var region = region
                 region.start += start
@@ -431,6 +437,8 @@ public final class LivePreviewTracker {
         var blockStarts: Set<Int>
         /// The window opens a frontmatter that it doesn't close, so the fence that closes it may come later.
         var frontmatterRunsPast: Bool
+        /// The formulas it found may hang on text outside it (see `MathScanner.spans`).
+        var mathSettled: Bool
     }
 
     /// Parses `range`, which has to start where a block starts, and splits it into regions.
@@ -576,7 +584,8 @@ public final class LivePreviewTracker {
         return Window(
             regions: regions,
             blockStarts: blockStarts,
-            frontmatterRunsPast: atNoteStart && note.frontmatter == nil && opensFrontmatter(string)
+            frontmatterRunsPast: atNoteStart && note.frontmatter == nil && opensFrontmatter(string),
+            mathSettled: note.mathSettled
         )
     }
 
