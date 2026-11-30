@@ -180,6 +180,43 @@ final class BaseDocument {
         updateTable()
     }
 
+    // MARK: Summaries
+
+    /// The summaries that fit a column's type, then the ones the base defines itself.
+    func summaryChoices(for column: BaseTable.Column) -> [String] {
+        let typed: [String] = switch columnTypes[column.key] {
+        case .number: ["Sum", "Average", "Median", "Min", "Max", "Range", "Stddev"]
+        case .date, .dateTime: ["Earliest", "Latest", "Range"]
+        case .checkbox: ["Checked", "Unchecked"]
+        default: []
+        }
+        return typed + ["Empty", "Filled", "Unique"] + (base?.summaries.keys.sorted() ?? [])
+    }
+
+    /// Picks the summary under a column, or removes it with `nil`. The choice is saved in the `.base`
+    /// file, where Obsidian keeps it too.
+    func setSummary(_ name: String?, forColumn key: String) {
+        guard let query else { return }
+        do {
+            let snapshot = try NoteStore.load(item.url)
+            let text = try BaseFileWriter.settingSummary(name, forColumn: key, inView: viewIndex, of: snapshot.text)
+            if text != snapshot.text {
+                _ = try NoteStore.save(text, to: item.url, replacing: snapshot)
+            }
+            let base = try BaseFile.parse(text)
+            self.base = base
+            self.query = query.with(base)
+            editError = nil
+            updateTable()
+        } catch NoteStoreError.changedOnDisk {
+            editError = "The base changed on disk while saving, so the summary wasn't saved."
+        } catch let error as BaseError {
+            editError = error.message
+        } catch {
+            editError = "Couldn't save the base: \(error.localizedDescription)"
+        }
+    }
+
     private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {
         guard let table, let row = table.rows.first(where: { $0.item.path == cell.path }),
               let column = table.columns.first(where: { $0.key == cell.key }) else { return nil }

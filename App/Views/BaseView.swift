@@ -129,12 +129,10 @@ private struct BaseTableView: View {
                     Divider()
                 }
 
-                if table.summaries.contains(where: { $0 != nil }) {
-                    GridRow {
-                        ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
-                            SummaryCell(summary: table.summaries[index])
-                                .cell(width: width(of: column), alignment: alignment(of: column))
-                        }
+                GridRow {
+                    ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                        SummaryCell(summary: table.summaries[index], column: column, document: document)
+                            .cell(width: width(of: column), alignment: alignment(of: column))
                     }
                 }
             }
@@ -274,10 +272,41 @@ struct BaseValueView: View {
     }()
 }
 
+/// The total under a column. A click opens the summaries that fit the column, as in Notion.
 private struct SummaryCell: View {
     let summary: BaseTable.Summary?
+    let column: BaseTable.Column
+    let document: BaseDocument
+
+    @State private var isHovered = false
 
     var body: some View {
+        if column.key == "file.name" {
+            Text("")
+        } else {
+            Menu {
+                ForEach(document.summaryChoices(for: column), id: \.self) { name in
+                    Toggle(name, isOn: Binding(
+                        get: { summary?.name == name },
+                        set: { _ in document.setSummary(name, forColumn: column.key) }
+                    ))
+                }
+                if summary != nil {
+                    Divider()
+                    Button("None") { document.setSummary(nil, forColumn: column.key) }
+                }
+            } label: {
+                label
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .onHover { isHovered = $0 }
+            .accessibilityLabel("Summary of \(column.title)")
+        }
+    }
+
+    @ViewBuilder private var label: some View {
         if let summary {
             // The label sits above the value so a long custom summary name doesn't push the value out.
             VStack(alignment: .trailing, spacing: 1) {
@@ -292,7 +321,10 @@ private struct SummaryCell: View {
             .lineLimit(1)
             .help("\(summary.name): \(Self.text(for: summary.value))")
         } else {
-            Text("")
+            Text("Calculate")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .opacity(isHovered ? 1 : 0)
         }
     }
 

@@ -141,6 +141,11 @@ public final class BaseQuery {
         )
     }
 
+    /// The same notes under a changed base, so a new setting doesn't mean reading the vault again.
+    public func with(_ base: BaseFile) -> BaseQuery {
+        BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver)
+    }
+
     /// Swaps in a fresh copy of a file the app just changed, so the table updates without reading the
     /// whole vault again.
     public func replace(_ record: BaseRecord) {

@@ -14,8 +14,9 @@ import VaultKit
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, and `newline`,
 /// `backspace`, `tab`, `backtab`, `undo` do what they say.
 ///
-/// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and
-/// `check=NOTE/KEY` clicks a checkbox cell. Both go through `BaseDocument`, the same calls the table makes.
+/// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does,
+/// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
+/// removes it) and `view=INDEX` switches views. They all go through `BaseDocument`, as the table does.
 /// `slowload=SECONDS` starts a reload that waits that long after reading the notes, and `value=NOTE/KEY`
 /// prints what a cell shows.
 enum EditorDriver {
@@ -29,7 +30,7 @@ enum EditorDriver {
                 try? await Task.sleep(for: .seconds(Double(argument) ?? 1))
                 continue
             }
-            if ["cell", "check", "slowload", "value"].contains(command) {
+            if ["cell", "check", "sum", "view", "slowload", "value"].contains(command) {
                 guard await editBase(command, argument) else { return }
                 continue
             }
@@ -180,6 +181,9 @@ enum EditorDriver {
         }
         let parts = argument.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         switch command {
+        case "view":
+            document.viewIndex = Int(argument) ?? 0
+            return true
         case "slowload":
             document.debugLoadDelay = .seconds(Double(argument) ?? 1)
             Task {
@@ -193,6 +197,12 @@ enum EditorDriver {
             let row = document.table?.rows.first { $0.item.name == parts[0] }
             let index = document.table?.columns.firstIndex { $0.key == parts.last }
             print("drive=value \(argument) = \(row.flatMap { row in index.map { row.cells[$0].editingText } } ?? "no cell")")
+            return true
+        case "sum":
+            document.setSummary(parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil, forColumn: parts[0])
+            if let error = document.editError {
+                print("drive=edit-error \(error)")
+            }
             return true
         default:
             break
