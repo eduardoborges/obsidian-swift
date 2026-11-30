@@ -1,38 +1,40 @@
 import SwiftUI
 import VaultKit
 
-/// The base's filters, which every view applies, and the view's own: groups of conditions that need all, any
-/// or none of their items. A condition is a property, an operator and a value, or, for anything else, its
-/// expression, checked as you type.
+/// The base's filters, which every view applies, over the view's own, so both show at once: groups of
+/// conditions that need all, any or none of their items. A condition is a property, an operator and a value,
+/// or, for anything else, its expression, checked as you type.
 struct BaseFilterPanel: View {
     let document: BaseDocument
-    @State private var scope = Scope.thisView
-
-    private enum Scope: Hashable {
-        case allViews, thisView
-    }
 
     var body: some View {
-        let scope = self.scope == .allViews ? BaseFilterScope.allViews : .view(document.viewIndex)
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("Filters for", selection: $scope) {
-                Text("All Views").tag(Scope.allViews)
-                Text("This View").tag(Scope.thisView)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                section(.allViews) {
+                    Text("All Views").font(.headline)
+                }
+                Divider()
+                section(.view(document.viewIndex)) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("This View").font(.headline)
+                        Text(document.shownViewName ?? "").foregroundStyle(.secondary)
+                    }
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            ScrollView {
-                FilterGroupEditor(
-                    conjunction: conjunction(of: document.filters(scope)), items: items(of: document.filters(scope)),
-                    path: [], scope: scope, document: document
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 420)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
         }
-        .padding(14)
+        .frame(maxHeight: 520)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(width: 560, alignment: .leading)
+    }
+
+    private func section<Header: View>(_ scope: BaseFilterScope, @ViewBuilder header: () -> Header) -> some View {
+        let filters = document.filters(scope)
+        return VStack(alignment: .leading, spacing: 6) {
+            header()
+            FilterGroupEditor(conjunction: conjunction(of: filters), items: items(of: filters), path: [], scope: scope, document: document)
+        }
     }
 
     /// A filter written as one expression shows as the only condition of an All group.
@@ -81,7 +83,7 @@ private struct FilterGroupEditor: View {
                 }
             }
             if items.isEmpty {
-                Text(path.isEmpty ? "No filters. Every note shows." : "This group is empty.")
+                Text(emptyText)
                     .foregroundStyle(.secondary)
             }
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
@@ -114,6 +116,11 @@ private struct FilterGroupEditor: View {
             }
             .buttonStyle(.borderless)
         }
+    }
+
+    private var emptyText: String {
+        guard path.isEmpty else { return "This group is empty." }
+        return scope == .allViews ? "No filters apply to every view." : "This view adds no filters of its own."
     }
 }
 
