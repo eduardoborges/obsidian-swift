@@ -91,6 +91,34 @@ import Testing
         #expect(section("Fase 1#Semana 9", in: plan) == nil)
     }
 
+    @Test func aHeadingInsideACalloutDoesntEndTheSection() {
+        let text = "## A\n\nAntes.\n\n> [!note] Resumo\n> ## Detalhe\n> Corpo do callout.\n\nDepois do callout.\n\n## B\nFim.\n"
+        let found = section("A", in: text)
+        #expect(found == "## A\n\nAntes.\n\n> [!note] Resumo\n> ## Detalhe\n> Corpo do callout.\n\nDepois do callout.")
+        let blocks = ReadingModel.blocks(for: found ?? "")
+        guard case .callout(let callout)? = blocks.dropLast().last else {
+            Issue.record("No callout before the last paragraph")
+            return
+        }
+        #expect(callout.blocks.count == 2)
+        #expect(blocks.last == .paragraph([InlineRun(text: "Depois do callout.")]))
+        // A lower heading in the callout was never in the way.
+        let lower = text.replacing("> ## Detalhe", with: "> ### Detalhe")
+        #expect(section("A", in: lower)?.hasSuffix("Depois do callout.") == true)
+    }
+
+    @Test func aHeadingInsideAListItemDoesntEndTheSection() {
+        let text = "## A\n\n- item\n  ## Sub in list\n  more\n- item2\n\n## B\n"
+        #expect(section("A", in: text) == "## A\n\n- item\n  ## Sub in list\n  more\n- item2")
+    }
+
+    /// Obsidian doesn't take a heading inside a quote, callout or list item for one, and cutting from it would start
+    /// inside the quote or list and run out of it.
+    @Test func aHeadingInsideAQuoteOrListItemHasNoSection() {
+        #expect(section("H", in: "> [!note]\n> ## H\n> dentro\n\nfora\n\n## Depois\n") == nil)
+        #expect(section("H", in: "- ## H\n  texto\n- item\n\nFora\n") == nil)
+    }
+
     // MARK: Blocks
 
     @Test func aParagraphEndingInItsID() {

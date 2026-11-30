@@ -33,11 +33,20 @@ public enum NoteSections {
     }
 
     /// From the heading's line to the next heading at its level or above, or the end of the note, so subheadings come
-    /// along. `["Plan", "Week 1"]` is the heading Week 1 under Plan.
+    /// along. `["Plan", "Week 1"]` is the heading Week 1 under Plan. Only headings at the note's top level count, as
+    /// in Obsidian: one inside a quote, callout or list item neither ends a section nor has one.
     public static func heading(_ path: [String], in text: String) -> NoteSection? {
-        guard let heading = AnchorLocator.locate(.headings(path), in: text),
-              let under = AnchorLocator.section(under: path, in: text) else { return nil }
-        let end = max(heading.range.upperBound, endTrimmingBlankLines(under.upperBound, in: text))
+        guard let heading = AnchorLocator.locate(.headings(path), in: text) else { return nil }
+        let note = ParsedNote(text)
+        let headings = note.document.children.compactMap { child -> (level: Int, start: String.Index)? in
+            guard let heading = child as? Markdown.Heading,
+                  let start = heading.range.flatMap(note.map.range(of:))?.lowerBound else { return nil }
+            return (heading.level, start)
+        }
+        guard let index = headings.firstIndex(where: { note.map.line(of: $0.start) == heading.line }) else { return nil }
+        let next = headings[(index + 1)...].first { $0.level <= headings[index].level }
+        let under = next.map { note.map.lineStart(of: $0.start) } ?? text.endIndex
+        let end = max(heading.range.upperBound, endTrimmingBlankLines(under, in: text))
         let range = heading.range.lowerBound..<end
         return NoteSection(markdown: String(text[range]), range: range)
     }
