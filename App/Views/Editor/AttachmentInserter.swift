@@ -1,10 +1,11 @@
 import AppKit
 import VaultKit
 
-/// Pastes files and pictures into the visual editor, as Obsidian does. A file from outside the vault is copied into
-/// the attachment folder and embedded, a file in the vault is linked where it is (embedded when it's an attachment),
-/// and a picture on the pasteboard, as a screenshot leaves it, is saved as `Pasted image ….png` and embedded. Text
-/// pastes as it always did, and inside a code block only text goes in.
+/// Pastes and drops files and pictures into the visual editor, as Obsidian does. A file from outside the vault is
+/// copied into the attachment folder and embedded, a file in the vault, as dragged from the sidebar, is linked
+/// where it is (embedded when it's an attachment), and a picture on the pasteboard, as a screenshot leaves it, is
+/// saved as `Pasted image ….png` and embedded. Text pastes as it always did, and inside a code block only text
+/// goes in.
 ///
 /// Files are copied off the main thread, one paste or drop at a time, so two can't take the same free name. The
 /// links go in once the files are written, as one step for Undo, where the paste or drop was made, a place that
@@ -93,6 +94,51 @@ final class AttachmentInserter {
     private static func fileURLs(on pasteboard: NSPasteboard) -> [URL]? {
         let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: fileURLsOnly) as? [URL] ?? []
         return urls.isEmpty ? nil : urls
+    }
+
+    // MARK: Drop
+
+    /// What a drag over the text would do: copy when it holds files and the point isn't in code. Nil leaves the drag
+    /// to the text view, as for text.
+    func dragOperation(for info: NSDraggingInfo) -> NSDragOperation? {
+        guard let textView, info.draggingSource as? NSTextView !== textView,
+              info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: Self.fileURLsOnly),
+              let index = dropIndex(at: textView.convert(info.draggingLocation, from: nil)), !isInsideCode(index) else { return nil }
+        // A move is fine from the sidebar, but another app could delete its file once told it moved.
+        let allowed = info.draggingSourceOperationMask
+        let operations: [NSDragOperation] = info.draggingSource == nil ? [.copy, .generic, .link] : [.copy, .generic, .link, .move]
+        return operations.first { allowed.contains($0) } ?? []
+    }
+
+    /// Adds the files of a drag at the point it was dropped. Returns false to leave the drop to the text view.
+    func drop(_ info: NSDraggingInfo) -> Bool {
+        guard let textView, let operation = dragOperation(for: info), !operation.isEmpty,
+              let urls = Self.fileURLs(on: info.draggingPasteboard) else { return false }
+        return drop(urls, at: textView.convert(info.draggingLocation, from: nil))
+    }
+
+    /// `point` is in the text view's coordinates.
+    func drop(_ urls: [URL], at point: NSPoint) -> Bool {
+        guard let textView, let index = dropIndex(at: point), !isInsideCode(index) else { return false }
+        textView.window?.makeFirstResponder(textView)
+        start(.files(urls), at: NSRange(location: index, length: 0), actionName: "Drop")
+        return true
+    }
+
+    /// Where text dropped at `point` goes. Not inside hidden syntax, which it would cut in two, as in an embed's
+    /// Markdown or the folded frontmatter, which takes no typing either, and not inside a list item's marker.
+    private func dropIndex(at point: NSPoint) -> Int? {
+        guard let textView, let storage = textView.textStorage else { return nil }
+        var index = textView.characterIndexForInsertion(at: point)
+        guard index != NSNotFound else { return nil }
+        index = min(index, storage.length)
+        var run = NSRange()
+        while index > 0, index < storage.length,
+              storage.attribute(.liveHidden, at: index - 1, effectiveRange: nil) != nil,
+              storage.attribute(.liveHidden, at: index, effectiveRange: &run) != nil {
+            index = NSMaxRange(run)
+        }
+        return tracker?.snappedCaret(index, movingBackward: false) ?? index
     }
 
     // MARK: Adding
@@ -250,5 +296,25 @@ extension LiveTextView {
             return true
         }
         return super.validateMenuItem(menuItem)
+    }
+
+    /// The text view doesn't register for drags by itself once it's in a window, so without this nothing dragged
+    /// from the Finder or the sidebar reaches it.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateDragTypeRegistration()
+    }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        let types = super.acceptableDragTypes
+        return types.contains(.fileURL) ? types : types + [.fileURL]
+    }
+
+    override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
+        attachments?.dragOperation(for: dragInfo) ?? super.dragOperation(for: dragInfo, type: type)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        attachments?.drop(sender) == true || super.performDragOperation(sender)
     }
 }
