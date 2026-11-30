@@ -20,6 +20,8 @@ struct ObsidianSwiftApp: App {
             EmbedCommands()
             CanvasCommands()
             PropertyCommands()
+            PDFCommands()
+            AttachmentCommands(vault: vault)
         }
     }
 }

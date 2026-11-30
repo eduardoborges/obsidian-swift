@@ -4,8 +4,8 @@ import VaultKit
 
 extension EditorDriver {
     /// Steps for the editor's widgets. `widgets` prints one `drive=widget` line per embed in the note, in order:
-    /// its text, whether it's a block or inline, whether it shows (or its text does, with `source`, or it's out of
-    /// sight, with `offscreen`), its frame in the text view and its kind of view. `pick=NAME` clicks the widget of the
+    /// its text, whether it's a block, below its line's text (`belowLine`) or inline, whether it shows (or its text
+    /// does, with `source`, or it's out of sight, with `offscreen`), its frame in the text view and its kind of view. `pick=NAME` clicks the widget of the
     /// first embed whose text holds `NAME`, which selects it, and `pickopen=NAME` double-clicks it, which opens its
     /// file. With a widget selected, `key=return`, `key=left`, `key=escape` and `key=delete` reach it, and
     /// `wtype=TEXT` types into it the way the keyboard does. `target=cut:` prints which view a menu action like Cut

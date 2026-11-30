@@ -221,6 +221,8 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(FileFormat(path: "Anexos/foto.PNG") == .image)
         #expect(FileFormat(path: "aula.webm") == .video)
         #expect(FileFormat(path: "nota de voz.m4a") == .audio)
+        #expect(FileFormat(path: "nota de voz.opus") == .audio)
+        #expect(FileFormat(path: "nota de voz.oga") == .audio)
         #expect(FileFormat(path: "laudo.pdf") == .pdf)
         #expect(FileFormat(path: "dados.json") == nil)
         #expect(FileFormat(path: "LEIA-ME") == nil)

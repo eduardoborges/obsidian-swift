@@ -32,6 +32,9 @@ enum EmbedViews {
     static let registered: [EmbedKind: (EmbedRequest) -> AnyView] = [
         .image: { AnyView(EmbedImageView(request: $0)) },
         .base: { AnyView(BaseEmbedView.view(for: $0)) },
+        .pdf: { AnyView(PDFEmbedView(request: $0)) },
+        .video: { AnyView(MediaEmbedView(request: $0)) },
+        .audio: { AnyView(MediaEmbedView(request: $0)) },
     ]
 }
 

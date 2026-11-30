@@ -10,7 +10,7 @@ public enum EmbedKind: Hashable, Sendable {
         case "avif", "bmp", "gif", "jpeg", "jpg", "png", "svg", "webp": self = .image
         case "pdf": self = .pdf
         case "mkv", "mov", "mp4", "ogv", "webm": self = .video
-        case "flac", "m4a", "mp3", "ogg", "wav", "3gp": self = .audio
+        case "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav", "3gp": self = .audio
         case "md": self = .note
         case "base": self = .base
         case "canvas": self = .canvas

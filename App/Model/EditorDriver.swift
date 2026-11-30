@@ -52,6 +52,9 @@ import VaultKit
 ///
 /// On a note's properties panel, in either view, `props`, `prop=KEY/TEXT`, `propadd=KEY` and the other `prop…` steps
 /// read and edit properties, and `menukey=;` prints the menu items ⌘; reaches (see `driveProperties`).
+///
+/// With a PDF, video or audio file on screen, alone or embedded, `pdf=ACTION` and `media=ACTION` work its
+/// toolbar or player and print its state (see `driveMedia`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -177,6 +180,10 @@ enum EditorDriver {
             }
             if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop"].contains(command) {
                 guard await driveFiles(command, argument) else { return }
+                continue
+            }
+            if command == "pdf" || command == "media" {
+                guard await driveMedia(command, argument) else { return }
                 continue
             }
             if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {

@@ -60,7 +60,7 @@ import Testing
         #expect(["avif", "bmp", "gif", "jpeg", "JPG", "png", "svg", "webp"].allSatisfy { EmbedKind(fileExtension: $0) == .image })
         #expect(EmbedKind(fileExtension: "pdf") == .pdf)
         #expect(["mkv", "mov", "mp4", "ogv", "webm"].allSatisfy { EmbedKind(fileExtension: $0) == .video })
-        #expect(["flac", "m4a", "mp3", "ogg", "wav", "3gp"].allSatisfy { EmbedKind(fileExtension: $0) == .audio })
+        #expect(["flac", "m4a", "mp3", "oga", "ogg", "opus", "OPUS", "wav", "3gp"].allSatisfy { EmbedKind(fileExtension: $0) == .audio })
         #expect(EmbedKind(fileExtension: "md") == .note)
         #expect(EmbedKind(fileExtension: "base") == .base)
         #expect(EmbedKind(fileExtension: "canvas") == .canvas)

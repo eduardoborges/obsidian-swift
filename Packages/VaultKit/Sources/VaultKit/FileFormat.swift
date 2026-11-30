@@ -13,8 +13,9 @@ public enum FileFormat: String, CaseIterable, Sendable {
         case .canvas: ["canvas"]
         case .image: ["avif", "bmp", "gif", "jpeg", "jpg", "png", "svg", "webp"]
         case .video: ["mkv", "mov", "mp4", "ogv", "webm"]
-        // The help page lists webm under audio too. Video comes first, so a webm file counts as video.
-        case .audio: ["flac", "m4a", "mp3", "ogg", "wav", "webm", "3gp"]
+        // The help page lists webm under audio too. Video comes first, so a webm file counts as video. Obsidian's
+        // own list also takes oga and opus.
+        case .audio: ["flac", "m4a", "mp3", "oga", "ogg", "opus", "wav", "webm", "3gp"]
         case .pdf: ["pdf"]
         }
     }

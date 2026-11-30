@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import VaultKit
 
 struct NoteView: View {
@@ -149,6 +150,27 @@ struct AttachmentView: View {
     let vault: VaultModel
 
     var body: some View {
+        // A new file gets new viewer state, rather than the page or playback of the one before.
+        Group {
+            switch EmbedKind(file: item) {
+            case .pdf:
+                PDFPane(item: item, vault: vault)
+            case .video, .audio:
+                MediaPane(item: item, vault: vault)
+            case .image:
+                image
+            // Beyond Obsidian's list, the system can show images like HEIC and TIFF.
+            case .other where UTType(filenameExtension: item.url.pathExtension)?.conforms(to: .image) == true:
+                image
+            default:
+                AttachmentUnavailableView(item: item)
+            }
+        }
+        .id(item.path)
+    }
+
+    @ViewBuilder
+    private var image: some View {
         if let image = NSImage(contentsOf: item.url) {
             ScrollView([.horizontal, .vertical]) {
                 Image(nsImage: image)
@@ -159,7 +181,7 @@ struct AttachmentView: View {
             }
             .scrollsWithKeyboard(takingFocusFor: item.path, in: vault)
         } else {
-            ContentUnavailableView(item.name, systemImage: "doc", description: Text("This file type can't be shown yet."))
+            AttachmentUnavailableView(item: item, message: "This image can't be shown. It may be damaged, or in a format the system can't read.")
         }
     }
 }
