@@ -53,17 +53,14 @@ struct PDFKitView: NSViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displaysPageBreaks = true
-        // Adapt to Theme filters the pages through Core Image.
-        view.wantsLayer = true
-        view.layerUsesCoreImageFilters = true
         model.attach(view)
         return view
     }
 
     func updateNSView(_ view: VaultPDFView, context: Context) {
         let filters = PDFViewerModel.themeFilters(isDark: context.environment.colorScheme == .dark, adaptsToTheme: adaptsToTheme)
-        if view.contentFilters.count != filters.count {
-            view.contentFilters = filters
+        if view.pageFilters.count != filters.count {
+            view.pageFilters = filters
         }
     }
 }

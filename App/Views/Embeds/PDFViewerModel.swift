@@ -468,6 +468,30 @@ final class VaultPDFView: PDFView {
     var onCopyLinkToPage: (() -> Void)?
     private var laidOutSize = CGSize.zero
 
+    /// Adapt to Theme's filters. They go on the document view, which holds only the pages, so the gray around
+    /// the pages and the scrollers keep the window's colors, as Obsidian inverts only the pages.
+    var pageFilters: [CIFilter] = [] {
+        didSet { applyPageFilters() }
+    }
+
+    // A new document gets a new document view.
+    override var document: PDFDocument? {
+        didSet { applyPageFilters() }
+    }
+
+    private func applyPageFilters() {
+        guard let pages = documentView else { return }
+        pages.wantsLayer = true
+        pages.layerUsesCoreImageFilters = true
+        if pages.contentFilters.count != pageFilters.count {
+            pages.contentFilters = pageFilters
+        }
+        // An inverted shadow would glow around the pages.
+        if pageShadowsEnabled != pageFilters.isEmpty {
+            pageShadowsEnabled = pageFilters.isEmpty
+        }
+    }
+
     /// PDFKit lays its pages out for the new size first, so the model's fit and page wait a turn.
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)

@@ -158,7 +158,7 @@ extension EditorDriver {
         let find = viewer.isFinding ? " find=\"\(viewer.findText)\" \(viewer.findStatus)" : ""
         return "\(viewer.file.path) \(viewer.state) page \(viewer.pageNumber) of \(viewer.pageCount) scale \(scale)"
             + " layout \(viewer.layout.rawValue) sidebar \(sidebar) adapt \(viewer.adaptsToTheme ? "on" : "off")"
-            + " filters \(view?.contentFilters.count ?? 0) height \(Int(view?.bounds.height ?? 0))\(find)"
+            + " filters \(view?.pageFilters.count ?? 0) height \(Int(view?.bounds.height ?? 0))\(find)"
     }
 
     private static func describe(_ player: MediaPlayerModel) -> String {
