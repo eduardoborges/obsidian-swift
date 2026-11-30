@@ -200,6 +200,9 @@ import Testing
         #expect(delete("⟦um\ndo⟧is\ntrês") == "|três")
         #expect(delete("só|") == "|")
         #expect(delete("|") == nil)
+        // The break before the last line closes the frontmatter, which the editor won't let go.
+        #expect(delete("---\na: 1\n---\nbo|dy") == "---\na: 1\n---\n|")
+        #expect(delete("---\na: 1\n---\num\ndo|is") == "---\na: 1\n---\num|")
     }
 
     @Test func copiesTheCaretsLineWithItsBreak() {

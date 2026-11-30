@@ -358,8 +358,10 @@ public enum MarkdownFormatting {
         let ranges = lines(covering: selection, in: nsText)
         guard let first = ranges.first, let last = ranges.last else { return nil }
         var range = NSRange(location: first.location, length: NSMaxRange(nsText.lineRange(for: NSRange(location: last.location, length: 0))) - first.location)
-        // The last line has no break of its own, so the one before it goes.
-        if NSMaxRange(range) == nsText.length, NSMaxRange(range) == NSMaxRange(last), range.location > 0 {
+        // The last line has no break of its own, so the one before it goes, unless that break closes the
+        // frontmatter, which the editor keeps whole.
+        let frontmatterEnd = Frontmatter.find(in: text).map { NSRange($0.blockRange, in: text).upperBound } ?? 0
+        if NSMaxRange(range) == nsText.length, NSMaxRange(range) == NSMaxRange(last), range.location > frontmatterEnd {
             range = NSRange(location: range.location - 1, length: range.length + 1)
         }
         return TextChange(edits: [TextEdit(range: range, replacement: "", caret: nil)], selection: NSRange(location: range.location, length: 0))
