@@ -113,6 +113,20 @@ import Testing
         #expect(Embed(markdownDestination: "file:///tmp/x.png", alt: "").remoteURL == nil)
     }
 
+    @Test func aDataURIIsAnImageWithoutItsTextAsAName() {
+        let destination = "data:image/png;base64,iVBORw0KGgo="
+        let embed = Embed(markdownDestination: destination, alt: "")
+        #expect(embed.remoteURL == URL(string: destination))
+        #expect(embed.kind == .image)
+        #expect(embed.displayText == "")
+        #expect(Embed(markdownDestination: destination, alt: "Captura").displayText == "Captura")
+
+        #expect(ReadingModel.blocks(for: "![](\(destination)) depois") == [.paragraph([
+            InlineRun(text: "", kind: .embed(embed)),
+            InlineRun(text: " depois"),
+        ])])
+    }
+
     @Test func resolvesMarkdownImagesByPathThenByName() throws {
         let resolver = LinkResolver(tree: try VaultScanner.scan(sampleVault))
         #expect(resolver.resolve(Embed(markdownDestination: "Anexos/grafico-cargas.png", alt: ""), from: "Projetos/Referências.md")?.path == "Anexos/grafico-cargas.png")

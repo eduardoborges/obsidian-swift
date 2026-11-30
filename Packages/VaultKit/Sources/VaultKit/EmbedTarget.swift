@@ -67,11 +67,11 @@ public struct Embed: Hashable, Sendable {
         self.size = size
     }
 
-    /// A web address, for a Markdown image that isn't in the vault.
+    /// A web address, or a `data:` URI that holds the image itself, for a Markdown image that isn't in the vault.
     public var remoteURL: URL? {
         guard case .markdown(let destination, _) = source,
               let url = URL(string: destination),
-              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+              let scheme = url.scheme?.lowercased(), ["http", "https", "data"].contains(scheme) else { return nil }
         return url
     }
 
@@ -114,7 +114,10 @@ public struct Embed: Hashable, Sendable {
         case .wiki(let link):
             return link.displayText
         case .markdown(let destination, let alt):
-            return alt.isEmpty ? (markdownPath ?? destination) : alt
+            if !alt.isEmpty { return alt }
+            // A `data:` URI's text is the whole image, often hundreds of kilobytes of base64.
+            if destination.prefix(5).lowercased() == "data:" { return "" }
+            return markdownPath ?? destination
         }
     }
 

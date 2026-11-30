@@ -72,12 +72,21 @@ struct EmbedImageView: View {
             picture(image)
                 .help("Open “\(request.file.url.lastPathComponent)”")
                 .contextMenu { EmbedFileMenu(request: request) }
+        case (.loaded(let image), .web(let url, _, _)) where url.isDataURI:
+            // The image is in the note itself, so there's nothing to open.
+            sized(image)
+                .accessibilityElement()
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(.isImage)
         case (.loaded(let image), .web(let url, _, _)):
             picture(image)
                 .help("Open \(url.host() ?? "the image") in the browser")
                 .contextMenu { Button("Open in Browser") { openURL(url) } }
         case (.failed, .file(let request)):
             EmbedFileChip(request: request, systemImage: "photo.badge.exclamationmark", help: "This image can't be shown. Click to open the file.")
+        case (.failed, .web(let url, _, _)) where url.isDataURI:
+            Label("This image can't be shown", systemImage: "photo.badge.exclamationmark")
+                .foregroundStyle(.secondary)
         case (.failed, .web(let url, let embed, let context)):
             // A link, since there's no file to show in a chip.
             Text(InlineText.attributed([InlineRun(text: embed.displayText, kind: .embed(embed))], context: context))
@@ -86,17 +95,26 @@ struct EmbedImageView: View {
     }
 
     private func picture(_ image: LoadedImage) -> some View {
-        let size = EmbedSize.displaySize(natural: image.naturalSize, requested: embed.size, maxWidth: Typography.readableWidth)
-        return Button(action: open) {
-            EmbedPicture(image: image)
-                .aspectRatio(size.width / size.height, contentMode: .fit)
-                .frame(maxWidth: size.width)
-                .clipShape(.rect(cornerRadius: size.width > 96 ? 8 : 2))
+        Button(action: open) {
+            sized(image)
         }
         .buttonStyle(.plain)
         .pointerStyle(.link)
-        .accessibilityLabel(embed.displayText)
+        .accessibilityLabel(label)
         .accessibilityAddTraits(.isImage)
+    }
+
+    private func sized(_ image: LoadedImage) -> some View {
+        let size = EmbedSize.displaySize(natural: image.naturalSize, requested: embed.size, maxWidth: Typography.readableWidth)
+        return EmbedPicture(image: image)
+            .aspectRatio(size.width / size.height, contentMode: .fit)
+            .frame(maxWidth: size.width)
+            .clipShape(.rect(cornerRadius: size.width > 96 ? 8 : 2))
+    }
+
+    /// A `data:` image without alt text has no name.
+    private var label: String {
+        embed.displayText.isEmpty ? "Image" : embed.displayText
     }
 
     private func open() {
@@ -142,6 +160,10 @@ struct AnimatedImage: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSImageView, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions(by: image.size)
     }
+}
+
+private extension URL {
+    var isDataURI: Bool { scheme?.lowercased() == "data" }
 }
 
 /// Leaves clicks to the button around it.
