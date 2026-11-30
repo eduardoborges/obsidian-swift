@@ -26,6 +26,9 @@ private struct VaultCommands: Commands {
             Button("New Note") { vault.createNote() }
                 .keyboardShortcut("n")
                 .disabled(vault.root == nil)
+            Button("Quick Open…") { vault.isShowingQuickOpen = true }
+                .keyboardShortcut("o")
+                .disabled(vault.root == nil)
             Button("Open Vault…") { vault.isChoosingVault = true }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
         }

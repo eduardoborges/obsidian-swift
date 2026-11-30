@@ -75,7 +75,7 @@ struct ItemRow: View {
             if let emoji {
                 Text(emoji.emoji)
             } else {
-                Image(systemName: symbol)
+                Image(systemName: item.symbolName)
             }
         }
     }
@@ -89,13 +89,16 @@ struct ItemRow: View {
         let components = item.path.split(separator: "/").dropLast()
         return components.isEmpty ? nil : components.joined(separator: " › ")
     }
+}
 
-    private var symbol: String {
-        switch item.kind {
+extension VaultItem {
+    /// The SF Symbol for the item's kind, with a photo for images.
+    var symbolName: String {
+        switch kind {
         case .folder: "folder"
         case .note: "doc.text"
         case .base: "tablecells"
-        case .attachment: UTType(filenameExtension: item.url.pathExtension)?.conforms(to: .image) == true ? "photo" : "doc"
+        case .attachment: UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true ? "photo" : "doc"
         }
     }
 }

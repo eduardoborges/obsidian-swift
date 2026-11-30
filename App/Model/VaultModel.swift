@@ -43,6 +43,7 @@ final class VaultModel {
     }
     var expandedFolders: Set<String> = []
     var isChoosingVault = false
+    var isShowingQuickOpen = false
     var errorMessage: String?
     /// Set when following `[[Note#Heading]]`, cleared once reading view scrolls there.
     var pendingAnchor: NoteAnchor?

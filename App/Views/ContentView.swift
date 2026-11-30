@@ -16,6 +16,11 @@ struct ContentView: View {
         } detail: {
             DetailView(vault: vault)
         }
+        .overlay {
+            if vault.isShowingQuickOpen {
+                QuickOpenPanel(vault: vault)
+            }
+        }
         .focusedSceneValue(\.searchInVault, vault.root == nil ? nil : SearchInVaultAction(perform: focusSearch))
         .fileImporter(isPresented: $vault.isChoosingVault, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
