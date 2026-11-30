@@ -105,7 +105,9 @@ private struct DetailView: View {
             }
             .popover(isPresented: $vault.isRenamingTitle, attachmentAnchor: .point(.top), arrowEdge: .top) {
                 if let item = vault.selectedItem {
+                    // Another file selected while it's open starts from that file's name.
                     RenamePopover(item: item, vault: vault)
+                        .id(item.path)
                 }
             }
             .toolbar {

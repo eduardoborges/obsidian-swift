@@ -7,6 +7,8 @@ struct RenamePopover: View {
     let item: VaultItem
     let vault: VaultModel
     @State private var name: String
+    /// Set once the rename is on its way, since Return reaches both the field and the Rename button.
+    @State private var hasCommitted = false
     @FocusState private var isFocused: Bool
 
     init(item: VaultItem, vault: VaultModel) {
@@ -60,7 +62,8 @@ struct RenamePopover: View {
     }
 
     private func commit() {
-        guard problem == nil else { return }
+        guard !hasCommitted, problem == nil else { return }
+        hasCommitted = true
         vault.isRenamingTitle = false
         Task { await vault.rename(item, to: name) }
     }
