@@ -93,6 +93,8 @@ struct YAMLLines {
     let text: String
     let lines: [Line]
     let root: Mapping
+    /// The first line after a `---` that starts the document, or 0.
+    let bodyStart: Int
     /// The file's own line break, for new lines.
     let newline: String
     /// How far a nested mapping sits right of its key.
@@ -103,7 +105,7 @@ struct YAMLLines {
     init(_ text: String) throws(Unsupported) {
         self.text = text
         lines = Self.lines(in: text)
-        root = try Parser(text: text, lines: lines).document()
+        (root, bodyStart) = try Parser(text: text, lines: lines).document()
         newline = text.contains("\r\n") ? "\r\n" : "\n"
         indentUnit = Self.firstIndent(in: root) ?? 2
         listIndent = Self.firstListIndent(in: root) ?? indentUnit
@@ -168,8 +170,16 @@ private struct Parser {
     let text: String
     let lines: [YAMLLines.Line]
 
-    func document() throws(Unsupported) -> YAMLLines.Mapping {
-        guard let first = nextContent(after: -1) else { return YAMLLines.Mapping(column: 0, entries: []) }
+    /// The top-level mapping, and the first line after a `---` that starts the document, or 0.
+    func document() throws(Unsupported) -> (root: YAMLLines.Mapping, bodyStart: Int) {
+        let empty = YAMLLines.Mapping(column: 0, entries: [])
+        guard var first = nextContent(after: -1) else { return (empty, 0) }
+        var bodyStart = 0
+        if isDocumentStart(first) {
+            bodyStart = first + 1
+            guard let next = nextContent(after: first) else { return (empty, bodyStart) }
+            first = next
+        }
         let start = try contentStart(first)
         let firstText = text[start..<lines[first].end]
         guard !firstText.hasPrefix("---"), !firstText.hasPrefix("..."), !firstText.hasPrefix("%") else {
@@ -179,7 +189,15 @@ private struct Parser {
         guard nextContent(after: root.lastLine) == nil else {
             throw Unsupported(reason: "Something follows the top-level keys at a lower indent.")
         }
-        return root
+        return (root, bodyStart)
+    }
+
+    /// A line that holds only `---`, maybe with a comment after it.
+    private func isDocumentStart(_ line: Int) -> Bool {
+        let content = text[lines[line].start..<lines[line].end]
+        guard content.hasPrefix("---") else { return false }
+        let rest = content.dropFirst(3).drop { $0 == " " || $0 == "\t" }
+        return rest.isEmpty || (rest.first == "#" && content.dropFirst(3).first?.isWhitespace == true)
     }
 
     // MARK: Structure
@@ -610,11 +628,11 @@ extension YAMLLines {
     }
 
     /// The entry's key line, or the comments right above it, which most likely describe it. Comments at the
-    /// very top of the file are taken to describe the whole file instead.
+    /// very top of the file, or right after its `---`, are taken to describe the whole file instead.
     private func firstLine(of entry: Entry) -> Int {
         var line = entry.line
         while line > 0, lines[line - 1].isComment, lines[line - 1].indent == entry.column { line -= 1 }
-        return line == 0 ? entry.line : line
+        return line == bodyStart ? entry.line : line
     }
 
     private func appending(_ newLines: [String]) -> Edit {

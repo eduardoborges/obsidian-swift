@@ -169,6 +169,15 @@ let trickyScalars = [
         #expect(try summary(nil, "autor", in: summarized) == base)
     }
 
+    /// A `---` that starts the document stays, and comments right under it still describe the whole file.
+    @Test func keepsADocumentStartMarker() throws {
+        let base = "---\n# Leituras\nviews:\n  - type: table # main\n    name: T\n"
+        #expect(try summary("Sum", "a", in: base) == base + "    summaries:\n      a: Sum\n")
+        #expect(try formula("dobro", "x * 2", in: base)
+            == "---\n# Leituras\nformulas:\n  dobro: 'x * 2'\nviews:\n  - type: table # main\n    name: T\n")
+        #expect(try formula("dobro", "x * 2", in: "--- # base\nviews: []\n") == "--- # base\nformulas:\n  dobro: 'x * 2'\nviews: []\n")
+    }
+
     @Test func keepsQuotesAsWritten() throws {
         let base = "views:\n  - type: table\n    name: T\n    summaries:\n      paginas: 'Sum'\n      \"nota\": \"Max\"\n"
         #expect(try summary("Average", "paginas", in: base) == base.replacingOccurrences(of: "'Sum'", with: "'Average'"))
