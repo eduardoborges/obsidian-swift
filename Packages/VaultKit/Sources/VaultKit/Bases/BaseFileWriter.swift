@@ -133,6 +133,7 @@ struct SummaryChange: BaseChange {
             var summaries = view["summaries"]?.mapping ?? [:]
             let existing = summaries.existingKey(key.string)
             guard name != nil || existing != nil else { return }
+            if let existing, let name, summaries[existing]?.readsInBase(as: name.string) == true { return }
             summaries[existing ?? key.node] = name?.node
             view["summaries"] = summaries.isEmpty ? nil : .mapping(summaries)
         }
@@ -186,7 +187,9 @@ struct FormulaChange: BaseChange {
 
     func apply(to root: inout Node.Mapping) throws(BaseError) {
         var formulas = root["formulas"]?.mapping ?? [:]
-        formulas[formulas.existingKey(name.string) ?? name.node] = expression.node
+        let existing = formulas.existingKey(name.string)
+        if let existing, formulas[existing]?.readsInBase(as: expression.string) == true { return }
+        formulas[existing ?? name.node] = expression.node
         root["formulas"] = .mapping(formulas)
     }
 
@@ -528,6 +531,14 @@ struct ScalarText {
 }
 
 // MARK: - Finding views
+
+extension Node {
+    /// Whether `BaseFile.parse` reads this scalar as `text`. It reads formulas and summary names through
+    /// `String(describing:)`, so a plain `10` already reads as "10" and can stay as written.
+    func readsInBase(as text: String) -> Bool {
+        scalar != nil && String(describing: any) == text
+    }
+}
 
 extension Node.Mapping {
     /// The key spelled `key`, compared as text, so `'123'` matches as well as `123`.

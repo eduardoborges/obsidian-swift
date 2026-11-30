@@ -226,6 +226,16 @@ let trickyScalars = [
         #expect(try BaseFileWriter.settingFormula("restantes", to: "if(lido, 0, paginas)", in: source) == source)
     }
 
+    /// Bases read formulas and summary names as text, so a plain `10` already holds "10", but `1.50`
+    /// reads as 1.5 and needs quotes to keep its zero.
+    @Test func leavesValuesThatAlreadyReadTheSame() throws {
+        let base = "formulas:\n  x: 10\n  y: true\n  z: 1.50\nviews:\n  - type: table\n    summaries:\n      a: 10\n"
+        #expect(try BaseFileWriter.settingFormula("x", to: "10", in: base) == base)
+        #expect(try BaseFileWriter.settingFormula("y", to: "true", in: base) == base)
+        #expect(try BaseFileWriter.settingSummary("10", forColumn: "a", inView: 0, of: base) == base)
+        #expect(try formula("z", "1.50", in: base) == base.replacingOccurrences(of: "z: 1.50", with: "z: '1.50'"))
+    }
+
     @Test func addsANewFormulaLast() throws {
         #expect(try formula("dobro", "paginas * 2", in: source)
             == source.replacingOccurrences(of: "repeat(nota), \"\")'\n", with: "repeat(nota), \"\")'\n  dobro: 'paginas * 2'\n"))
