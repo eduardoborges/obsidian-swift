@@ -141,9 +141,14 @@ import Testing
         #expect(section("^citacao", in: "> Uma frase. ^citacao\n") == "> Uma frase. ^citacao")
     }
 
+    @Test func anIDThatEndsAQuoteNamesTheWholeQuote() {
+        let text = "> [!note] Nota\n> Primeiro parágrafo.\n>\n> Segundo parágrafo, com id. ^citacao\n"
+        #expect(section("^citacao", in: text) == "> [!note] Nota\n> Primeiro parágrafo.\n>\n> Segundo parágrafo, com id. ^citacao")
+    }
+
     @Test func aParagraphInAQuoteLosesTheQuoteMarks() {
-        let text = "> Primeiro parágrafo.\n>\n> Segundo parágrafo, com id. ^dentro\n"
-        #expect(section("^dentro", in: text) == "Segundo parágrafo, com id. ^dentro")
+        let text = "> Primeiro parágrafo, com id. ^dentro\n>\n> Segundo parágrafo.\n"
+        #expect(section("^dentro", in: text) == "Primeiro parágrafo, com id. ^dentro")
     }
 
     @Test func aListItemInAQuoteLosesTheQuoteMarks() {

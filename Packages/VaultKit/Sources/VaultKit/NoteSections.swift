@@ -42,8 +42,9 @@ public enum NoteSections {
         return NoteSection(markdown: String(text[range]), range: range)
     }
 
-    /// The paragraph or list item whose last line ends in ` ^id`, a list item with the items nested under it, or the
-    /// list, quote, callout or table right before a line that holds only `^id`. The id stays in the Markdown, where
+    /// The paragraph or list item whose last line ends in ` ^id`, a list item with the items nested under it, the
+    /// quote or callout whose last line does, or the list, quote, callout or table right before a line that holds only
+    /// `^id`. The id stays in the Markdown, where
     /// reading view hides it.
     public static func block(_ id: String, in text: String) -> NoteSection? {
         guard let anchor = AnchorLocator.locate(.block(id), in: text) else { return nil }
@@ -60,8 +61,9 @@ public enum NoteSections {
         return NoteSection(markdown: dedented(text[range], by: text.distance(from: lineStart, to: start)), range: range)
     }
 
-    /// The outermost block that takes exactly `lines`, as a quote rather than the paragraph inside it. A list item's
-    /// first paragraph stands for the item, so the items nested under it come along.
+    /// The outermost block that takes exactly `lines`, as a quote rather than the paragraph inside it. An id that ends
+    /// a quote's last line names the whole quote, as `NoteBlocks` reads it, and a list item's first paragraph stands
+    /// for the item, so the items nested under it come along.
     private static func outermostBlock(spanning lines: ClosedRange<Int>, in note: ParsedNote) -> Markup? {
         var parent: Markup = note.document
         while true {
@@ -70,6 +72,9 @@ public enum NoteSections {
             }
             guard let holder, let holderLines = Self.lines(of: holder, in: note.map),
                   holderLines.lowerBound <= lines.lowerBound, holderLines.upperBound >= lines.upperBound else { return nil }
+            if holder is BlockQuote, holderLines.upperBound == lines.upperBound {
+                return holder
+            }
             if holderLines == lines {
                 if holder is Paragraph, holder.indexInParent == 0, let item = holder.parent as? ListItem {
                     return item
