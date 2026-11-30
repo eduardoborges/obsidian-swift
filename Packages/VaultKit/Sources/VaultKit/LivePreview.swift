@@ -17,13 +17,20 @@ public struct LivePreview: Equatable, Sendable {
         /// Whole lines that take no height while hidden: code fences and the frontmatter.
         /// Other syntax can fill a line too (`- ` on an empty item), but that line has to stay.
         public let foldsLines: Bool
+        /// The box of a numbered task, `[ ] ` after `1. `. The number shows, so the editor draws the checkbox where
+        /// the box is, and the box keeps room for it.
+        public let holdsCheckbox: Bool
 
-        init(range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, revealsAtEnd: Bool = false, foldsLines: Bool = false) {
+        init(
+            range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, revealsAtEnd: Bool = false,
+            foldsLines: Bool = false, holdsCheckbox: Bool = false
+        ) {
             self.range = range
             self.revealRange = revealRange
             self.revealsAtStart = revealsAtStart
             self.revealsAtEnd = revealsAtEnd
             self.foldsLines = foldsLines
+            self.holdsCheckbox = holdsCheckbox
         }
 
         /// False while `selection` is the caret or selection and touches `revealRange`.
@@ -50,8 +57,8 @@ public struct LivePreview: Equatable, Sendable {
         public let kind: Kind
         /// The lines the block covers, line breaks included. For list items, only the first line.
         public let range: NSRange
-        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place. For a code block the
-        /// editor draws, the opening fence's line.
+        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place. A numbered item's
+        /// number, or a numbered task's box. For a code block the editor draws, the opening fence's line.
         public let markerRange: NSRange
         /// Nesting level of a list item.
         public let depth: Int
@@ -309,27 +316,43 @@ struct Analyzer {
         let line = lineRange(at: range.location)
         let isOrdered = item.parent is OrderedList
         let pattern = isOrdered ? Patterns.orderedMarker : Patterns.bulletMarker
-        guard let marker = match(pattern, at: range.location, limit: NSMaxRange(line))?.range else { return }
+        guard let found = match(pattern, at: range.location, limit: NSMaxRange(line)) else { return }
+        let marker = found.range
 
         // Indentation is shown through the paragraph indent instead, so it hides with the marker.
         // Inside a quote the line starts with `>`, which the quote already hides.
         let before = NSRange(location: line.location, length: range.location - line.location)
         let indentStart = nsText.substring(with: before).allSatisfy { $0 == " " || $0 == "\t" } ? line.location : range.location
 
-        let kind: LivePreview.Block.Kind = if let checkbox = item.checkbox {
+        // cmark knows only ` `, `x` and `X` in a task's box, and Obsidian takes any character, as in `[/]`.
+        let status = found.range(at: 1)
+        let kind: LivePreview.Block.Kind = if status.location != NSNotFound {
+            .task(isDone: nsText.substring(with: status) != " ")
+        } else if let checkbox = item.checkbox {
             .task(isDone: checkbox == .checked)
         } else {
             isOrdered ? .ordered : .bullet
         }
 
-        // Ordered lists keep their visible number, so only the indentation hides.
+        // Ordered lists keep their visible number, so only the indentation and a task's box hide.
         let hiddenRange = isOrdered
             ? NSRange(location: indentStart, length: range.location - indentStart)
             : NSRange(location: indentStart, length: NSMaxRange(marker) - indentStart)
         if hiddenRange.length > 0 {
             hidden.append(.init(range: hiddenRange, revealRange: nil, revealsAtStart: false))
         }
-        blocks.append(.init(kind: kind, range: line, markerRange: isOrdered ? marker : hiddenRange, depth: depth))
+        guard isOrdered else {
+            blocks.append(.init(kind: kind, range: line, markerRange: hiddenRange, depth: depth))
+            return
+        }
+        guard status.location != NSNotFound else {
+            blocks.append(.init(kind: kind, range: line, markerRange: marker, depth: depth))
+            return
+        }
+        // From `[` through the spacing after `]`.
+        let boxWithSpacing = NSRange(location: status.location - 1, length: NSMaxRange(marker) - status.location + 1)
+        hidden.append(.init(range: boxWithSpacing, revealRange: nil, revealsAtStart: false, holdsCheckbox: true))
+        blocks.append(.init(kind: kind, range: line, markerRange: boxWithSpacing, depth: depth))
     }
 
     // MARK: Inline
@@ -439,8 +462,9 @@ private enum Patterns {
     static let headingMarker = regex("#{1,6}[ \t]*")
     static let quoteMarker = regex("[ \t]{0,3}(?:>[ \t]?)+")
     static let calloutMarker = regex("\\[!([A-Za-z][\\w-]*)\\][+-]?[ \t]*")
-    static let orderedMarker = regex("\\d{1,9}[.)][ \t]+")
-    static let bulletMarker = regex("[-*+][ \t]+(?:\\[[ xX]\\][ \t]+)?")
+    /// The character in a task's box is group 1.
+    static let orderedMarker = regex("\\d{1,9}[.)][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
+    static let bulletMarker = regex("[-*+][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
     static let fence = regex("[ \t]{0,3}(?:`{3,}|~{3,})")
 
     private static func regex(_ pattern: String) -> NSRegularExpression {

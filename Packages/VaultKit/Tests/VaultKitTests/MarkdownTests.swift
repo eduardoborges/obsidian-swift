@@ -181,7 +181,7 @@ import Testing
     }
 
     @Test func whatFollowsACommentStaysInTheListItemItOpenedIn() {
-        let item = ListBlock.Item(isDone: nil, blocks: [.paragraph([InlineRun(text: "texto")])])
+        let item = ListBlock.Item(isDone: nil, blocks: [.paragraph([InlineRun(text: "texto")])], line: 0)
         #expect(ReadingModel.blocks(for: "- %% nota\n  mais %% texto") == [.list(ListBlock(isOrdered: false, start: 1, items: [item]))])
     }
 

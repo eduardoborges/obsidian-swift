@@ -59,11 +59,13 @@ public indirect enum Block: Equatable, Sendable {
 
 public struct ListBlock: Equatable, Sendable {
     public struct Item: Equatable, Sendable {
-        /// `nil` when the item is not a task.
+        /// `nil` when the item is not a task. Any character in the box but a space counts as done, as in Obsidian.
         public let isDone: Bool?
         public let blocks: [Block]
         /// The `^id` that ends the item's first line, which `[[Note#^id]]` points to. It doesn't show.
         public var blockID: String? = nil
+        /// The zero-based line the item starts on in the note, frontmatter included, where its task's box is.
+        public var line: Int? = nil
     }
 
     public let isOrdered: Bool
@@ -91,7 +93,10 @@ public struct TableBlock: Equatable, Sendable {
 /// Turns a note into blocks for reading view.
 public enum ReadingModel {
     public static func blocks(for note: String) -> [Block] {
-        document(for: note).children.flatMap(blocks(from:))
+        let blocks = document(for: note).children.flatMap(blocks(from:))
+        // The parser reads the body, so list items count their lines from its first one.
+        let frontmatterLines = Frontmatter.find(in: note)?.lineCount ?? 0
+        return frontmatterLines == 0 ? blocks : blocks.map { $0.movingLines(by: frontmatterLines) }
     }
 
     /// The index in `blocks(for:)` of the top-level block that holds a zero-based line of `note`, counting
@@ -179,7 +184,22 @@ public enum ReadingModel {
             blockID = id
             blocks[0] = paragraph
         }
-        return ListBlock.Item(isDone: item.checkbox.map { $0 == .checked }, blocks: blocks, blockID: blockID)
+        // cmark reads only ` `, `x` and `X` as a task's box, so a box like `[/]` is still in the text.
+        let isDone = item.checkbox.map { $0 == .checked } ?? removeTaskBox(from: &blocks).map { $0 != " " }
+        let line = item.range.map { $0.lowerBound.line - 1 }
+        return ListBlock.Item(isDone: isDone, blocks: blocks, blockID: blockID, line: line)
+    }
+
+    /// Takes the box off the start of an item's first paragraph and returns the character in it.
+    private static func removeTaskBox(from blocks: inout [Block]) -> Character? {
+        guard case .paragraph(var runs) = blocks.first, let first = runs.first, first.kind == .text,
+              let box = TaskBox.match(Substring(first.text)) else { return nil }
+        runs[0].text = String(first.text.utf16.dropFirst(box.length)) ?? ""
+        if runs[0].text.isEmpty {
+            runs.removeFirst()
+        }
+        blocks[0] = .paragraph(runs)
+        return box.status
     }
 
     /// The callout, and the `^id` that ends its title when the title's paragraph holds only that line.
@@ -318,6 +338,30 @@ private struct InlineBuilder {
     private mutating func append(_ run: InlineRun) {
         flush()
         runs.append(run)
+    }
+}
+
+extension Block {
+    /// The block with its list items' lines moved down by `offset`.
+    func movingLines(by offset: Int) -> Block {
+        switch self {
+        case .list(let list):
+            let items = list.items.map { item in
+                ListBlock.Item(
+                    isDone: item.isDone, blocks: item.blocks.map { $0.movingLines(by: offset) },
+                    blockID: item.blockID, line: item.line.map { $0 + offset }
+                )
+            }
+            return .list(ListBlock(isOrdered: list.isOrdered, start: list.start, items: items))
+        case .quote(let blocks):
+            return .quote(blocks.map { $0.movingLines(by: offset) })
+        case .callout(let callout):
+            return .callout(Callout(kind: callout.kind, title: callout.title, blocks: callout.blocks.map { $0.movingLines(by: offset) }))
+        case .anchored(let id, let block):
+            return .anchored(id: id, block: block.movingLines(by: offset))
+        default:
+            return self
+        }
     }
 }
 

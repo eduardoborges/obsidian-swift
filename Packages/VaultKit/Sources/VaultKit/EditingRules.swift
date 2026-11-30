@@ -42,22 +42,46 @@ public enum EditingRules {
 
         let quote = match.range(at: 1)
         let marker = NSRange(location: NSMaxRange(quote), length: caret - NSMaxRange(quote))
+        // A numbered task keeps its number, which shows, and loses its box, which doesn't.
+        let numberedBox = match.range(at: 2)
+        if numberedBox.location != NSNotFound {
+            return TextEdit(range: numberedBox, replacement: "", caret: numberedBox.location)
+        }
         let removed = marker.length > 0 ? marker : quote
         let isOrdered = nsText.substring(with: marker).trimmingCharacters(in: .whitespaces).first?.isNumber == true
         guard removed.length > 0, !isOrdered else { return nil }
         return TextEdit(range: removed, replacement: "", caret: removed.location)
     }
 
-    /// Checks or unchecks the task on the line that holds `location`.
+    /// Checks or unchecks the task on the line that holds `location`, in a bulleted or numbered list. Any character
+    /// in the box counts as done, as in Obsidian, so `[/]` and `[-]` uncheck to `[ ]`, and `[ ]` checks to `[x]`.
     public static func toggleTask(in text: String, at location: Int) -> TextEdit? {
         let nsText = text as NSString
         let line = contentRange(ofLineAt: location, in: nsText)
-        guard let regex = try? NSRegularExpression(pattern: "^[ \t]*(?:>[ \t]?)*[ \t]*[-*+][ \t]+\\[([ xX])\\]"),
-              let match = regex.firstMatch(in: text, range: line) else { return nil }
+        guard let match = taskLine.firstMatch(in: text, range: line) else { return nil }
 
         let mark = match.range(at: 1)
         let isDone = nsText.substring(with: mark) != " "
         return TextEdit(range: mark, replacement: isDone ? " " : "x", caret: nil)
+    }
+
+    /// `toggleTask(in:at:)` for a zero-based line of `text`, as reading view knows its tasks by line.
+    public static func toggleTask(in text: String, line: Int) -> TextEdit? {
+        guard let start = location(ofLine: line, in: text as NSString) else { return nil }
+        return toggleTask(in: text, at: start)
+    }
+
+    /// Where a zero-based line starts, or nil past the last line.
+    static func location(ofLine line: Int, in text: NSString) -> Int? {
+        guard line >= 0 else { return nil }
+        var start = 0
+        for _ in 0..<line {
+            let end = NSMaxRange(text.lineRange(for: NSRange(location: start, length: 0)))
+            // Only a line that ends in a break has another line after it.
+            guard end > start, [0x0A, 0x0D, 0x2028, 0x2029].contains(text.character(at: end - 1)) else { return nil }
+            start = end
+        }
+        return start
     }
 
     /// Tab and Shift-Tab on a list item nest it one level deeper or shallower.
@@ -88,17 +112,29 @@ public enum EditingRules {
         return LinePrefix(nsText.substring(with: contentRange(ofLineAt: location, in: nsText)))?.list != nil
     }
 
-    /// Typing a space after `[]` at the start of a line makes a task, like Notion.
+    /// Typing a space after `[]` at the start of a line makes a task, like Notion. After a bullet or a number, the
+    /// item becomes a task.
     public static func shortcut(in text: String, at caret: Int, typing typed: String) -> TextEdit? {
         guard typed == " " else { return nil }
         let nsText = text as NSString
         let line = contentRange(ofLineAt: caret, in: nsText)
         let beforeCaret = nsText.substring(with: NSRange(location: line.location, length: caret - line.location))
-        let indentation = beforeCaret.prefix { $0 == " " || $0 == "\t" }
-        guard beforeCaret.dropFirst(indentation.count) == "[]" else { return nil }
+        guard beforeCaret.hasSuffix("[]") else { return nil }
+        let head = String(beforeCaret.dropLast(2))
+        let brackets = NSRange(location: caret - 2, length: 2)
 
-        let start = line.location + (String(indentation) as NSString).length
-        return TextEdit(range: NSRange(location: start, length: caret - start), replacement: "- [ ] ", caret: start + 6)
+        if head.allSatisfy({ $0 == " " || $0 == "\t" }) {
+            let start = line.location + (head as NSString).length
+            return TextEdit(range: NSRange(location: start, length: caret - start), replacement: "- [ ] ", caret: start + 6)
+        }
+        guard let prefix = LinePrefix(head), prefix.length == (head as NSString).length else { return nil }
+        let replacement: String
+        switch prefix.list {
+        case nil: replacement = "- [ ] "
+        case .bullet(_, _, false), .ordered(_, _, _, false): replacement = "[ ] "
+        default: return nil
+        }
+        return TextEdit(range: brackets, replacement: replacement, caret: brackets.location + (replacement as NSString).length)
     }
 
     /// Typing the third `-` of `---` at the very beginning of a note, on a line of its own, starts its properties, as
@@ -122,9 +158,15 @@ public enum EditingRules {
         range.location < blockEnd && !(range.location == 0 && NSMaxRange(range) >= blockEnd)
     }
 
-    /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else.
+    /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else. Group 2 is a
+    /// numbered task's box.
     private static let markerOnly = try! NSRegularExpression(
-        pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*(?:[-*+][ \t]+(?:\\[[ xX]\\][ \t]+)?|\\d{1,9}[.)][ \t]+|#{1,6}[ \t]+)|\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*)?"
+        pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*(?:[-*+][ \t]+(?:\(TaskBox.pattern)[ \t]+)?|\\d{1,9}[.)][ \t]+(\(TaskBox.pattern)[ \t]+)?|#{1,6}[ \t]+)|\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*)?"
+    )
+
+    /// A task's line up to its box, in a quote or not, with the character in the box as group 1.
+    private static let taskLine = try! NSRegularExpression(
+        pattern: "^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\\d{1,9}[.)])[ \t]+\\[(\\X)\\](?:[ \t]|$)"
     )
 
     /// Counts the code fences above `lineStart`, which is much cheaper than parsing the note on every Enter.
@@ -157,11 +199,28 @@ public enum EditingRules {
     }
 }
 
+/// A task's box: `[ ]`, `[x]` or any other single character between brackets, which Obsidian counts as done.
+enum TaskBox {
+    /// The box, for a regular expression. A space, a tab or the end of the line has to follow it.
+    static let pattern = "\\[\\X\\](?=[ \t]|$)"
+
+    /// The character in the box that starts `text`, and the box's length with the spaces after it in UTF-16 units.
+    /// Nil when `text` doesn't start with a box followed by a space or nothing.
+    static func match(_ text: Substring) -> (status: Character, length: Int)? {
+        var characters = text.makeIterator()
+        guard characters.next() == "[", let status = characters.next(), status != "\n", characters.next() == "]" else { return nil }
+        let rest = text.dropFirst(3)
+        guard rest.isEmpty || rest.first == " " || rest.first == "\t" else { return nil }
+        let spaces = rest.prefix { $0 == " " || $0 == "\t" }
+        return (status, text.prefix(3).utf16.count + spaces.utf16.count)
+    }
+}
+
 /// The block syntax at the start of a line: quote marks, then indentation and a list marker.
 struct LinePrefix {
     enum List {
         case bullet(marker: String, spacing: String, hasCheckbox: Bool)
-        case ordered(number: Int, delimiter: String, spacing: String)
+        case ordered(number: Int, delimiter: String, spacing: String, hasCheckbox: Bool)
     }
 
     let quote: String
@@ -172,9 +231,7 @@ struct LinePrefix {
 
     init?(_ line: String) {
         let nsLine = line as NSString
-        let pattern = "^((?:[ \t]{0,3}>[ \t]?)*)([ \t]*)(?:([-*+])([ \t]+)(\\[[ xX]\\][ \t]+)?|(\\d{1,9})([.)])([ \t]+))?"
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: line, range: NSRange(location: 0, length: nsLine.length)) else { return nil }
+        guard let match = Self.regex.firstMatch(in: line, range: NSRange(location: 0, length: nsLine.length)) else { return nil }
 
         func group(_ index: Int) -> String? {
             let range = match.range(at: index)
@@ -186,13 +243,18 @@ struct LinePrefix {
         if let marker = group(3), let spacing = group(4) {
             list = .bullet(marker: marker, spacing: spacing, hasCheckbox: group(5) != nil)
         } else if let number = group(6).flatMap(Int.init), let delimiter = group(7), let spacing = group(8) {
-            list = .ordered(number: number, delimiter: delimiter, spacing: spacing)
+            list = .ordered(number: number, delimiter: delimiter, spacing: spacing, hasCheckbox: group(9) != nil)
         } else {
             list = nil
         }
         guard !quote.isEmpty || list != nil else { return nil }
         length = match.range.length
     }
+
+    /// Groups: quote marks, indentation, then a bullet, its spacing and box, or a number, its delimiter, spacing and box.
+    private static let regex = try! NSRegularExpression(
+        pattern: "^((?:[ \t]{0,3}>[ \t]?)*)([ \t]*)(?:([-*+])([ \t]+)(\(TaskBox.pattern)[ \t]*)?|(\\d{1,9})([.)])([ \t]+)(\(TaskBox.pattern)[ \t]*)?)?"
+    )
 
     /// Indentation in columns, with tabs at 4 like Obsidian.
     var indentWidth: Int {
@@ -204,8 +266,8 @@ struct LinePrefix {
         switch list {
         case .bullet(let marker, let spacing, let hasCheckbox):
             quote + indentation + marker + spacing + (hasCheckbox ? "[ ] " : "")
-        case .ordered(let number, let delimiter, let spacing):
-            quote + indentation + "\(number + 1)" + delimiter + spacing
+        case .ordered(let number, let delimiter, let spacing, let hasCheckbox):
+            quote + indentation + "\(number + 1)" + delimiter + spacing + (hasCheckbox ? "[ ] " : "")
         case nil:
             quote
         }
