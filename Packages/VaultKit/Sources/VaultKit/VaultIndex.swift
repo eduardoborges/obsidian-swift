@@ -125,7 +125,7 @@ public actor VaultIndex {
     }
 }
 
-private extension Array where Element: Sendable {
+extension Array where Element: Sendable {
     func concurrentMap<T: Sendable>(_ transform: @Sendable (Element) -> T) -> [T] {
         [T](unsafeUninitializedCapacity: count) { buffer, initializedCount in
             // Each iteration writes only its own slot.
