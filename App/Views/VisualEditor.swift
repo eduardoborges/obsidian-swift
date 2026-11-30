@@ -216,7 +216,7 @@ struct VisualEditor: NSViewRepresentable {
             widgets.attach(textView, layout: layout)
             widgets.pendingEdit = { [weak self] in self?.pendingEdit }
             suggester.attach(textView)
-            attachments.attach(textView) { [weak self] in self?.widgets.context }
+            attachments.attach(textView, widgets: widgets)
             textView.onResignFirstResponder = { [weak self] in self?.suggester.close() }
             textView.textStorage?.delegate = self
             textView.onToggleTask = { [weak self] location in

@@ -195,6 +195,16 @@ public struct AttachmentImporter: Sendable {
 
     // MARK: Links
 
+    /// The edit that puts `links` at `target` in `text`, with the caret after them. On the blank line right under a
+    /// table they go on a line of their own, as typing there does, or they would read as a row of the table.
+    /// - Parameter tables: The tables the editor draws as grids.
+    public static func insertion(of links: String, at target: NSRange, in text: NSString, tables: [LivePreview.TableSpan]) -> TextEdit {
+        if target.length == 0, let edit = tables.lazy.compactMap({ $0.separatedTyping(links, at: target.location, in: text) }).first {
+            return edit
+        }
+        return TextEdit(range: target, replacement: links, caret: target.location + (links as NSString).length)
+    }
+
     /// What goes in the note at `notePath` for `files`, one per line. A file copied in gets an embed, as Obsidian
     /// embeds whatever is pasted or dropped from outside the vault. A file that was in the vault already gets an embed
     /// when it's an attachment, like a picture or a PDF, and a link when it's a note, base or canvas, as dragging it

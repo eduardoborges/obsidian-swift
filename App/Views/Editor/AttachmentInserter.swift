@@ -34,8 +34,8 @@ final class AttachmentInserter {
     }
 
     private weak var textView: LiveTextView?
-    /// The note the editor shows, which the files are added for, and the vault it's in.
-    private var context: () -> BlockContext? = { nil }
+    /// The editor's embeds and tables. Its context is the note the files are added for and the vault it's in.
+    private weak var widgets: EditorWidgetHost?
     /// Where each paste or drop still copying goes, moved along with the edits since.
     private var targets: [UUID: NSRange] = [:]
     /// The last paste or drop, which the next one waits for.
@@ -49,9 +49,9 @@ final class AttachmentInserter {
     private static let pictureTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
     private static let fileURLsOnly: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
 
-    func attach(_ textView: LiveTextView, context: @escaping () -> BlockContext?) {
+    func attach(_ textView: LiveTextView, widgets: EditorWidgetHost) {
         self.textView = textView
-        self.context = context
+        self.widgets = widgets
     }
 
     // MARK: Paste
@@ -151,7 +151,7 @@ final class AttachmentInserter {
     }
 
     private func start(_ payload: Payload, at target: NSRange, actionName: String) {
-        guard let context = context(), let vault = context.vault, let root = vault.root else {
+        guard let context = widgets?.context, let vault = context.vault, let root = vault.root else {
             NSSound.beep()
             return
         }
@@ -228,20 +228,22 @@ final class AttachmentInserter {
 
     /// One `replaceCharacters`, so Undo takes the links out in one step. The caret goes after them unless it moved
     /// elsewhere while the files were copied.
-    private func insert(_ text: String, at target: NSRange, actionName: String) -> Bool {
-        guard !text.isEmpty, let textView, let storage = textView.textStorage, NSMaxRange(target) <= storage.length else { return false }
+    private func insert(_ links: String, at target: NSRange, actionName: String) -> Bool {
+        guard !links.isEmpty, let textView, let storage = textView.textStorage, NSMaxRange(target) <= storage.length else { return false }
         if textView.hasMarkedText() {
             textView.unmarkText()
         }
         let movesCaret = actionName == "Drop" || textView.selectedRange() == target
+        // Under a table the links bring their own line breaks. Otherwise the editor's typing rule would refuse
+        // this change and make the edit later, on its own.
+        let edit = AttachmentImporter.insertion(of: links, at: target, in: storage.string as NSString, tables: widgets?.drawnTables ?? [])
         textView.breakUndoCoalescing()
-        guard textView.shouldChangeText(in: target, replacementString: text) else { return false }
-        storage.replaceCharacters(in: target, with: text)
+        guard textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return false }
+        storage.replaceCharacters(in: edit.range, with: edit.replacement)
         textView.didChangeText()
         textView.undoManager?.setActionName(actionName)
         textView.breakUndoCoalescing()
-        if movesCaret {
-            let caret = NSRange(location: target.location + (text as NSString).length, length: 0)
+        if movesCaret, let caret = edit.caret.map({ NSRange(location: $0, length: 0) }) {
             textView.setSelectedRange(caret)
             textView.scrollRangeToVisible(caret)
         }

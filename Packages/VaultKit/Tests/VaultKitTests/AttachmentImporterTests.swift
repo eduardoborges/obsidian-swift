@@ -230,4 +230,26 @@ import UniformTypeIdentifiers
         #expect(AttachmentImporter.markdown(for: [try file("Anexos/grafico.png")], from: "Projetos/Nota.md", formatter: markdown)
             == "![](../Anexos/grafico.png)")
     }
+
+    @Test func putsLinksUnderATableOnALineOfTheirOwn() throws {
+        let links = "![[a.png]]\n![[b.png]]"
+        let length = (links as NSString).length
+        let text = "| a | b |\n| - | - |\n| 1 | 2 |\n\nDepois\n" as NSString
+        let tables = LivePreview.analyze(text as String).renderedTables
+        let blank = NSMaxRange(try #require(tables.first).range)
+        let edit = AttachmentImporter.insertion(of: links, at: NSRange(location: blank, length: 0), in: text, tables: tables)
+        #expect(edit == TextEdit(range: NSRange(location: blank, length: 0), replacement: "\n" + links + "\n", caret: blank + 1 + length))
+        // The editor's rule for typing under a table takes the edit as it is, so the links go in with one change.
+        #expect(tables.allSatisfy { $0.separatedTyping(edit.replacement, at: edit.range.location, in: text) == nil })
+
+        let endsInTable = "| a | b |\n| - | - |\n| 1 | 2 |\n" as NSString
+        let endTables = LivePreview.analyze(endsInTable as String).renderedTables
+        let end = NSRange(location: endsInTable.length, length: 0)
+        #expect(AttachmentImporter.insertion(of: links, at: end, in: endsInTable, tables: endTables).replacement == "\n" + links)
+
+        // Anywhere else they go in as they are.
+        let paragraph = NSRange(location: blank + 1, length: 0)
+        #expect(AttachmentImporter.insertion(of: links, at: paragraph, in: text, tables: tables)
+            == TextEdit(range: paragraph, replacement: links, caret: blank + 1 + length))
+    }
 }
