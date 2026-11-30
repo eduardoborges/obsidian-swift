@@ -46,6 +46,7 @@ import Testing
         #expect(try NewNoteName("Nova ideia.md").components == ["Nova ideia"])
         #expect(try NewNoteName("Nova ideia.MD").components == ["Nova ideia"])
         #expect(try NewNoteName("Projetos / Nova ideia").components == ["Projetos", "Nova ideia"])
+        #expect(try NewNoteName("Família 👨‍👩‍👧\n").components == ["Família 👨‍👩‍👧"])
         // Typed with `.md`, it names a note after all.
         #expect(try NewNoteName("Leituras.base.md").components == ["Leituras.base"])
     }
@@ -67,6 +68,8 @@ import Testing
         #expect(throws: NewNoteNameError.startsWithDot) { try NewNoteName(".oculta") }
         #expect(throws: NewNoteNameError.reservedCharacter(":")) { try NewNoteName("Reunião 10:30") }
         #expect(throws: NewNoteNameError.reservedCharacter("?")) { try NewNoteName("Por quê?") }
+        #expect(throws: NewNoteNameError.controlCharacter) { try NewNoteName("Nova\nideia") }
+        #expect(throws: NewNoteNameError.controlCharacter) { try NewNoteName("Projetos/Nova\tideia") }
         #expect(throws: NewNoteNameError.baseExtension) { try NewNoteName("Leituras.base") }
         #expect(throws: NewNoteNameError.baseExtension) { try NewNoteName("Saúde/Exames.BASE") }
     }

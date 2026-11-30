@@ -79,6 +79,10 @@ public struct NewNoteName: Hashable, Sendable {
             if let reserved = component.first(where: Self.reservedCharacters.contains) {
                 throw .reservedCharacter(reserved)
             }
+            // Only Cc, since emoji join their parts with characters from Cf.
+            if component.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+                throw .controlCharacter
+            }
         }
         self.components = components
     }
@@ -101,6 +105,8 @@ public enum NewNoteNameError: Error, Equatable, LocalizedError {
     /// The vault hides files and folders whose names start with a dot.
     case startsWithDot
     case reservedCharacter(Character)
+    /// A tab or line break, as pasted text can bring.
+    case controlCharacter
     /// Such as `Leituras.base`, which would make `Leituras.base.md`.
     case baseExtension
 
@@ -110,6 +116,7 @@ public enum NewNoteNameError: Error, Equatable, LocalizedError {
         case .emptyFolder: "A folder in the name is empty or “..”."
         case .startsWithDot: "A name that starts with “.” would hide the note."
         case .reservedCharacter(let character): "A note’s name can’t contain “\(character)”."
+        case .controlCharacter: "A note’s name can’t contain a tab or a line break."
         case .baseExtension: "A name ending in “.base” is for a base, not a note."
         }
     }
