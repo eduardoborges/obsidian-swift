@@ -127,9 +127,10 @@ private struct NoteEmbedContent: View {
     }
 
     /// The blocks of the embedded note, whose links and embeds resolve from it. Its tasks only show, since a click
-    /// would change a note other than the open one.
+    /// would change a note other than the open one. The editor keeps a widget, and the request in it, while files
+    /// come and go, so the vault's resolver comes first.
     private var context: BlockContext {
-        BlockContext(resolver: request.context.resolver, notePath: request.file.path, vault: vault)
+        BlockContext(resolver: vault?.resolver ?? request.context.resolver, notePath: request.file.path, vault: vault)
     }
 
     private var missingText: String {
