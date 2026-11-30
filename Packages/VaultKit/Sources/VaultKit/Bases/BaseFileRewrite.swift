@@ -2,8 +2,9 @@ import Foundation
 import Yams
 
 /// Writes a whole base again from its tree, for the changes `BaseFileWriter` can't make line by line. Key
-/// order and quoting stay as they were, lists are indented under their key like the examples in Obsidian's
-/// help, and YAML comments are lost.
+/// order stays as it was, and so does quoting, except that libyaml won't write a `|` or `|-` block whose
+/// lines end in spaces, so such a value comes out on one line in double quotes with `\n` escapes. Lists are
+/// indented under their key like the examples in Obsidian's help, and YAML comments are lost.
 enum BaseFileRewrite {
     static func text(of root: Node.Mapping, crlf: Bool) throws(BaseError) -> String {
         let emoji = try EmojiPlaceholders(strings(in: .mapping(root)))
