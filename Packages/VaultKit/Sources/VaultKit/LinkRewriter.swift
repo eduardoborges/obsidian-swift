@@ -95,9 +95,29 @@ public struct LinkRewriter: Sendable {
 
     // MARK: Deciding
 
-    /// The file `old` names, at its place after the move, when `current`, what the link reaches now, is
-    /// something else. Nil when the link still works, or pointed to nothing.
-    private func movedTarget(was old: VaultItem?, now current: VaultItem?) -> VaultItem? {
+    /// Whether the move breaks `link`, written in the note that was at `notePath`. It decides as `rewrite` does,
+    /// so the links the index keeps can pick the notes to read.
+    func breaks(_ link: IndexedLink, inNoteAt notePath: String) -> Bool {
+        brokenTarget(of: link, from: notePath, to: move.movedPath(notePath) ?? notePath) != nil
+    }
+
+    /// The file `link` reached from `notePath` before the move, at its place after it, when the link as written
+    /// reaches something else from `newNotePath`. Nil when the link still works, or reached nothing. A Markdown
+    /// link has to match the file's path, without the fallback to its name.
+    private func brokenTarget(of link: IndexedLink, from notePath: String, to newNotePath: String) -> VaultItem? {
+        guard !link.target.isEmpty else { return nil }
+        let old: VaultItem?
+        let current: VaultItem?
+        switch link.source {
+        case .markdownLink:
+            let destination = link.target + (link.subpath.map { "#" + $0 } ?? "")
+            old = before.resolve(markdownPath: destination, from: notePath)
+            current = after.resolve(markdownPath: destination, from: newNotePath, fallingBackToName: false)
+        case .wikiLink, .property:
+            let wikiLink = WikiLink(target: link.target)
+            old = before.resolve(wikiLink, from: notePath)
+            current = after.resolve(wikiLink, from: newNotePath)
+        }
         guard let old else { return nil }
         let expected = move.movedPath(old.path) ?? old.path
         guard current?.path != expected else { return nil }
@@ -130,10 +150,8 @@ public struct LinkRewriter: Sendable {
         let writtenTarget = inner[..<end].trimmingCharacters(in: .whitespaces)
         guard !writtenTarget.isEmpty else { return nil }
 
-        let link = WikiLink(target: writtenTarget)
-        guard let file = movedTarget(was: before.resolve(link, from: notePath), now: after.resolve(link, from: newNotePath)) else {
-            return nil
-        }
+        let link = IndexedLink(source: .wikiLink, target: writtenTarget)
+        guard let file = brokenTarget(of: link, from: notePath, to: newNotePath) else { return nil }
         let newTarget = target(for: file, replacing: writtenTarget, from: newNotePath)
         guard newTarget.contains(where: Self.wikilinkReserved.contains) else {
             let quote = inFrontmatter ? Self.yamlQuote(at: range.lowerBound, in: text) : nil
@@ -183,11 +201,7 @@ public struct LinkRewriter: Sendable {
     /// `range` holds the whole `[label](destination)` or `![alt](destination)`. Only the destination's path
     /// changes, percent-encoded like a link Obsidian writes. One between `<` and `>` keeps its spaces.
     private func markdownEdit(_ range: Range<String.Index>, link: IndexedLink, in text: String, from notePath: String, to newNotePath: String) -> Edit? {
-        guard !link.target.isEmpty else { return nil }
-        let destination = link.target + (link.subpath.map { "#" + $0 } ?? "")
-        let old = before.resolve(markdownPath: destination, from: notePath)
-        let current = after.resolve(markdownPath: destination, from: newNotePath, fallingBackToName: false)
-        guard let file = movedTarget(was: old, now: current),
+        guard let file = brokenTarget(of: link, from: notePath, to: newNotePath),
               let pathRange = Self.writtenPath(link.target, inLinkAt: range, of: text) else { return nil }
 
         let isAngled = pathRange.lowerBound > text.startIndex && text[text.index(before: pathRange.lowerBound)] == "<"
