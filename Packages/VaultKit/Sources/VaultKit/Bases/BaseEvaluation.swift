@@ -498,7 +498,7 @@ final class RowEvaluation {
         case "sort": return .list(list.sorted { $0.compare($1) == .orderedAscending })
         case "unique":
             var seen: [BaseValue] = []
-            for value in list where !seen.contains(value) { seen.append(value) }
+            for value in list where !seen.contains(where: { equal($0, value) }) { seen.append(value) }
             return .list(seen)
         case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
         case "earliest", "latest":

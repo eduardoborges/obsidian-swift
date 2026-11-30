@@ -152,6 +152,13 @@ struct SyntheticVault {
         #expect(places.evaluate(#"perto == "Lugares/Praça""#, at: cafe) == .bool(true))
     }
 
+    /// `unique()` keeps one of the links that `==` finds equal.
+    @Test func keepsOneLinkPerFileInUnique() {
+        let cafe = "Lugares/Café Girondino.md"
+        #expect(places.evaluate(#"[perto, link("Praça", "a praça"), link("Lugares")].unique().length"#, at: cafe) == .number(2))
+        #expect(places.evaluate(#"[link("Cafés"), link("Cafés|café"), "a", "a"].unique().length"#, at: cafe) == .number(2))
+    }
+
     @Test func comparesALinkWithAFileOrThis() {
         let cafe = "Lugares/Café Girondino.md"
         #expect(places.evaluate(#"perto == file("Lugares/Praça.md")"#, at: cafe) == .bool(true))
