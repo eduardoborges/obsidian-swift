@@ -204,8 +204,21 @@ import Testing
 
     @Test func startsAnEditFromTheBase() throws {
         let base = try BaseFile.parse(source)
-        #expect(BaseFormulaEdit("restantes", in: base) == BaseFormulaEdit(key: "restantes", name: "Restantes", expression: "if(lido, 0, paginas)"))
-        #expect(BaseFormulaEdit(nil, in: base) == BaseFormulaEdit(key: nil, name: "", expression: ""))
+        let edit = BaseFormulaEdit("restantes", in: base)
+        #expect(edit.key == "restantes" && edit.name == "Restantes" && edit.expression == "if(lido, 0, paginas)")
+        #expect(!edit.hasChanges)
+        let new = BaseFormulaEdit(nil, in: base)
+        #expect(new.key == nil && new.name.isEmpty && new.expression.isEmpty)
+        #expect(!new.hasChanges)
+    }
+
+    @Test func countsOnlyRealChanges() throws {
+        var edit = BaseFormulaEdit("restantes", in: try BaseFile.parse(source))
+        edit.name = " Restantes "
+        edit.expression = "if(lido, 0, paginas)\n"
+        #expect(!edit.hasChanges)
+        edit.expression = "if(lido, 0, paginas - 1)"
+        #expect(edit.expressionChanged && !edit.nameChanged)
     }
 
     @Test func savesOnlyANamedFormulaThatParses() {
@@ -213,6 +226,71 @@ import Testing
         #expect(!BaseFormulaEdit(key: nil, name: " ", expression: "1 + 1").canSave)
         #expect(!BaseFormulaEdit(key: nil, name: "Nova", expression: "").canSave)
         #expect(!BaseFormulaEdit(key: nil, name: "Nova", expression: "1 +").canSave)
+    }
+}
+
+/// The file can change while the editor is open, in Obsidian or by a sync. Saving writes only what the
+/// editor changed, onto the file as it is then.
+@Suite struct FormulaChangedOnDiskTests {
+    let loaded = try! String(contentsOf: sampleVault.appending(path: "Leituras.base"), encoding: .utf8)
+    var onDisk: String { loaded.replacingOccurrences(of: "'if(lido, 0, paginas)'", with: "'if(lido, 0, paginas - 10)'") }
+
+    func edit() throws -> BaseFormulaEdit {
+        BaseFormulaEdit("restantes", in: try BaseFile.parse(loaded))
+    }
+
+    @Test func renamingKeepsAnExpressionChangedOnDisk() throws {
+        var edit = try edit()
+        edit.name = "Faltam"
+        let base = try BaseFile.parse(try BaseFileWriter.saving(edit, inView: 0, of: onDisk))
+        #expect(base.formulas["restantes"] == "if(lido, 0, paginas - 10)")
+        #expect(base.title(for: "formula.restantes") == "Faltam")
+    }
+
+    @Test func editingTheExpressionKeepsANameChangedOnDisk() throws {
+        var edit = try edit()
+        edit.expression = "paginas"
+        let renamed = loaded.replacingOccurrences(of: "displayName: Restantes", with: "displayName: Faltam")
+        let base = try BaseFile.parse(try BaseFileWriter.saving(edit, inView: 0, of: renamed))
+        #expect(base.formulas["restantes"] == "paginas")
+        #expect(base.title(for: "formula.restantes") == "Faltam")
+    }
+
+    @Test func anUntouchedEditWritesNothingAndCatchesUp() throws {
+        var edit = try edit()
+        #expect(try BaseFileWriter.saving(edit, inView: 0, of: onDisk) == onDisk)
+        edit.rebase(on: try BaseFile.parse(onDisk))
+        #expect(edit.expression == "if(lido, 0, paginas - 10)")
+        #expect(!edit.hasChanges)
+    }
+
+    @Test func catchingUpKeepsWhatWasTyped() throws {
+        var edit = try edit()
+        edit.name = "Faltam"
+        edit.rebase(on: try BaseFile.parse(onDisk))
+        #expect(edit.name == "Faltam")
+        #expect(edit.expression == "if(lido, 0, paginas - 10)")
+        #expect(edit.nameChanged && !edit.expressionChanged)
+        #expect(try BaseFileWriter.saving(edit, inView: 0, of: onDisk) == onDisk.replacingOccurrences(of: "displayName: Restantes", with: "displayName: Faltam"))
+    }
+
+    @Test func refusesAFormulaRemovedOnDisk() throws {
+        var edit = try edit()
+        edit.name = "Faltam"
+        let removed = try BaseFileWriter.removingFormula("restantes", from: loaded)
+        edit.rebase(on: try BaseFile.parse(removed))
+        #expect(edit.name == "Faltam" && edit.expression == "if(lido, 0, paginas)")
+        #expect(throws: BaseError.invalidFile("The base no longer has the formula “restantes”, so the edit wasn't saved.")) {
+            try BaseFileWriter.saving(edit, inView: 0, of: removed)
+        }
+    }
+
+    /// The base reads only a text display name, so `2026` shows as the key. Changing the expression leaves it.
+    @Test func keepsADisplayNameThatIsNotText() throws {
+        let source = "formulas:\n  ano: 'paginas'\nproperties:\n  formula.ano:\n    displayName: 2026\n"
+        var edit = BaseFormulaEdit("ano", in: try BaseFile.parse(source))
+        edit.expression = "paginas * 2"
+        #expect(try BaseFileWriter.saving(edit, inView: 0, of: source) == source.replacingOccurrences(of: "'paginas'", with: "'paginas * 2'"))
     }
 }
 
@@ -225,8 +303,9 @@ import Testing
         for path in files {
             let text = try String(contentsOf: realVault!.appending(path: path), encoding: .utf8)
             let base = try BaseFile.parse(text)
-            for key in base.formulas.keys {
-                #expect(try BaseFileWriter.saving(BaseFormulaEdit(key, in: base), inView: 0, of: text) == text, "\(path): keep \(key)")
+            for (key, expression) in base.formulas {
+                let edit = BaseFormulaEdit(key: key, name: base.title(for: "formula." + key), expression: expression)
+                #expect(try BaseFileWriter.saving(edit, inView: 0, of: text) == text, "\(path): keep \(key)")
             }
             guard !base.views.isEmpty else { continue }
 

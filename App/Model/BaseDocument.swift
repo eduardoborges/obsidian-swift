@@ -12,7 +12,10 @@ final class BaseDocument {
     }
 
     let item: VaultItem
-    private(set) var base: BaseFile?
+    private(set) var base: BaseFile? {
+        // A formula draft catches up with the file, so the editor shows what's there now.
+        didSet { if let base { for target in formulaDrafts.keys { formulaDrafts[target]?.rebase(on: base) } } }
+    }
     private(set) var table: BaseTable?
     private(set) var loadError: String?
     var viewIndex = 0 {
@@ -279,8 +282,8 @@ final class BaseDocument {
     func closeFormulaEditor() {
         guard let target = formulaEditor else { return }
         formulaEditor = nil
-        guard let base, let draft = formulaDrafts[target] else { return }
-        if draft == BaseFormulaEdit(target.key, in: base) {
+        guard let draft = formulaDrafts[target] else { return }
+        if !draft.hasChanges {
             formulaDrafts[target] = nil
         } else if draft.canSave {
             formulaDrafts[target] = nil
@@ -304,8 +307,8 @@ final class BaseDocument {
 
     /// Writes the formula into the `.base` file and shows it, as `setSummary` does with a summary.
     private func writeFormula(_ edit: BaseFormulaEdit) -> Bool {
-        guard let base, let query else { return false }
-        if edit == BaseFormulaEdit(edit.key, in: base) { return true }
+        guard let query else { return false }
+        if !edit.hasChanges { return true }
         do {
             let snapshot = try NoteStore.load(item.url)
             let text = try BaseFileWriter.saving(edit, inView: viewIndex, of: snapshot.text)

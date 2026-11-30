@@ -82,12 +82,18 @@ extension BaseQuery {
     }
 }
 
-/// A formula as the table's editor holds it: its key, the name its column shows and its expression.
+/// A formula as the table's editor holds it: its key, the name its column shows and its expression, and
+/// the name and expression the edit started from. Saving writes only the fields that differ from those, so
+/// a change made to the file meanwhile, in Obsidian or by a sync, isn't written over.
 public struct BaseFormulaEdit: Equatable, Sendable {
     /// `nil` for a new formula, which gets a key from its name when it's saved.
     public var key: String?
     public var name: String
     public var expression: String
+    /// What the base had when the edit started, caught up by `rebase(on:)`. `nil` for an edit that didn't
+    /// start from a base, which is written whole.
+    public private(set) var startingName: String?
+    public private(set) var startingExpression: String?
 
     public init(key: String?, name: String, expression: String) {
         self.key = key
@@ -100,7 +106,21 @@ public struct BaseFormulaEdit: Equatable, Sendable {
         self.key = key
         name = key.map { base.title(for: "formula." + $0) } ?? ""
         expression = key.flatMap { base.formulas[$0] } ?? ""
+        startingName = name
+        startingExpression = expression
     }
+
+    public var nameChanged: Bool {
+        guard let startingName else { return true }
+        return name.trimmingCharacters(in: .whitespacesAndNewlines) != startingName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var expressionChanged: Bool {
+        guard let startingExpression else { return true }
+        return Self.oneLine(expression) != Self.oneLine(startingExpression)
+    }
+
+    public var hasChanges: Bool { nameChanged || expressionChanged }
 
     /// A name and an expression that parses.
     public var canSave: Bool {
@@ -108,30 +128,55 @@ public struct BaseFormulaEdit: Equatable, Sendable {
             && !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && FormulaPreview.problem(in: expression) == nil
     }
+
+    /// Catches up with the base read again: a field not changed in the editor takes the base's new value,
+    /// and a changed one keeps the text typed. A formula the base no longer has stays as it was.
+    public mutating func rebase(on base: BaseFile) {
+        guard let key, base.formulas[key] != nil else { return }
+        let current = BaseFormulaEdit(key, in: base)
+        if !nameChanged { name = current.name }
+        if !expressionChanged { expression = current.expression }
+        startingName = current.name
+        startingExpression = current.expression
+    }
+
+    /// The expression as the file gets it: trimmed, and on one line, since the writer puts every value
+    /// on one line.
+    static func oneLine(_ expression: String) -> String {
+        String(expression.trimmingCharacters(in: .whitespacesAndNewlines).map { $0.isNewline ? " " : $0 })
+    }
 }
 
 extension BaseFileWriter {
     /// Saves a formula edited in the table. A new one gets a key from its name that `original` doesn't
     /// have yet, so a formula added in Obsidian meanwhile stays, and its column goes at the end of view
-    /// `index`. The name becomes the column's display name, unless it's empty or the key itself. Gives back
-    /// `original` when nothing changes.
+    /// `index`. The name becomes the column's display name, unless it's empty or the key itself. An
+    /// existing formula gets only the fields the edit changed. Gives back `original` when nothing changes.
     public static func saving(_ edit: BaseFormulaEdit, inView index: Int, of original: String) throws(BaseError) -> String {
-        let expression = edit.expression.trimmingCharacters(in: .whitespacesAndNewlines)
+        let expression = BaseFormulaEdit.oneLine(edit.expression)
         guard !expression.isEmpty else { throw .syntax("The formula is empty.") }
         if let problem = FormulaPreview.problem(in: expression) { throw .syntax(problem) }
 
         let name = edit.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key: String
-        if let existing = edit.key {
-            key = existing
-        } else {
-            key = try BaseFile.parse(original).newFormulaKey(for: name)
+        let base = try BaseFile.parse(original)
+        func displayName(forKey key: String) -> String? { name.isEmpty || name == key ? nil : name }
+
+        guard let key = edit.key else {
+            let key = base.newFormulaKey(for: name)
+            var text = try settingFormula(key, to: expression, in: original)
+            text = try addingColumn("formula." + key, toView: index, of: text)
+            return try settingDisplayName(displayName(forKey: key), forColumn: "formula." + key, in: text)
         }
-        let column = "formula." + key
-        var text = try settingFormula(key, to: expression, in: original)
-        if edit.key == nil {
-            text = try addingColumn(column, toView: index, of: text)
+        guard base.formulas[key] != nil else {
+            throw .invalidFile("The base no longer has the formula “\(key)”, so the edit wasn't saved.")
         }
-        return try settingDisplayName(name.isEmpty || name == key ? nil : name, forColumn: column, in: text)
+        var text = original
+        if edit.expressionChanged {
+            text = try settingFormula(key, to: expression, in: text)
+        }
+        if edit.nameChanged {
+            text = try settingDisplayName(displayName(forKey: key), forColumn: "formula." + key, in: text)
+        }
+        return text
     }
 }
