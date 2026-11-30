@@ -51,6 +51,34 @@ import Testing
         }
     }
 
+    @Test func warmIndexOpensABaseWithoutReadingNotes() async throws {
+        let vault = try copyOfSampleVault()
+        let tree = try VaultScanner.scan(vault)
+        let files = tree.allFiles
+        let base = try BaseFile.parse(try String(contentsOf: vault.appending(path: "Leituras.base"), encoding: .utf8))
+        let index = VaultIndex()
+        await index.update(files: files)
+        func tables() async -> [[[BaseValue]]] {
+            let query = BaseQuery(base: base, basePath: "Leituras.base", records: await index.records(for: files), resolver: LinkResolver(tree: tree))
+            return base.views.map { query.table(for: $0).rows.map(\.cells) }
+        }
+        let before = await tables()
+
+        // Any read now fails and would leave the notes without properties. Permissions don't change the date or size.
+        let notes = files.filter { $0.kind == .note }
+        for note in notes {
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: note.url.path(percentEncoded: false))
+        }
+        defer {
+            for note in notes {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: note.url.path(percentEncoded: false))
+            }
+        }
+
+        #expect(!before.joined().isEmpty)
+        #expect(await tables() == before)
+    }
+
     @Test func readsAChangedNoteAgain() async throws {
         let vault = try copyOfSampleVault()
         // The same items before and after the edit, as the app keeps them between scans.
