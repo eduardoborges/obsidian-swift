@@ -45,6 +45,9 @@ public enum URIProblem: Error, Equatable, LocalizedError {
     case unreadable(String)
     /// The Daily notes or Unique note creator settings name a template the vault doesn't have.
     case templateNotFound(String)
+    /// No time near now gives the Unique note creator's format a name that's free, as for a format without the
+    /// time. The format.
+    case noUniqueName(String)
     /// `heading` names a heading the note doesn't have. The heading, then the note's path.
     case headingNotFound(String, path: String)
 
@@ -70,6 +73,8 @@ public enum URIProblem: Error, Equatable, LocalizedError {
             "Couldn't read “\(path)”."
         case .templateNotFound(let template):
             "The template “\(template)” isn't in the vault, so no note was made. Check the template in Obsidian's settings."
+        case .noUniqueName(let format):
+            "The Unique note creator's format, “\(format)”, gives no name that's free. Add the time to it in Obsidian's settings."
         case .headingNotFound(let heading, let path):
             "“\(path)” has no heading “\(heading)”, so nothing was added to it."
         }
@@ -261,16 +266,21 @@ extension ObsidianURI {
     private func planUnique(_ request: NoteRequest, in context: URIContext) throws(URIProblem) -> URIPlan {
         guard context.config.corePlugins.isEnabled(CorePlugins.uniqueNotes) else { throw .pluginOff("Unique note creator") }
         let settings = context.config.uniqueNotes
-        let name = CoreNotes.uniqueNoteName(for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale)
+        // Like Obsidian, a name is taken while the name of any file in the vault starts with it.
+        let files = context.tree.allFiles.map(\.url.lastPathComponent)
+        guard let name = CoreNotes.uniqueNoteName(
+            for: context.now, settings: settings, timeZone: context.timeZone, locale: context.locale,
+            isTaken: { name in files.contains { $0.hasPrefix(name) } }
+        ) else { throw .noUniqueName(settings.format) }
         let folder = CoreNotes.folder(settings.folder, config: context.config, tree: context.tree)
-        let wanted = context.tree.spelledOnDisk(CoreNotes.path(name, in: folder))
-        _ = try Self.noteName(wanted)
-        // Obsidian's help doesn't say what a second note in the same minute is called. A number keeps both.
-        let path = CoreNotes.freePath(for: wanted) { context.resolver.file(atPath: $0) != nil }
-        let variables = TemplateVariables(title: Self.title(of: path), date: context.now, timeZone: context.timeZone, locale: context.locale)
+        let path = context.tree.spelledOnDisk(CoreNotes.path(name, in: folder))
+        _ = try Self.noteName(path)
+        let variables = TemplateVariables(title: name, date: context.now, timeZone: context.timeZone, locale: context.locale)
+        // Obsidian's unique handler only appends, with the default spacing.
         var added = request
         added.placement = .append
         added.heading = nil
+        added.spacing = .auto
         let text = try Self.newNote(from: settings.template, variables: variables, adding: content(of: request, in: context), added, in: context)
         return .write(NoteWrite(path: path, original: nil, text: text), opens: !request.isSilent)
     }
@@ -338,9 +348,5 @@ extension ObsidianURI {
         } catch {
             throw .invalidName(error)
         }
-    }
-
-    private static func title(of path: String) -> String {
-        String((path.split(separator: "/").last ?? "").dropLast(3))
     }
 }

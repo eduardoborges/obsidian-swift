@@ -44,6 +44,18 @@ import Testing
             == "20261130233005")
     }
 
+    @Test func movesAUniqueNameOnByTheFormatsSmallestUnit() {
+        var settings = UniqueNoteSettings()
+        let now = date("2026-11-30T23:30:00-03:00")
+        let taken: Set<String> = ["202611302330", "202611302331"]
+        #expect(CoreNotes.uniqueNoteName(for: now, settings: settings, timeZone: saoPaulo, locale: english, isTaken: taken.contains)
+            == "202611302332")
+        // A format to the hour moves an hour, here into the next day.
+        settings.format = "YYYYMMDDHH"
+        #expect(CoreNotes.uniqueNoteName(for: now, settings: settings, timeZone: saoPaulo, locale: english) { $0 == "2026113023" }
+            == "2026120100")
+    }
+
     @Test func usesTheDefaultLocationWhenThePluginNamesNoFolder() {
         var config = VaultConfig()
         let tree = [VaultItem(url: URL(filePath: "/v/Inbox"), path: "Inbox", kind: .folder, children: [])]

@@ -272,10 +272,14 @@ import Testing
         plans.config.corePlugins = CorePlugins(json: ["zk-prefixer": true])
         #expect(try plans.plan("obsidian://unique?content=Hello%20World")
             == .write(NoteWrite(path: "202611302330.md", original: nil, text: "Hello World"), opens: true))
+        // As in Obsidian, the time moves on a minute while a file's name starts with it, in any folder.
         plans.notes["202611302330.md"] = ""
-        plans.config.uniqueNotes.folder = ""
+        plans.notes["Zettel/202611302331 Reunião.md"] = ""
         #expect(try plans.plan("obsidian://unique")
-            == .write(NoteWrite(path: "202611302330 1.md", original: nil, text: ""), opens: true))
+            == .write(NoteWrite(path: "202611302332.md", original: nil, text: ""), opens: true))
+        plans.config.uniqueNotes.format = "[nota]"
+        plans.notes["nota.md"] = ""
+        #expect(throws: URIProblem.noUniqueName("[nota]")) { try plans.plan("obsidian://unique") }
     }
 
     // MARK: The rest
