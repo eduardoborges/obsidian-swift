@@ -20,15 +20,32 @@ struct BaseCommands: Commands {
                 ForEach(formulas, id: \.key) { formula in
                     Button(formula.title, role: .destructive) { vault.openBase?.deleteFormula(formula.key) }
                 }
+                if !otherFormulas.isEmpty {
+                    Section("Not in This View") {
+                        ForEach(otherFormulas, id: \.key) { formula in
+                            Button(formula.title, role: .destructive) { vault.openBase?.deleteFormula(formula.key) }
+                        }
+                    }
+                }
             }
-            .disabled(formulas.isEmpty)
+            .disabled(formulas.isEmpty && otherFormulas.isEmpty)
         }
     }
 
-    /// The formula columns of the view on screen. Their headers edit and delete them, so a formula the view
-    /// doesn't show isn't listed.
+    /// The formula columns of the view on screen. Edit Formula lists only these, since its popover points at
+    /// the column's header.
     private var formulas: [(key: String, title: String)] {
         guard let document = vault.openBase, document.canEditFormulas else { return [] }
         return document.table?.columns.compactMap { column in column.formulaKey.map { ($0, column.title) } } ?? []
+    }
+
+    /// The base's other formulas, by title. One that only groups or filters rows has no header, so this is
+    /// the only place to delete it.
+    private var otherFormulas: [(key: String, title: String)] {
+        guard let document = vault.openBase, document.canEditFormulas, let base = document.base else { return [] }
+        let shown = Set(formulas.map(\.key))
+        return base.formulas.keys.filter { !shown.contains($0) }
+            .map { ($0, base.title(for: "formula." + $0)) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 }
