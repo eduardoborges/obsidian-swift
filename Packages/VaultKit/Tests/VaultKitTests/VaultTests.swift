@@ -53,7 +53,7 @@ func copyOfSampleVault() throws -> URL {
         #expect(files.contains("Anexos/nota de voz.m4a"))
         #expect(files.contains("Leituras.base"))
         #expect(files.contains("Projetos/Mapa do app.canvas"))
-        #expect(files.count == 35)
+        #expect(files.count == 36)
 
         #expect(try VaultScanner.scan(sampleVault).allFiles.map(\.path).contains("Anexos/dados.csv"))
     }
