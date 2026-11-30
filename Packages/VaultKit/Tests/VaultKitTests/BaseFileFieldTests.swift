@@ -54,6 +54,23 @@ import Testing
         #expect(vault.evaluate(#"file.links.contains(file("Ideias.md"))"#, at: "Notas/Roteiro.md") == .bool(true))
     }
 
+    /// A Markdown link whose folder moved still finds the file by its name, in `file.links` as in
+    /// `file.hasLink()` and `file.backlinks`.
+    @Test func resolvesMarkdownLinksAsTheIndexDoes() {
+        let moved = SyntheticVault([
+            "Projetos/Site.md": "Veja [Ana](Antigo/Ana.md), [Bia](../Pessoas/Bia.md) e [Cid](Cid%20X.md).",
+            "Pessoas/Ana.md": "",
+            "Pessoas/Bia.md": "",
+            "Pessoas/Cid X.md": "",
+        ])
+        let site = "Projetos/Site.md"
+        #expect(moved.evaluate("file.links.map(value.asFile())", at: site)
+            == .list([.file("Pessoas/Ana.md"), .file("Pessoas/Bia.md"), .file("Pessoas/Cid X.md")]))
+        #expect(moved.evaluate(#"file.links.contains(file("Pessoas/Ana.md"))"#, at: site) == .bool(true))
+        #expect(moved.evaluate(#"file.hasLink(file("Pessoas/Ana.md"))"#, at: site) == .bool(true))
+        #expect(moved.evaluate("file.backlinks", at: "Pessoas/Ana.md") == .list([.file(site)]))
+    }
+
     @Test func readsTagsOutsideCode() {
         #expect(vault.evaluate("file.tags", at: "Notas/Roteiro.md") == .list([.string("#projeto"), .string("#no-texto")]))
         #expect(vault.evaluate(#"file.hasTag("no-bloco")"#, at: "Notas/Roteiro.md") == .bool(false))

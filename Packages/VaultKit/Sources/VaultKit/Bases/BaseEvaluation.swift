@@ -595,6 +595,7 @@ final class RowEvaluation {
     /// the row's note. A link with no target points to its own note only when it names a heading, as
     /// `[[#Enredo]]` does, so a property a template left empty points nowhere.
     func resolve(_ link: BaseLink) -> VaultItem? {
+        if let indexed = link.indexed, let source = link.source { return query.resolver.resolve(indexed, from: source) }
         if link.subpath == nil, link.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let source = link.source ?? record?.item.path else { return query.resolver.resolve(link.wikiLink) }
         return query.resolver.resolve(link.wikiLink, from: source)

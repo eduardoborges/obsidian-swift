@@ -19,6 +19,9 @@ public struct BaseLink: Equatable, Sendable {
     /// The note the link is written in, which it resolves from: set for the links `file.links` reads from a
     /// note. `nil` for links in properties and links formulas make, which resolve from the row's note.
     var source: String?
+    /// The link as the note's metadata holds it, for the links `file.links` reads, so it resolves as the
+    /// index resolves it. A Markdown link whose folder moved then still finds its file by name.
+    var indexed: IndexedLink?
 
     public init(target: String, subpath: String? = nil, display: Display? = nil) {
         self.target = target
@@ -35,6 +38,7 @@ public struct BaseLink: Equatable, Sendable {
             self.init(target: link.target, subpath: link.subpath)
         }
         self.source = source
+        indexed = link
     }
 
     init(_ link: WikiLink) {
