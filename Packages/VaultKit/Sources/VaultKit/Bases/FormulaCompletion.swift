@@ -20,9 +20,11 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
     /// `formula.` they're the formulas, after `file.` the file's fields and methods, after `this.` its
     /// file, after another value's dot its methods, and otherwise properties, formulas, functions, file
     /// fields and `this.file`. A name matches by its start, ignoring case and accents, and a formula also
-    /// matches by its key alone. Nothing is suggested inside a string or a regular expression.
+    /// matches by its key alone and by the name its column shows, from `formulaNames` by key. Nothing is
+    /// suggested inside a string or a regular expression.
     public static func suggestions(
-        for text: String, properties: [String], formulas: [String], catalog: FormulaCatalog = .standard
+        for text: String, properties: [String], formulas: [String], formulaNames: [String: String] = [:],
+        catalog: FormulaCatalog = .standard
     ) -> [FormulaCompletion] {
         guard !endsInsideLiteral(text) else { return [] }
         let name = String(text.reversed().prefix(while: isNameCharacter).reversed())
@@ -35,7 +37,9 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
             guard let receiver = receiver(before: start.dropLast()) else { return [] }
             switch receiver {
             case "formula":
-                candidates = formulas.filter(isMemberName).map { Candidate($0, "Formula", $0, .formula) }
+                candidates = formulas.filter(isMemberName).map { key in
+                    Candidate(key, formulaNames[key] ?? "Formula", key, .formula, matching: [key] + [formulaNames[key]].compactMap { $0 })
+                }
             case "file", "this.file":
                 candidates = catalog.fileFields.map { Candidate(entry: $0, .fileField) }
                     + catalog.members.filter { $0.receivers.contains(.file) }.map { Candidate(entry: $0, .method) }
@@ -57,7 +61,8 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
                 Candidate(key, "Property", isBareName(key) ? key : #"note[""# + escaped(key) + #""]"#, .property)
             }
             candidates += formulas.filter(isMemberName).map { key in
-                Candidate("formula." + key, "Formula", "formula." + key, .formula, matching: ["formula." + key, key])
+                Candidate("formula." + key, formulaNames[key] ?? "Formula", "formula." + key, .formula,
+                          matching: ["formula." + key, key] + [formulaNames[key]].compactMap { $0 })
             }
             // Functions go before the file fields: every field matches what's typed for `file`, and there
             // are more of them than the list shows, so they would push out `file(path)`.

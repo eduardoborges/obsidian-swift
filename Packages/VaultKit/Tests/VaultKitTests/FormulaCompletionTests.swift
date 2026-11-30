@@ -97,6 +97,18 @@ import Testing
         #expect(!labels("formula.").contains("com espaço"))
     }
 
+    /// A column's name often has nothing to do with its key, so typing what the header says finds it too.
+    @Test func offersFormulasByTheirColumnName() {
+        let names = ["situacao": "Status", "acrescimo": "Multa e juros"]
+        func suggestions(_ text: String) -> [FormulaCompletion] {
+            FormulaCompletion.suggestions(for: text, properties: [], formulas: ["situacao", "acrescimo", "brl"], formulaNames: names)
+        }
+        #expect(suggestions("Sta") == [FormulaCompletion(label: "formula.situacao", detail: "Status", text: "formula.situacao", kind: .formula)])
+        #expect(suggestions("if(mul").map(\.text) == ["if(formula.acrescimo"])
+        #expect(suggestions("formula.st").map(\.text) == ["formula.situacao"])
+        #expect(suggestions("formula.").map(\.detail) == ["Status", "Multa e juros", "Formula"])
+    }
+
     @Test func offersFileFieldsAndMethods() {
         #expect(labels("file.").prefix(3) == ["name", "basename", "path"])
         #expect(texts("file.na") == ["file.name"])

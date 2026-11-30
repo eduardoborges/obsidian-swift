@@ -301,8 +301,10 @@ final class BaseDocument {
 
     /// Completions for the end of `text`. The formula being edited isn't offered, since it can't use itself.
     func formulaSuggestions(for text: String, editing target: FormulaTarget) -> [FormulaCompletion] {
-        let formulas = (base?.formulas.keys).map { $0.filter { $0 != target.key }.sorted() } ?? []
-        return FormulaCompletion.suggestions(for: text, properties: formulaPropertyKeys, formulas: formulas)
+        guard let base else { return [] }
+        let formulas = base.formulas.keys.filter { $0 != target.key }.sorted()
+        let names = Dictionary(uniqueKeysWithValues: formulas.compactMap { key in base.displayNames["formula." + key].map { (key, $0) } })
+        return FormulaCompletion.suggestions(for: text, properties: formulaPropertyKeys, formulas: formulas, formulaNames: names)
     }
 
     /// Writes the formula into the `.base` file and shows it, as `setSummary` does with a summary.
