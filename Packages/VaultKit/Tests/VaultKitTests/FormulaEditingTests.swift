@@ -109,9 +109,28 @@ import Testing
         #expect(query.preview("  \n", key: "nova", rows: rows) == FormulaPreview(problem: nil, values: []))
     }
 
-    @Test func listsThePropertiesOfTheRows() throws {
-        let (_, query) = try query()
-        #expect(query.propertyKeys(of: ["Leituras/Duna.md", "Not/There.md"]) == ["autor", "inicio", "lido", "nota", "paginas", "tags", "tipo"])
+    /// A view's filter only hides rows. The editor offers the properties of every note in the base.
+    @Test func listsThePropertiesOfTheBasesNotes() throws {
+        func note(_ name: String, _ properties: [String: BaseValue]) -> BaseRecord {
+            BaseRecord(
+                item: VaultItem(url: URL(filePath: "/tmp/\(name).md"), path: "\(name).md", kind: .note, children: nil),
+                properties: properties, tags: [], links: [], size: 0, created: nil, modified: nil
+            )
+        }
+        let base = try BaseFile.parse("""
+            filters: 'tipo == "livro"'
+            views:
+              - type: table
+                name: Na fila
+                filters: 'lido != true'
+            """)
+        let query = BaseQuery(base: base, basePath: "", records: [
+            note("Duna", ["tipo": .string("livro"), "lido": .bool(false), "autor": .string("Herbert")]),
+            note("Sapiens", ["tipo": .string("livro"), "lido": .bool(true), "obs": .string("relido")]),
+            note("Treino", ["tipo": .string("nota"), "carga": .number(40)]),
+        ], resolver: LinkResolver(tree: []))
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["Duna"])
+        #expect(query.propertyKeys() == ["autor", "lido", "obs", "tipo"])
     }
 }
 

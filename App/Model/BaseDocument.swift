@@ -237,13 +237,13 @@ final class BaseDocument {
     /// Formulas being edited. A draft stays after its editor closes when it can't be saved yet, so the
     /// editor shows it again, error and all. Only Cancel throws it away.
     var formulaDrafts: [FormulaTarget: BaseFormulaEdit] = [:]
-    /// The properties the rows have, for the editor's suggestions. Read when the editor opens.
+    /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
     private var formulaPropertyKeys: [String] = []
 
     var canEditFormulas: Bool { base?.views.isEmpty == false && table != nil }
 
     func openFormulaEditor(_ target: FormulaTarget) {
-        guard let base, let query, let table, canEditFormulas, formulaEditor != target else { return }
+        guard let base, let query, canEditFormulas, formulaEditor != target else { return }
         if formulaEditor != nil {
             closeFormulaEditor()
         }
@@ -253,7 +253,7 @@ final class BaseDocument {
         if formulaDrafts[target] == nil {
             formulaDrafts[target] = BaseFormulaEdit(target.key, in: base)
         }
-        formulaPropertyKeys = query.propertyKeys(of: table.rows.map(\.item.path))
+        formulaPropertyKeys = query.propertyKeys()
         formulaEditor = target
     }
 

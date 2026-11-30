@@ -72,11 +72,11 @@ extension BaseQuery {
         return FormulaPreview(problem: nil, values: values)
     }
 
-    /// The properties the notes at `paths` have, sorted by name.
-    public func propertyKeys(of paths: [String]) -> [String] {
+    /// The properties of the notes the base's own filters let in, whichever view shows them, sorted by name.
+    public func propertyKeys() -> [String] {
         var keys: Set<String> = []
-        for path in paths {
-            if let properties = recordsByPath[path]?.properties { keys.formUnion(properties.keys) }
+        for record in records where base.filters.map({ RowEvaluation(query: self, record: record).passes($0) }) ?? true {
+            keys.formUnion(record.properties.keys)
         }
         return keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
