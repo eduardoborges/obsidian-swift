@@ -57,6 +57,22 @@ extension VaultModel {
         }
     }
 
+    /// Saves what's typed in the base source. False when it couldn't be saved, after a conflict or a failed write.
+    @discardableResult
+    func saveBaseSource() -> Bool {
+        guard let session = openBase?.sourceSession else { return true }
+        session.saveIfNeeded()
+        return !session.isDirty
+    }
+
+    /// Closes the base source, as leaving a note does: what was typed is saved, or kept in a conflicted copy, and
+    /// the alert says where.
+    func closeBaseSource() {
+        guard let base = openBase, let copy = base.closeSource() else { return }
+        reloadTree()
+        errorMessage = "Your edits to “\(base.item.name)” couldn't be saved to the file, so they were kept in “\(copy.lastPathComponent)”."
+    }
+
     /// Opens a base on the view named `view`, as `![[Guias.base#Pagos]]` names it, or on its first view.
     func open(_ base: VaultItem, onView view: String?) {
         open(base, at: nil)

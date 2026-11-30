@@ -85,6 +85,10 @@ extension VaultModel {
             errorMessage = "“\(note.item.name)” has edits that couldn't be saved. Use the banner above the note to keep or drop them first."
             return
         }
+        if let base = openBase, !saveBaseSource(), base.item.path == item.path || base.item.path.hasPrefix(item.path + "/") {
+            errorMessage = "“\(base.item.name)” has edits that couldn't be saved. Use the banner above the source to keep or drop them first."
+            return
+        }
         // A cell left mid-edit is saved to the base before its file moves.
         openBase?.commitEdit()
 

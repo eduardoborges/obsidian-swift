@@ -19,7 +19,7 @@ import VaultKit
 /// - `bpanel=NAME` opens a toolbar popover (`views`, `results`, `sort`, `group`, `filter`, `properties`), and
 ///   `bpanel=` closes it
 /// - `bsource=on` shows the base's YAML source, as View › Show Base Source does, and `bsource=off` goes back to
-///   the table
+///   the table. `bsource=append:TEXT` types TEXT at the end of the source, which `bsource=off` saves at once
 /// - `bfile` prints the `.base` file, `bstate` the view on screen
 extension EditorDriver {
     static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopy", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
@@ -108,6 +108,11 @@ extension EditorDriver {
             try? await Task.sleep(for: .milliseconds(400))
             return true
         case "bsource":
+            if action == "append" {
+                document.sourceSession?.text += rest.replacingOccurrences(of: "\\n", with: "\n")
+                print("drive=bsource text=\((document.sourceSession?.text ?? "none").debugDescription)")
+                return true
+            }
             vault?.showsMarkdownSource = argument != "off"
             try? await Task.sleep(for: .milliseconds(400))
             print("drive=bsource \(vault?.showsMarkdownSource == true ? "on" : "off")")

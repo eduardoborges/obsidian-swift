@@ -172,6 +172,7 @@ final class VaultModel {
         updateIndex(rescanning: true)
         // The index reports a change only once, and the note may have skipped that reload for edits since undone.
         openNote?.reloadIfUntouched()
+        openBase?.sourceSession?.reloadIfUntouched()
     }
 
     /// Call after the app writes a file in the vault, so the index and an open base catch up right away.
@@ -206,6 +207,9 @@ final class VaultModel {
                 indexGeneration += 1
                 if let note = openNote, changed.contains(note.item.path) {
                     note.reloadIfUntouched()
+                }
+                if let source = openBase?.sourceSession, changed.contains(source.item.path) {
+                    source.reloadIfUntouched()
                 }
             }
             indexing = nil
@@ -335,6 +339,10 @@ final class VaultModel {
                 return false
             }
         }
+        if let base = openBase, !saveBaseSource() {
+            errorMessage = "“\(base.item.name)” has edits that couldn't be saved. Use the banner above the source to keep or drop them first."
+            return false
+        }
         openBase?.commitEdit()
         openNote = nil
         selection = nil
@@ -350,6 +358,7 @@ final class VaultModel {
 
     private func openSelection() {
         closeOpenNote()
+        closeBaseSource()
         // A cell left mid-edit is saved, like a note is when you switch away from it.
         openBase?.commitEdit()
         openBase?.close()

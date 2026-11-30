@@ -6,13 +6,12 @@ import VaultKit
 struct BaseSourceView: View {
     let document: BaseDocument
     let vault: VaultModel
-    @State private var session: NoteSession?
     @State private var openError: String?
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         Group {
-            if let session {
+            if let session = document.sourceSession {
                 SourceEditor(session: session)
             } else if let openError {
                 ContentUnavailableView("Can't Show the Source", systemImage: "doc.text", description: Text(openError))
@@ -22,20 +21,17 @@ struct BaseSourceView: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .task(id: document.item.path) {
-            // Typing goes on the window's undo stack, where the base's own steps would restore bytes the file no
-            // longer has.
-            undoManager?.removeAllActions(withTarget: document)
             do {
-                let session = try NoteSession(item: document.item)
-                let vault = vault
-                session.onSave = { [weak vault] in vault?.didWriteFile() }
-                self.session = session
+                try document.openSource()
             } catch {
                 openError = error.localizedDescription
             }
+            // Typing goes on the window's undo stack, where the base's own steps would restore bytes the file no
+            // longer has.
+            undoManager?.removeAllActions(withTarget: document)
         }
         .onDisappear {
-            session?.saveIfNeeded()
+            vault.closeBaseSource()
             // The text view goes away with its typing on the window's stack.
             undoManager?.removeAllActions()
         }

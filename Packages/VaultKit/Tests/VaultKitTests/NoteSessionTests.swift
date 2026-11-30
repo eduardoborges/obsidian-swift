@@ -198,6 +198,21 @@ import Testing
         #expect(try disk() == "escrito no Obsidian")
     }
 
+    /// The base source edits a `.base` file through a session too, and its copy stays a base.
+    @Test func closingABaseWithAConflictKeepsTheEditsInABaseCopy() throws {
+        let base = try #require(try VaultScanner.scan(vault).item(atPath: "Leituras.base"))
+        let session = try NoteSession(item: base)
+        session.text += "# minha versão\n"
+        try Data("views: []\n".utf8).write(to: base.url)
+        session.saveIfNeeded()
+        #expect(session.hasConflict)
+
+        let copy = try #require(session.close())
+
+        #expect(copy.lastPathComponent == "Leituras (conflicted copy).base")
+        #expect(try String(contentsOf: copy, encoding: .utf8) == session.text)
+    }
+
     @Test func closingADeletedNoteKeepsTheEditsInACopy() throws {
         let session = try NoteSession(item: item)
         session.text = "minha versão"

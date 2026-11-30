@@ -467,6 +467,30 @@ final class BaseDocument {
         } != nil
     }
 
+    // MARK: Source
+
+    /// The `.base` file's text while View › Show Base Source shows it. It saves as you type, like a note.
+    private(set) var sourceSession: NoteSession?
+
+    /// Reads the file for the source editor. A formula left in its editor is saved first, so the source starts
+    /// from the file with it, and a later save of the formula can't run into what's typed in the source.
+    func openSource() throws {
+        guard sourceSession == nil else { return }
+        closeFormulaEditor()
+        let session = try NoteSession(item: item)
+        session.onSave = { [weak vault = self.vault] in vault?.didWriteFile() }
+        sourceSession = session
+    }
+
+    /// Saves what's typed in the source, or keeps it in a conflicted copy beside the file when that can't be
+    /// saved, as closing a note does. Returns the copy's URL when it writes one.
+    @discardableResult
+    func closeSource() -> URL? {
+        guard let session = sourceSession else { return nil }
+        sourceSession = nil
+        return session.close()
+    }
+
     // MARK: Changing the base file
 
     /// The window's undo manager, handed over by `BaseView`. The formula editor can't supply it, since its

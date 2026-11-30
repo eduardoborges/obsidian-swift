@@ -147,14 +147,16 @@ public final class NoteSession {
 }
 
 extension NoteStore {
-    /// Writes `Name (conflicted copy).md` beside the note, numbered when that name is taken.
+    /// Writes `Name (conflicted copy).md` beside the note, numbered when that name is taken. A `.base` file's copy
+    /// keeps `.base`, so it still reads as a base.
     public static func writeConflictedCopy(of url: URL, text: String) throws -> URL {
         let folder = url.deletingLastPathComponent()
         let name = url.deletingPathExtension().lastPathComponent
-        var candidate = folder.appending(path: "\(name) (conflicted copy).md")
+        let fileExtension = url.pathExtension.isEmpty ? "md" : url.pathExtension
+        var candidate = folder.appending(path: "\(name) (conflicted copy).\(fileExtension)")
         var counter = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = folder.appending(path: "\(name) (conflicted copy \(counter)).md")
+            candidate = folder.appending(path: "\(name) (conflicted copy \(counter)).\(fileExtension)")
             counter += 1
         }
         try Data(text.utf8).write(to: candidate, options: .withoutOverwriting)
