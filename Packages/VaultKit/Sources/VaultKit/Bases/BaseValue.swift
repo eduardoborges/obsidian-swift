@@ -160,9 +160,12 @@ public enum BaseValue: Equatable, Sendable {
         case (.string(let lhs), .string(let rhs)): lhs.localizedStandardCompare(rhs)
         case (.date(let lhs), .date(let rhs)): lhs.compare(rhs)
         case (.duration(let lhs), .duration(let rhs)):
-            lhs.lengthFromNow.flatMap { lhs in rhs.lengthFromNow.map { rhs in
-                lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
-            } }
+            // Without months or days the seconds alone decide the order, so a sort over date differences skips the calendar.
+            (lhs.months, lhs.days, rhs.months, rhs.days) == (0, 0, 0, 0)
+                ? (lhs.seconds < rhs.seconds ? .orderedAscending : lhs.seconds > rhs.seconds ? .orderedDescending : .orderedSame)
+                : lhs.lengthFromNow.flatMap { lhs in rhs.lengthFromNow.map { rhs in
+                    lhs < rhs ? .orderedAscending : lhs > rhs ? .orderedDescending : .orderedSame
+                } }
         case (.bool(let lhs), .bool(let rhs)): lhs == rhs ? .orderedSame : (lhs ? .orderedDescending : .orderedAscending)
         default: nil
         }
