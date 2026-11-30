@@ -116,6 +116,42 @@ import Testing
         #expect(tracker.frontmatter?.range == NSRange(location: 0, length: location + 4))
     }
 
+    /// Until its closing fence is typed, the frontmatter runs to the end of the note, but that changes nothing
+    /// below while the note has no other `---` line.
+    @Test func typingAFrontmatterAtTheTopReanalyzesOnlyTheTop() throws {
+        let text = NSMutableString(string: "Intro\n\n" + (1...300).map { "Paragraph \($0) with [[Link]].\n\n***\n\n" }.joined())
+        let tracker = LivePreviewTracker(text)
+        for (offset, character) in "---\ntags: x\n---\n".utf16.enumerated() {
+            text.insert(String(utf16CodeUnits: [character], count: 1), at: offset)
+            let updated = tracker.update(text, after: .init(range: NSRange(location: offset, length: 1), changeInLength: 1))
+            #expect(NSMaxRange(updated) < 100, "after typing \(offset + 1) characters")
+            try #require(tracker.preview == LivePreview.analyze(text as String))
+        }
+        #expect(tracker.frontmatter?.range == NSRange(location: 0, length: 16))
+    }
+
+    @Test func aRuleAtTheTopOfTheNoteStaysLocal() {
+        let text = NSMutableString(string: "---\n\n# Title\n\nIntro\n\n" + (1...300).map { "Paragraph \($0)\n\n" }.joined())
+        let tracker = LivePreviewTracker(text)
+        let location = text.range(of: "Title").location
+        text.insert("x", at: location)
+        let updated = tracker.update(text, after: .init(range: NSRange(location: location, length: 1), changeInLength: 1))
+        #expect(NSMaxRange(updated) < 100)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+    }
+
+    @Test func openingAFrontmatterReachesTheFenceThatClosesIt() {
+        let paragraphs = (1...30).map { "Paragraph \($0)\n\n" }.joined()
+        let text = NSMutableString(string: "Intro\n\n" + paragraphs + "---\n\n" + paragraphs)
+        let tracker = LivePreviewTracker(text)
+        text.insert("---\n", at: 0)
+        let updated = tracker.update(text, after: .init(range: NSRange(location: 0, length: 4), changeInLength: 4))
+        let fenceEnd = NSMaxRange(text.range(of: "\n---\n"))
+        #expect(tracker.frontmatter?.range == NSRange(location: 0, length: fenceEnd))
+        #expect(NSMaxRange(updated) < text.length)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+    }
+
     @Test(arguments: ["\n", "\r", "pasted\nlines\n"])
     func aLineBreakTypedBeforeDashesClosesTheFrontmatter(typed: String) {
         let text = NSMutableString(string: "---\ntitle: x\n\n" + (1...10).map { "Line \($0)\n\n" }.joined() + "abc---\n\nmore [[Link]]\n")

@@ -94,10 +94,19 @@ public final class LivePreviewTracker {
 
             let reachesEnd = last == regions.count - 1
             if !reachesEnd {
+                if window.frontmatterRunsPast, let fence = Self.frontmatterFence(in: text, from: end) {
+                    // The frontmatter now closes at that fence, so the window takes it in and the region after it.
+                    last = min(firstRegion { $0.end > fence - edit.changeInLength } + 1, regions.count - 1)
+                    continue
+                }
                 let nextStart = regions[last].start + edit.changeInLength - start
-                if window.frontmatterRunsPast || !window.blockStarts.contains(nextStart) {
-                    // Doubling keeps a fence opened at the top of a long note to a few parses.
+                if !window.blockStarts.contains(nextStart) {
+                    // Doubling keeps a fence opened at the top of a long note to a few parses. Once the window
+                    // would hold most of what's left, a single parse to the end costs less.
                     last = min(last + (last - first + 1), regions.count - 1)
+                    if 2 * (regions[last].end - start) > length - start {
+                        last = regions.count - 1
+                    }
                     continue
                 }
             }
@@ -409,6 +418,30 @@ public final class LivePreviewTracker {
             extent = extent.map { min($0.lowerBound, inner.lowerBound)..<max($0.upperBound, inner.upperBound) } ?? inner
         }
         return extent
+    }
+
+    /// Where the first line from `location` on that `Frontmatter.find` takes for a fence starts. Only lines
+    /// holding `---` are looked at, so this skims the rest of a note without parsing it.
+    private static func frontmatterFence(in text: NSString, from location: Int) -> Int? {
+        func isLineBreak(_ character: unichar) -> Bool { character == 0x0A || character == 0x0D }
+        var searchStart = location
+        while searchStart < text.length {
+            let found = text.range(of: "---", options: .literal, range: NSRange(location: searchStart, length: text.length - searchStart))
+            guard found.location != NSNotFound else { return nil }
+            var lineStart = found.location
+            while lineStart > location, !isLineBreak(text.character(at: lineStart - 1)) {
+                lineStart -= 1
+            }
+            var lineEnd = NSMaxRange(found)
+            while lineEnd < text.length, !isLineBreak(text.character(at: lineEnd)) {
+                lineEnd += 1
+            }
+            if isFence(text.substring(with: NSRange(location: lineStart, length: lineEnd - lineStart))) {
+                return lineStart
+            }
+            searchStart = lineEnd
+        }
+        return nil
     }
 
     private static func opensFrontmatter(_ text: String) -> Bool {
