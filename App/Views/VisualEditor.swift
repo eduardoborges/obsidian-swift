@@ -1295,6 +1295,12 @@ final class LiveTextView: MarkdownTextView {
         layout.drawLineNumbers(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), at: origin)
     }
 
+    /// A change to some lines redraws them, and with line numbers on, the margin beside them too.
+    override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        let widened = showsLineNumbers ? NSRect(x: bounds.minX, y: rect.minY, width: bounds.width, height: rect.height) : rect
+        super.setNeedsDisplay(widened, avoidAdditionalLayout: flag)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let hoverArea {
