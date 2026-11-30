@@ -192,31 +192,8 @@ enum BaseDates {
         return shifted.addingTimeInterval(duration.seconds)
     }
 
-    /// The Moment.js tokens people use most: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm`, `ss`.
+    /// A Moment.js format string, like `YYYY-MM-DD`. See `MomentFormat`.
     static func format(_ date: Date, _ format: String) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        let tokens: [(String, String)] = [
-            ("YYYY", String(format: "%04d", parts.year ?? 0)),
-            ("YY", String(format: "%02d", (parts.year ?? 0) % 100)),
-            ("MM", String(format: "%02d", parts.month ?? 0)),
-            ("M", String(parts.month ?? 0)),
-            ("DD", String(format: "%02d", parts.day ?? 0)),
-            ("D", String(parts.day ?? 0)),
-            ("HH", String(format: "%02d", parts.hour ?? 0)),
-            ("H", String(parts.hour ?? 0)),
-            ("mm", String(format: "%02d", parts.minute ?? 0)),
-            ("ss", String(format: "%02d", parts.second ?? 0)),
-        ]
-        var output = ""
-        var rest = Substring(format)
-        scanning: while !rest.isEmpty {
-            for (token, value) in tokens where rest.hasPrefix(token) {
-                output += value
-                rest = rest.dropFirst(token.count)
-                continue scanning
-            }
-            output.append(rest.removeFirst())
-        }
-        return output
+        MomentFormat.string(from: date, format: format, calendar: calendar, locale: .autoupdatingCurrent)
     }
 }
