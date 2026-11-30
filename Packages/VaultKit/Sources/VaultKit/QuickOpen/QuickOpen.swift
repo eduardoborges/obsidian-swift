@@ -124,10 +124,12 @@ public struct QuickOpenCatalog: Sendable {
         var best: (match: FuzzyMatch, isExact: Bool, field: Field, alias: String?)?
         func consider(_ text: FuzzyText, _ field: Field, alias: String? = nil) {
             guard let match = FuzzyMatch(pattern, in: text) else { return }
-            if let current = best, current.match.score > match.score || (current.match.score == match.score && current.field <= field) {
+            let isExact = match.positions.count == text.matchableCount
+            // The fields come in `Field`'s order, so on a tie the one already kept stays.
+            if let current = best, current.isExact == isExact ? current.match.score >= match.score : current.isExact {
                 return
             }
-            best = (match, match.positions.count == text.matchableCount, field, alias)
+            best = (match, isExact, field, alias)
         }
 
         consider(entry.name, .name)
@@ -157,11 +159,11 @@ public struct QuickOpenCatalog: Sendable {
         )
     }
 
-    /// Best score first. Among equal scores, the query typed in full, then a match in the name, then a file
-    /// opened lately, then the shorter name, then the path.
+    /// The query typed in full first, then the best score. Among equal scores, a match in the name, then a
+    /// file opened lately, then the shorter name, then the path.
     private static func ranksHigher(_ lhs: Candidate, _ rhs: Candidate) -> Bool {
-        if lhs.score != rhs.score { return lhs.score > rhs.score }
         if lhs.isExact != rhs.isExact { return lhs.isExact }
+        if lhs.score != rhs.score { return lhs.score > rhs.score }
         if lhs.field != rhs.field { return lhs.field < rhs.field }
         if lhs.recency != rhs.recency { return lhs.recency < rhs.recency }
         if lhs.nameLength != rhs.nameLength { return lhs.nameLength < rhs.nameLength }
