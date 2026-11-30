@@ -3,7 +3,8 @@ import SwiftUI
 import VaultKit
 
 /// Format › Insert Table, for the note in the visual editor, and Format › Table, the actions of a table cell's context
-/// menu for the cell being edited.
+/// menu for the cell being edited. Its Edit Cell starts editing in the grid from a selected table or from the caret in
+/// a table's Markdown, so the keyboard alone reaches the cells and their actions.
 struct TableCommands: Commands {
     let vault: VaultModel
     @FocusedValue(\.selectedEmbed) private var selectedEmbed
@@ -20,6 +21,9 @@ struct TableCommands: Commands {
                 .disabled(!canInsertTable)
                 Menu("Table") {
                     let cell = selectedEmbed?.table
+                    Button("Edit Cell") { selectedEmbed?.editCell?() }
+                        .disabled(selectedEmbed?.editCell == nil)
+                    Divider()
                     ForEach(Array(TableAction.groups.enumerated()), id: \.offset) { index, group in
                         if index > 0 {
                             Divider()
@@ -38,7 +42,7 @@ struct TableCommands: Commands {
                         }
                     }
                 }
-                .disabled(selectedEmbed?.table == nil)
+                .disabled(selectedEmbed?.table == nil && selectedEmbed?.editCell == nil)
             }
         }
     }

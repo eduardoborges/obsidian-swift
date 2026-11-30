@@ -14,7 +14,8 @@ extension EditorDriver {
     /// in the field. `taction=NAME` runs a `TableAction` (as `addRowBelow` or `alignCenter`) on the cell being edited,
     /// as Format › Table does, and `tmenu=R,C` prints a cell's context menu with each item's state. `tinsert` runs
     /// Format › Insert Table, and `tsource` prints the table's Markdown. `tsave` saves the note as File › Save does,
-    /// which takes the text typed in a cell that hasn't moved on, and prints whether the note is still dirty.
+    /// which takes the text typed in a cell that hasn't moved on, and prints whether the note is still dirty. `tedit`
+    /// runs Format › Table › Edit Cell for the cell the caret is in, in a table's Markdown (put it there with `after=`).
     static func driveTables(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -27,6 +28,15 @@ extension EditorDriver {
         if command == "ttable" {
             tableText = argument.isEmpty ? nil : argument
             print("drive=ttable \(argument)")
+            return true
+        }
+        if command == "tedit" {
+            guard let caret = host.tableCaret else {
+                print("drive=error the caret isn't in a table's Markdown")
+                return false
+            }
+            host.editCell(caret.cell, ofTable: caret.widgetID)
+            print("drive=tedit \(caret.cell.row),\(caret.cell.column)")
             return true
         }
         if command == "tsave" {

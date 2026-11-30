@@ -209,6 +209,9 @@ protocol EditorWidgetContent: NSView {
     func contextMenu(at point: NSPoint) -> NSMenu?
     /// Files the view shows inside it, as a table does in its cells, for File › Embedded Files.
     var embeds: [Embed] { get }
+    /// VoiceOver's press, in place of opening the widget's file, as a table edits its first cell. Returns false when
+    /// the view has nothing of its own to do.
+    func activate() -> Bool
     /// The note's text changed some other way than through the view, as by Undo or a reload, before the restyle
     /// that hands the view its new text. A table closes the cell it edits, which may hold another cell's text now.
     func textDidChangeElsewhere()
@@ -220,6 +223,7 @@ extension EditorWidgetContent {
     var failure: String? { nil }
     func contextMenu(at point: NSPoint) -> NSMenu? { nil }
     var embeds: [Embed] { [] }
+    func activate() -> Bool { false }
     func textDidChangeElsewhere() {}
 }
 
@@ -310,6 +314,8 @@ final class EditorWidgetHost {
     /// Set while a widget writes its own change into the note, which the restyle after it doesn't tell the widgets
     /// about as a change made elsewhere.
     var isApplyingWidgetEdit = false
+    /// The table cell the caret is in, in the table's Markdown, as last sent to the menus.
+    var tableCaret: TableCaret?
 
     final class Widget {
         let id: Int
@@ -475,10 +481,15 @@ final class EditorWidgetHost {
 
     /// Called by a widget as it gains or loses the keyboard. Waits a turn, as `publishEmbeds` does.
     func selectionDidChange(to id: Int?) {
+        tableCaret = nil
         let selected = id.map { id in
-            SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: widget(id)?.span.editTitle ?? "Edit Embed Link") { [weak self] in
+            var selected = SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: widget(id)?.span.editTitle ?? "Edit Embed Link") { [weak self] in
                 self?.editSource(of: id)
             }
+            if let table = widget(id)?.view.content as? TableWidgetContent {
+                selected.editCell = { [weak table] in table?.edit(.init(row: 0, column: 0)) }
+            }
+            return selected
         }
         DispatchQueue.main.async { [weak self] in
             self?.onSelectionChange(selected)

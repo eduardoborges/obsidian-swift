@@ -127,7 +127,9 @@ final class EditorWidgetView: NSView {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        host?.open(widgetID)
+        if !content.activate() {
+            host?.open(widgetID)
+        }
         return true
     }
 

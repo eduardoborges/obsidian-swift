@@ -81,6 +81,28 @@ import Testing
         #expect(table.range.length == (text as NSString).length)
     }
 
+    @Test func findsTheCellAtAPlaceInTheNote() throws {
+        let table = try table(note)
+        let text = note as NSString
+        func position(of string: String, offset: Int = 0) -> MarkdownTable.Position? {
+            table.position(at: text.range(of: string).location + offset)
+        }
+        #expect(position(of: "| Dia") == at(0, 0))
+        #expect(position(of: "Foco") == at(0, 1))
+        #expect(position(of: ":-:", offset: 1) == at(0, 1))
+        #expect(position(of: "Seg") == at(1, 0))
+        // The pipe after a cell goes with it, and the one before the next cell's text starts that cell.
+        #expect(position(of: "Seg |", offset: 4) == at(1, 0))
+        #expect(position(of: "Seg |", offset: 5) == at(1, 1))
+        #expect(position(of: "Costas |", offset: 8) == at(2, 1))
+        #expect(position(of: "Antes") == nil)
+        #expect(position(of: "Depois") == nil)
+
+        let ragged = try self.table("| a | b |\n| - | - |\n| 1 |\n^id")
+        #expect(ragged.position(at: 22) == at(1, 0))
+        #expect(ragged.position(at: 27) == at(1, 0))
+    }
+
     @Test func readsNoTableWithoutADelimiterRow() {
         let text = "| a | b |\n| 1 | 2 |\n" as NSString
         #expect(MarkdownTable.parse(text, in: NSRange(location: 0, length: text.length)) == nil)

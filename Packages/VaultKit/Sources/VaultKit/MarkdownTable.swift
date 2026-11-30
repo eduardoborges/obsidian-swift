@@ -88,6 +88,17 @@ public struct MarkdownTable: Equatable, Sendable {
         row == 0 ? 0 : row + 1
     }
 
+    /// The cell that `location`, a place in the note, is in: a pipe goes with the cell before it, the delimiter row
+    /// with the header, the `^id` line with the last row, and the end of a short row with its last cell. `nil`
+    /// outside the table.
+    public func position(at location: Int) -> Position? {
+        guard NSLocationInRange(location, range) || location == NSMaxRange(range),
+              let index = lines.lastIndex(where: { $0.range.location <= location }) else { return nil }
+        let cells = lines[index].cells
+        let column = cells.firstIndex { location <= NSMaxRange($0.range) } ?? cells.count - 1
+        return Position(row: max(index - 1, 0), column: min(column, columnCount - 1))
+    }
+
     // MARK: Parsing
 
     /// Reads the table in `range`, which holds whole lines. cmark can start a table's range on the lines of the

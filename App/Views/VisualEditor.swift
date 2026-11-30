@@ -489,6 +489,9 @@ struct VisualEditor: NSViewRepresentable {
 
         func textViewDidChangeSelection(_ notification: Notification) {
             updateHiddenSyntax()
+            if let textView {
+                widgets.caretDidMove(to: textView.selectedRange())
+            }
         }
 
         /// Insert Table, as in Obsidian's editor menu.

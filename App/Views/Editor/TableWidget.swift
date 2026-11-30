@@ -109,6 +109,12 @@ enum TableAction: CaseIterable {
     }
 }
 
+/// The table cell the caret is in, in the table's Markdown.
+struct TableCaret: Equatable {
+    let widgetID: Int
+    let cell: MarkdownTable.Position
+}
+
 /// The table cell being edited in the editor, for Format › Table.
 struct TableCellSelection: Equatable {
     let cell: MarkdownTable.Position
@@ -212,6 +218,12 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         // Not during the restyle, which runs inside the text storage's editing.
         DispatchQueue.main.async { [weak self] in self?.host?.focusText() }
         endEditing()
+    }
+
+    /// VoiceOver's press edits the first header cell.
+    func activate() -> Bool {
+        edit(.init(row: 0, column: 0))
+        return true
     }
 
     /// Text typed in the cell that the note doesn't have yet.
@@ -762,7 +774,7 @@ extension EditorWidgetHost {
             placement: .block,
             indent: paragraph?.firstLineHeadIndent ?? 0,
             label: table.map { "Table, \($0.columnCount) columns, \($0.rowCount) rows" } ?? "Table",
-            help: "Click a cell to edit it. Its context menu adds, moves, sorts and aligns rows and columns.",
+            help: "Click a cell to edit it, or choose Format › Table › Edit Cell. A cell's context menu adds, moves, sorts and aligns rows and columns.",
             isImage: false,
             open: nil,
             menu: [WidgetMenuItem("Edit Table Markdown", action: nil)],
@@ -849,6 +861,49 @@ extension EditorWidgetHost {
         }
     }
 
+    /// The caret moved in the text. In a table's Markdown, Format › Table › Edit Cell edits the cell it's in, in the
+    /// grid, so the keyboard alone reaches the cells.
+    func caretDidMove(to selection: NSRange) {
+        guard let textView, textView.window?.firstResponder === textView, pendingEdit() == nil else { return }
+        let text = textView.string as NSString
+        let caret = selection.length == 0 ? widgets.lazy.compactMap { widget -> TableCaret? in
+            guard case .table(let span) = widget.span, Self.isInTable(selection.location, span, text: text),
+                  let cell = span.table(in: text)?.position(at: selection.location) else { return nil }
+            return TableCaret(widgetID: widget.id, cell: cell)
+        }.first : nil
+        guard caret != tableCaret else { return }
+        tableCaret = caret
+        let selected = caret.map { caret in
+            var selected = SelectedEmbed(host: ObjectIdentifier(self), widgetID: caret.widgetID, editLink: {})
+            selected.isWidgetSelected = false
+            selected.editCell = { [weak self] in self?.editCell(caret.cell, ofTable: caret.widgetID) }
+            return selected
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onSelectionChange(selected)
+        }
+    }
+
+    /// Whether the caret at `location` shows the table's Markdown: on its lines, or at the very end of a table that
+    /// ends the note.
+    private static func isInTable(_ location: Int, _ span: LivePreview.TableSpan, text: NSString) -> Bool {
+        let end = NSMaxRange(span.range)
+        if NSLocationInRange(location, span.range) { return true }
+        return location == end && end == text.length && end > 0 && !CharacterSet.newlines.contains(UnicodeScalar(text.character(at: end - 1)) ?? " ")
+    }
+
+    /// Moves the caret out of the table's lines, so the grid shows, and edits `cell` there.
+    func editCell(_ cell: MarkdownTable.Position, ofTable id: Int) {
+        guard let textView, let content = widget(id)?.view.content as? TableWidgetContent else { return }
+        deselect(id)
+        // A table alone in the note has no text around it for the caret.
+        if let span = tableWidget(content)?.span, Self.isInTable(textView.selectedRange().location, span, text: textView.string as NSString) {
+            NSSound.beep()
+            return
+        }
+        content.edit(cell)
+    }
+
     /// Gives the keyboard to the text, with the caret where it was.
     func focusText() {
         guard let textView else { return }
@@ -858,6 +913,7 @@ extension EditorWidgetHost {
     /// Tells the Edit and Format menus about the cell being edited, or that none is. Waits a turn, as
     /// `selectionDidChange` does.
     func tableCellDidChange(_ content: TableWidgetContent, to cell: TableCellSelection?) {
+        tableCaret = nil
         let selected = cell.flatMap { cell in
             tableWidget(content).map { id, _ in
                 SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: "Edit Table Markdown", editLink: { [weak self] in
