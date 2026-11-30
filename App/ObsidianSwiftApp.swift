@@ -29,6 +29,10 @@ struct ObsidianSwiftApp: App {
             URICommands(vault: vault, links: ObsidianLinks.shared)
             TableCommands(vault: vault)
         }
+
+        Settings {
+            SettingsView(vault: vault, links: ObsidianLinks.shared)
+        }
     }
 }
 

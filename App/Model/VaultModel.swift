@@ -91,6 +91,8 @@ final class VaultModel {
     var isChoosingTemplate = false
     var isShowingQuickOpen = false
     var errorMessage: String?
+    /// Why a change in the Settings window didn't reach the vault, which the Settings window shows.
+    var settingsError: String?
     /// Set when following `[[Note#Heading]]`, or a link to the note already open, and cleared once the editor or
     /// reading view scrolls there.
     var pendingAnchor: NoteAnchor?
