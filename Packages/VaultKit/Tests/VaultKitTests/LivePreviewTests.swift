@@ -1,0 +1,223 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct LivePreviewTests {
+    /// The text left visible with the caret at `caret`.
+    func visible(_ text: String, caret: Int) -> String {
+        let preview = LivePreview.analyze(text)
+        let hidden = preview.hiddenRanges(for: NSRange(location: caret, length: 0))
+        let nsText = text as NSString
+        return (0..<nsText.length)
+            .filter { index in !hidden.contains { $0.contains(index) } }
+            .map { nsText.substring(with: NSRange(location: $0, length: 1)) }
+            .joined()
+    }
+
+    @Test func hidesHeadingAndListMarkersForGood() {
+        let text = "# Title\n- item\n- [x] done\n"
+        #expect(visible(text, caret: 0) == "Title\nitem\ndone\n")
+        #expect(visible(text, caret: 9) == "Title\nitem\ndone\n")
+    }
+
+    @Test func revealsInlineSyntaxOnlyAroundTheCaret() {
+        let text = "a **bold** and *it*"
+        #expect(visible(text, caret: 0) == "a bold and it")
+        #expect(visible(text, caret: 5) == "a **bold** and it")
+        // Right after the closing `**` counts as outside: what was just typed is already formatted.
+        #expect(visible(text, caret: 10) == "a bold and it")
+    }
+
+    @Test func showsWikiLinkAliasesOnly() {
+        let text = "ver [[Saúde/Treino|treino]] e [[Ideias]]"
+        #expect(visible(text, caret: 0) == "ver treino e Ideias")
+        let preview = LivePreview.analyze(text)
+        let nsText = text as NSString
+        #expect(preview.links.map { nsText.substring(with: $0.range) } == ["treino", "Ideias"])
+    }
+
+    @Test func hidesMarkdownLinkTargets() {
+        let text = "[Projetos](Projetos/Roteiro%20do%20app.md) fim"
+        #expect(visible(text, caret: 0) == "Projetos fim")
+        #expect(LivePreview.analyze(text).links.first?.target == .markdown("Projetos/Roteiro%20do%20app.md"))
+    }
+
+    @Test func leavesAutolinksAlone() {
+        let text = "veja https://obsidian.md agora"
+        #expect(visible(text, caret: 0) == text)
+    }
+
+    @Test func collapsesCodeFencesUntilTheCaretIsInside() {
+        let text = "antes\n```swift\nlet x = 1\n```\ndepois"
+        #expect(visible(text, caret: 0) == "antes\nlet x = 1\ndepois")
+        #expect(visible(text, caret: 16) == text)
+        let block = LivePreview.analyze(text).blocks.first { if case .codeBlock = $0.kind { true } else { false } }
+        #expect(block?.kind == .codeBlock(language: "swift"))
+    }
+
+    @Test func doesNotTouchSyntaxInsideCode() {
+        let text = "```\n# not a heading [[nope]] **no**\n```"
+        #expect(visible(text, caret: 5) == text)
+    }
+
+    @Test func hidesFrontmatterUntilTheCaretEntersIt() {
+        let text = "---\ntags: [a]\n---\n# Title"
+        #expect(visible(text, caret: 19) == "Title")
+        #expect(visible(text, caret: 5) == "---\ntags: [a]\n---\nTitle")
+    }
+
+    @Test func recognizesCallouts() throws {
+        let text = "> [!tip] Dica\n> Use **Cmd+O**."
+        let preview = LivePreview.analyze(text)
+        let block = try #require(preview.blocks.first)
+        #expect(block.kind == .callout(kind: "tip"))
+        #expect(visible(text, caret: 0) == "Dica\nUse Cmd+O.")
+    }
+
+    @Test func describesListBlocks() {
+        let text = "- a\n\t- b\n- [ ] c\n1. d\n"
+        let kinds = LivePreview.analyze(text).blocks.map { "\($0.kind) \($0.depth)" }
+        #expect(kinds == ["bullet 0", "bullet 1", "task(isDone: false) 0", "ordered 0"])
+        #expect(visible(text, caret: 0) == "a\nb\nc\n1. d\n")
+    }
+
+    @Test func foldsOnlyFencesAndFrontmatter() {
+        let text = "---\na: 1\n---\n```\ncode\n```\n- "
+        let folding = LivePreview.analyze(text).hidden.filter(\.foldsLines).map { (text as NSString).substring(with: $0.range) }
+        #expect(folding == ["---\na: 1\n---\n", "```\n", "```\n"])
+    }
+
+    @Test func keepsOrderedNumbersVisible() {
+        #expect(visible("1. um\n2. dois", caret: 0) == "1. um\n2. dois")
+    }
+
+    @Test func snapsTheCaretOutOfHiddenMarkers() {
+        let preview = LivePreview.analyze("texto\n- [ ] item")
+        // `- [ ] ` spans 6..<12. Inside it, going forward lands after it; going back, at the end of the line above.
+        #expect(preview.snappedCaret(8, movingBackward: false) == 12)
+        #expect(preview.snappedCaret(11, movingBackward: true) == 5)
+        #expect(preview.snappedCaret(12, movingBackward: true) == 12)
+    }
+
+    @Test func snapsThroughNestedMarkers() {
+        let preview = LivePreview.analyze("> - item")
+        #expect(preview.snappedCaret(0, movingBackward: false) == 4)
+    }
+
+    @Test(arguments: ["Bem-vindo.md", "Ideias soltas.md", "Projetos/Roteiro do app.md", "Áreas/Saúde/Treino.md", "Diário/2026-11-29.md", "Rascunho vazio.md"])
+    func hiddenRangesStayInsideEveryFixtureNote(path: String) throws {
+        let text = try NoteStore.load(sampleVault.appending(path: path)).text
+        let length = (text as NSString).length
+        let preview = LivePreview.analyze(text)
+        for caret in 0...length {
+            for range in preview.hiddenRanges(for: NSRange(location: caret, length: 0)) {
+                #expect(range.location >= 0 && NSMaxRange(range) <= length)
+            }
+        }
+    }
+}
+
+@Suite struct EditingRulesTests {
+    func apply(_ edit: TextEdit?, to text: String) -> String? {
+        guard let edit else { return nil }
+        return (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+    }
+
+    @Test func continuesBulletsTasksAndNumbers() {
+        #expect(apply(EditingRules.newline(in: "- um", at: 4), to: "- um") == "- um\n- ")
+        #expect(apply(EditingRules.newline(in: "- [x] feito", at: 11), to: "- [x] feito") == "- [x] feito\n- [ ] ")
+        #expect(apply(EditingRules.newline(in: "9. nove", at: 7), to: "9. nove") == "9. nove\n10. ")
+        #expect(apply(EditingRules.newline(in: "\t* sub", at: 6), to: "\t* sub") == "\t* sub\n\t* ")
+        #expect(apply(EditingRules.newline(in: "> citação", at: 9), to: "> citação") == "> citação\n> ")
+    }
+
+    @Test func splitsAnItemInTheMiddle() {
+        let text = "- antes depois"
+        let edit = EditingRules.newline(in: text, at: 8)
+        #expect(apply(edit, to: text) == "- antes \n- depois")
+        #expect(edit?.caret == 11)
+    }
+
+    @Test func endsTheListOnAnEmptyItem() {
+        #expect(apply(EditingRules.newline(in: "- um\n- ", at: 7), to: "- um\n- ") == "- um\n")
+        #expect(apply(EditingRules.newline(in: "> - ", at: 4), to: "> - ") == "> ")
+        #expect(apply(EditingRules.newline(in: "> ", at: 2), to: "> ") == "")
+    }
+
+    @Test func leavesPlainLinesAndCodeToTheTextView() {
+        #expect(EditingRules.newline(in: "texto", at: 5) == nil)
+        #expect(EditingRules.newline(in: "```\n- not a list\n```", at: 16) == nil)
+        #expect(EditingRules.newline(in: "~~~\n```\n- still code\n~~~", at: 22) == nil)
+        #expect(EditingRules.newline(in: "---\n- a: 1\n---\n", at: 10) == nil)
+        // After a closed fence, lists work again.
+        #expect(EditingRules.newline(in: "```\nx\n```\n- item", at: 16) != nil)
+    }
+
+    @Test func backspaceAfterAMarkerTurnsTheBlockIntoText() {
+        #expect(apply(EditingRules.deleteBackward(in: "# Título", at: 2), to: "# Título") == "Título")
+        #expect(apply(EditingRules.deleteBackward(in: "- [ ] tarefa", at: 6), to: "- [ ] tarefa") == "tarefa")
+        #expect(apply(EditingRules.deleteBackward(in: "> - item", at: 4), to: "> - item") == "> item")
+        #expect(EditingRules.deleteBackward(in: "# Título", at: 5) == nil)
+        // A callout goes back to a plain quote first, then to text.
+        #expect(apply(EditingRules.deleteBackward(in: "> [!tip] Dica", at: 9), to: "> [!tip] Dica") == "> Dica")
+        #expect(apply(EditingRules.deleteBackward(in: "> Dica", at: 2), to: "> Dica") == "Dica")
+        #expect(apply(EditingRules.deleteBackward(in: "- a\n\t- b", at: 7), to: "- a\n\t- b") == "- a\nb")
+        #expect(EditingRules.deleteBackward(in: "1. um", at: 3) == nil)
+        #expect(EditingRules.deleteBackward(in: "```\n- code\n```", at: 6) == nil)
+        #expect(EditingRules.deleteBackward(in: "texto", at: 3) == nil)
+    }
+
+    @Test func togglesTasks() {
+        #expect(apply(EditingRules.toggleTask(in: "- [ ] a\n- [x] b", at: 3), to: "- [ ] a\n- [x] b") == "- [x] a\n- [x] b")
+        #expect(apply(EditingRules.toggleTask(in: "- [ ] a\n- [x] b", at: 10), to: "- [ ] a\n- [x] b") == "- [ ] a\n- [ ] b")
+        #expect(EditingRules.toggleTask(in: "- a", at: 1) == nil)
+    }
+
+    @Test func indentsListItems() {
+        #expect(apply(EditingRules.indent(in: "- a\n- b", at: 7, outdent: false), to: "- a\n- b") == "- a\n\t- b")
+        #expect(apply(EditingRules.indent(in: "- a\n\t- b\n\t- c", at: 12, outdent: false), to: "- a\n\t- b\n\t- c") == "- a\n\t- b\n\t\t- c")
+        #expect(apply(EditingRules.indent(in: "\t- a", at: 4, outdent: true), to: "\t- a") == "- a")
+        #expect(apply(EditingRules.indent(in: "    - a", at: 7, outdent: true), to: "    - a") == "- a")
+        #expect(EditingRules.indent(in: "texto", at: 2, outdent: false) == nil)
+    }
+
+    @Test func doesNotIndentAnItemWithNothingToNestUnder() {
+        #expect(EditingRules.indent(in: "- a", at: 3, outdent: false) == nil)
+        #expect(EditingRules.indent(in: "## Fase\n- a", at: 11, outdent: false) == nil)
+        // One level at a time: `c` can't go deeper than one past `b`.
+        #expect(EditingRules.indent(in: "- b\n\t- c", at: 8, outdent: false) == nil)
+    }
+
+    @Test func turnsBracketsIntoATask() {
+        let edit = EditingRules.shortcut(in: "[]", at: 2, typing: " ")
+        #expect(apply(edit, to: "[]") == "- [ ] ")
+        #expect(edit?.caret == 6)
+        #expect(EditingRules.shortcut(in: "a[]", at: 3, typing: " ") == nil)
+    }
+}
+
+@Suite struct PropertiesTests {
+    @Test func readsTheShapesObsidianWrites() {
+        let text = """
+        ---
+        tags: [inicio, guia]
+        aliases:
+          - Home
+          - "Início"
+        status: em andamento
+        empty:
+        ---
+        # Body
+        """
+        #expect(Frontmatter.properties(in: text) == [
+            FrontmatterProperty(key: "tags", values: ["inicio", "guia"]),
+            FrontmatterProperty(key: "aliases", values: ["Home", "Início"]),
+            FrontmatterProperty(key: "status", values: ["em andamento"]),
+            FrontmatterProperty(key: "empty", values: []),
+        ])
+    }
+
+    @Test func hasNoPropertiesWithoutFrontmatter() {
+        #expect(Frontmatter.properties(in: "# Só texto").isEmpty)
+    }
+}

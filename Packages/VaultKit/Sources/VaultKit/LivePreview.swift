@@ -1,0 +1,352 @@
+import Foundation
+import Markdown
+
+/// What the visual editor hides, styles and draws for a note. The text itself never changes,
+/// so the file on disk stays plain Markdown that Obsidian reads as is.
+public struct LivePreview: Sendable {
+    public struct HiddenSyntax: Equatable, Sendable {
+        public let range: NSRange
+        /// The syntax shows while the caret is inside this range. `nil` keeps it hidden for good,
+        /// as with list bullets and heading marks.
+        public let revealRange: NSRange?
+        /// Also reveal with the caret at the very start of `revealRange` (line-level syntax).
+        public let revealsAtStart: Bool
+        /// Whole lines that take no height while hidden: code fences and the frontmatter.
+        /// Other syntax can fill a line too (`- ` on an empty item), but that line has to stay.
+        public let foldsLines: Bool
+
+        init(range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, foldsLines: Bool = false) {
+            self.range = range
+            self.revealRange = revealRange
+            self.revealsAtStart = revealsAtStart
+            self.foldsLines = foldsLines
+        }
+    }
+
+    public struct Block: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable {
+            case heading(level: Int)
+            case bullet
+            case task(isDone: Bool)
+            case ordered
+            case quote
+            case callout(kind: String)
+            case codeBlock(language: String?)
+            case rule
+            case table
+            case frontmatter
+        }
+
+        public let kind: Kind
+        /// The lines the block covers, line breaks included. For list items, only the first line.
+        public let range: NSRange
+        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place.
+        public let markerRange: NSRange
+        /// Nesting level of a list item.
+        public let depth: Int
+    }
+
+    public struct Link: Equatable, Sendable {
+        public enum Target: Equatable, Sendable {
+            case wiki(WikiLink)
+            case markdown(String)
+        }
+
+        /// The visible text: the alias, the note name or the Markdown label.
+        public let range: NSRange
+        public let target: Target
+    }
+
+    public let styles: [SyntaxSpan]
+    public let hidden: [HiddenSyntax]
+    public let blocks: [Block]
+    public let links: [Link]
+
+    public static func analyze(_ text: String) -> LivePreview {
+        let note = ParsedNote(text)
+        var analyzer = Analyzer(note: note)
+        analyzer.run(note)
+        return LivePreview(
+            styles: SyntaxHighlighter.spans(in: note),
+            hidden: analyzer.hidden,
+            blocks: analyzer.blocks,
+            links: analyzer.links
+        )
+    }
+
+    /// The syntax to hide while `selection` is the caret or selection.
+    public func hiddenSyntax(for selection: NSRange) -> [HiddenSyntax] {
+        hidden.filter { syntax in
+            guard let reveal = syntax.revealRange else { return true }
+            return !Self.selection(selection, touches: reveal, includingStart: syntax.revealsAtStart)
+        }
+    }
+
+    public func hiddenRanges(for selection: NSRange) -> [NSRange] {
+        hiddenSyntax(for: selection).map(\.range)
+    }
+
+    /// Moves a caret out of syntax that never shows, so typing can't land inside a hidden `- [ ] `.
+    /// Going backward it jumps to the end of the previous line; going forward, past the marker.
+    public func snappedCaret(_ location: Int, movingBackward: Bool) -> Int {
+        var caret = location
+        // Markers can nest (`> - [ ] `), so keep snapping until the caret settles.
+        for _ in 0..<8 {
+            guard let marker = hidden.first(where: { $0.revealRange == nil && $0.range.contains(caret) }) else { break }
+            caret = movingBackward && marker.range.location > 0 ? marker.range.location - 1 : NSMaxRange(marker.range)
+        }
+        return caret
+    }
+
+    public func isInsideCode(_ location: Int) -> Bool {
+        blocks.contains { block in
+            switch block.kind {
+            case .codeBlock, .frontmatter:
+                return location >= block.range.location && location < NSMaxRange(block.range)
+            default:
+                return false
+            }
+        }
+    }
+
+    static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool) -> Bool {
+        let start = selection.location
+        let end = NSMaxRange(selection)
+        let lowerOK = includingStart ? end >= range.location : end > range.location
+        return lowerOK && start < NSMaxRange(range)
+    }
+}
+
+private struct Analyzer {
+    let text: String
+    let nsText: NSString
+    let map: SourceMap
+    var hidden: [LivePreview.HiddenSyntax] = []
+    var blocks: [LivePreview.Block] = []
+    var links: [LivePreview.Link] = []
+    /// Code and frontmatter, where wikilinks don't apply.
+    var excluded: [NSRange] = []
+
+    init(note: ParsedNote) {
+        text = note.text
+        nsText = text as NSString
+        map = note.map
+    }
+
+    mutating func run(_ note: ParsedNote) {
+        if let frontmatter = note.frontmatter {
+            let range = NSRange(frontmatter.blockRange, in: text)
+            hidden.append(.init(range: range, revealRange: range, revealsAtStart: true, foldsLines: true))
+            blocks.append(.init(kind: .frontmatter, range: range, markerRange: range, depth: 0))
+            excluded.append(range)
+        }
+        visit(note.document, listDepth: 0, insideQuote: false)
+        addWikiLinks()
+    }
+
+    private mutating func visit(_ markup: Markup, listDepth: Int, insideQuote: Bool) {
+        var childDepth = listDepth
+        var childInsideQuote = insideQuote
+
+        if let range = markup.range.flatMap(map.range(of:)) {
+            let nsRange = NSRange(range, in: text)
+            switch markup {
+            case let heading as Heading:
+                addHeading(level: heading.level, nsRange)
+            case is Strong:
+                hideDelimiters(of: nsRange, length: 2)
+            case is Emphasis:
+                hideDelimiters(of: nsRange, length: 1)
+            case is Strikethrough:
+                hideDelimiters(of: nsRange, length: leadingCount(of: "~", in: nsRange))
+            case is InlineCode:
+                excluded.append(nsRange)
+                hideDelimiters(of: nsRange, length: leadingCount(of: "`", in: nsRange))
+            case let link as Markdown.Link:
+                addLink(link, nsRange)
+            case let code as CodeBlock:
+                addCodeBlock(language: code.language, nsRange)
+            case is HTMLBlock, is InlineHTML:
+                excluded.append(nsRange)
+            case is ThematicBreak:
+                let line = lineRange(at: nsRange.location)
+                hidden.append(.init(range: nsRange, revealRange: line, revealsAtStart: true))
+                blocks.append(.init(kind: .rule, range: line, markerRange: nsRange, depth: 0))
+            case is Markdown.Table:
+                blocks.append(.init(kind: .table, range: linesRange(nsRange), markerRange: NSRange(location: nsRange.location, length: 0), depth: 0))
+            case is BlockQuote where !insideQuote:
+                addQuote(nsRange)
+                childInsideQuote = true
+            case let item as Markdown.ListItem:
+                addListItem(item, nsRange, depth: listDepth)
+                childDepth = listDepth + 1
+            default:
+                break
+            }
+        }
+
+        for child in markup.children {
+            visit(child, listDepth: childDepth, insideQuote: childInsideQuote)
+        }
+    }
+
+    // MARK: Blocks
+
+    private mutating func addHeading(level: Int, _ range: NSRange) {
+        let line = lineRange(at: range.location)
+        let marker = match(Patterns.headingMarker, at: range.location, limit: NSMaxRange(line))?.range
+        blocks.append(.init(kind: .heading(level: level), range: line, markerRange: marker ?? NSRange(location: range.location, length: 0), depth: 0))
+        if let marker {
+            hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
+        }
+    }
+
+    private mutating func addCodeBlock(language: String?, _ range: NSRange) {
+        let block = linesRange(range)
+        excluded.append(block)
+        let language = language.flatMap { $0.isEmpty ? nil : $0 }
+        blocks.append(.init(kind: .codeBlock(language: language), range: block, markerRange: NSRange(location: block.location, length: 0), depth: 0))
+
+        // Indented code blocks have no fences to hide.
+        let opening = lineRange(at: block.location)
+        guard isFence(opening) else { return }
+        hidden.append(.init(range: opening, revealRange: block, revealsAtStart: true, foldsLines: true))
+
+        let closing = lineRange(at: max(NSMaxRange(block) - 1, block.location))
+        if closing.location > opening.location, isFence(closing) {
+            hidden.append(.init(range: closing, revealRange: block, revealsAtStart: true, foldsLines: true))
+        }
+    }
+
+    private mutating func addQuote(_ range: NSRange) {
+        let block = linesRange(range)
+        var kind = LivePreview.Block.Kind.quote
+        var firstMarker = NSRange(location: block.location, length: 0)
+        var isFirstLine = true
+
+        var lines: [NSRange] = []
+        nsText.enumerateSubstrings(in: block, options: [.byLines, .substringNotRequired]) { _, lineRange, _, _ in
+            lines.append(lineRange)
+        }
+
+        for line in lines {
+            defer { isFirstLine = false }
+            // Lazy continuation lines have no `>` of their own.
+            guard var marker = match(Patterns.quoteMarker, at: line.location, limit: NSMaxRange(line))?.range else { continue }
+            if isFirstLine, let callout = match(Patterns.calloutMarker, at: NSMaxRange(marker), limit: NSMaxRange(line)) {
+                kind = .callout(kind: nsText.substring(with: callout.range(at: 1)).lowercased())
+                marker = NSUnionRange(marker, callout.range)
+            }
+            if isFirstLine { firstMarker = marker }
+            hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
+        }
+        blocks.append(.init(kind: kind, range: block, markerRange: firstMarker, depth: 0))
+    }
+
+    private mutating func addListItem(_ item: Markdown.ListItem, _ range: NSRange, depth: Int) {
+        let line = lineRange(at: range.location)
+        let isOrdered = item.parent is OrderedList
+        let pattern = isOrdered ? Patterns.orderedMarker : Patterns.bulletMarker
+        guard let marker = match(pattern, at: range.location, limit: NSMaxRange(line))?.range else { return }
+
+        // Indentation is shown through the paragraph indent instead, so it hides with the marker.
+        // Inside a quote the line starts with `>`, which the quote already hides.
+        let before = NSRange(location: line.location, length: range.location - line.location)
+        let indentStart = nsText.substring(with: before).allSatisfy { $0 == " " || $0 == "\t" } ? line.location : range.location
+
+        let kind: LivePreview.Block.Kind = if let checkbox = item.checkbox {
+            .task(isDone: checkbox == .checked)
+        } else {
+            isOrdered ? .ordered : .bullet
+        }
+
+        // Ordered lists keep their visible number, so only the indentation hides.
+        let hiddenRange = isOrdered
+            ? NSRange(location: indentStart, length: range.location - indentStart)
+            : NSRange(location: indentStart, length: NSMaxRange(marker) - indentStart)
+        if hiddenRange.length > 0 {
+            hidden.append(.init(range: hiddenRange, revealRange: nil, revealsAtStart: false))
+        }
+        blocks.append(.init(kind: kind, range: line, markerRange: isOrdered ? marker : hiddenRange, depth: depth))
+    }
+
+    // MARK: Inline
+
+    private mutating func hideDelimiters(of range: NSRange, length: Int) {
+        guard length > 0, range.length >= 2 * length else { return }
+        hidden.append(.init(range: NSRange(location: range.location, length: length), revealRange: range, revealsAtStart: false))
+        hidden.append(.init(range: NSRange(location: NSMaxRange(range) - length, length: length), revealRange: range, revealsAtStart: false))
+    }
+
+    private mutating func addLink(_ link: Markdown.Link, _ range: NSRange) {
+        // Autolinks (`<https://…>` or a bare URL) have no brackets to hide.
+        guard range.length > 0, nsText.character(at: range.location) == UInt16(UInt8(ascii: "[")) else { return }
+        let labelEnd = link.children
+            .compactMap { $0.range.flatMap(map.range(of:)) }
+            .map { NSMaxRange(NSRange($0, in: text)) }
+            .max()
+        guard let labelEnd, labelEnd > range.location + 1, labelEnd < NSMaxRange(range) else { return }
+
+        hidden.append(.init(range: NSRange(location: range.location, length: 1), revealRange: range, revealsAtStart: false))
+        hidden.append(.init(range: NSRange(location: labelEnd, length: NSMaxRange(range) - labelEnd), revealRange: range, revealsAtStart: false))
+        links.append(.init(range: NSRange(location: range.location + 1, length: labelEnd - range.location - 1), target: .markdown(link.destination ?? "")))
+    }
+
+    private mutating func addWikiLinks() {
+        for match in InlineScanner.matches(in: text) {
+            guard case .wikiLink(let link) = match.kind else { continue }
+            let range = NSRange(match.range, in: text)
+            guard !excluded.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { continue }
+
+            let opening = link.isEmbed ? 3 : 2
+            let inner = NSRange(location: range.location + opening, length: range.length - opening - 2)
+            let pipe = nsText.range(of: "|", range: inner)
+            let visible = pipe.location == NSNotFound
+                ? inner
+                : NSRange(location: NSMaxRange(pipe), length: NSMaxRange(inner) - NSMaxRange(pipe))
+
+            hidden.append(.init(range: NSRange(location: range.location, length: visible.location - range.location), revealRange: range, revealsAtStart: false))
+            hidden.append(.init(range: NSRange(location: NSMaxRange(inner), length: 2), revealRange: range, revealsAtStart: false))
+            links.append(.init(range: visible, target: .wiki(link)))
+        }
+    }
+
+    // MARK: Helpers
+
+    private func lineRange(at location: Int) -> NSRange {
+        nsText.lineRange(for: NSRange(location: min(location, nsText.length), length: 0))
+    }
+
+    private func linesRange(_ range: NSRange) -> NSRange {
+        nsText.lineRange(for: range)
+    }
+
+    private func isFence(_ line: NSRange) -> Bool {
+        match(Patterns.fence, at: line.location, limit: NSMaxRange(line)) != nil
+    }
+
+    private func leadingCount(of character: Character, in range: NSRange) -> Int {
+        nsText.substring(with: range).prefix { $0 == character }.count
+    }
+
+    /// An anchored regex match starting exactly at `location`.
+    private func match(_ regex: NSRegularExpression, at location: Int, limit: Int) -> NSTextCheckingResult? {
+        guard location <= limit else { return nil }
+        return regex.firstMatch(in: text, options: [.anchored], range: NSRange(location: location, length: limit - location))
+    }
+}
+
+/// Compiled once, since the analysis runs on every keystroke.
+private enum Patterns {
+    static let headingMarker = regex("#{1,6}[ \t]*")
+    static let quoteMarker = regex("[ \t]{0,3}(?:>[ \t]?)+")
+    static let calloutMarker = regex("\\[!([A-Za-z][\\w-]*)\\][+-]?[ \t]*")
+    static let orderedMarker = regex("\\d{1,9}[.)][ \t]+")
+    static let bulletMarker = regex("[-*+][ \t]+(?:\\[[ xX]\\][ \t]+)?")
+    static let fence = regex("[ \t]{0,3}(?:`{3,}|~{3,})")
+
+    private static func regex(_ pattern: String) -> NSRegularExpression {
+        // The patterns are constants, so a failure here is a typo caught by the first test run.
+        try! NSRegularExpression(pattern: pattern)
+    }
+}

@@ -25,20 +25,38 @@ public struct SyntaxSpan: Equatable, Sendable {
 /// Styles for the source editor, in the order to apply them, so markers end up on top.
 public enum SyntaxHighlighter {
     public static func spans(in text: String) -> [SyntaxSpan] {
-        var collector = SpanCollector(text: text)
-        let frontmatter = Frontmatter.find(in: text)
+        spans(in: ParsedNote(text))
+    }
 
-        var parsed = text
-        if let frontmatter {
+    static func spans(in note: ParsedNote) -> [SyntaxSpan] {
+        var collector = SpanCollector(text: note.text, map: note.map)
+        if let frontmatter = note.frontmatter {
             collector.add(frontmatter.blockRange, .frontmatter)
             collector.excluded.append(frontmatter.blockRange)
-            // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
-            parsed = String(repeating: "\n", count: frontmatter.lineCount) + text[frontmatter.blockRange.upperBound...]
         }
-
-        collector.visit(Document(parsing: parsed))
+        collector.visit(note.document)
         collector.addObsidianSyntax()
         return collector.spans + collector.markers
+    }
+}
+
+/// A note parsed once, so the highlighter and the live preview share the work on every keystroke.
+struct ParsedNote {
+    let text: String
+    let map: SourceMap
+    let frontmatter: Frontmatter?
+    let document: Document
+
+    init(_ text: String) {
+        self.text = text
+        map = SourceMap(text: text)
+        frontmatter = Frontmatter.find(in: text)
+        if let frontmatter {
+            // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
+            document = Document(parsing: String(repeating: "\n", count: frontmatter.lineCount) + text[frontmatter.blockRange.upperBound...])
+        } else {
+            document = Document(parsing: text)
+        }
     }
 }
 
@@ -50,9 +68,9 @@ private struct SpanCollector {
     /// Code and frontmatter, where wikilinks and tags don't apply.
     var excluded: [Range<String.Index>] = []
 
-    init(text: String) {
+    init(text: String, map: SourceMap) {
         self.text = text
-        map = SourceMap(text: text)
+        self.map = map
     }
 
     mutating func visit(_ markup: Markup) {
@@ -135,7 +153,7 @@ private struct SpanCollector {
 }
 
 /// swift-markdown reports columns in UTF-8 bytes, but NSTextView works in UTF-16 offsets.
-private struct SourceMap {
+struct SourceMap {
     let text: String
     private let lineStarts: [String.Index]
 
