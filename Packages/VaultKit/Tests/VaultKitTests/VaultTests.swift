@@ -335,3 +335,65 @@ func copyOfSampleVault() throws -> URL {
         #expect(throws: NoteStoreError.notUTF8) { try NoteStore.loadUncoordinated(file) }
     }
 }
+
+@Suite struct SymlinkScanTests {
+    /// A vault with `Notas/Dia.md`, next to a folder outside it that holds `Fora.md`.
+    private func makeVault() throws -> (root: URL, vault: URL, outside: URL) {
+        let root = FileManager.default.temporaryDirectory.appending(path: "SymlinkScan-\(UUID().uuidString)")
+        let vault = root.appending(path: "Cofre")
+        let outside = root.appending(path: "Externo")
+        try FileManager.default.createDirectory(at: vault.appending(path: "Notas"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("dia".utf8).write(to: vault.appending(path: "Notas/Dia.md"))
+        try Data("fora".utf8).write(to: outside.appending(path: "Fora.md"))
+        return (root, vault, outside)
+    }
+
+    @Test func followsALinkToAFolder() throws {
+        let (_, vault, outside) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ligada"), withDestinationURL: outside)
+
+        let tree = try VaultScanner.scan(vault)
+        let folder = try #require(tree.item(atPath: "Ligada"))
+        #expect(folder.kind == .folder)
+        let note = try #require(tree.item(atPath: "Ligada/Fora.md"))
+        #expect(note.kind == .note)
+        #expect(try String(contentsOf: note.url, encoding: .utf8) == "fora")
+        // Folders sort before files, links included.
+        #expect(tree.map(\.path) == ["Ligada", "Notas"])
+    }
+
+    @Test func leavesOutLinksThatLeadBackUp() throws {
+        let (_, vault, _) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Cofre"), withDestinationURL: vault)
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Eu"), withDestinationURL: vault.appending(path: "Notas"))
+
+        let tree = try VaultScanner.scan(vault)
+        #expect(tree.allFiles.map(\.path) == ["Notas/Dia.md"])
+        #expect(tree.item(atPath: "Notas/Cofre") == nil)
+        #expect(tree.item(atPath: "Notas/Eu") == nil)
+    }
+
+    @Test func stopsAtALoopBetweenTwoLinks() throws {
+        let (root, vault, outside) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ida"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: outside.appending(path: "Volta"), withDestinationURL: root)
+
+        let paths = try VaultScanner.scan(vault).allFiles.map(\.path)
+        // `Volta` reaches the vault again once, through the folder that holds it, and stops there.
+        #expect(paths.contains("Ida/Fora.md"))
+        #expect(paths.contains("Ida/Volta/Cofre/Notas/Dia.md"))
+        #expect(!paths.contains { $0.hasPrefix("Ida/Volta/Cofre/Ida/") })
+    }
+
+    @Test func skipsBrokenAndUnreadableLinks() throws {
+        let (root, vault, outside) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Sumiu"), withDestinationURL: root.appending(path: "Nada"))
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Trancada"), withDestinationURL: outside)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: outside.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: outside.path(percentEncoded: false)) }
+
+        let tree = try VaultScanner.scan(vault)
+        #expect(tree.map(\.path) == ["Notas"])
+    }
+}
