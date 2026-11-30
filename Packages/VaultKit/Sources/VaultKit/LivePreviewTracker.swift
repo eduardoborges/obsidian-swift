@@ -86,6 +86,8 @@ public final class LivePreviewTracker {
         var last = min(touchedLast + 1, regions.count - 1)
         if mayCloseFrontmatter(text, edit) {
             first = 0
+        } else if let stretched = stretchCodeBlock(text, after: edit) {
+            return stretched
         }
 
         while true {
@@ -135,6 +137,59 @@ public final class LivePreviewTracker {
             length = text.length
             return NSRange(location: start, length: end - start)
         }
+    }
+
+    /// An edit between the fences of a top-level code block that makes no line look like a fence only stretches
+    /// the block: its results and everything after it just move. So typing in a long code block, or under a fence
+    /// that nothing closes yet, parses nothing. Returns the block's range, or nil when the edit doesn't fit.
+    private func stretchCodeBlock(_ text: NSString, after edit: Edit) -> NSRange? {
+        guard let index = region(containing: edit.range.location) else { return nil }
+        let region = regions[index]
+        guard region.blocks.count == 1, case .codeBlock = region.blocks[0].kind, region.links.isEmpty,
+              region.inlineHidden.isEmpty, region.inlineLinks.isEmpty,
+              let opening = region.hidden.first, opening.foldsLines, region.hidden.count <= 2 else { return nil }
+
+        // In the region's own coordinates, before the edit.
+        let from = edit.range.location - region.start
+        let to = NSMaxRange(edit.range) - edit.changeInLength - region.start
+        let contentEnd = region.hidden.count == 2 ? region.hidden[1].range.location : region.length
+        guard from > NSMaxRange(opening.range), to < contentEnd else { return nil }
+        // Every range has to hold the edit whole or miss it, with no end at its edges.
+        var straddles = false
+        _ = region.mapRanges { range in
+            if (from...to).contains(range.location) || (from...to).contains(NSMaxRange(range)) { straddles = true }
+            return range
+        }
+        guard !straddles else { return nil }
+
+        // A line that could close the fence ends the block, including the one after a line break the edit typed.
+        let edited = text.lineRange(for: NSRange(location: edit.range.location, length: min(edit.range.length + 1, text.length - edit.range.location)))
+        var makesFence = false
+        text.enumerateSubstrings(in: edited, options: .byLines) { line, _, _, stop in
+            let content = line?.drop { $0 == " " || $0 == "\t" } ?? ""
+            if content.hasPrefix("```") || content.hasPrefix("~~~") {
+                makesFence = true
+                stop.pointee = true
+            }
+        }
+        // A wikilink can run across a lone CR into the next region, which the analysis keeps together. And the
+        // last line has to stay as it is, since a definition there counts (see `definitionLabels`).
+        let end = region.end + edit.changeInLength
+        guard !makesFence, region.start == 0 || text.character(at: region.start - 1) == Code.lineFeed,
+              end == text.length || text.character(at: end - 1) == Code.lineFeed, NSMaxRange(edited) < end else { return nil }
+
+        let delta = edit.changeInLength
+        regions[index] = region.mapRanges { range in
+            if range.location > to { return NSRange(location: range.location + delta, length: range.length) }
+            if NSMaxRange(range) > to { return NSRange(location: range.location, length: range.length + delta) }
+            return range
+        }
+        regions[index].length += delta
+        for later in (index + 1)..<regions.count {
+            regions[later].start += delta
+        }
+        length = text.length
+        return NSRange(location: region.start, length: region.length + delta)
     }
 
     /// Whether the window's analysis holds without the rest of the note as far as link reference definitions go:
@@ -260,6 +315,30 @@ public final class LivePreviewTracker {
         var inlineLinks: [LivePreview.Link] = []
         /// The labels of what may be link reference definitions, by `labelKey`.
         var definitions: [String] = []
+
+        /// The region with `transform` applied to every range in its results.
+        func mapRanges(_ transform: (NSRange) -> NSRange) -> Region {
+            func spans(_ spans: [SyntaxSpan]) -> [SyntaxSpan] {
+                spans.map { SyntaxSpan(range: transform($0.range), role: $0.role) }
+            }
+            func hidden(_ hidden: [LivePreview.HiddenSyntax]) -> [LivePreview.HiddenSyntax] {
+                hidden.map { .init(range: transform($0.range), revealRange: $0.revealRange.map(transform), revealsAtStart: $0.revealsAtStart, foldsLines: $0.foldsLines) }
+            }
+            func links(_ links: [LivePreview.Link]) -> [LivePreview.Link] {
+                links.map { .init(range: transform($0.range), target: $0.target) }
+            }
+            var region = self
+            region.spans = spans(self.spans)
+            region.markers = spans(markers)
+            region.inlineSpans = spans(inlineSpans)
+            region.inlineMarkers = spans(inlineMarkers)
+            region.hidden = hidden(self.hidden)
+            region.inlineHidden = hidden(inlineHidden)
+            region.blocks = blocks.map { .init(kind: $0.kind, range: transform($0.range), markerRange: transform($0.markerRange), depth: $0.depth) }
+            region.links = links(self.links)
+            region.inlineLinks = links(inlineLinks)
+            return region
+        }
     }
 
     /// The first region for which `isPast` holds, for a condition that turns true once along the note and

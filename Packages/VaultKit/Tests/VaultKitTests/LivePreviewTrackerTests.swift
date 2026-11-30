@@ -105,6 +105,29 @@ import Testing
         #expect(tracker.isInsideCode(text.length - 3))
     }
 
+    /// A fence that nothing closes turns the rest of the note into code. Typing inside it only stretches the block,
+    /// until a line closes it.
+    @Test func typingInAnOpenCodeBlockOnlyStretchesIt() throws {
+        let text = NSMutableString(string: "Intro\n\n```swift\n" + (1...2000).map { "let value\($0) = [[no]] // #no\n" }.joined())
+        let tracker = LivePreviewTracker(text)
+        let block = text.range(of: "```swift").location
+        var location = NSMaxRange(text.range(of: "let value1000 = [[no]] // #no\n"))
+        // A line break first, to type on the empty line it leaves.
+        for (offset, typed) in ["\n", "l", "e", "t", "\r", "`", "`"].enumerated() {
+            text.insert(typed, at: location)
+            let updated = tracker.update(text, after: .init(range: NSRange(location: location, length: 1), changeInLength: 1))
+            #expect(updated == NSRange(location: block, length: text.length - block), "after \(typed.debugDescription)")
+            try #require(tracker.preview == LivePreview.analyze(text as String))
+            location += offset == 0 ? 0 : 1
+        }
+        // The third backtick makes a fence that closes the block.
+        text.insert("`", at: location)
+        let updated = tracker.update(text, after: .init(range: NSRange(location: location, length: 1), changeInLength: 1))
+        #expect(updated.location < block)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(!tracker.isInsideCode(text.length - 3))
+    }
+
     @Test func closingAFrontmatterFarDownFoldsEverythingAboveIt() {
         let text = NSMutableString(string: "---\ntitle: x\n\n" + (1...30).map { "Line \($0)\n\n" }.joined())
         let tracker = LivePreviewTracker(text)
