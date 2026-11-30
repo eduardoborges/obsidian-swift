@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import VaultKit
+import WebKit
 
 extension EditorDriver {
     /// The canvas on screen.
@@ -16,7 +17,8 @@ extension EditorDriver {
     /// would, to whatever has the keyboard, so `click` the board first.
     /// `stress:COUNT` writes `Stress.canvas` with that many cards and edges at the vault's root and opens it.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
-    /// size, the center, the cards on screen and the selection.
+    /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
+    /// in a card, `KeyViewProxy` for the board).
     static func driveCanvas(_ argument: String) async -> Bool {
         let (action, value) = split(argument, separator: ":")
         if action == "stress" {
@@ -97,8 +99,19 @@ extension EditorDriver {
                 + " center=\(Int(viewport.center.x)),\(Int(viewport.center.y))"
                 + " cards=\(visible.cards.count) groups=\(visible.groups.count) edges=\(visible.edges.count)"
                 + " content=\(visible.showsContent) selection=\(viewer.selection ?? "none") live=\(live.isEmpty ? "none" : live)"
-                + " problems=\(viewer.scene?.canvas.problems.count ?? 0)"
+                + " problems=\(viewer.scene?.canvas.problems.count ?? 0) keyboard=\(keyboardOwner(in: window))"
         )
+    }
+
+    /// What has the keyboard: a web page in a card, a text view, or the type of whatever else does.
+    private static func keyboardOwner(in window: NSWindow?) -> String {
+        guard let responder = window?.firstResponder else { return "none" }
+        var view = responder as? NSView
+        while let current = view {
+            if current is WKWebView { return "page" }
+            view = current.superview
+        }
+        return responder is NSText ? "text" : String(describing: type(of: responder))
     }
 
     /// Sends a click at a point of the window through the board's handler first, then the window, as a real

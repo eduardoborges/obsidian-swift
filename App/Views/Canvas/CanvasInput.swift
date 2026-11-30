@@ -177,17 +177,21 @@ final class CanvasInputView: NSView {
         let isMiddle = event.type == .otherMouseDown && event.buttonNumber == 2
         guard event.type == .leftMouseDown || isMiddle else { return event }
 
-        viewer.requestFocus()
+        let card = viewer.card(atViewPoint: point)
+        // A page loaded in a card keeps the keyboard the click gives it, so its fields take typing.
+        if !(card.map(viewer.showsPage) ?? false) {
+            viewer.requestFocus()
+        }
         // Control-click opens the context menu, as a right click does.
         if event.modifierFlags.contains(.control) {
-            viewer.selection = viewer.card(atViewPoint: point)?.id
+            viewer.selection = card?.id
             return event
         }
         if isSpaceDown || isMiddle {
             beginPan(at: point)
             return nil
         }
-        if let card = viewer.card(atViewPoint: point) {
+        if let card {
             viewer.selection = card.id
             if event.clickCount == 2, case .file = card.content {
                 viewer.open(card)

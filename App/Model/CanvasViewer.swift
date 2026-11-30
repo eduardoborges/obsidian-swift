@@ -289,6 +289,11 @@ final class CanvasViewer {
         NSWorkspace.shared.open(url)
     }
 
+    /// Whether a link card shows its loaded page now, rather than its title or a plain shape.
+    func showsPage(_ node: CanvasNode) -> Bool {
+        liveLinks.contains(node.id) && visible.showsContent
+    }
+
     func setLive(_ id: String, _ isLive: Bool) {
         if isLive {
             liveLinks.insert(id)
