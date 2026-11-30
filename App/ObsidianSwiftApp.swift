@@ -24,7 +24,7 @@ struct ObsidianSwiftApp: App {
             EmbedCommands()
             CanvasCommands()
             PropertyCommands()
-            FoldCommands()
+            FoldCommands(vault: vault)
             PDFCommands()
             AttachmentCommands(vault: vault)
             URICommands(vault: vault, links: ObsidianLinks.shared)
