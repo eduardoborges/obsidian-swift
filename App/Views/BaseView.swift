@@ -50,6 +50,20 @@ struct BaseView: View {
                                 if let anchor = revealed?.location.anchor { Task { proxy.scrollTo(anchor) } }
                             }
                     }
+                    // Over the table rather than in its place, so the headers stay, and so does a formula editor hung off one.
+                    .overlay {
+                        if table.rows.isEmpty, !document.searchText.isEmpty {
+                            ContentUnavailableView.search(text: document.searchText)
+                        } else if table.rows.isEmpty, document.currentView?.groupOrder != nil, document.allGroups?.isEmpty == false {
+                            ContentUnavailableView {
+                                Label("No Groups Shown", systemImage: "square.stack.3d.up.slash")
+                            } description: {
+                                Text("The view's manual group order hides every group.")
+                            } actions: {
+                                Button("Choose Groups…") { document.openPanel = .group }
+                            }
+                        }
+                    }
                 }
             } else if document.base?.views.isEmpty == true {
                 ContentUnavailableView {
