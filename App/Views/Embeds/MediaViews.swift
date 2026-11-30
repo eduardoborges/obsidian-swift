@@ -116,8 +116,10 @@ struct MediaPane: View {
                         .font(.title2)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                    AudioPlayerBar(model: model, title: nil)
-                        .frame(maxWidth: 420)
+                    AudioPlayerBar(model: model, title: nil, takesFocus: vault.pendingFocus == item.path) {
+                        vault.pendingFocus = nil
+                    }
+                    .frame(maxWidth: 420)
                 }
                 .padding(32)
             case .unplayable:
@@ -131,8 +133,8 @@ struct MediaPane: View {
         .focusedSceneValue(\.mediaPlayer, model)
         .task(id: vault.indexGeneration) {
             await model.load()
-            // The video player takes the keyboard once it's in the window. Nothing else here does.
-            if vault.pendingFocus == item.path, !model.playback.isVideo, model.playback != .loading {
+            // The video player and the audio bar take the keyboard once they show.
+            if vault.pendingFocus == item.path, model.playback == .unplayable {
                 vault.pendingFocus = nil
             }
         }
@@ -191,16 +193,22 @@ final class PausingPlayerView: AVPlayerView {
     }
 }
 
-/// Play and pause, the time played, a scrubber and the time left. Space plays and pauses while it has the
-/// keyboard. Built from SwiftUI controls, so it also scales with a canvas card.
+/// Play and pause, the time played, a scrubber and the time left. A click on it gives it the keyboard, and
+/// Space then plays and pauses. Built from SwiftUI controls, so it also scales with a canvas card.
 struct AudioPlayerBar: View {
     let model: MediaPlayerModel
     /// The file's name, shown in an embed. The audio pane shows it above the bar.
     let title: String?
+    /// Takes the keyboard as it shows, and calls `onFocus`.
+    var takesFocus = false
+    var onFocus: () -> Void = {}
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") {
+                // A borderless button doesn't take the keyboard, so without this Space would go to the note.
+                isFocused = true
                 model.togglePlayback()
             }
             .labelStyle(.iconOnly)
@@ -238,6 +246,23 @@ struct AudioPlayerBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .contentShape(.focusEffect, .rect(cornerRadius: 14))
+        .focusable(interactions: .edit)
+        .focused($isFocused)
+        .onKeyPress(.space) {
+            guard model.player != nil else { return .ignored }
+            model.togglePlayback()
+            return .handled
+        }
+        .onAppear {
+            if takesFocus { isFocused = true }
+        }
+        .onChange(of: takesFocus) {
+            if takesFocus { isFocused = true }
+        }
+        .onChange(of: isFocused) {
+            if isFocused, takesFocus { onFocus() }
+        }
         .background(PauseWhenHidden(pause: model.pause))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title.map { "Audio \($0)" } ?? "Audio")
