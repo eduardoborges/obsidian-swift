@@ -55,15 +55,24 @@ struct PropertiesPanel: View {
     /// after the note's text changes.
     private func takeFocusRequest() {
         guard let request = model.focusRequest else { return }
+        var target: PropertyFocus? = request
         switch request {
         case .key(let key), .value(let key), .newItem(let key):
             guard model.properties[key] != nil else { return }
+        case .row(let key):
+            guard model.properties[key] != nil else { return }
+            target = model.keyboardFocus(for: key)
         case .newProperty:
             guard model.newProperty != nil else { return }
         }
         model.focusRequest = nil
+        guard let target else {
+            // A checkbox or a date takes no typing, so the keyboard goes back to the note's text.
+            model.leave?()
+            return
+        }
         // On the next turn, so a row that just appeared has its field.
-        Task { focus = request }
+        Task { focus = target }
     }
 }
 

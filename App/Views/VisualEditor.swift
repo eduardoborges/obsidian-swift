@@ -323,11 +323,11 @@ struct VisualEditor: NSViewRepresentable {
             textView.setSelectedRange(NSRange(location: tracker.snappedCaret(start, movingBackward: false), length: 0))
         }
 
-        /// Up on the first line of the body goes to the last property, as in Obsidian. The first line as it shows,
-        /// so Up on the second line of a long first paragraph still moves the caret.
+        /// Up on the first line of the body goes to the last property you can type in, as in Obsidian. The first
+        /// line as it shows, so Up on the second line of a long first paragraph still moves the caret.
         private func moveUpIntoPanel(from caret: Int) -> Bool {
             guard let textView, textView.header != nil, let layout = textView.layoutManager,
-                  let last = panel.properties.properties.last(where: \.isEditable) else { return false }
+                  let target = panel.lastKeyboardFocus else { return false }
             let length = (textView.string as NSString).length
             func lineTop(_ location: Int) -> CGFloat {
                 if location >= length, layout.extraLineFragmentTextContainer != nil {
@@ -338,7 +338,7 @@ struct VisualEditor: NSViewRepresentable {
             }
             let bodyStart = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
             guard lineTop(caret) <= lineTop(bodyStart) else { return false }
-            panel.focusRequest = .value(last.key)
+            panel.focusRequest = target
             return true
         }
 

@@ -64,6 +64,22 @@ public enum PropertyField: Equatable, Sendable {
         }
     }
 
+    /// Where the panel's keyboard goes in a row: the field its value is typed in, or the field that adds an item
+    /// to a list. Nil for a checkbox, a date and a nested value, which the arrow keys pass over. A date picker
+    /// would take the arrows to change the date.
+    public enum KeyboardField: Equatable, Sendable {
+        case value
+        case newItem
+    }
+
+    public var keyboardField: KeyboardField? {
+        switch self {
+        case .text, .number, .mismatch: .value
+        case .list, .tags: .newItem
+        case .checkbox, .date, .dateTime, .nested: nil
+        }
+    }
+
     /// The link a text value is, when the whole value is one `[[link]]`, as Obsidian reads a link in a property.
     public static func link(in text: String) -> WikiLink? {
         if case .link(let link) = BaseValue(yaml: text) { link.wikiLink } else { nil }

@@ -10,6 +10,9 @@ enum PropertyFocus: Hashable {
     case newItem(String)
     /// The name of the property being added.
     case newProperty
+    /// A request for whichever field the row of that key gives the keyboard to, worked out once the row shows.
+    /// No view is focused with it.
+    case row(String)
 }
 
 /// What one properties panel shows and how its edits reach the note, for the editor's header and for reading
@@ -106,7 +109,7 @@ final class PropertiesPanelModel {
         }
         problem = nil
         write(.rename(key, to: name))
-        focusRequest = .value(name)
+        focusRequest = .row(name)
     }
 
     func setType(_ type: PropertyType, of key: String) {
@@ -139,7 +142,7 @@ final class PropertiesPanelModel {
             problem = nil
             write(.add(name))
         }
-        focusRequest = .value(name)
+        focusRequest = .row(name)
     }
 
     /// Esc in the name field: the row goes, and the keyboard goes back to the text.
@@ -154,12 +157,27 @@ final class PropertiesPanelModel {
 
     // MARK: Keyboard
 
-    /// The value of the row above or below `key`, for the up and down arrows.
+    /// The field the row of `key` gives the keyboard to, or nil for a row with nothing to type in.
+    func keyboardFocus(for key: String) -> PropertyFocus? {
+        guard let property = properties[key], property.isEditable else { return nil }
+        return switch field(for: property).keyboardField {
+        case .value: .value(key)
+        case .newItem: .newItem(key)
+        case nil: nil
+        }
+    }
+
+    /// The field of the nearest row above or below `key` that takes typing, for the up and down arrows.
     func neighbor(of key: String, below: Bool) -> PropertyFocus? {
-        let keys = properties.properties.filter(\.isEditable).map(\.key)
+        let keys = properties.properties.map(\.key)
         guard let index = keys.firstIndex(of: key) else { return nil }
-        let next = below ? index + 1 : index - 1
-        return keys.indices.contains(next) ? .value(keys[next]) : nil
+        let rows = below ? Array(keys[(index + 1)...]) : keys[..<index].reversed()
+        return rows.lazy.compactMap(keyboardFocus(for:)).first
+    }
+
+    /// The last row's field that takes typing, for Up on the note's first line.
+    var lastKeyboardFocus: PropertyFocus? {
+        properties.properties.reversed().lazy.compactMap { self.keyboardFocus(for: $0.key) }.first
     }
 
     func resolves(_ link: WikiLink) -> Bool {

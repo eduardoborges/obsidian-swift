@@ -33,6 +33,21 @@ import Testing
         #expect(field("", .date) == .date(nil))
     }
 
+    /// The arrow keys and a new or renamed row give the keyboard to this field. A list row has only its add field.
+    /// Checkboxes and dates take no typing, and a date picker's own arrows would change the date.
+    @Test func saysWhichFieldTakesTheKeyboard() {
+        #expect(field("Duna", .text).keyboardField == .value)
+        #expect(field("412", .number).keyboardField == .value)
+        #expect(field("abc", .number).keyboardField == .value)
+        #expect(field("[a, b]", .list).keyboardField == .newItem)
+        #expect(field("", .list).keyboardField == .newItem)
+        #expect(field("[a]", .tags).keyboardField == .newItem)
+        #expect(field("true", .checkbox).keyboardField == nil)
+        #expect(field("2026-11-30", .date).keyboardField == nil)
+        #expect(field("", .dateTime).keyboardField == nil)
+        #expect(field("{a: 1}", .text).keyboardField == nil)
+    }
+
     @Test func aSingleValueIsAOneItemList() {
         #expect(field("Duna", .list) == .list([.string("Duna")]))
         #expect(field("ficcao", .tags) == .tags(["ficcao"]))
