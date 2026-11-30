@@ -200,6 +200,17 @@ func vaultFiles(_ paths: [String]) -> [VaultItem] {
         #expect(resolver.resolve(baseCellLink: "Plano|Resumo")?.file.path == "Plano.md")
     }
 
+    /// A file's path wins over a note elsewhere that a link by name would find.
+    @Test func prefersTheFileAtThePath() {
+        let resolver = LinkResolver(tree: vaultFiles(["Leituras.base", "Notas/Leituras.md", "Leituras.md", "Pasta/Treino.md"]))
+        #expect(resolver.resolve(baseCellLink: "Leituras")?.file.path == "Leituras.md")
+        let withoutRootNote = LinkResolver(tree: vaultFiles(["Leituras.base", "Notas/Leituras.md"]))
+        #expect(withoutRootNote.resolve(baseCellLink: "Leituras")?.file.path == "Leituras.base")
+        #expect(withoutRootNote.resolve(baseCellLink: "Notas/Leituras")?.file.path == "Notas/Leituras.md")
+        // A name written by hand still finds its note.
+        #expect(resolver.resolve(baseCellLink: "Treino")?.file.path == "Pasta/Treino.md")
+    }
+
     /// A cell isn't a note, so a click on a link to nothing doesn't create one.
     @Test func findsNothingForAMissingFile() {
         let resolver = LinkResolver(tree: tree)
