@@ -325,7 +325,18 @@ struct Analyzer {
 
         hidden.append(.init(range: NSRange(location: range.location, length: 1), revealRange: range, revealsAtStart: false))
         hidden.append(.init(range: NSRange(location: labelEnd, length: NSMaxRange(range) - labelEnd), revealRange: range, revealsAtStart: false))
-        links.append(.init(range: NSRange(location: range.location + 1, length: labelEnd - range.location - 1), target: .markdown(link.destination ?? "")))
+
+        // A comment in the label stays a comment, dimmed and with no link to click.
+        var start = range.location + 1
+        for comment in comments.ranges where comment.upperBound > start && comment.lowerBound < labelEnd {
+            if comment.lowerBound > start {
+                links.append(.init(range: NSRange(location: start, length: comment.lowerBound - start), target: .markdown(link.destination ?? "")))
+            }
+            start = comment.upperBound
+        }
+        if start < labelEnd {
+            links.append(.init(range: NSRange(location: start, length: labelEnd - start), target: .markdown(link.destination ?? "")))
+        }
     }
 
     /// Wikilinks and bare URLs from `InlineScanner.matches(in: text)`.

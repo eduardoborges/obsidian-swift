@@ -117,6 +117,13 @@ import Testing
         #expect(comments == ["%%**b** [[L]] #t https://x.com [c](d)%%", "%%\n# h\n\n- [ ] t\n> q\n%%"])
     }
 
+    @Test func leavesACommentInALinkLabelOutOfTheLink() {
+        let text = "[a %%b%% c](https://x.com)"
+        let links = LivePreview.analyze(text).links
+        #expect(links.map { (text as NSString).substring(with: $0.range) } == ["a ", " c"])
+        #expect(links.allSatisfy { $0.target == .markdown("https://x.com") })
+    }
+
     @Test func anUnclosedCommentRunsToTheEnd() {
         let text = "a\n\n%% rascunho\n\n# h\n- item"
         let preview = LivePreview.analyze(text)
