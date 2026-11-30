@@ -124,21 +124,24 @@ extension LiveTextView {
     }
 
     // A text view lists none of its subviews for accessibility and answers hit tests itself, so without these
-    // VoiceOver never reaches a widget.
+    // VoiceOver never reaches a widget or the properties panel above the text.
 
+    /// The panel first, since it sits above the text.
     override func accessibilityChildren() -> [Any]? {
-        (super.accessibilityChildren() ?? []) + shownWidgets
+        [header].compactMap { $0 } + (super.accessibilityChildren() ?? []) + shownWidgets
     }
 
     // AppKit asks on the main thread, as it does for the rest of the view's accessibility.
     nonisolated override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        let widget = MainActor.assumeIsolated { shownWidget(atScreenPoint: point) }
-        return widget?.accessibilityHitTest(point) ?? super.accessibilityHitTest(point)
+        let view = MainActor.assumeIsolated { subview(atScreenPoint: point) }
+        return view?.accessibilityHitTest(point) ?? super.accessibilityHitTest(point)
     }
 
-    private func shownWidget(atScreenPoint point: NSPoint) -> EditorWidgetView? {
+    private func subview(atScreenPoint point: NSPoint) -> NSView? {
         guard let window else { return nil }
-        return shownWidgets.last { window.convertToScreen($0.convert($0.bounds, to: nil)).contains(point) }
+        return ([header].compactMap { $0 } + shownWidgets).last { view in
+            window.convertToScreen(view.convert(view.bounds, to: nil)).contains(point)
+        }
     }
 
     /// In the order of the note.
