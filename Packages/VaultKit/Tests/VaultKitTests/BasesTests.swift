@@ -150,6 +150,9 @@ import Testing
         #expect(row.evaluate(#"file.inFolder("Leit")"#) == .bool(false))
         #expect(row.evaluate("file.folder") == .string("Leituras"))
         #expect(row.evaluate("note.paginas > 500") == .bool(true))
+        // Obsidian names the vault's own folder `/`.
+        let welcome = try #require(query.records.first { $0.item.path == "Bem-vindo.md" })
+        #expect(RowEvaluation(query: query, record: welcome).evaluate("file.folder") == .string("/"))
     }
 
     /// `link.linksTo(file)` is true when the linked note links to `file`. The link pointing at `file` doesn't count.

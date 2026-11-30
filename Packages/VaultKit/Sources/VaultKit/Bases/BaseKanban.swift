@@ -96,15 +96,12 @@ public struct BaseKanban: Sendable {
         return value
     }
 
-    /// The folder a card dropped in `column` moves its file to, by vault path, when the view groups by folder. The
-    /// column of files without a value holds the files at the top of the vault, whose folder is empty here, and
-    /// Obsidian names that folder `/`.
+    /// The folder a card dropped in `column` moves its file to, by vault path, when the view groups by folder.
+    /// Obsidian names the vault's own folder `/`, which is `""` here. Only a column whose value is text names a
+    /// folder, as in Obsidian.
     public static func folder(for column: BaseValue) -> String? {
-        switch column {
-        case .null: ""
-        case .string(let path): path == "/" ? "" : path
-        default: nil
-        }
+        guard case .string(let path) = column else { return nil }
+        return path == "/" ? "" : path
     }
 
     /// The `groupOrder` that moves the column at `source` to `destination`: every column on the board, in order, with

@@ -94,9 +94,29 @@ import Testing
 
     @Test func movesFilesToTheirColumnsFolder() {
         #expect(BaseKanban.folder(for: .string("Leituras/2026")) == "Leituras/2026")
-        #expect(BaseKanban.folder(for: .null) == "")
         #expect(BaseKanban.folder(for: .string("/")) == "")
+        #expect(BaseKanban.folder(for: .null) == nil)
         #expect(BaseKanban.folder(for: .number(3)) == nil)
+    }
+
+    /// Obsidian calls the vault's own folder `/`, so its files get a `/` column, which a `groupOrder` written in
+    /// Obsidian names and a column drag here writes back.
+    @Test func givesTheVaultsOwnFolderASlashColumn() throws {
+        let vault = try TemporaryVault(["Root.md": "", "A/x.md": "", "A/y.md": "", "B/z.md": ""])
+        let tree = try vault.tree()
+        func board(_ settings: String) throws -> BaseKanban {
+            let base = try BaseFile.parse("views:\n  - type: kanban\n    name: K\n    groupBy:\n      property: file.folder\n" + settings)
+            let query = BaseQuery(base: base, basePath: "K.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+            return BaseKanban(table: query.table(for: base.views[0]), view: base.views[0])
+        }
+        let byFolder = try board("")
+        #expect(layout(byFolder) == ["/: Root", "A: x, y", "B: z"])
+        #expect(byFolder.groupOrder(moving: 0, to: 2) == [.string("A"), .string("B"), .string("/")])
+        #expect(byFolder.groupOrder(hiding: 1) == [.string("/"), .string("B")])
+        #expect(BaseKanban.folder(for: byFolder.columns[0].value) == "")
+
+        let ordered = try board("    groupOrder: [\"/\", A]\n")
+        #expect(layout(ordered) == ["/: Root", "A: x, y"])
     }
 
     @Test func ordersColumnsByHand() throws {

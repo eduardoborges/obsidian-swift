@@ -204,7 +204,8 @@ final class RowEvaluation {
         case "name": return .string(nsPath.lastPathComponent)
         case "basename": return .string((nsPath.lastPathComponent as NSString).deletingPathExtension)
         case "path": return .string(path)
-        case "folder": return .string(nsPath.deletingLastPathComponent)
+        // Obsidian gives the parent folder's path, and it calls the vault's own folder `/`.
+        case "folder": return .string(nsPath.deletingLastPathComponent.isEmpty ? "/" : nsPath.deletingLastPathComponent)
         case "ext": return .string(nsPath.pathExtension)
         case "size": return .number(Double(file?.size ?? 0))
         case "ctime": return file?.created.map(BaseValue.date) ?? .null
