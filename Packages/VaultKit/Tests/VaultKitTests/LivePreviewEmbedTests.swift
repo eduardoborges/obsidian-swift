@@ -21,6 +21,16 @@ import Testing
             .joined()
     }
 
+    /// Most of the vault's PDFs are embedded after a label, as in `Laudo: ![[exame.pdf]]`.
+    @Test func showsAFileInTheMiddleOfALineUnderTheLine() throws {
+        let text = "- Laudo: ![[exame.pdf]]\n  ![[manual.pdf]]\n\nVeja ![[demo.mp4]], ![[Outra nota]], ![[foto.png]] e ![[dados.csv]]."
+        let spans = embeds(text)
+        let kinds: [EmbedKind] = [.pdf, .pdf, .video, .note, .image, .other]
+        try #require(spans.count == kinds.count)
+        #expect(zip(spans, kinds).map { $0.placement(for: $1) } == [.belowLine, .block, .belowLine, .belowLine, .inline, .inline])
+        #expect(spans[0].listDepth == 0)
+    }
+
     @Test func findsAnEmbedAloneOnItsLine() throws {
         let text = "Antes\n\n![[paisagem.png|300]]\n\nDepois"
         let span = try #require(embeds(text).first)

@@ -9,12 +9,10 @@ nonisolated extension NSAttributedString.Key {
 }
 
 /// The room an editor widget takes in the text, which `LiveLayoutManager` makes while the widget's text is hidden.
-/// A block takes the whole line its text is on. An inline widget takes its width in the line, and the line grows
-/// to fit its height above the text.
+/// A block takes the whole line its text is on. A widget below a line's text makes the line taller under the
+/// text. An inline widget takes its width in the line, and the line grows to fit its height above the text.
 nonisolated final class LiveWidgetAnchor: NSObject {
-    enum Placement {
-        case block, inline
-    }
+    typealias Placement = LivePreview.EmbedSpan.Placement
 
     let widgetID: Int
     let placement: Placement
@@ -67,8 +65,9 @@ nonisolated extension LiveLayoutManager {
         return NSRect(origin: .zero, size: anchor.size)
     }
 
-    /// Makes room on a line for its widgets: a block sets the line's height, and an inline widget sits on the
-    /// baseline, so the line grows above the text. Returns whether the line changed.
+    /// Makes room on a line for its widgets: a block sets the line's height, an inline widget sits on the
+    /// baseline, so the line grows above the text, and widgets below the text make it grow under the text.
+    /// Returns whether the line changed.
     func fitWidgets(
         on characters: NSRange,
         lineFragmentRect: UnsafeMutablePointer<NSRect>,
@@ -83,6 +82,7 @@ nonisolated extension LiveLayoutManager {
             switch anchor.placement {
             case .block: blockHeight = anchor.size.height + 2 * Self.blockPadding
             case .inline: ascent = max(ascent, anchor.size.height - inlineDescent(at: range.location))
+            case .belowLine: break
             }
         }
 
@@ -92,12 +92,40 @@ nonisolated extension LiveLayoutManager {
             baselineOffset.pointee = min(baselineOffset.pointee, blockHeight)
             return true
         }
-        guard ascent > baselineOffset.pointee else { return false }
-        let growth = ceil(ascent - baselineOffset.pointee)
-        lineFragmentRect.pointee.size.height += growth
-        lineFragmentUsedRect.pointee.size.height += growth
-        baselineOffset.pointee += growth
-        return true
+        var changed = false
+        if ascent > baselineOffset.pointee {
+            let growth = ceil(ascent - baselineOffset.pointee)
+            lineFragmentRect.pointee.size.height += growth
+            lineFragmentUsedRect.pointee.size.height += growth
+            baselineOffset.pointee += growth
+            changed = true
+        }
+        let below = belowLineWidgets(in: characters).reduce(0) { $0 + $1.room }
+        if below > 0 {
+            lineFragmentRect.pointee.size.height += below
+            lineFragmentUsedRect.pointee.size.height += below
+            changed = true
+        }
+        return changed
+    }
+
+    /// The widgets under the text of a line, in the order of the text, with the height each takes there.
+    func belowLineWidgets(in characters: NSRange) -> [(location: Int, room: CGFloat)] {
+        guard let storage = textStorage else { return [] }
+        var widgets: [(location: Int, room: CGFloat)] = []
+        storage.enumerateAttribute(.liveWidget, in: characters) { value, range, _ in
+            guard value != nil, let anchor = widgetAnchor(at: range.location), anchor.placement == .belowLine else { return }
+            widgets.append((range.location, anchor.size.height + 2 * Self.blockPadding))
+        }
+        return widgets
+    }
+
+    /// The widgets under the text of the line `glyph` is on.
+    func belowLineWidgets(onLineOf glyph: Int) -> [(location: Int, room: CGFloat)] {
+        guard glyph < numberOfGlyphs else { return [] }
+        var glyphs = NSRange()
+        lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
+        return belowLineWidgets(in: characterRange(forGlyphRange: glyphs, actualGlyphRange: nil))
     }
 
     /// How much taller an inline widget made the line above its text, which moved down by as much.
@@ -116,7 +144,16 @@ nonisolated extension LiveLayoutManager {
 
 extension LiveTextView {
     /// The caret on a line that a picture made taller keeps the height of the text, at the bottom where the text is.
+    /// The room under the text for widgets below the line doesn't count.
     func insertionRect(fitting rect: NSRect) -> NSRect {
+        var rect = rect
+        if let layout = layoutManager as? LiveLayoutManager, let container = textContainer {
+            let point = NSPoint(x: rect.midX - textContainerOrigin.x, y: rect.minY - textContainerOrigin.y + 1)
+            let below = layout.belowLineWidgets(onLineOf: layout.glyphIndex(for: point, in: container)).reduce(0) { $0 + $1.room }
+            if below > 0, rect.height > below {
+                rect.size.height -= below
+            }
+        }
         let font = typingAttributes[.font] as? NSFont ?? MarkdownStyles.baseFont
         let height = ceil(font.ascender - font.descender + font.leading) + Typography.lineSpacing
         guard rect.height > height + 4 else { return rect }
@@ -223,11 +260,11 @@ struct SizeReporting<Content: View>: View {
     }
 }
 
-/// The view each kind of file shows as in the editor when its embed has a line to itself, the editor's
-/// counterpart of `EmbedViews`. A package that renders a kind adds its line here, as in
-/// `.pdf: { PDFEmbedWidget(request: $0) }`, and a SwiftUI view goes in a `HostedWidgetContent`. A kind left out
-/// shows a card (notes, bases and canvases) or a file chip (the rest). In the middle of a line, images show as a
-/// thumbnail and everything else as a chip.
+/// The view each kind of file shows as in the editor when its embed has a line to itself, or goes under the text
+/// of the line it's in, the editor's counterpart of `EmbedViews`. A package that renders a kind adds its line
+/// here, as in `.pdf: { PDFEmbedWidget(request: $0) }`, and a SwiftUI view goes in a `HostedWidgetContent`. A
+/// kind left out shows a card (notes, bases and canvases) or a file chip (the rest). In the line itself, images
+/// show as a thumbnail and other files as a chip.
 enum EditorEmbedWidgets {
     static let registered: [EmbedKind: (EmbedRequest) -> any EditorWidgetContent] = [
         .image: { EmbedImageWidget(location: .file($0.file.url), embed: $0.embed, placement: .block) },
@@ -455,7 +492,7 @@ final class EditorWidgetHost {
         if let container = textView?.textContainer, container.size.width > 100 {
             width = min(width, container.size.width - 2 * container.lineFragmentPadding)
         }
-        return max(width - (widget.placement == .block ? widget.indent : 0), 40)
+        return max(width - (widget.placement == .inline ? 0 : widget.indent), 40)
     }
 
     private func contentSizeDidChange(_ id: Int) {
@@ -559,6 +596,17 @@ final class EditorWidgetHost {
             return NSRect(
                 x: origin.x + line.minX + point.x,
                 y: origin.y + baseline + layout.inlineDescent(at: location) - size.height,
+                width: size.width, height: size.height
+            )
+        case .belowLine:
+            // Under the text, and under the widgets before it on the same line.
+            let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let widgets = layout.belowLineWidgets(onLineOf: glyph)
+            let room = widgets.reduce(0) { $0 + $1.room }
+            let above = widgets.filter { $0.location < location }.reduce(0) { $0 + $1.room }
+            return NSRect(
+                x: origin.x + line.minX + container.lineFragmentPadding + widget.indent,
+                y: origin.y + used.maxY - room + above + LiveLayoutManager.blockPadding,
                 width: size.width, height: size.height
             )
         }
@@ -750,22 +798,21 @@ extension EditorWidgetHost {
         let request = EmbedRequest(embed: embed, file: file, context: context)
         let kind = request.kind
         let name = file.url.lastPathComponent
-        let placement: LiveWidgetAnchor.Placement = span.isAlone ? .block : .inline
+        let placement = span.placement(for: kind)
         let makeContent: () -> any EditorWidgetContent
-        switch (placement, kind) {
-        case (.block, _) where EditorEmbedWidgets.registered[kind] != nil:
-            makeContent = { EditorEmbedWidgets.registered[kind]!(request) }
-        case (.block, .note), (.block, .base), (.block, .canvas):
-            makeContent = { HostedWidgetContent(rootView: EmbedCard(request: request)) }
-        case (.inline, .image):
+        if placement == .inline, kind == .image {
             makeContent = { EmbedImageWidget(location: .file(file.url), embed: embed, placement: .inline) }
-        default:
+        } else if placement != .inline, let make = EditorEmbedWidgets.registered[kind] {
+            makeContent = { make(request) }
+        } else if placement != .inline, kind == .note || kind == .base || kind == .canvas {
+            makeContent = { HostedWidgetContent(rootView: EmbedCard(request: request)) }
+        } else {
             makeContent = { EmbedChipWidget(symbol: kind.symbol, title: name, placement: placement) }
         }
         return EmbedWidgetPlan(
             identity: EmbedIdentity(embed: embed, target: file.path, isBlock: span.isAlone),
             placement: placement,
-            indent: span.isAlone ? indent(for: span, in: storage) : 0,
+            indent: placement == .inline ? 0 : indent(for: span, in: storage, underText: placement == .belowLine),
             label: kind == .image ? caption(of: embed) ?? "\(kind.title), \(name)" : "\(kind.title), \(name)",
             help: "Double-click to open “\(name)”",
             isImage: kind == .image,
@@ -790,13 +837,15 @@ extension EditorWidgetHost {
         return text?.isEmpty == false ? text : nil
     }
 
-    /// A block starts where its line's text would: past a list item's or a quote's indent.
-    private func indent(for span: LivePreview.EmbedSpan, in storage: NSTextStorage) -> CGFloat {
+    /// A block starts where its line's text would: past a list item's or a quote's indent. A widget under a
+    /// line's text lines up with the text of the paragraph's wrapped lines.
+    private func indent(for span: LivePreview.EmbedSpan, in storage: NSTextStorage, underText: Bool = false) -> CGFloat {
         let paragraph = span.range.location < storage.length
             ? storage.attribute(.paragraphStyle, at: span.range.location, effectiveRange: nil) as? NSParagraphStyle
             : nil
         let listIndent = span.listDepth.map { LiveStyles.listIndent * CGFloat($0 + 1) } ?? 0
-        return max(paragraph?.firstLineHeadIndent ?? 0, listIndent)
+        let textIndent = underText ? paragraph?.headIndent : paragraph?.firstLineHeadIndent
+        return max(textIndent ?? 0, listIndent)
     }
 }
 

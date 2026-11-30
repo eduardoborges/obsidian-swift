@@ -15,6 +15,29 @@ extension LivePreview {
 
         public var isAlone: Bool { lines != nil }
 
+        /// Where the editor shows the embed of a file of `kind`.
+        public enum Placement: Sendable {
+            /// In place of the lines the embed has to itself.
+            case block
+            /// Under the text of the line the embed is in.
+            case belowLine
+            /// In the line, as wide as it is.
+            case inline
+        }
+
+        /// On a line of its own, an embed is a block. In the middle of a line, as in `Laudo: ![[exame.pdf]]`, a
+        /// file the app shows in place (a PDF, a video, audio, a note, a base or a canvas) goes under the line's
+        /// text, where reading view puts it after the text before it. Obsidian's Live Preview shows it in the
+        /// line too, and at full width it wraps under the text. An image stays in the line as a thumbnail, and
+        /// any other file as a chip.
+        public func placement(for kind: EmbedKind) -> Placement {
+            if isAlone { return .block }
+            switch kind {
+            case .image, .other: return .inline
+            case .pdf, .video, .audio, .note, .base, .canvas: return .belowLine
+            }
+        }
+
         /// Where the caret goes to show the embed's text for editing: right before its closing brackets.
         public var editingCaret: Int {
             switch embed.source {
