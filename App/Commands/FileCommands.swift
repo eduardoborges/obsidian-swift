@@ -13,19 +13,24 @@ struct FileCommands: Commands {
             Section {
                 Button("New Folder") { vault.createFolder() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(vault.root == nil)
+                    .disabled(vault.root == nil || vault.isShowingQuickOpen)
                 Button("Rename") { vault.renameSelection() }
                     .keyboardShortcut(Self.f2, modifiers: [])
-                    .disabled(vault.selectedItem == nil)
+                    .disabled(hasNoSelection)
                 Button("Move To…") { vault.movingItem = vault.selectedItem }
-                    .disabled(vault.selectedItem == nil)
+                    .disabled(hasNoSelection)
                 Button("Delete") {
                     if let item = vault.selectedItem { vault.requestDelete(item) }
                 }
                 .keyboardShortcut(listHasFocus == true && vault.renamingPath == nil ? KeyboardShortcut(.delete, modifiers: .command) : nil)
-                .disabled(vault.selectedItem == nil)
+                .disabled(hasNoSelection)
             }
         }
+    }
+
+    /// The quick switcher covers the sidebar, so its selection can't be acted on, as for the Go commands.
+    private var hasNoSelection: Bool {
+        vault.selectedItem == nil || vault.isShowingQuickOpen
     }
 
     private static let f2 = KeyEquivalent(Character(Unicode.Scalar(NSF2FunctionKey)!))
