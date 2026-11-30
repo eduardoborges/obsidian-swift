@@ -20,7 +20,7 @@ func copyOfSampleVault() throws -> URL {
         let tree = try VaultScanner.scan(sampleVault)
         #expect(tree.map(\.path) == [
             "Anexos", "Áreas", "Diário", "Leituras", "Modelos", "Projetos",
-            "Bem-vindo.md", "Ideias soltas.md", "Imagens e anexos.md", "Leituras.base", "Navegação.md", "PDF e mídia.md",
+            "Bem-vindo.md", "Fórmulas e diagramas.md", "Ideias soltas.md", "Imagens e anexos.md", "Leituras.base", "Navegação.md", "PDF e mídia.md",
             "Rascunho vazio.md", "Tabelas.md",
         ])
     }
@@ -39,7 +39,7 @@ func copyOfSampleVault() throws -> URL {
 
     @Test func flattensFiles() throws {
         let files = try VaultScanner.scan(sampleVault).allFiles
-        #expect(files.count == 36)
+        #expect(files.count == 37)
         #expect(!files.contains { $0.kind == .folder })
     }
 

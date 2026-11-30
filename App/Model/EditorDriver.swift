@@ -67,6 +67,9 @@ import VaultKit
 ///
 /// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
 /// `driveSuggestions`). `key=tab` sends Tab too.
+///
+/// `renders` waits for formulas and Mermaid diagrams to render and prints them, `diagramlinks` prints the nodes that
+/// link to notes and `diagramfollow=TARGET` opens one (see `driveRendering`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -209,6 +212,10 @@ enum EditorDriver {
             }
             if command == "suggest" || command == "suggestpick" {
                 guard await driveSuggestions(command, argument) else { return }
+                continue
+            }
+            if ["renders", "diagramlinks", "diagramfollow"].contains(command) {
+                guard await driveRendering(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {
