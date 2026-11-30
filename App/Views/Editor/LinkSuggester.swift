@@ -302,10 +302,14 @@ final class LinkSuggester {
         ]
     }
 
+    /// Also drops a pending announcement, and lets the rows be read again when the panel next shows.
     private func hidePanel() {
         panel.hide()
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        announcement?.cancel()
+        announcement = nil
+        lastAnnouncement = ""
     }
 
     /// Closes the list and forgets what it was for. The text stays as typed.
@@ -316,9 +320,6 @@ final class LinkSuggester {
         shownContext = nil
         suggestions = []
         noteItems = nil
-        announcement?.cancel()
-        announcement = nil
-        lastAnnouncement = ""
         hidePanel()
     }
 
