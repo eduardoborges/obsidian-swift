@@ -77,6 +77,28 @@ import Testing
         #expect(vault.evaluate(#"file.backlinks.filter(value.hasTag("projeto"))"#, at: "Duna.md") == .list([.file(roteiro)]))
     }
 
+    /// Working out backlinks resolves every link in the vault. A formula's preview runs on a copy of the
+    /// query at each keystroke, so the copy uses the map the table already built.
+    @Test func sharesTheBacklinksWithACopyOfTheQuery() throws {
+        let query = vault.query()
+        let roteiro = try #require(query.recordsByPath["Notas/Roteiro.md"])
+        #expect(RowEvaluation(query: query, record: roteiro).evaluate("file.backlinks.length") == .number(2))
+
+        let copy = query.with(try BaseFile.parse("formulas:\n  n: file.backlinks.length\n"))
+        #expect(copy.backlinkMap === query.backlinkMap)
+        #expect(copy.preview("file.backlinks.length", key: "n", rows: ["Notas/Roteiro.md"]).values == [.number(2)])
+
+        // A note read again with the same links keeps the map. One whose links changed gets a new one, and
+        // the query it came from keeps the notes it had.
+        let duna = try #require(query.recordsByPath["Duna.md"]).item
+        copy.replace(BaseRecord(item: duna, text: "---\nnota: 5\n---\nSobre [[Notas/Roteiro|o roteiro]].", size: 0, created: nil, modified: nil))
+        #expect(copy.backlinkMap === query.backlinkMap)
+        copy.replace(BaseRecord(item: duna, text: "Sobre nada.", size: 0, created: nil, modified: nil))
+        #expect(copy.backlinkMap !== query.backlinkMap)
+        #expect(copy.backlinks(to: "Notas/Roteiro.md") == ["Ideias.md"])
+        #expect(query.backlinks(to: "Notas/Roteiro.md") == ["Duna.md", "Ideias.md"])
+    }
+
     @Test func findsLinksAndEmbedsWithHasLink() {
         let roteiro = "Notas/Roteiro.md"
         #expect(vault.evaluate(#"file.hasLink("Duna")"#, at: roteiro) == .bool(true))

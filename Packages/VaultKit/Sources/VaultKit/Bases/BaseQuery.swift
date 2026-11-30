@@ -149,9 +149,10 @@ public final class BaseQuery {
     let types: [String: PropertyType]
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
-    /// The files that link to or embed each file, by path. Worked out the first time a formula reads
-    /// `file.backlinks`, since it resolves every link in the vault.
-    private var backlinksByPath: [String: [String]]?
+    /// The files that link to or embed each file. Worked out the first time a formula reads `file.backlinks`,
+    /// since that resolves every link in the vault. The queries `with` makes have the same notes, so they
+    /// share it, and a formula's preview doesn't work it out again at each keystroke.
+    private(set) var backlinkMap = BacklinkMap()
     /// What `random()` gives each note, by path. Obsidian draws new numbers each time a view loads, so a
     /// note's number is the same in its filters, sort, group and cells until then.
     private var randomNumbers = RandomNumbers()
@@ -160,6 +161,11 @@ public final class BaseQuery {
     /// the table shows once the formula is saved.
     private final class RandomNumbers {
         var byPath: [String: Double] = [:]
+    }
+
+    final class BacklinkMap {
+        /// The paths of the files that link to each file, by its path.
+        var sourcesByPath: [String: [String]]?
     }
 
     public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver, types: [String: PropertyType] = [:]) {
@@ -269,6 +275,7 @@ public final class BaseQuery {
     public func with(_ base: BaseFile) -> BaseQuery {
         let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver, types: types)
         query.keepRandomNumbers(of: self)
+        query.backlinkMap = backlinkMap
         return query
     }
 
@@ -296,19 +303,24 @@ public final class BaseQuery {
     /// whole vault again.
     public func replace(_ record: BaseRecord) {
         let record = record.typed(types)
+        let previous = recordsByPath[record.item.path]
         if let index = records.firstIndex(where: { $0.item.path == record.item.path }) {
             records[index] = record
         } else {
             records.append(record)
         }
         recordsByPath[record.item.path] = record
-        backlinksByPath = nil
+        // Other queries may share the map and still need it for their own notes, so this one gets a new map
+        // instead of clearing it.
+        if previous?.links ?? [] != record.links || previous?.embeds ?? [] != record.embeds {
+            backlinkMap = BacklinkMap()
+        }
     }
 
     /// The paths of the files with a link to or an embed of the file at `path`, as the backlinks pane finds
     /// them. A file's links to itself don't count.
     func backlinks(to path: String) -> [String] {
-        if backlinksByPath == nil {
+        if backlinkMap.sourcesByPath == nil {
             var sources: [String: Set<String>] = [:]
             for record in records {
                 for link in record.links + record.embeds {
@@ -316,9 +328,9 @@ public final class BaseQuery {
                     sources[target, default: []].insert(record.item.path)
                 }
             }
-            backlinksByPath = sources.mapValues { $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+            backlinkMap.sourcesByPath = sources.mapValues { $0.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
         }
-        return backlinksByPath?[path] ?? []
+        return backlinkMap.sourcesByPath?[path] ?? []
     }
 
     func reportFilterProblem(_ problem: String) {
