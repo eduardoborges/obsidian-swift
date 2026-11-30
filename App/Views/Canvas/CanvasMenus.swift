@@ -99,10 +99,14 @@ struct CanvasEditMenu: View {
             }
             if nodeCount > 0 {
                 Divider()
-                Button("Group Cards") { viewer.groupSelection() }
-                    .keyboardShortcut(showsShortcuts ? KeyboardShortcut("g") : nil)
-                Button("Duplicate") { viewer.duplicateSelection() }
-                    .keyboardShortcut(showsShortcuts ? KeyboardShortcut("d") : nil)
+                // Off while a card's text is being edited, so the shortcuts don't act on the card being typed in.
+                Group {
+                    Button("Group Cards") { viewer.groupSelection() }
+                        .keyboardShortcut(showsShortcuts ? KeyboardShortcut("g") : nil)
+                    Button("Duplicate") { viewer.duplicateSelection() }
+                        .keyboardShortcut(showsShortcuts ? KeyboardShortcut("d") : nil)
+                }
+                .disabled(viewer.editing != nil)
             }
             if nodeCount > 1 {
                 CanvasLayoutMenus(viewer: viewer)
