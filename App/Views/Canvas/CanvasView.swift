@@ -24,6 +24,9 @@ struct CanvasView: View {
             if viewer == nil {
                 viewer = CanvasViewer(item: item, vault: vault)
             }
+            #if DEBUG
+            EditorDriver.canvas = viewer
+            #endif
         }
         // The index sees the file change on disk, from Obsidian or sync, and when the app comes back to the front.
         .onChange(of: vault.indexGeneration) {

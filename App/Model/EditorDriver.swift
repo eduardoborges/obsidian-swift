@@ -32,6 +32,8 @@ import VaultKit
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files (see `driveEmbeds`).
+///
+/// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
@@ -131,6 +133,10 @@ enum EditorDriver {
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
                 guard await editBase(command, argument) else { return }
+                continue
+            }
+            if command == "canvas" {
+                guard await driveCanvas(argument) else { return }
                 continue
             }
             if ["embed", "replace", "embeds"].contains(command) {
