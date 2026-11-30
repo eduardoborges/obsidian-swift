@@ -473,10 +473,12 @@ extension YAMLLines {
     struct Edit {
         let range: Range<String.Index>
         let replacement: String
+        /// The whole lines a removal takes.
+        var removedLines: ClosedRange<Int>? = nil
     }
 
     func applying(_ edits: [Edit]) throws(Unsupported) -> String {
-        let sorted = edits.enumerated().sorted {
+        let sorted = joiningRemovals(edits).enumerated().sorted {
             ($0.element.range.lowerBound, $0.offset) < ($1.element.range.lowerBound, $1.offset)
         }.map(\.element)
         var result = ""
@@ -488,6 +490,20 @@ extension YAMLLines {
             position = edit.range.upperBound
         }
         return result + text[position...]
+    }
+
+    /// Removals of lines that touch become one. On a last line without a line break, a removal takes the
+    /// break before its first line, and a removal of the line above would take that same break.
+    private func joiningRemovals(_ edits: [Edit]) -> [Edit] {
+        var runs: [ClosedRange<Int>] = []
+        for lines in edits.compactMap(\.removedLines).sorted(by: { $0.lowerBound < $1.lowerBound }) {
+            if let last = runs.last, lines.lowerBound <= last.upperBound + 1 {
+                runs[runs.count - 1] = last.lowerBound...max(last.upperBound, lines.upperBound)
+            } else {
+                runs.append(lines)
+            }
+        }
+        return edits.filter { $0.removedLines == nil } + runs.map { removingLines($0.lowerBound, through: $0.upperBound) }
     }
 
     /// Puts `value` where the entry's value is, keeping the key and a comment on its line. Only a value that
@@ -535,9 +551,9 @@ extension YAMLLines {
     private func removingLines(_ first: Int, through last: Int) -> Edit {
         // Without a line break on the last line, the break before the first one goes instead.
         if lines[last].next == lines[last].end, first > 0 {
-            return Edit(range: lines[first - 1].end..<lines[last].end, replacement: "")
+            return Edit(range: lines[first - 1].end..<lines[last].end, replacement: "", removedLines: first...last)
         }
-        return Edit(range: lines[first].start..<lines[last].next, replacement: "")
+        return Edit(range: lines[first].start..<lines[last].next, replacement: "", removedLines: first...last)
     }
 
     func inserting(_ newLines: [String], after line: Int) -> Edit {

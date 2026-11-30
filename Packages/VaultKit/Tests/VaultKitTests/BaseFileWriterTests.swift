@@ -538,6 +538,15 @@ let trickyScalars = [
             == "# Contas\r\nformulas:\r\n  # outra\r\n  mes: data\r\n\r\nviews:\r\n  - type: table\r\n    order:\r\n      - data\r\n")
     }
 
+    /// Without a final line break, removing the last lines takes the break before them, even when the lines
+    /// above go too.
+    @Test func keepsAMissingFinalLineBreak() throws {
+        let base = "# fica\nformulas:\n  x: '1'\n  y: '2'\nviews:\n  - type: table\n    order:\n      - a\n      - formula.x\n    summaries:\n      formula.x: Sum"
+        #expect(try removingFormula("x", in: base) == "# fica\nformulas:\n  y: '2'\nviews:\n  - type: table\n    order:\n      - a")
+        let last = "views:\n  - type: table\nformulas:\n  x: '1'\nproperties:\n  formula.x:\n    displayName: X"
+        #expect(try removingFormula("x", in: last) == "views:\n  - type: table")
+    }
+
     @Test func rewritesWhenAFlowMappingHoldsIt() throws {
         let base = "formulas:\n  x: '1'\n  y: '2'\nviews:\n  - type: table\n    summaries: {formula.x: Sum, formula.y: Sum}\n"
         let written = try BaseFileWriter.write(base) { root throws(BaseError) in RemoveFormulaChange("x", in: root) }
