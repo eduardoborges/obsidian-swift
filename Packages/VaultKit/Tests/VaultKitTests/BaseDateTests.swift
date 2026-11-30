@@ -265,6 +265,16 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
         }
     }
 
+    /// Half an hour before the clocks skip 2:00, adding one hour or two to now lands on 3:30 either way. `==` and `<`
+    /// still agree on the pair.
+    @Test func agreesOnEqualityAndOrderBeforeAClockSkips() {
+        inZone("America/New_York", at: "2027-03-14 01:30") {
+            #expect(evaluate(#"duration("1h") < duration("2h")"#) == .bool(true))
+            #expect(evaluate(#"duration("1h") == duration("2h")"#) == .bool(false))
+            #expect(evaluate(#"duration("60m") == duration("1h")"#) == .bool(true))
+        }
+    }
+
     @Test func subtractsAndDividesDurations() {
         inZone("UTC") {
             #expect(evaluate(#"(duration("1d") - duration("6h")).hours"#) == .number(18))

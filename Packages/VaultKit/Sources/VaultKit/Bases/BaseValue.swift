@@ -147,7 +147,7 @@ public enum BaseValue: Equatable, Sendable {
             return text.utf8.count == 10 ? BaseDates.calendar.isDate(date, inSameDayAs: other) : date == other
         case (.duration(let lhs), .duration(let rhs)):
             // Equal when `<` and `>` find neither larger, so `1d` equals `24h`.
-            return lhs == rhs || lhs.lengthFromNow.map { $0 == rhs.lengthFromNow } ?? false
+            return lhs == rhs || compare(other) == .orderedSame
         default:
             return self == other
         }
