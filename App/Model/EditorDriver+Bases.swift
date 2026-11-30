@@ -5,7 +5,7 @@ import VaultKit
 /// Steps for bases shown inside a note: `bembeds` prints each embedded base that's showing (its file or note, view,
 /// row count and problems), `bembed=NAME` points the base steps (`cell`, `check`, `value`, `view`) at the embed whose
 /// file or note is named `NAME` until `bembed=` points them back at the open base, and `insertbase` runs
-/// Base › Insert New Base with the caret where `after=` left it.
+/// Base › Insert New Base with the caret where `after=` left it and prints the line the embed went on.
 extension EditorDriver {
     /// The embedded bases on screen. Weak, so an embed that scrolls away or closes drops out.
     static let embeddedBases = NSHashTable<BaseDocument>.weakObjects()
@@ -47,8 +47,10 @@ extension EditorDriver {
                 print("drive=error no editor")
                 return false
             }
+            // The embed goes on a line of its own, and the caret ends up on the line under it.
             let text = textView.string as NSString
-            let line = text.substring(with: text.lineRange(for: NSRange(location: min(textView.selectedRange().location, text.length), length: 0)))
+            let above = max(min(textView.selectedRange().location, text.length) - 1, 0)
+            let line = text.substring(with: text.lineRange(for: NSRange(location: above, length: 0)))
             print("drive=insertbase line \(line.trimmingCharacters(in: .newlines))")
             return true
         default:

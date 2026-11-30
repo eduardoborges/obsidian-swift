@@ -18,4 +18,22 @@ import Testing
         #expect(base.filters == nil)
         #expect(base.problems.isEmpty)
     }
+
+    /// The embed goes on a line of its own, as Obsidian's command puts it, so the editor shows the base's table and
+    /// not a chip.
+    @Test(arguments: [
+        ("Bases: |", "Bases: \n![[Untitled.base]]\n"),
+        ("|Texto que já estava", "![[Untitled.base]]\nTexto que já estava"),
+        ("Antes| depois", "Antes\n![[Untitled.base]]\n depois"),
+        ("Linha\n|", "Linha\n![[Untitled.base]]\n"),
+        ("|", "![[Untitled.base]]\n"),
+    ])
+    func embedsTheNewBaseOnALineOfItsOwn(note: String, expected: String) throws {
+        let caret = (note as NSString).range(of: "|").location
+        let text = (note as NSString).replacingCharacters(in: NSRange(location: caret, length: 1), with: "") as NSString
+        let inserted = BaseFile.embedInsertion("![[Untitled.base]]", at: caret, in: text)
+        let result = text.replacingCharacters(in: NSRange(location: caret, length: 0), with: inserted)
+        #expect(result == expected)
+        #expect(LivePreview.analyze(result).embeds.map(\.isAlone) == [true])
+    }
 }
