@@ -207,12 +207,13 @@ struct CanvasWebView: NSViewRepresentable {
     }
 }
 
-/// Fetches the start of web pages for their title and icon, once per address while the app runs.
+/// Fetches the start of web pages for their title and icon, once per address while the app runs. A page that
+/// couldn't be reached is fetched again the next time a card asks, since the network may be back by then.
 final class WebPageMetadataLoader {
     static let shared = WebPageMetadataLoader()
 
     private var cache: [URL: WebPageMetadata] = [:]
-    private var loading: [URL: Task<WebPageMetadata, Never>] = [:]
+    private var loading: [URL: Task<WebPageMetadata?, Never>] = [:]
     /// The title and icon links sit near the top, and some pages run to megabytes.
     nonisolated private static let maximumBytes = 512 * 1024
 
@@ -222,17 +223,19 @@ final class WebPageMetadataLoader {
         }
         let task = loading[url] ?? Task.detached { await Self.fetch(url) }
         loading[url] = task
-        let metadata = await task.value
+        let fetched = await task.value
         loading[url] = nil
-        cache[url] = metadata
-        return metadata
+        guard let fetched else { return WebPageMetadata(html: "", url: url) }
+        cache[url] = fetched
+        return fetched
     }
 
-    nonisolated private static func fetch(_ url: URL) async -> WebPageMetadata {
+    /// `nil` when the page couldn't be reached.
+    nonisolated private static func fetch(_ url: URL) async -> WebPageMetadata? {
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         guard let (bytes, response) = try? await URLSession.shared.bytes(for: request) else {
-            return WebPageMetadata(html: "", url: url)
+            return nil
         }
         var data = Data()
         do {
