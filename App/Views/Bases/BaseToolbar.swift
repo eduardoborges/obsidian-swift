@@ -36,18 +36,29 @@ struct BaseToolbar: View {
             .help("Results: limit, copy and export")
             .popover(isPresented: isOpen(.results), arrowEdge: .bottom) { BaseResultsPanel(document: document) }
 
-            panelButton(.sort) { Label("Sort", systemImage: "arrow.up.arrow.down") }
-                .help("Sort rows")
-                .tint(document.currentView?.sort.isEmpty == false ? .accentColor : nil)
+            // An active setting shows in the symbol's shape as well as its color.
+            let sortCount = document.currentView?.sort.count ?? 0
+            panelButton(.sort) { Label("Sort", systemImage: sortCount > 0 ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down") }
+                .help(sortCount > 0 ? "Sort rows (sorted by \(count(sortCount, "property", "properties")))" : "Sort rows")
+                .tint(sortCount > 0 ? .accentColor : nil)
+                .accessibilityValue(sortCount > 0 ? count(sortCount, "property", "properties") : "None")
                 .popover(isPresented: isOpen(.sort), arrowEdge: .bottom) { BaseSortPanel(document: document) }
 
-            panelButton(.group) { Label("Group", systemImage: "square.stack.3d.up") }
-                .help("Group rows")
+            let groupBy = document.currentView?.groupBy.map { document.base?.title(for: $0.property) ?? $0.property }
+            panelButton(.group) { Label("Group", systemImage: groupBy != nil ? "square.stack.3d.up.fill" : "square.stack.3d.up") }
+                .help(groupBy.map { "Group rows (grouped by \($0))" } ?? "Group rows")
+                .tint(groupBy != nil ? .accentColor : nil)
+                .accessibilityValue(groupBy.map { "By \($0)" } ?? "None")
                 .popover(isPresented: isOpen(.group), arrowEdge: .bottom) { BaseGroupPanel(document: document) }
 
-            panelButton(.filter) { Label("Filter", systemImage: "line.3.horizontal.decrease") }
-                .help("Filter rows")
-                .popover(isPresented: isOpen(.filter), arrowEdge: .bottom) { BaseFilterPanel(document: document) }
+            let filterCount = [document.base?.filters, document.currentView?.filters].compactMap(\.self).map(\.conditionCount).reduce(0, +)
+            panelButton(.filter) {
+                Label("Filter", systemImage: filterCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+            }
+            .help(filterCount > 0 ? "Filter rows (\(count(filterCount, "filter", "filters")) in use)" : "Filter rows")
+            .tint(filterCount > 0 ? .accentColor : nil)
+            .accessibilityValue(filterCount > 0 ? count(filterCount, "filter", "filters") : "None")
+            .popover(isPresented: isOpen(.filter), arrowEdge: .bottom) { BaseFilterPanel(document: document) }
 
             panelButton(.properties) { Label("Properties", systemImage: "list.bullet.rectangle") }
                 .help("Choose the columns and add formulas")
@@ -74,6 +85,10 @@ struct BaseToolbar: View {
             if isRenaming { viewName = document.shownViewName ?? "" }
         }
         .onChange(of: document.searchFocusRequest) { isSearchFocused = true }
+    }
+
+    private func count(_ number: Int, _ singular: String, _ plural: String) -> String {
+        "\(number) \(number == 1 ? singular : plural)"
     }
 
     private var resultCount: String {
@@ -240,6 +255,16 @@ private struct BaseResultsPanel: View {
         .onAppear {
             limit = document.currentView?.limit ?? 10
             isLimited = document.currentView?.limit != nil
+        }
+    }
+}
+
+private extension BaseFile.Filter {
+    /// The conditions in the filter, all the way down.
+    var conditionCount: Int {
+        switch self {
+        case .expression: 1
+        case .and(let filters), .or(let filters), .not(let filters): filters.map(\.conditionCount).reduce(0, +)
         }
     }
 }
