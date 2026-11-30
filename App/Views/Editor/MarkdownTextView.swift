@@ -11,6 +11,16 @@ class MarkdownTextView: NSTextView {
     var pairing = EditingRules.Pairing.off
     /// Asked before a typed character pairs or wraps, so the editor's own rule for that keystroke can go first.
     var allowsPairing: (String) -> Bool = { _ in true }
+    /// The editor that had the keyboard last, which Edit › Find reaches from the sidebar too.
+    static weak var lastFocused: MarkdownTextView?
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            Self.lastFocused = self
+        }
+        return became
+    }
 
     // MARK: Typing
 

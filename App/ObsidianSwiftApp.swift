@@ -19,7 +19,7 @@ struct ObsidianSwiftApp: App {
             TemplateCommands(vault: vault)
             BaseCommands(vault: vault)
             BacklinksCommands()
-            SearchCommands()
+            SearchCommands(vault: vault)
             EmbedCommands()
             CanvasCommands()
             PropertyCommands()

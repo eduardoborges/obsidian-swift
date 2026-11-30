@@ -19,13 +19,17 @@ extension FocusedValues {
     @Entry var searchInVault: SearchInVaultAction?
 }
 
-/// Edit › Find › Search in Vault, Obsidian's shortcut for its search pane.
+/// Edit › Find › Search in Vault, Obsidian's shortcut for its search pane, under the note editor's own Find commands.
 struct SearchCommands: Commands {
+    let vault: VaultModel
     @FocusedValue(\.searchInVault) private var searchInVault
+    @FocusedValue(\.pdfViewer) private var pdf
 
     var body: some Commands {
         CommandGroup(before: .textEditing) {
             Menu("Find") {
+                EditorFindButtons(isEnabled: vault.openNote != nil && vault.mode == .editing && !vault.isShowingQuickOpen && pdf == nil)
+                Divider()
                 Button("Search in Vault") { searchInVault?() }
                     .keyboardShortcut("f", modifiers: [.command, .shift])
                     .disabled(searchInVault == nil)

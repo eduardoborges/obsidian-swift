@@ -3,7 +3,13 @@ import AppKit
 import VaultKit
 
 extension EditorDriver {
-    static let formattingSteps: Set<String> = ["rtoggle", "line", "format", "pasteboard"]
+    static let formattingSteps: Set<String> = ["rtoggle", "line", "format", "pasteboard", "find", "cmdkey"]
+
+    /// The Edit › Find commands `find=NAME` runs, by name.
+    private static let findActions: [String: NSTextFinder.Action] = [
+        "show": .showFindInterface, "replace": .showReplaceInterface, "next": .nextMatch,
+        "previous": .previousMatch, "selection": .setSearchString,
+    ]
 
     /// The Format and Edit menu commands `format=NAME` sends, by name.
     private static let formatActions: [String: (Selector, Int)] = [
@@ -38,6 +44,10 @@ extension EditorDriver {
     /// `bold`, `italic`, `strikethrough`, `highlight`, `code`, `link`, `h1` to `h6`, `body`, `bullet`, `numbered`,
     /// `checklist`, `quote`, `callout`, `rule`, `deleteline`, `copy` and `cut`. `pasteboard` prints the pasteboard's
     /// text. Put the caret or selection first with `after=` or `select=`, which also give the editor the keyboard.
+    /// `find=NAME` runs Edit › Find's `show`, `replace`, `next`, `previous` or `selection` and prints whether the find
+    /// bar shows, its frame and the selection; `find=state` only prints. `cmdkey=KEYS` presses ⌘ with a key and
+    /// optional `shift+`, `opt+` or `ctrl+`, through the menu bar as the keyboard does, as in `cmdkey=b` or
+    /// `cmdkey=shift+g`.
     static func driveFormatting(_ command: String, _ argument: String) async -> Bool {
         if command == "format" {
             guard let (action, tag) = formatActions[argument] else {
@@ -55,6 +65,50 @@ extension EditorDriver {
             let selection = editor.selectedRange()
             let line = text.lineRange(for: NSRange(location: min(selection.location, text.length), length: 0))
             print("drive=format \(argument) line=\(text.substring(with: line).trimmingCharacters(in: .newlines).debugDescription) selection=\(selection) undo=\(editor.undoManager?.undoActionName ?? "")")
+            return true
+        }
+        if command == "find" {
+            if argument != "state" {
+                guard let action = findActions[argument] else {
+                    print("drive=error unknown find: \(argument)")
+                    return false
+                }
+                EditorFindButtons.perform(action)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            let editor = (NSApp.keyWindow?.firstResponder as? MarkdownTextView) ?? MarkdownTextView.lastFocused
+            let scrollView = editor?.enclosingScrollView
+            let bar = scrollView?.findBarView.map { "\($0.frame)" } ?? "none"
+            print("drive=find \(argument) bar=\(scrollView?.isFindBarVisible == true ? "shown" : "hidden") frame=\(bar) selection=\(editor.map { "\($0.selectedRange())" } ?? "none")")
+            return true
+        }
+        if command == "cmdkey" {
+            // `shift+g`, `opt+f` or `b`: the key with ⌘ and those modifiers, through the app as a key press goes, so
+            // the menu bar's shortcuts get it first.
+            var modifiers: NSEvent.ModifierFlags = [.command]
+            let parts = argument.split(separator: "+").map(String.init)
+            for part in parts.dropLast() {
+                switch part {
+                case "shift": modifiers.insert(.shift)
+                case "opt": modifiers.insert(.option)
+                case "ctrl": modifiers.insert(.control)
+                default: break
+                }
+            }
+            let key = parts.last ?? ""
+            let characters = modifiers.contains(.shift) ? key.uppercased() : key
+            guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible),
+                  let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0
+                  ) else {
+                print("drive=error no key: \(argument)")
+                return false
+            }
+            NSApp.sendEvent(event)
+            try? await Task.sleep(for: .milliseconds(300))
+            print("drive=cmdkey \(argument)")
             return true
         }
         if command == "pasteboard" {
