@@ -37,7 +37,7 @@ import Testing
     // MARK: Copy
 
     @Test func copiesTabSeparatedValuesWithoutTheTitles() {
-        let copied = table.copiedText(selection(rows: 0...2, columns: 0...4))
+        let copied = table.copying(selection(rows: 0...2, columns: 0...4))
         #expect(copied.tabSeparated == """
             Duna\t[[Frank Herbert|Herbert]]\t680\tficcao, classico\t1360
             Sapiens\t"Yuval ""Noah"" Harari"\t464\thistoria\t928
@@ -46,7 +46,7 @@ import Testing
     }
 
     @Test func copiesAMarkdownTableWithTheTitles() {
-        #expect(table.copiedText(selection(rows: 0...1, columns: 1...2)).markdown == """
+        #expect(table.copying(selection(rows: 0...1, columns: 1...2)).markdown == """
             | Autor | Páginas |
             | --- | --- |
             | [[Frank Herbert\\|Herbert]] | 680 |
@@ -55,7 +55,7 @@ import Testing
     }
 
     @Test func copiesTheActiveCellOnItsOwn() {
-        #expect(table.copiedText(BaseCellSelection(Position(row: 1, column: 2))).tabSeparated == "464")
+        #expect(table.copying(BaseCellSelection(Position(row: 1, column: 2))).tabSeparated == "464")
     }
 
     // MARK: Reading the clipboard
@@ -124,6 +124,19 @@ import Testing
         ])
     }
 
+    @Test func addsTextFromElsewhereToAListAsOneItem() {
+        let paste = table.pasting(BaseCellClipboard(text: "Smith, John"), on: selection(rows: 0...0, columns: 3...3), types: types, canWrite: canWrite)
+        #expect(paste.writes == [
+            BaseCellWrite(path: "Duna.md", key: "tags", value: .list([.string("ficcao"), .string("classico"), .string("Smith, John")])),
+        ])
+    }
+
+    @Test func writesNothingWhereTheValueIsAlreadyThere() {
+        let paste = table.pasting(BaseCellClipboard(text: "680"), on: selection(rows: 0...0, columns: 2...2), types: types, canWrite: canWrite)
+        #expect(paste.writes.isEmpty)
+        #expect(paste.reachesWritableCell)
+    }
+
     @Test func writesOnlyNoteProperties() {
         let paste = table.pasting(
             BaseCellClipboard(text: "a\tb\tc\td\te"), on: BaseCellSelection(Position(row: 1, column: 0)), types: types, canWrite: canWrite
@@ -143,19 +156,61 @@ import Testing
         #expect(paste.writes == [BaseCellWrite(path: "Vazio.md", key: "tags", value: .list([.string("1")]))])
     }
 
-    /// A block, a single column and a single cell, each with a quote that the copy has to quote.
-    @Test(arguments: [(0...1, 0...4), (0...1, 1...1), (1...1, 1...1)])
+    /// A block, a single column and a single cell with a quote that the copy has to quote, a list on its own, and a
+    /// column whose last cell is empty, which copies as text that ends with a line break.
+    @Test(arguments: [(0...1, 0...4), (0...1, 1...1), (1...1, 1...1), (0...0, 3...3), (1...2, 1...1), (0...2, 1...3)])
     func pastingWhatWasCopiedChangesNothing(rows: ClosedRange<Int>, columns: ClosedRange<Int>) {
         let block = selection(rows: rows, columns: columns)
-        let copied = table.copiedText(block).tabSeparated
-        let paste = table.pasting(BaseCellClipboard(text: copied, onRows: rows.count), on: block, types: types, canWrite: canWrite)
-        #expect(!paste.writes.isEmpty)
-        for write in paste.writes {
-            let row = table.rows.first { $0.item.path == write.path }!
-            let column = table.columns.firstIndex { $0.key == write.key }!
-            #expect(row.cells[column] == write.value, "\(write.key) of \(write.path)")
-        }
+        let copy = table.copying(block)
+        let paste = table.pasting(
+            BaseCellClipboard(text: copy.tabSeparated, onRows: rows.count, copy: copy), on: block, types: types, canWrite: canWrite
+        )
+        #expect(paste.reachesWritableCell)
+        #expect(paste.writes == [])
         #expect(paste.problems.isEmpty)
+        #expect(paste.selection.rows == rows)
+        #expect(paste.selection.columns == columns)
+    }
+
+    @Test func pastesACopiedListInPlaceOfAnother() {
+        let copy = table.copying(selection(rows: 0...0, columns: 3...3))
+        #expect(copy.tabSeparated == "ficcao, classico")
+        let paste = table.pasting(
+            BaseCellClipboard(text: copy.tabSeparated, copy: copy), on: selection(rows: 1...1, columns: 3...3), types: types, canWrite: canWrite
+        )
+        #expect(paste.writes == [BaseCellWrite(path: "Sapiens.md", key: "tags", value: .list([.string("ficcao"), .string("classico")]))])
+    }
+
+    @Test func pastesAListItemWithACommaAsItWas() {
+        let authors = BaseTable(
+            columns: [.init(key: "autores", title: "Autores"), .init(key: "ano", title: "Ano")],
+            rows: [
+                .init(item: Self.note("A"), cells: [.list([.string("Smith, John"), .string("Ana")]), .number(2001)], readOnlyKeys: []),
+                .init(item: Self.note("B"), cells: [.list([.string("Bia")]), .number(2002)], readOnlyKeys: []),
+            ],
+            groups: nil, summaries: [nil, nil], problems: []
+        )
+        let block = selection(rows: 0...1, columns: 0...1)
+        let copy = authors.copying(block)
+        #expect(copy.tabSeparated == "Smith, John, Ana\t2001\nBia\t2002")
+        let back = authors.pasting(BaseCellClipboard(text: copy.tabSeparated, onRows: 2, copy: copy), on: block, types: [:], canWrite: canWrite)
+        #expect(back.writes == [])
+        let below = authors.pasting(
+            BaseCellClipboard(text: copy.tabSeparated, copy: copy), on: BaseCellSelection(Position(row: 1, column: 0)), types: [:],
+            canWrite: canWrite
+        )
+        // The table ends after one row, so only the copy's first row lands.
+        #expect(below.writes == [
+            BaseCellWrite(path: "B.md", key: "autores", value: .list([.string("Smith, John"), .string("Ana")])),
+            BaseCellWrite(path: "B.md", key: "ano", value: .number(2001)),
+        ])
+    }
+
+    @Test func readsTextThatIsNotTheLastCopy() {
+        let copy = table.copying(selection(rows: 0...0, columns: 3...3))
+        #expect(BaseCellClipboard(text: copy.tabSeparated, copy: copy).values != nil)
+        #expect(BaseCellClipboard(text: "ficcao", copy: copy).values == nil)
+        #expect(BaseCellClipboard(text: copy.tabSeparated).values == nil)
     }
 
     @Test func unquotesOnlyWhatCopyingQuoted() {

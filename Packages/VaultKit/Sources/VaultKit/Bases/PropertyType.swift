@@ -61,10 +61,7 @@ public enum PropertyType: String, Sendable {
         case .text:
             return Self.textOrLink(text)
         case .list, .tags:
-            let items = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            return .list(items.map { item in
-                self == .tags ? .string(item.hasPrefix("#") ? String(item.dropFirst()) : item) : Self.textOrLink(item)
-            })
+            return .list(text.split(separator: ",").compactMap { item(from: String($0)) })
         case .number:
             // A comma works as the decimal separator too, as in "4,5".
             let normalized = text.contains(".") ? text : text.replacingOccurrences(of: ",", with: ".")
@@ -80,6 +77,14 @@ public enum PropertyType: String, Sendable {
             guard let date = BaseDates.parse(text) else { throw .evaluation("“\(text)” isn't a date. Type it as YYYY-MM-DD.") }
             return .date(date)
         }
+    }
+
+    /// One item of a list or tags property, read whole, commas and all: a tag without its `#`, or text or a link.
+    /// `nil` for blank text.
+    func item(from input: String) -> BaseValue? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        return self == .tags ? .string(text.hasPrefix("#") ? String(text.dropFirst()) : text) : Self.textOrLink(text)
     }
 
     /// The value as a property of this type holds it. Obsidian goes by the declared type, so text that spells

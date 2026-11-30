@@ -113,22 +113,28 @@ extension BaseDocument {
 // MARK: Clipboard
 
 extension BaseDocument {
-    /// The selected cells as the clipboard holds them, as Obsidian copies them: tab-separated values without the
-    /// column titles, and a Markdown table with them.
-    var copiedCells: (tabSeparated: String, markdown: String)? {
+    /// The last cells copied from any base's table. A paste of the same text writes the values copied, as Obsidian
+    /// does with what its table puts on the clipboard.
+    private(set) static var lastCopy: BaseCellCopy?
+
+    /// Copies the selected cells as Obsidian does: tab-separated values without the column titles, and a Markdown
+    /// table with them.
+    func copySelectedCells() -> BaseCellCopy? {
         guard hasSelection, let selection, let table else { return nil }
-        return table.copiedText(selection)
+        let copy = table.copying(selection)
+        Self.lastCopy = copy
+        return copy
     }
 
     /// Pastes `text` on the selection as Obsidian does: a table of values from the selection's top left, or one
     /// value into every selected cell. The cells it covers become the selection, and Undo takes it back.
     func paste(_ text: String) {
         guard hasSelection, let selection, let table else { return }
-        let clipboard = BaseCellClipboard(text: text, onRows: selection.rows.count)
+        let clipboard = BaseCellClipboard(text: text, onRows: selection.rows.count, copy: Self.lastCopy)
         guard !clipboard.isEmpty else { return }
         let paste = table.pasting(clipboard, on: selection, types: columnTypes, canWrite: canWrite)
         self.selection = paste.selection
-        guard !paste.writes.isEmpty || !paste.problems.isEmpty else {
+        guard paste.reachesWritableCell else {
             editError = "Only note properties can be pasted into. Formula and file columns are worked out by the base."
             return
         }

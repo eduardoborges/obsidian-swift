@@ -1,22 +1,47 @@
 import Foundation
 
+/// Cells copied from a base's table: the text the clipboard holds, and the values behind it.
+public struct BaseCellCopy: Equatable, Sendable {
+    /// Tab-separated values without the column titles, for spreadsheets and plain text.
+    public let tabSeparated: String
+    /// A Markdown table with the column titles.
+    public let markdown: String
+    /// Each cell's text, row by row, as `tabSeparated` holds it before quoting.
+    let texts: [[String]]
+    /// Each cell's value, row by row: a note property's value, or `nil` for a formula or file column. Obsidian also
+    /// puts these on the clipboard with its own copies, and a paste writes them as they are.
+    let values: [[BaseValue?]]
+}
+
 /// Text pasted on a base's table, read the way Obsidian's table reads it.
 public struct BaseCellClipboard: Equatable, Sendable {
     /// The pasted cells, row by row. `nil` for a single value, which fills every cell it lands on.
     public let cells: [[String]]?
     public let text: String
+    /// The values behind `cells` when the text is a copy from a table.
+    let values: [[BaseValue?]]?
 
     /// Text with a tab in it is a table of tab-separated values, as spreadsheets and the table itself copy
     /// them. Lines pasted on a selection of more than one row go one to a row. Anything else is one value, out
     /// of the quotes a copy puts around a value with a quote or a line break.
-    public init(text: String, onRows rowCount: Int = 1) {
+    ///
+    /// When the text is `copy`'s, the last copy from a table, the paste writes the values copied rather than
+    /// reading the text again, as Obsidian does with its own copies. A whole list, a list item with a comma
+    /// and an empty cell then come back as they were.
+    public init(text: String, onRows rowCount: Int = 1, copy: BaseCellCopy? = nil) {
         let text = Self.normalizingLineBreaks(text)
-        if text.contains("\t") || (rowCount > 1 && text.contains("\n")) {
+        if let copy, text == Self.normalizingLineBreaks(copy.tabSeparated), !copy.texts.isEmpty {
+            self.text = text
+            cells = copy.texts
+            values = copy.values
+        } else if text.contains("\t") || (rowCount > 1 && text.contains("\n")) {
             self.text = text
             cells = Self.cells(fromTabSeparated: text)
+            values = nil
         } else {
             self.text = Self.unquoted(text) ?? text
             cells = nil
+            values = nil
         }
     }
 
@@ -26,10 +51,20 @@ public struct BaseCellClipboard: Equatable, Sendable {
     /// column repeats to fill the block, as in Obsidian, and a cell past the end of a larger one gets nothing.
     func text(row: Int, column: Int) -> String? {
         guard let cells else { return text }
+        return Self.index(row: row, column: column, in: cells).map { cells[$0.row][$0.column] }
+    }
+
+    /// The value copied for that cell, when the text is a copy from a table and the cell was a note property.
+    func value(row: Int, column: Int) -> BaseValue? {
+        guard let values, let index = Self.index(row: row, column: column, in: values) else { return nil }
+        return values[index.row][index.column]
+    }
+
+    private static func index<Cell>(row: Int, column: Int, in cells: [[Cell]]) -> (row: Int, column: Int)? {
         let line = cells.count > 1 ? row : 0
         guard cells.indices.contains(line) else { return nil }
         let index = cells[line].count > 1 ? column : 0
-        return cells[line].indices.contains(index) ? cells[line][index] : nil
+        return cells[line].indices.contains(index) ? (line, index) : nil
     }
 
     /// Tab-separated values, where a field in double quotes can hold tabs, line breaks and doubled quotes, as
@@ -104,33 +139,37 @@ public struct BaseCellWrite: Equatable, Sendable {
 /// What a paste does to the table: the values it writes, the block of cells it covers, which becomes the
 /// selection, and why some cells were left as they were.
 public struct BaseCellPaste: Sendable {
+    /// The values that change. A cell that already holds what's pasted isn't written.
     public let writes: [BaseCellWrite]
     public let selection: BaseCellSelection
     public let problems: [String]
+    /// Whether the block holds a cell the paste may write, changed or not.
+    public let reachesWritableCell: Bool
 }
 
 /// Copying cells, pasting on them and clearing them, as Obsidian's table does.
 extension BaseTable {
-    /// The selected cells as tab-separated values without the column titles, which is what Obsidian puts on the
-    /// clipboard as plain text, and as a Markdown table with them.
-    public func copiedText(_ selection: BaseCellSelection) -> (tabSeparated: String, markdown: String) {
-        let rows = rows(inGroup: selection.active.group)
+    /// The selected cells as Obsidian copies them: tab-separated values without the column titles, which is what
+    /// it puts on the clipboard as plain text, a Markdown table with them, and the note properties' values.
+    public func copying(_ selection: BaseCellSelection) -> BaseCellCopy {
+        let allRows = rows(inGroup: selection.active.group)
+        let rows = selection.rows.filter(allRows.indices.contains).map { allRows[$0] }
         let columns = selection.columns.filter(columns.indices.contains)
-        let cells = selection.rows.filter(rows.indices.contains).map { index in
-            columns.map { rows[index].copiedText(at: $0, key: self.columns[$0].key) }
-        }
-        let tabSeparated = cells.map { $0.map(Self.tabSeparatedField).joined(separator: "\t") }.joined(separator: "\n")
+        let texts = rows.map { row in columns.map { row.copiedText(at: $0, key: self.columns[$0].key) } }
+        let values = rows.map { row in columns.map { row.copiedValue(at: $0, of: self.columns[$0]) } }
+        let tabSeparated = texts.map { $0.map(Self.tabSeparatedField).joined(separator: "\t") }.joined(separator: "\n")
         let titles = columns.map { self.columns[$0].title }
-        let markdown = ([titles, titles.map { _ in "---" }] + cells).map { line in
+        let markdown = ([titles, titles.map { _ in "---" }] + texts).map { line in
             "| " + line.map(Self.markdownCell).joined(separator: " | ") + " |"
         }.joined(separator: "\n")
-        return (tabSeparated, markdown)
+        return BaseCellCopy(tabSeparated: tabSeparated, markdown: markdown, texts: texts, values: values)
     }
 
     /// What pasting `clipboard` on `selection` writes. A table of values starts at the selection's top left, or
     /// at the active cell when only it is selected, and covers at least the selection. Only note properties
-    /// that `canWrite` allows change, each read as its column's type, from `types`. A single value pasted on a
-    /// list goes on the end of it.
+    /// that `canWrite` allows change. A value copied from a table is written as it was, and text is read as its
+    /// column's type, from `types`. A single value pasted on a list goes on the end of it as one more item, as in
+    /// Obsidian.
     public func pasting(
         _ clipboard: BaseCellClipboard, on selection: BaseCellSelection, types: [String: PropertyType],
         canWrite: (Row, Column) -> Bool
@@ -149,34 +188,42 @@ extension BaseTable {
         }
         bottom = min(bottom, rows.count - 1)
         end = min(end, columns.count - 1)
-        guard top <= bottom, start <= end else { return BaseCellPaste(writes: [], selection: selection, problems: []) }
+        guard top <= bottom, start <= end else {
+            return BaseCellPaste(writes: [], selection: selection, problems: [], reachesWritableCell: false)
+        }
 
         var writes: [BaseCellWrite] = []
         var problems: [String] = []
+        var reachesWritableCell = false
         for rowIndex in top...bottom {
             let row = rows[rowIndex]
             for columnIndex in start...end {
                 let column = columns[columnIndex]
-                guard column.isProperty, canWrite(row, column),
-                      let text = clipboard.text(row: rowIndex - top, column: columnIndex - start) else { continue }
+                guard column.isProperty, canWrite(row, column) else { continue }
+                reachesWritableCell = true
+                guard let text = clipboard.text(row: rowIndex - top, column: columnIndex - start) else { continue }
                 let type = types[column.key] ?? .text
                 do {
                     let value: BaseValue
-                    if clipboard.cells == nil, case .list(let items) = row.cells[columnIndex] {
-                        let added = try (type == .tags ? PropertyType.tags : .list).value(from: text)
-                        guard case .list(let new) = added else { continue }
-                        value = .list(items + new)
+                    if let copied = clipboard.value(row: rowIndex - top, column: columnIndex - start) {
+                        value = copied
+                    } else if clipboard.cells == nil, let items = Self.listItems(row.cells[columnIndex], type: type) {
+                        let itemType = type == .tags ? PropertyType.tags : .list
+                        guard let item = itemType.item(from: text) else { continue }
+                        value = .list(items + [item])
                     } else {
                         value = try type.value(from: text)
                     }
-                    writes.append(BaseCellWrite(path: row.item.path, key: column.key, value: value))
+                    if value != row.cells[columnIndex] {
+                        writes.append(BaseCellWrite(path: row.item.path, key: column.key, value: value))
+                    }
                 } catch {
                     problems.append(error.message)
                 }
             }
         }
         let covered = BaseCellSelection(active: active, rows: top...bottom, columns: start...end)
-        return BaseCellPaste(writes: writes, selection: covered, problems: problems)
+        return BaseCellPaste(writes: writes, selection: covered, problems: problems, reachesWritableCell: reachesWritableCell)
     }
 
     /// Clears the note properties among the selected cells that `canWrite` allows, as Delete does in Obsidian.
@@ -188,6 +235,15 @@ extension BaseTable {
                 guard column.isProperty, canWrite(row, column), !row.cells[columnIndex].isEmpty else { return nil }
                 return BaseCellWrite(path: row.item.path, key: column.key, value: .null)
             }
+        }
+    }
+
+    /// The items a single pasted value goes after: a list's, or none for an empty list or tags cell.
+    private static func listItems(_ value: BaseValue, type: PropertyType) -> [BaseValue]? {
+        switch value {
+        case .list(let items): items
+        case .null where type == .list || type == .tags: []
+        default: nil
         }
     }
 
@@ -203,11 +259,19 @@ extension BaseTable {
 }
 
 extension BaseTable.Row {
-    /// A cell as the clipboard holds it: as you'd type it in the cell, so pasting it back gives the same value.
-    /// The name column holds the note's name, and an error nothing.
+    /// A cell as the clipboard holds it as text: as you'd type it in the cell. The name column holds the note's
+    /// name, and an error nothing.
     func copiedText(at index: Int, key: String) -> String {
         if key == "file.name" { return item.name }
         if case .error = cells[index] { return "" }
         return cells[index].editingText
+    }
+
+    /// A note property's value, which a paste writes as it is. A value the app can't write back exactly is left
+    /// to its text.
+    func copiedValue(at index: Int, of column: BaseTable.Column) -> BaseValue? {
+        guard column.isProperty, !readOnlyKeys.contains(column.key) else { return nil }
+        if case .error = cells[index] { return nil }
+        return cells[index]
     }
 }

@@ -54,7 +54,7 @@ private struct BaseTableKeyboard: ViewModifier {
             }
             // Edit › Copy (⌘C) puts the selected cells on the clipboard, Paste (⌘V) writes into them, and Delete,
             // Backspace or Edit › Delete clears them.
-            .onCopyCommand(perform: takesCellCommands ? { document.copiedCells.map(Self.items) ?? [] } : nil)
+            .onCopyCommand(perform: takesCellCommands ? { document.copySelectedCells().map(Self.items) ?? [] } : nil)
             .onPasteCommand(of: [.plainText]) { _ in
                 takesCellCommands ? NSPasteboard.general.string(forType: .string) : nil
             } perform: { text in
@@ -91,7 +91,7 @@ private struct BaseTableKeyboard: ViewModifier {
     }
 
     /// Plain text for anything that pastes text, tab-separated values for spreadsheets, and Markdown.
-    private static func items(for copied: (tabSeparated: String, markdown: String)) -> [NSItemProvider] {
+    private static func items(for copied: BaseCellCopy) -> [NSItemProvider] {
         let provider = NSItemProvider(object: copied.tabSeparated as NSString)
         for (type, text) in [(UTType.utf8TabSeparatedText, copied.tabSeparated), (Self.markdown, copied.markdown)] {
             provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { completion in
