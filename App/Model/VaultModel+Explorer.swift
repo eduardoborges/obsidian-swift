@@ -6,6 +6,9 @@ struct SidebarReveal: Equatable {
     let path: String
     /// Brings the sidebar back if it's hidden, and the file tree back from search results or a filter.
     let showsSidebar: Bool
+    /// Puts the row in the middle of the list. Otherwise the list scrolls only as far as the row needs, and not
+    /// at all when it shows already.
+    let centersRow: Bool
     let serial: Int
 }
 
@@ -151,13 +154,16 @@ extension VaultModel {
     }
 
     /// Opens the folders around `item` and scrolls the sidebar to its row. `showingSidebar` also brings back a
-    /// hidden sidebar and the file tree from search, and clears a filter that hides the row.
+    /// hidden sidebar and the file tree from search, clears a filter that hides the row and centers it, for the
+    /// Reveal commands. Auto-reveal leaves it off, so a click or an arrow key in the tree doesn't scroll it.
     func revealInSidebar(_ item: VaultItem, showingSidebar: Bool = true) {
         expandFolders(above: item.path)
         if showingSidebar, FileExplorer.filtered(explorerTree, matching: explorerFilter).item(atPath: item.path) == nil {
             explorerFilter = ""
         }
-        sidebarReveal = SidebarReveal(path: item.path, showsSidebar: showingSidebar, serial: (sidebarReveal?.serial ?? 0) + 1)
+        sidebarReveal = SidebarReveal(
+            path: item.path, showsSidebar: showingSidebar, centersRow: showingSidebar, serial: (sidebarReveal?.serial ?? 0) + 1
+        )
     }
 
     /// View › Reveal in Sidebar, for the file open in the window.

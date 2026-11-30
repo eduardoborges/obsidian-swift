@@ -47,7 +47,9 @@ struct SidebarView: View {
                     Task {
                         // The folders around the row open first, and the row exists only once they have.
                         try? await Task.sleep(for: .milliseconds(100))
-                        withAnimation { proxy.scrollTo(reveal.path, anchor: .center) }
+                        // A newer request, as when an arrow key is held down, takes over.
+                        guard vault.sidebarReveal == reveal else { return }
+                        withAnimation { proxy.scrollTo(reveal.path, anchor: reveal.centersRow ? .center : nil) }
                     }
                 }
             }

@@ -12,7 +12,9 @@ extension EditorDriver {
     ///
     /// `explorer` prints the sidebar's rows as they show, folders open or not. `sort=ORDER` (an
     /// `ExplorerSortOrder` raw value, like `byModifiedTime`), `filter=TEXT`, `expandall`, `collapseall`, `reveal`
-    /// (View › Reveal in Sidebar) and `autoreveal=1` or `0` change them, then print them the same way.
+    /// (View › Reveal in Sidebar) and `autoreveal=1` or `0` change them, then print them the same way. The last
+    /// reveal prints as `PATH#SERIAL`, with `@center` when it centers the row rather than scrolling only as far as
+    /// the row needs, as auto-reveal does.
     ///
     /// `newnote` runs File › New Note, `newnote=FOLDER` a folder's New Note, and `newcanvas` and `newbase` with or
     /// without a folder do the same for canvases and bases. `duplicate=PATH` runs Duplicate. Each prints
@@ -140,7 +142,7 @@ extension EditorDriver {
             }
         }
         let tree = vault.explorerFilter.isEmpty ? vault.explorerTree : FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter)
-        let reveal = vault.sidebarReveal.map { "\($0.path)#\($0.serial)" } ?? "none"
+        let reveal = vault.sidebarReveal.map { "\($0.path)#\($0.serial)\($0.centersRow ? "@center" : "")" } ?? "none"
         print("drive=explorer sort=\(vault.sortOrder.rawValue) filter=\(vault.explorerFilter) autoreveal=\(vault.autoRevealsActiveFile) reveal=\(reveal) rows=\(rows(tree, depth: 0))")
     }
 
