@@ -259,9 +259,15 @@ struct PDFSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Symbols, since "Thumbnails" and "Outline" don't fit side by side in the sidebar. The names match
+            // the PDF menu's.
             Picker("Sidebar", selection: $model.sidebarContent) {
-                Text("Pages").tag(PDFSidebarContent.thumbnails)
-                Text("Outline").tag(PDFSidebarContent.outline)
+                Image(systemName: "rectangle.grid.1x2")
+                    .accessibilityLabel("Thumbnails")
+                    .tag(PDFSidebarContent.thumbnails)
+                Image(systemName: "list.bullet.indent")
+                    .accessibilityLabel("Outline")
+                    .tag(PDFSidebarContent.outline)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
