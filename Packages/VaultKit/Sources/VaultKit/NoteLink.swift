@@ -51,9 +51,21 @@ public enum NoteLink: Equatable, Sendable {
 
     /// Web links open in the browser; anything without a scheme is a path inside the vault.
     public static func url(forMarkdownDestination destination: String) -> URL? {
-        if let url = URL(string: destination), url.scheme != nil {
+        // Once `URL(string:)` has a raw character to encode, as the `á` in `file=Diário%2FNota`, it encodes the `%`
+        // of the escapes too, and `%2F` would reach the link as text. So only what a URL can't hold is encoded here.
+        let url = URL(string: destination, encodingInvalidCharacters: false)
+            ?? destination.addingPercentEncoding(withAllowedCharacters: urlCharacters).flatMap { URL(string: $0, encodingInvalidCharacters: false) }
+            ?? URL(string: destination)
+        if let url, url.scheme != nil {
             return url
         }
         return NoteLink.path(destination).url
     }
+
+    /// Everything a URL can hold as it is, `%` included.
+    private static let urlCharacters = CharacterSet.urlQueryAllowed
+        .union(.urlPathAllowed)
+        .union(.urlFragmentAllowed)
+        .union(.urlHostAllowed)
+        .union(CharacterSet(charactersIn: "%#"))
 }

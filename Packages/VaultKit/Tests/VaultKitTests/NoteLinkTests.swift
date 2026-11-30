@@ -33,4 +33,13 @@ import Testing
         let own = try #require(URL(string: "OBSIDIAN-SWIFT://search?query=x"))
         #expect(NoteLink(url: own) == .uri(own))
     }
+
+    @Test func keepsTheEscapesOfALinkWrittenByHand() throws {
+        // A raw accent next to an escape, as typed in a note.
+        let url = try #require(NoteLink.url(forMarkdownDestination: "obsidian://open?vault=Notas&file=Diário%2FNota%23Plano"))
+        let uri = try ObsidianURI(parsing: url.absoluteString)
+        #expect(uri.action == .open(.file("Diário/Nota#Plano")))
+        let web = try #require(NoteLink.url(forMarkdownDestination: "https://example.com/a b?q=100%"))
+        #expect(web.scheme == "https")
+    }
 }
