@@ -326,6 +326,7 @@ final class RowEvaluation {
             }
         case "random": return .number(query.randomNumber(for: record?.item.path))
         case "html": return .html(first.text)
+        case "escapeHTML": return first == .null ? .null : .string(Self.escapingHTML(first.text))
         case "image":
             switch first {
             case .null, .image: return first
@@ -410,7 +411,7 @@ final class RowEvaluation {
         case "startsWith": return .bool(string.hasPrefix(first))
         case "endsWith": return .bool(string.hasSuffix(first))
         case "lower": return .string(string.lowercased())
-        case "title": return .string(string.capitalized)
+        case "title": return .string(Self.titleCased(string))
         case "trim": return .string(string.trimmingCharacters(in: .whitespacesAndNewlines))
         case "reverse": return .string(String(string.reversed()))
         case "repeat":
@@ -433,12 +434,8 @@ final class RowEvaluation {
                 let replacement = regex.replacementString(for: match, in: string, offset: 0, template: template)
                 return .string(string.replacingCharacters(in: range, with: replacement))
             }
-            if name == "replaceAll" {
-                return .string(string.replacingOccurrences(of: texts[0], with: texts[1]))
-            }
-            // A text pattern replaces only the first match, as in JavaScript.
-            guard let range = string.range(of: texts[0]) else { return .string(string) }
-            return .string(string.replacingCharacters(in: range, with: texts[1]))
+            // Unlike JavaScript's, Obsidian's `replace` replaces every match of a text pattern.
+            return .string(string.replacingOccurrences(of: texts[0], with: texts[1]))
         case "slice":
             let characters = Array(string)
             return .string(String(Self.slice(characters, values)))
@@ -616,6 +613,34 @@ final class RowEvaluation {
     }
 
     // MARK: Helpers
+
+    /// Each word's first letter in uppercase and the rest as written, so "hello wORLD" becomes "Hello WORLD".
+    /// A word starts after a blank, at its first letter, so "(olá) são-paulo" becomes "(Olá) São-paulo".
+    static func titleCased(_ string: String) -> String {
+        var result = ""
+        var atWordStart = true
+        for character in string {
+            if character.isWhitespace {
+                atWordStart = true
+            } else if atWordStart, character.isLetter {
+                result += character.uppercased()
+                atWordStart = false
+                continue
+            } else if character.isLetter || character.isNumber {
+                atWordStart = false
+            }
+            result.append(character)
+        }
+        return result
+    }
+
+    /// The text with the characters HTML reads as markup escaped, so it shows as written inside `html()`.
+    static func escapingHTML(_ text: String) -> String {
+        let entities: [Character: String] = ["&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"]
+        return text.reduce(into: "") { escaped, character in
+            escaped += entities[character] ?? String(character)
+        }
+    }
 
     /// JavaScript's `i`, `m` and `s` flags as options. `replace` reads the `g` flag itself.
     static func regularExpression(_ pattern: String, _ flags: String) -> NSRegularExpression? {
