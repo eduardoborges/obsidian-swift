@@ -138,6 +138,8 @@ private struct DetailView: View {
             NoteView(note: note, vault: vault)
         } else if let base = vault.openBase {
             BaseView(document: base, vault: vault)
+        } else if let item = vault.selectedItem, item.kind == .canvas {
+            CanvasPlaceholderView(item: item)
         } else if let item = vault.selectedItem, item.kind == .attachment {
             AttachmentView(item: item, vault: vault)
         } else {

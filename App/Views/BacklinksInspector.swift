@@ -325,6 +325,7 @@ private struct OutgoingLinkRow: View {
         case nil: "questionmark.square.dashed"
         case .note: "doc.text"
         case .base: "tablecells"
+        case .canvas: "rectangle.3.group"
         case .folder: "folder"
         case .attachment: "paperclip"
         }
