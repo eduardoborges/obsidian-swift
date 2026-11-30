@@ -83,6 +83,19 @@ import Testing
         #expect(first.exit(forward: false, in: underFrontmatter as NSString) == .none)
     }
 
+    /// The sample vault's note of tables, which the driver's table steps edit.
+    @Test func drawsEveryTableInTheSampleVault() throws {
+        let text = try String(contentsOf: sampleVault.appending(path: "Tabelas.md"), encoding: .utf8)
+        let tables = LivePreview.analyze(text).renderedTables.compactMap { $0.table(in: text as NSString) }
+        #expect(tables.map(\.columnCount) == [3, 2, 2, 2, 3, 7, 2, 1])
+        #expect(tables.map(\.rowCount) == [4, 3, 3, 3, 3, 2, 2, 2])
+        #expect(tables[0].alignments == [.left, .center, .right])
+        #expect(tables[3].text(at: .init(row: 1, column: 0)) == "`a \\| b`")
+        #expect(tables[4].text(at: .init(row: 1, column: 1)) == "")
+        #expect(tables[4].text(at: .init(row: 2, column: 2)) == "3")
+        #expect(tables[6].blockID != nil)
+    }
+
     /// Typing in a cell's text re-reads only the table, and the tracker gets what a full analysis gets.
     @Test func followsEditsInTheTable() throws {
         let text = NSMutableString(string: "# Notas\n\n" + note + "\n" + (1...20).map { "Parágrafo \($0)\n\n" }.joined())
