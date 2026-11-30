@@ -209,8 +209,10 @@ struct Analyzer {
                 let line = lineRange(at: nsRange.location)
                 hidden.append(.init(range: nsRange, revealRange: line, revealsAtStart: true))
                 blocks.append(.init(kind: .rule, range: line, markerRange: nsRange, depth: 0))
-            case is Markdown.Table:
+            case let table as Markdown.Table:
                 tables.append(nsRange)
+                // A table in a list or a quote stays text, with what's in its cells.
+                if table.parent is Document, addRenderedTable(nsRange) { return }
                 blocks.append(.init(kind: .table, range: linesRange(nsRange), markerRange: NSRange(location: nsRange.location, length: 0), depth: 0))
             case is BlockQuote where !insideQuote:
                 addQuote(nsRange)

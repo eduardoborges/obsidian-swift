@@ -1,0 +1,825 @@
+import AppKit
+import SwiftUI
+import VaultKit
+
+// MARK: - Actions
+
+/// What a table cell's context menu and Format › Table do, to the cell's row or column.
+enum TableAction: CaseIterable {
+    case addRowAbove, addRowBelow, moveRowUp, moveRowDown, deleteRow
+    case addColumnBefore, addColumnAfter, moveColumnLeft, moveColumnRight, deleteColumn
+    case sortAscending, sortDescending
+    case alignLeft, alignCenter, alignRight
+
+    /// As the menus list them, with a separator between groups.
+    static let groups: [[TableAction]] = [
+        [.addRowAbove, .addRowBelow, .moveRowUp, .moveRowDown, .deleteRow],
+        [.addColumnBefore, .addColumnAfter, .moveColumnLeft, .moveColumnRight, .deleteColumn],
+        [.sortAscending, .sortDescending],
+        [.alignLeft, .alignCenter, .alignRight],
+    ]
+
+    var title: String {
+        switch self {
+        case .addRowAbove: "Add Row Above"
+        case .addRowBelow: "Add Row Below"
+        case .moveRowUp: "Move Row Up"
+        case .moveRowDown: "Move Row Down"
+        case .deleteRow: "Delete Row"
+        case .addColumnBefore: "Add Column Before"
+        case .addColumnAfter: "Add Column After"
+        case .moveColumnLeft: "Move Column Left"
+        case .moveColumnRight: "Move Column Right"
+        case .deleteColumn: "Delete Column"
+        case .sortAscending: "Sort Ascending"
+        case .sortDescending: "Sort Descending"
+        case .alignLeft: "Align Left"
+        case .alignCenter: "Align Center"
+        case .alignRight: "Align Right"
+        }
+    }
+
+    /// The name Edit › Undo gives the change.
+    var undoName: String {
+        switch self {
+        case .addRowAbove, .addRowBelow: "Add Row"
+        case .moveRowUp, .moveRowDown: "Move Row"
+        case .deleteRow: "Delete Row"
+        case .addColumnBefore, .addColumnAfter: "Add Column"
+        case .moveColumnLeft, .moveColumnRight: "Move Column"
+        case .deleteColumn: "Delete Column"
+        case .sortAscending, .sortDescending: "Sort Table"
+        case .alignLeft, .alignCenter, .alignRight: "Align Column"
+        }
+    }
+
+    var alignment: MarkdownTable.Alignment? {
+        switch self {
+        case .alignLeft: .left
+        case .alignCenter: .center
+        case .alignRight: .right
+        default: nil
+        }
+    }
+
+    /// The header row can't move or be deleted, and a table keeps at least one column.
+    func isEnabled(at cell: MarkdownTable.Position, rows: Int, columns: Int) -> Bool {
+        switch self {
+        case .addRowAbove, .deleteRow: cell.row >= 1
+        case .moveRowUp: cell.row >= 2
+        case .moveRowDown: cell.row >= 1 && cell.row < rows - 1
+        case .moveColumnLeft: cell.column > 0
+        case .moveColumnRight: cell.column < columns - 1
+        case .deleteColumn: columns > 1
+        case .sortAscending, .sortDescending: rows > 2
+        case .addRowBelow, .addColumnBefore, .addColumnAfter, .alignLeft, .alignCenter, .alignRight: true
+        }
+    }
+
+    func edit(_ table: MarkdownTable, at cell: MarkdownTable.Position) -> TextEdit? {
+        switch self {
+        case .addRowAbove: table.insertingRow(at: cell.row)
+        case .addRowBelow: table.insertingRow(at: cell.row + 1)
+        case .moveRowUp: table.movingRow(cell.row, to: cell.row - 1)
+        case .moveRowDown: table.movingRow(cell.row, to: cell.row + 1)
+        case .deleteRow: table.deletingRow(cell.row)
+        case .addColumnBefore: table.insertingColumn(at: cell.column)
+        case .addColumnAfter: table.insertingColumn(at: cell.column + 1)
+        case .moveColumnLeft: table.movingColumn(cell.column, to: cell.column - 1)
+        case .moveColumnRight: table.movingColumn(cell.column, to: cell.column + 1)
+        case .deleteColumn: table.deletingColumn(cell.column)
+        case .sortAscending: table.sortingRows(byColumn: cell.column, ascending: true)
+        case .sortDescending: table.sortingRows(byColumn: cell.column, ascending: false)
+        case .alignLeft, .alignCenter, .alignRight: table.aligningColumn(cell.column, alignment ?? .none)
+        }
+    }
+
+    /// Where the cell being edited goes once the action is done: into a new row or column, or along with the row
+    /// or column that moved.
+    func destination(from cell: MarkdownTable.Position, rows: Int, columns: Int) -> MarkdownTable.Position {
+        switch self {
+        case .addRowBelow, .moveRowDown: .init(row: cell.row + 1, column: cell.column)
+        case .moveRowUp: .init(row: cell.row - 1, column: cell.column)
+        case .deleteRow: .init(row: min(cell.row, rows - 2), column: cell.column)
+        case .addColumnAfter, .moveColumnRight: .init(row: cell.row, column: cell.column + 1)
+        case .moveColumnLeft: .init(row: cell.row, column: cell.column - 1)
+        case .deleteColumn: .init(row: cell.row, column: min(cell.column, columns - 2))
+        case .addRowAbove, .addColumnBefore, .sortAscending, .sortDescending, .alignLeft, .alignCenter, .alignRight: cell
+        }
+    }
+}
+
+/// The table cell being edited in the editor, for Format › Table.
+struct TableCellSelection: Equatable {
+    let cell: MarkdownTable.Position
+    let rows: Int
+    let columns: Int
+    let alignment: MarkdownTable.Alignment
+    let perform: (TableAction) -> Void
+
+    func isEnabled(_ action: TableAction) -> Bool {
+        action.isEnabled(at: cell, rows: rows, columns: columns)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.cell == rhs.cell && lhs.rows == rhs.rows && lhs.columns == rhs.columns && lhs.alignment == rhs.alignment
+    }
+}
+
+// MARK: - Widget
+
+/// A table in the editor, drawn as a grid like reading view's, with a field over the cell being edited. A click on
+/// a cell edits its Markdown in place. Tab and Shift-Tab go to the next and previous cell, and Tab past the last
+/// cell adds a row. Return goes to the cell below, and from the last row back to the text, as Esc does. A cell's
+/// change goes into the note when the field moves on or closes, as one step for Edit › Undo.
+final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate {
+    var sizeDidChange: (() -> Void)?
+    var handlesClicks: Bool { true }
+
+    /// The table, read from `source` rather than from the note, so its ranges start at 0.
+    private(set) var table: MarkdownTable
+    private var source: String
+    private var cells: TableCells
+    private weak var host: EditorWidgetHost?
+    private let controller: NSHostingController<SizeReporting<TableGridView>>
+    private let relay = SizeRelay()
+    private let frames = TableCellFrames()
+    private var maxWidth = Typography.readableWidth
+    private var gridSize = CGSize.zero
+    let field = TableCellField()
+    /// The cell the field edits.
+    private(set) var editing: MarkdownTable.Position?
+    /// The field takes the keyboard once its cell is on screen.
+    private var needsFocus = false
+    /// Set while the field moves from one cell to another, which ends its editing without leaving the table.
+    private var isMovingField = false
+
+    init?(source: String, host: EditorWidgetHost?) {
+        guard let table = MarkdownTable.parse(source as NSString, in: NSRange(location: 0, length: (source as NSString).length)) else { return nil }
+        self.table = table
+        self.source = source
+        self.host = host
+        cells = TableCells(table)
+        controller = NSHostingController(rootView: SizeReporting(content: TableGridView.empty, relay: relay))
+        controller.sizingOptions = []
+        super.init(frame: .zero)
+        addSubview(controller.view)
+        relay.action = { [weak self] in self?.gridMayHaveResized() }
+        frames.onChange = { [weak self] in self?.placeField() }
+
+        field.delegate = self
+        field.isHidden = true
+        addSubview(field)
+        render()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isFlipped: Bool { true }
+
+    // MARK: Content
+
+    /// The table's text after an edit. The view stays, so the field keeps the keyboard.
+    func update(source: String) {
+        guard source != self.source,
+              let table = MarkdownTable.parse(source as NSString, in: NSRange(location: 0, length: (source as NSString).length)) else { return }
+        self.source = source
+        self.table = table
+        cells = TableCells(table)
+        frames.keep(rows: table.rowCount, columns: table.columnCount)
+        if let cell = editing, cell.row >= table.rowCount || cell.column >= table.columnCount {
+            // The cell went, as after Undo took back a new row.
+            editing = nil
+            DispatchQueue.main.async { [weak self] in self?.host?.focusText() }
+            endEditing()
+        }
+        render()
+    }
+
+    /// A file in the vault changed, which can light up or dim a link in a cell, or change an image in one.
+    func reload() {
+        render()
+    }
+
+    var embeds: [Embed] {
+        cells.rows.flatMap { $0.flatMap { $0.compactMap { if case .embed(let embed) = $0.kind { embed } else { nil } } } }
+    }
+
+    func preferredSize(maxWidth: CGFloat) -> CGSize {
+        if maxWidth != self.maxWidth {
+            self.maxWidth = maxWidth
+            render()
+        }
+        return gridSize
+    }
+
+    private var context: BlockContext {
+        host?.context ?? BlockContext(resolver: LinkResolver(tree: []))
+    }
+
+    private func render() {
+        let widths = cells.columnWidths(fitting: maxWidth)
+        controller.rootView = SizeReporting(
+            content: TableGridView(cells: cells, widths: widths, context: context, frames: frames),
+            relay: relay
+        )
+        measure()
+    }
+
+    private func measure() {
+        let size = controller.sizeThatFits(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
+        gridSize = CGSize(width: ceil(size.width), height: ceil(size.height))
+        needsLayout = true
+    }
+
+    /// The grid got taller or shorter by itself, as when an image in a cell loads.
+    private func gridMayHaveResized() {
+        let old = gridSize
+        measure()
+        if gridSize != old {
+            sizeDidChange?()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        // At the grid's own size, so its cells' frames are this view's coordinates.
+        controller.view.frame = NSRect(origin: .zero, size: gridSize)
+        placeField()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .iBeam)
+    }
+
+    // MARK: Clicks
+
+    /// Clicks land on the cells, and the field takes its own.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard frame.contains(point) else { return nil }
+        if !field.isHidden, let hit = field.hitTest(convert(point, from: superview)) {
+            return hit
+        }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let cell = cell(at: convert(event.locationInWindow, from: nil)) else { return }
+        edit(cell)
+    }
+
+    func cell(at point: NSPoint) -> MarkdownTable.Position? {
+        frames.cell(at: point)
+    }
+
+    /// Where a cell is in this view, once the grid has been laid out.
+    func frame(of cell: MarkdownTable.Position) -> CGRect? {
+        frames.frames[cell]
+    }
+
+    func contextMenu(at point: NSPoint) -> NSMenu? {
+        guard let cell = cell(at: point) else { return nil }
+        if editing != nil {
+            commit()
+            editing = nil
+            host?.focusText()
+            endEditing()
+        }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(TableMenuAction.item("Edit Cell") { [weak self] in self?.edit(cell) })
+        for group in TableAction.groups {
+            menu.addItem(.separator())
+            for action in group {
+                let item = TableMenuAction.item(action.title) { [weak self] in self?.perform(action, at: cell) }
+                item.isEnabled = action.isEnabled(at: cell, rows: table.rowCount, columns: table.columnCount)
+                if let alignment = action.alignment, table.alignments[cell.column] == alignment {
+                    item.state = .on
+                }
+                menu.addItem(item)
+            }
+        }
+        menu.addItem(.separator())
+        menu.addItem(TableMenuAction.item("Edit Table Markdown") { [weak self] in
+            guard let self else { return }
+            host?.editTableSource(self)
+        })
+        return menu
+    }
+
+    // MARK: Editing
+
+    /// Puts the field over a cell, with the keyboard, and the cell's Markdown in it.
+    func edit(_ cell: MarkdownTable.Position) {
+        commit()
+        if field.currentEditor() != nil {
+            // Ends the field's editing, so the next cell starts with an undo history of its own.
+            isMovingField = true
+            window?.makeFirstResponder(nil)
+            isMovingField = false
+        }
+        guard cell.row < table.rowCount, cell.column < table.columnCount else {
+            if editing != nil {
+                editing = nil
+                host?.focusText()
+                endEditing()
+            }
+            return
+        }
+        editing = cell
+        field.stringValue = table.text(at: cell)
+        field.font = cell.row == 0 ? TableCells.headerFont : TableCells.bodyFont
+        field.alignment = TableCells.textAlignment(table.alignments[cell.column])
+        field.setAccessibilityLabel(cell.row == 0 ? "Header, column \(cell.column + 1)" : "Row \(cell.row), column \(cell.column + 1)")
+        needsFocus = true
+        placeField()
+        publishSelection()
+    }
+
+    /// Writes the field's text into the cell, if it changed.
+    private func commit() {
+        guard let cell = editing else { return }
+        let text = field.stringValue
+        host?.editTable(self, actionName: "Edit Cell") { $0.settingText(text, at: cell) }
+    }
+
+    /// Takes the field away. The caller moves the keyboard first, because hiding the field would otherwise hand the
+    /// keyboard to the next view in the window.
+    private func endEditing() {
+        editing = nil
+        needsFocus = false
+        field.isHidden = true
+        publishSelection()
+    }
+
+    /// Leaves the cell for the text after the table, as Esc does.
+    private func leave() {
+        commit()
+        editing = nil
+        host?.leaveTable(self)
+        endEditing()
+    }
+
+    /// Runs an action on a cell. While a cell is being edited, its text goes in first, and the field follows the
+    /// cell to where the action puts it.
+    func perform(_ action: TableAction, at cell: MarkdownTable.Position? = nil) {
+        guard let cell = cell ?? editing else { return }
+        let wasEditing = editing != nil
+        commit()
+        // The action can move the cell's text elsewhere, where the field's text mustn't go again.
+        editing = nil
+        let (rows, columns) = (table.rowCount, table.columnCount)
+        host?.editTable(self, actionName: action.undoName) { action.edit($0, at: cell) }
+        if wasEditing {
+            edit(action.destination(from: cell, rows: rows, columns: columns))
+        }
+    }
+
+    private func placeField() {
+        guard let cell = editing, let frame = frames.frames[cell] else { return }
+        // The field's text lines up with the cell's, and the field grows down for text that wraps.
+        var rect = frame.insetBy(dx: 9, dy: 4)
+        let needed = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: rect.width, height: .greatestFiniteMagnitude)).height ?? rect.height
+        rect.size.height = max(rect.height, ceil(needed))
+        if field.frame != rect {
+            field.frame = rect
+        }
+        field.isHidden = false
+        guard needsFocus, let window, !isHiddenOrHasHiddenAncestor else { return }
+        needsFocus = false
+        isMovingField = true
+        window.makeFirstResponder(field)
+        isMovingField = false
+        if let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+        }
+        scrollToVisible(rect.insetBy(dx: -8, dy: -8))
+        // The widget view that had the keyboard published an empty selection as it gave it up.
+        publishSelection()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        placeField()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        placeField()
+    }
+
+    /// The caret went into the table's text, which shows in place of the grid.
+    override func viewDidHide() {
+        super.viewDidHide()
+        guard editing != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, editing != nil, isHiddenOrHasHiddenAncestor else { return }
+            commit()
+            editing = nil
+            host?.focusText()
+            endEditing()
+        }
+    }
+
+    private func publishSelection() {
+        let selection = editing.map { cell in
+            TableCellSelection(cell: cell, rows: table.rowCount, columns: table.columnCount, alignment: table.alignments[cell.column]) { [weak self] action in
+                self?.perform(action)
+            }
+        }
+        host?.tableCellDidChange(self, to: selection)
+    }
+
+    // MARK: Field
+
+    func controlTextDidChange(_ notification: Notification) {
+        placeField()
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard !isMovingField, editing != nil else { return }
+        // A click elsewhere: the cell keeps what was typed.
+        commit()
+        endEditing()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard let cell = editing else { return false }
+        switch selector {
+        case #selector(NSResponder.insertTab(_:)):
+            if cell.column + 1 < table.columnCount {
+                edit(.init(row: cell.row, column: cell.column + 1))
+            } else if cell.row + 1 < table.rowCount {
+                edit(.init(row: cell.row + 1, column: 0))
+            } else {
+                commit()
+                host?.editTable(self, actionName: "Add Row") { $0.insertingRow(at: $0.rowCount) }
+                edit(.init(row: table.rowCount - 1, column: 0))
+            }
+        case #selector(NSResponder.insertBacktab(_:)):
+            if cell.column > 0 {
+                edit(.init(row: cell.row, column: cell.column - 1))
+            } else if cell.row > 0 {
+                edit(.init(row: cell.row - 1, column: table.columnCount - 1))
+            } else {
+                NSSound.beep()
+            }
+        case #selector(NSResponder.insertNewline(_:)):
+            if cell.row + 1 < table.rowCount {
+                edit(.init(row: cell.row + 1, column: cell.column))
+            } else {
+                leave()
+            }
+        case #selector(NSResponder.cancelOperation(_:)):
+            leave()
+        default:
+            return false
+        }
+        return true
+    }
+}
+
+/// A cell's field: plain text that wraps, on the text's background, with a focus ring.
+final class TableCellField: NSTextField {
+    init() {
+        super.init(frame: .zero)
+        isBordered = false
+        isBezeled = false
+        drawsBackground = true
+        backgroundColor = .textBackgroundColor
+        focusRingType = .exterior
+        usesSingleLineMode = false
+        lineBreakMode = .byWordWrapping
+        cell?.wraps = true
+        cell?.isScrollable = false
+        maximumNumberOfLines = 0
+        allowsEditingTextAttributes = false
+        toolTip = "Tab moves to the next cell, Return to the cell below, and Esc back to the text"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// Runs a menu item's closure. The item holds it as its represented object, since it keeps its target weakly.
+final class TableMenuAction: NSObject {
+    private let handler: () -> Void
+
+    private init(_ handler: @escaping () -> Void) {
+        self.handler = handler
+    }
+
+    static func item(_ title: String, handler: @escaping () -> Void) -> NSMenuItem {
+        let action = TableMenuAction(handler)
+        let item = NSMenuItem(title: title, action: #selector(run), keyEquivalent: "")
+        item.target = action
+        item.representedObject = action
+        return item
+    }
+
+    @objc private func run() {
+        handler()
+    }
+}
+
+// MARK: - Grid
+
+/// Where each cell is in the grid, as SwiftUI lays it out, for clicks and the field.
+final class TableCellFrames {
+    private(set) var frames: [MarkdownTable.Position: CGRect] = [:]
+    var onChange: (() -> Void)?
+
+    func set(_ frame: CGRect, for cell: MarkdownTable.Position) {
+        guard frames[cell] != frame else { return }
+        frames[cell] = frame
+        onChange?()
+    }
+
+    func cell(at point: CGPoint) -> MarkdownTable.Position? {
+        frames.first { $0.value.contains(point) }?.key
+    }
+
+    /// Forgets the cells a smaller table no longer has.
+    func keep(rows: Int, columns: Int) {
+        frames = frames.filter { $0.key.row < rows && $0.key.column < columns }
+    }
+}
+
+/// What the grid shows: each cell's Markdown read as reading view reads it, and how wide each column can be.
+struct TableCells {
+    static let bodyFont = NSFont.systemFont(ofSize: Typography.bodySize)
+    static let headerFont = NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold)
+    static let horizontalPadding: CGFloat = 12
+    static let verticalPadding: CGFloat = 7
+
+    let alignments: [MarkdownTable.Alignment]
+    /// The header first.
+    let rows: [[[InlineRun]]]
+    /// The narrowest each column can get without breaking a word, and its width with no line wrapping.
+    private let narrowest: [CGFloat]
+    private let widest: [CGFloat]
+
+    init(_ table: MarkdownTable) {
+        alignments = table.alignments
+        let columns = table.columnCount
+        let parsed: TableBlock? = ReadingModel.blocks(for: table.markdown).lazy.compactMap { block in
+            switch block {
+            case .table(let found): found
+            case .anchored(_, .table(let found)): found
+            default: nil
+            }
+        }.first
+        rows = (0..<table.rowCount).map { row in
+            (0..<columns).map { column in
+                let read = row == 0 ? parsed?.header : parsed.flatMap { $0.rows.indices.contains(row - 1) ? $0.rows[row - 1] : nil }
+                if let read, read.indices.contains(column) { return read[column] }
+                let text = table.text(at: .init(row: row, column: column))
+                return text.isEmpty ? [] : [InlineRun(text: text)]
+            }
+        }
+        var narrowest = Array(repeating: CGFloat(44), count: columns)
+        var widest = narrowest
+        for (index, row) in rows.enumerated() {
+            for (column, runs) in row.enumerated() {
+                let measured = Self.measure(runs, font: index == 0 ? Self.headerFont : Self.bodyFont)
+                narrowest[column] = max(narrowest[column], min(measured.word, 180) + 2 * Self.horizontalPadding)
+                widest[column] = max(widest[column], measured.line + 2 * Self.horizontalPadding)
+            }
+        }
+        self.narrowest = narrowest
+        self.widest = widest.indices.map { max(widest[$0], narrowest[$0]) }
+    }
+
+    /// Column widths that fit `maxWidth`, the way a browser lays out a table. When every column fits at the width
+    /// of its text, each gets that width. Otherwise each starts at its narrowest width and gets a share of the room
+    /// left in proportion to how much wider it wants to be.
+    func columnWidths(fitting maxWidth: CGFloat) -> [CGFloat] {
+        let widestTotal = widest.reduce(0, +)
+        guard widestTotal > maxWidth else { return widest.map { ceil($0) } }
+        let narrowestTotal = narrowest.reduce(0, +)
+        guard narrowestTotal < maxWidth else {
+            return narrowest.map { floor($0 * maxWidth / narrowestTotal) }
+        }
+        let share = (maxWidth - narrowestTotal) / (widestTotal - narrowestTotal)
+        return narrowest.indices.map { floor(narrowest[$0] + (widest[$0] - narrowest[$0]) * share) }
+    }
+
+    /// How wide the runs are on one line, and their longest word. Images count at the size their link asks for.
+    private static func measure(_ runs: [InlineRun], font: NSFont) -> (line: CGFloat, word: CGFloat) {
+        var line: CGFloat = 0
+        var widestLine: CGFloat = 0
+        var word: CGFloat = 0
+        for run in runs {
+            switch run.kind {
+            case .lineBreak:
+                widestLine = max(widestLine, line)
+                line = 0
+                continue
+            case .embed(let embed) where embed.kind == .image:
+                let width = CGFloat(embed.size?.width ?? 120)
+                line += width
+                word = max(word, width)
+                continue
+            default:
+                break
+            }
+            var runFont = run.kind == .code ? NSFont.monospacedSystemFont(ofSize: Typography.codeSize, weight: .regular) : font
+            if run.style.contains(.bold) {
+                runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask)
+            }
+            let attributes: [NSAttributedString.Key: Any] = [.font: runFont]
+            // A little extra for italics and the code's background, which SwiftUI draws a bit wider.
+            line += (run.text as NSString).size(withAttributes: attributes).width + 2
+            for piece in run.text.split(whereSeparator: \.isWhitespace) {
+                word = max(word, (String(piece) as NSString).size(withAttributes: attributes).width + 2)
+            }
+        }
+        return (max(widestLine, line), word)
+    }
+
+    static func textAlignment(_ alignment: MarkdownTable.Alignment) -> NSTextAlignment {
+        switch alignment {
+        case .center: .center
+        case .right: .right
+        case .left, .none: .natural
+        }
+    }
+}
+
+/// The grid, like reading view's table: a shaded header, a line between rows and a rounded border, with each
+/// column's alignment and the cells' Markdown shown as reading view shows it.
+struct TableGridView: View {
+    let cells: TableCells?
+    let widths: [CGFloat]
+    let context: BlockContext
+    let frames: TableCellFrames?
+
+    static let empty = TableGridView(cells: nil, widths: [], context: BlockContext(resolver: LinkResolver(tree: [])), frames: nil)
+    private nonisolated static let space = "table"
+
+    var body: some View {
+        if let cells {
+            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(cells.rows[0].enumerated()), id: \.offset) { column, runs in
+                        cell(runs, row: 0, column: column)
+                            .fontWeight(.semibold)
+                            .background(.quaternary.opacity(0.5))
+                    }
+                }
+                ForEach(Array(cells.rows.enumerated().dropFirst()), id: \.offset) { row, runs in
+                    Divider()
+                    GridRow {
+                        ForEach(Array(runs.enumerated()), id: \.offset) { column, runs in
+                            cell(runs, row: row, column: column)
+                        }
+                    }
+                }
+            }
+            .coordinateSpace(.named(Self.space))
+            .font(.system(size: Typography.bodySize))
+            .clipShape(.rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        }
+    }
+
+    private func cell(_ runs: [InlineRun], row: Int, column: Int) -> some View {
+        let width = column < widths.count ? widths[column] : 80
+        let alignment = cells?.alignments[column] ?? .none
+        return InlineText(runs: runs, context: context)
+            .environment(\.inlineImageWidthLimit, max(width - 2 * TableCells.horizontalPadding, 16))
+            .multilineTextAlignment(textAlignment(alignment))
+            .frame(minHeight: ceil(Typography.bodySize * 1.2), alignment: .top)
+            .padding(.horizontal, TableCells.horizontalPadding)
+            .padding(.vertical, TableCells.verticalPadding)
+            .frame(width: width, alignment: frameAlignment(alignment))
+            .frame(maxHeight: .infinity, alignment: .top)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frame in
+                frames?.set(frame, for: .init(row: row, column: column))
+            }
+    }
+
+    private func textAlignment(_ alignment: MarkdownTable.Alignment) -> TextAlignment {
+        switch alignment {
+        case .center: .center
+        case .right: .trailing
+        case .left, .none: .leading
+        }
+    }
+
+    private func frameAlignment(_ alignment: MarkdownTable.Alignment) -> Alignment {
+        switch alignment {
+        case .center: .top
+        case .right: .topTrailing
+        case .left, .none: .topLeading
+        }
+    }
+}
+
+// MARK: - Host
+
+extension EditorWidgetHost {
+    /// Every table shares one identity, so a restyle hands each table's view back to it, in the order of the text,
+    /// with its new text, and the cell being edited keeps the keyboard.
+    private struct TableIdentity: Hashable {}
+
+    /// A table shows as a grid over its lines. Return or Edit Table Markdown shows its text.
+    func plan(for span: LivePreview.TableSpan, in storage: NSTextStorage) -> EmbedWidgetPlan {
+        let text = storage.mutableString
+        let source = NSMaxRange(span.range) <= text.length ? text.substring(with: span.range) : ""
+        let table = MarkdownTable.parse(source as NSString, in: NSRange(location: 0, length: (source as NSString).length))
+        let paragraph = span.range.location < storage.length
+            ? storage.attribute(.paragraphStyle, at: span.range.location, effectiveRange: nil) as? NSParagraphStyle
+            : nil
+        return EmbedWidgetPlan(
+            identity: TableIdentity(),
+            placement: .block,
+            indent: paragraph?.firstLineHeadIndent ?? 0,
+            label: table.map { "Table, \($0.columnCount) columns, \($0.rowCount) rows" } ?? "Table",
+            help: "Click a cell to edit it. Its context menu adds, moves, sorts and aligns rows and columns.",
+            isImage: false,
+            open: nil,
+            menu: [WidgetMenuItem("Edit Table Markdown", action: nil)],
+            makeContent: { [weak self] in
+                if let content = TableWidgetContent(source: source, host: self) { return content }
+                return EmbedChipWidget(symbol: "tablecells", title: "Table", placement: .block)
+            },
+            update: { ($0 as? TableWidgetContent)?.update(source: source) },
+            role: .group
+        )
+    }
+
+    /// The widget that shows `content`, and its table.
+    func tableWidget(_ content: TableWidgetContent) -> (id: Int, span: LivePreview.TableSpan)? {
+        guard let widget = widgets.first(where: { $0.view.content === content }), case .table(let span) = widget.span else { return nil }
+        return (widget.id, span)
+    }
+
+    /// Makes the change `makeEdit` gives for the table as the note has it now, as one step for Edit › Undo. A caret
+    /// after the table moves with the text, so it stays out of the table and the grid keeps showing.
+    @discardableResult
+    func editTable(_ content: TableWidgetContent, actionName: String, _ makeEdit: (MarkdownTable) -> TextEdit?) -> Bool {
+        guard pendingEdit() == nil, let textView, let storage = textView.textStorage, let span = tableWidget(content)?.span,
+              let table = span.table(in: storage.mutableString), let edit = makeEdit(table) else { return false }
+        var selection = textView.selectedRange()
+        if selection.location >= NSMaxRange(span.range) {
+            selection.location += (edit.replacement as NSString).length - edit.range.length
+        }
+        return replaceText(edit, selection: selection, actionName: actionName)
+    }
+
+    /// Replaces text as one step for Edit › Undo. The selection is set before the restyle that the change runs, so
+    /// the restyle shows a table the selection is out of as a grid.
+    func replaceText(_ edit: TextEdit, selection: NSRange, actionName: String) -> Bool {
+        guard let textView, let storage = textView.textStorage, !textView.hasMarkedText(),
+              NSMaxRange(edit.range) <= storage.length else { return false }
+        textView.breakUndoCoalescing()
+        guard textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return false }
+        storage.replaceCharacters(in: edit.range, with: edit.replacement)
+        textView.setSelectedRange(NSRange(location: min(selection.location, storage.length), length: 0))
+        textView.didChangeText()
+        textView.undoManager?.setActionName(actionName)
+        textView.breakUndoCoalescing()
+        return true
+    }
+
+    /// Esc in a cell, or Return in the last row: the caret goes under the table, or above it at the end of the note.
+    func leaveTable(_ content: TableWidgetContent) {
+        guard let id = tableWidget(content)?.id else {
+            focusText()
+            return
+        }
+        deselect(id)
+    }
+
+    func editTableSource(_ content: TableWidgetContent) {
+        guard let id = tableWidget(content)?.id else { return }
+        editSource(of: id)
+    }
+
+    /// Gives the keyboard to the text, with the caret where it was.
+    func focusText() {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+    }
+
+    /// Tells the Edit and Format menus about the cell being edited, or that none is. Waits a turn, as
+    /// `selectionDidChange` does.
+    func tableCellDidChange(_ content: TableWidgetContent, to cell: TableCellSelection?) {
+        let selected = cell.flatMap { cell in
+            tableWidget(content).map { id, _ in
+                SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: "Edit Table Markdown", editLink: { [weak self] in
+                    self?.editSource(of: id)
+                }, table: cell)
+            }
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onSelectionChange(selected)
+        }
+    }
+}

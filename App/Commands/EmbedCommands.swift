@@ -62,9 +62,11 @@ struct SelectedEmbed: Equatable {
     var editTitle = "Edit Embed Link"
     /// Puts the caret in the embed's Markdown, as Return does.
     let editLink: () -> Void
+    /// The cell being edited, when the widget is a table.
+    var table: TableCellSelection? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.host == rhs.host && lhs.widgetID == rhs.widgetID
+        lhs.host == rhs.host && lhs.widgetID == rhs.widgetID && lhs.table == rhs.table
     }
 }
 

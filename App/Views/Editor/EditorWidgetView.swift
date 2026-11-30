@@ -11,6 +11,7 @@ final class EditorWidgetView: NSView {
     private var menuItems: [WidgetMenuItem] = []
     private var help = ""
     private var isImage = false
+    private var role: NSAccessibility.Role?
 
     init(content: any EditorWidgetContent, host: EditorWidgetHost, widgetID: Int) {
         self.content = content
@@ -28,10 +29,11 @@ final class EditorWidgetView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(label: String, help: String, isImage: Bool, menu: [WidgetMenuItem]) {
+    func configure(label: String, help: String, isImage: Bool, menu: [WidgetMenuItem], role: NSAccessibility.Role? = nil) {
         menuItems = menu
         self.help = help
         self.isImage = isImage
+        self.role = role
         setAccessibilityElement(true)
         setAccessibilityLabel(label)
         contentStateDidChange()
@@ -42,7 +44,7 @@ final class EditorWidgetView: NSView {
         let failure = content.failure
         toolTip = failure ?? help
         setAccessibilityHelp(failure ?? help)
-        setAccessibilityRole(isImage && failure == nil ? .image : .button)
+        setAccessibilityRole(role ?? (isImage && failure == nil ? .image : .button))
     }
 
     override var isFlipped: Bool { true }
@@ -101,6 +103,9 @@ final class EditorWidgetView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        if let menu = content.contextMenu(at: content.convert(event.locationInWindow, from: nil)) {
+            return menu
+        }
         window?.makeFirstResponder(self)
         let menu = NSMenu()
         for item in menuItems {

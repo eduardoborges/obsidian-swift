@@ -36,8 +36,9 @@ import Testing
         #expect(preview.links.map { nsText.substring(with: $0.range) } == ["treino", "Ideias"])
     }
 
+    /// A table in a list stays text, where an escaped pipe still ends a link's target.
     @Test func showsTheAliasAfterAnEscapedPipe() {
-        let text = "| Nota | Link |\n| --- | --- |\n| a | [[Saúde/Treino\\|treino]] |\n"
+        let text = "- Treinos\n\n  | Nota | Link |\n  | --- | --- |\n  | a | [[Saúde/Treino\\|treino]] |\n"
         let preview = LivePreview.analyze(text)
         let nsText = text as NSString
         #expect(preview.links.map { nsText.substring(with: $0.range) } == ["treino"])
@@ -86,7 +87,7 @@ import Testing
     }
 
     @Test func endsABareURLAtATableCellsPipe() {
-        let text = "| PR | estado |\n|---|---|\n|https://github.com/o/r/pull/1|ok|"
+        let text = "> | PR | estado |\n> |---|---|\n> |https://github.com/o/r/pull/1|ok|"
         let link = LivePreview.analyze(text).links.first
         #expect(link.map { (text as NSString).substring(with: $0.range) } == "https://github.com/o/r/pull/1")
         #expect(link?.target == .markdown("https://github.com/o/r/pull/1"))
@@ -195,9 +196,10 @@ import Testing
     }
 
     @Test func leavesAloneTheLinesATableSplitsFromItsHeader() {
-        // cmark-gfm places the bold on the second line near the top of the note instead.
+        // cmark-gfm places the bold on the second line near the top of the note instead. The table itself hides
+        // behind its grid.
         let text = "# Title\n\nIntro **bold**\nsecond **b** [x](y)\n| a | *b* |\n| --- | --- |\n| 1 | **2** |\n"
-        #expect(visible(text, caret: 0) == "Title\n\nIntro **bold**\nsecond **b** [x](y)\n| a | b |\n| --- | --- |\n| 1 | 2 |\n")
+        #expect(visible(text, caret: 0) == "Title\n\nIntro **bold**\nsecond **b** [x](y)\n")
         #expect(LivePreview.analyze(text).styles.filter { $0.role == .strong }.map(\.range) == [(text as NSString).range(of: "**2**")])
     }
 
