@@ -17,8 +17,9 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
     public static let limit = 8
 
     /// Up to `limit` suggestions for the name at the end of `text`, the caret being there. After
-    /// `formula.` they're the formulas, after `file.` the file's fields and methods, after another value's
-    /// dot its methods, and otherwise properties, formulas, file fields and functions. A name matches by
+    /// `formula.` they're the formulas, after `file.` the file's fields and methods, after `this.` its
+    /// file, after another value's dot its methods, and otherwise properties, formulas, file fields,
+    /// functions and `this.file`. A name matches by
     /// its start, ignoring case and accents, and a formula also matches by its key alone. Nothing is
     /// suggested inside a string or a regular expression.
     public static func suggestions(
@@ -41,6 +42,9 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
                     + catalog.members.filter { $0.receivers.contains(.file) }.map { Candidate(entry: $0, .method) }
             case "note":
                 candidates = properties.filter(isMemberName).map { Candidate($0, "Property", $0, .property) }
+            case "this":
+                // `this` holds only the base's own file.
+                candidates = [Candidate("file", thisFile, "file", .fileField)]
             case let number where number.first?.isNumber == true:
                 // `2.` is more likely the start of `2.5` than a method call.
                 guard !name.isEmpty else { return [] }
@@ -60,6 +64,7 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
                 Candidate("file." + field.name, field.summary, "file." + field.name, .fileField)
             }
             candidates += catalog.functions.map { Candidate(entry: $0, .function) }
+            candidates.append(Candidate("this.file", thisFile, "this.file", .fileField))
         }
 
         let typed = folded(name)
@@ -73,6 +78,8 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
         }
         return completions
     }
+
+    private static let thisFile = "The base's own file"
 
     private struct Candidate {
         let label: String

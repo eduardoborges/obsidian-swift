@@ -105,6 +105,14 @@ import Testing
         #expect(texts("fil").prefix(2) == ["file.name", "file.basename"])
     }
 
+    /// `this` holds only the base's own file. A method after `this.` would be an error.
+    @Test func offersTheFileAfterThis() {
+        #expect(texts("this.") == ["this.file"])
+        #expect(texts("this.f") == ["this.file"])
+        #expect(texts("this.fl").isEmpty)
+        #expect(texts("th") == ["this.file"])
+    }
+
     @Test func offersMethodsAfterAValue() {
         #expect(texts("nota.ro") == ["nota.round("])
         #expect(texts("tags.len") == ["tags.length"])
