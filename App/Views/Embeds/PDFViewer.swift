@@ -21,7 +21,7 @@ struct PDFViewer: View {
         case .failed:
             PDFProblemView(model: model, title: "Can't Open This PDF", message: "The file isn't a PDF the app can read.")
         case .locked:
-            PDFUnlockView(model: model)
+            PDFUnlockView(model: model, focusesField: style == .pane)
         case .loaded:
             VStack(spacing: 0) {
                 PDFToolbar(model: model, style: style)
@@ -374,8 +374,12 @@ struct PDFProblemView: View {
 /// A PDF that needs a password before it shows.
 struct PDFUnlockView: View {
     let model: PDFViewerModel
+    /// Puts the caret in the password field as the view shows. Only the PDF's own pane does: an embed would
+    /// take the keyboard from the note it's in.
+    let focusesField: Bool
     @State private var password = ""
     @State private var failed = false
+    @FocusState private var isFieldFocused: Bool
 
     var body: some View {
         ContentUnavailableView {
@@ -386,16 +390,24 @@ struct PDFUnlockView: View {
             SecureField("Password", text: $password)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 200)
+                .focused($isFieldFocused)
                 .onSubmit(unlock)
             Button("Unlock", action: unlock)
                 .buttonStyle(.glassProminent)
                 .disabled(password.isEmpty)
+        }
+        .onAppear {
+            if focusesField { isFieldFocused = true }
         }
     }
 
     private func unlock() {
         failed = !model.unlock(with: password)
         password = ""
+        if failed {
+            isFieldFocused = true
+            AccessibilityNotification.Announcement("That password didn't work").post()
+        }
     }
 }
 
