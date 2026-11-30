@@ -18,9 +18,11 @@ import VaultKit
 /// - `bnew` runs New and prints the note it opened, with its text
 /// - `bpanel=NAME` opens a toolbar popover (`views`, `results`, `sort`, `group`, `filter`, `properties`), and
 ///   `bpanel=` closes it
+/// - `bsource=on` shows the base's YAML source, as View › Show Base Source does, and `bsource=off` goes back to
+///   the table
 /// - `bfile` prints the `.base` file, `bstate` the view on screen
 extension EditorDriver {
-    static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopy", "bcsv", "bnew", "bpanel", "bfile", "bstate"]
+    static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopy", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
 
     static func driveBaseToolbar(_ command: String, _ argument: String) async -> Bool {
         guard let document = vault?.openBase else {
@@ -104,6 +106,11 @@ extension EditorDriver {
             default: nil
             }
             try? await Task.sleep(for: .milliseconds(400))
+            return true
+        case "bsource":
+            vault?.showsMarkdownSource = argument != "off"
+            try? await Task.sleep(for: .milliseconds(400))
+            print("drive=bsource \(vault?.showsMarkdownSource == true ? "on" : "off")")
             return true
         case "bfile":
             print("drive=bfile \(((try? String(contentsOf: document.item.url, encoding: .utf8)) ?? "unreadable").debugDescription)")
