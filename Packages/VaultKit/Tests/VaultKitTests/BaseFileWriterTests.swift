@@ -504,3 +504,49 @@ let trickyScalars = [
         #expect(after.views[0].summaries == ["formula.y": "Sum"])
     }
 }
+
+/// What the full rewrite writes when a change can't be made line by line.
+@Suite struct BaseFileRewriteTests {
+    @Test func keepsEmojiAndIndentsLists() throws {
+        let base = """
+            filters:
+              and:
+                - file.inFolder("🏠 Pessoal/💰 Financas/🧾 Guias")
+            formulas:
+              rotulo: '"👨‍👩‍👧 " + nome'
+            views:
+              - type: table
+                name: 📊 Todas
+                order:
+                  - 📅 data
+                  - valor
+                summaries: {valor: Sum}
+
+            """
+        let written = try BaseFileWriter.write(base) { root throws(BaseError) in try SummaryChange("Filled", column: "📅 data", view: 0, in: root) }
+        #expect(written.rewritten)
+        #expect(written.text == base.replacingOccurrences(of: "    summaries: {valor: Sum}\n", with: "    summaries:\n      valor: Sum\n      📅 data: Filled\n"))
+    }
+
+    /// Yams writes a string that looks like a number without quotes unless its style says otherwise, so
+    /// every new value carries the style its line edit would use.
+    @Test(arguments: trickyScalars)
+    func writesValuesThatReadBackTheSame(_ value: String) throws {
+        let formulas = try BaseFileWriter.write("formulas: {a: '1'}\n") { root throws(BaseError) in try FormulaChange("x", expression: value, in: root) }
+        #expect(formulas.rewritten)
+        #expect(try BaseFile.parse(formulas.text).formulas == ["a": "1", "x": value])
+
+        let names = try BaseFileWriter.write("properties: {autor: {displayName: A}}\n") { root throws(BaseError) in try DisplayNameChange(value, column: "nota", in: root) }
+        #expect(names.rewritten)
+        #expect(try BaseFile.parse(names.text).displayNames == ["autor": "A", "nota": value])
+
+        let views = "views:\n  - type: table\n    order: [a,\n      b]\n    summaries: {a: Sum}\n"
+        let summaries = try BaseFileWriter.write(views) { root throws(BaseError) in try SummaryChange(value, column: "b", view: 0, in: root) }
+        #expect(summaries.rewritten)
+        #expect(try BaseFile.parse(summaries.text).views[0].summaries == ["a": "Sum", "b": value])
+
+        let columns = try BaseFileWriter.write(views) { root throws(BaseError) in try ColumnChange(value, view: 0, in: root) }
+        #expect(columns.rewritten)
+        #expect(try BaseFile.parse(columns.text).views[0].order == ["a", "b", value])
+    }
+}
