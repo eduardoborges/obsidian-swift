@@ -54,9 +54,8 @@ final class BaseDocument {
         }
         let startSerial = writeSerial
 
-        // Reading every file in the vault is slow on a big one, so it happens off the main thread.
-        let files = vault.tree.allFiles
-        let records = await Task.detached { files.map(BaseRecord.load) }.value
+        // The index reads only the notes that changed since it last saw them, off the main thread.
+        let records = await vault.index.records(for: vault.tree.allFiles)
         #if DEBUG
         try? await Task.sleep(for: debugLoadDelay)
         #endif
@@ -163,6 +162,7 @@ final class BaseDocument {
             let text = PropertyWriter.setting(cell.key, to: value, in: snapshot.text)
             if text != snapshot.text {
                 _ = try NoteStore.save(text, to: note.url, replacing: snapshot)
+                vault.didWriteFile()
                 writeSerial += 1
                 if runningLoads > 0 {
                     writesDuringLoads.append((writeSerial, note))
@@ -202,6 +202,7 @@ final class BaseDocument {
             let text = try BaseFileWriter.settingSummary(name, forColumn: key, inView: viewIndex, of: snapshot.text)
             if text != snapshot.text {
                 _ = try NoteStore.save(text, to: item.url, replacing: snapshot)
+                vault.didWriteFile()
             }
             let base = try BaseFile.parse(text)
             self.base = base

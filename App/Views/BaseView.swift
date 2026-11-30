@@ -45,6 +45,10 @@ struct BaseView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await document.load() }
         }
+        // A file changed on disk, in this app or another.
+        .onChange(of: vault.indexGeneration) {
+            Task { await document.load() }
+        }
     }
 }
 
