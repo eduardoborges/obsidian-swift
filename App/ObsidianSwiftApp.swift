@@ -12,6 +12,7 @@ struct ObsidianSwiftApp: App {
         .defaultSize(width: 1240, height: 800)
         .commands {
             VaultCommands(vault: vault)
+            BacklinksCommands()
         }
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 import Markdown
 
 /// A place in a note that points to another file: a link, or a note's name written as plain text.
-public struct Mention: Equatable, Sendable {
+public struct Mention: Hashable, Sendable {
     /// Where it sits in the source note, in UTF-16 units, the way `NSTextView` counts.
     public let range: NSRange
     /// The zero-based line it starts on.
@@ -130,7 +130,7 @@ extension MentionGroup {
 }
 
 /// A file a note links to, or a target that matches no file yet.
-public struct OutgoingLink: Equatable, Sendable, Identifiable {
+public struct OutgoingLink: Hashable, Sendable, Identifiable {
     /// `nil` when no file in the vault matches.
     public let file: VaultItem?
     /// The first link's target as written, without a heading: `Saúde/Treino`. A Markdown link's path is

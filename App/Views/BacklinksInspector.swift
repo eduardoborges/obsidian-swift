@@ -6,6 +6,7 @@ import VaultKit
 struct BacklinksInspector: View {
     let vault: VaultModel
     @State private var found: Found?
+    @State private var selection: InspectorRow?
     @State private var showsLinked = true
     // Collapsed at first, as in Obsidian.
     @State private var showsUnlinked = false
@@ -32,19 +33,19 @@ struct BacklinksInspector: View {
             .task(id: Refresh(path: vault.selectedItem?.path, generation: vault.indexGeneration)) {
                 await findBacklinks()
             }
+            .onChange(of: vault.selectedItem?.path) {
+                selection = nil
+            }
     }
 
     @ViewBuilder
     private var content: some View {
         if let file = vault.selectedItem, file.kind != .folder {
-            List {
-                if let found, found.file.path == file.path {
-                    mentions("Linked Mentions", groups: found.backlinks.linked, isExpanded: $showsLinked, empty: "No notes link here.")
+            List(selection: $selection) {
+                if let backlinks {
+                    mentions(.linked, of: file, groups: backlinks.linked, isExpanded: $showsLinked)
                     if file.kind == .note {
-                        mentions(
-                            "Unlinked Mentions", groups: found.backlinks.unlinked, isExpanded: $showsUnlinked,
-                            empty: "No other notes mention this name.", linkingTo: file
-                        )
+                        mentions(.unlinked, of: file, groups: backlinks.unlinked, isExpanded: $showsUnlinked)
                     }
                 } else {
                     ProgressView()
@@ -56,52 +57,96 @@ struct BacklinksInspector: View {
                 }
             }
             .listStyle(.sidebar)
+            .contextMenu(forSelectionType: InspectorRow.self) { rows in
+                if let row = rows.first {
+                    menu(for: row)
+                }
+            } primaryAction: { rows in
+                rows.first.map(vault.open)
+            }
+            .focusedValue(\.linkMention, linkSelectedMention)
         } else {
             ContentUnavailableView("No Note Selected", systemImage: "link", description: Text("Open a note to see what links to it."))
         }
     }
 
-    /// `linkingTo` gives each mention a Link button that links it to that file.
+    /// `nil` until the backlinks of the selected file are found.
+    private var backlinks: Backlinks? {
+        guard let found, found.file.path == vault.selectedItem?.path else { return nil }
+        return found.backlinks
+    }
+
     private func mentions(
-        _ title: String, groups: [MentionGroup], isExpanded: Binding<Bool>, empty: String, linkingTo target: VaultItem? = nil
+        _ kind: InspectorRow.Kind, of file: VaultItem, groups: [MentionGroup], isExpanded: Binding<Bool>
     ) -> some View {
         Section(isExpanded: isExpanded) {
             if groups.isEmpty {
-                Text(empty)
+                Text(kind == .linked ? "No notes link here." : "No other notes mention this name.")
                     .foregroundStyle(.secondary)
             }
             ForEach(groups) { group in
-                DisclosureGroup(isExpanded: expansion(of: group, in: title)) {
+                DisclosureGroup(isExpanded: expansion(of: group, in: kind)) {
                     ForEach(group.mentions, id: \.range.location) { mention in
+                        let row = InspectorRow.mention(mention, in: group.source, kind)
                         MentionRow(
-                            mention: mention, source: group.source, linkTarget: target,
+                            mention: mention, source: group.source, linkTarget: kind == .unlinked ? file : nil,
                             canLink: !linkedSources.contains(group.source.path),
-                            onLink: {
-                                if let target, vault.link(mention, in: group.source, to: target) {
-                                    linkedSources.insert(group.source.path)
-                                }
-                            }
-                        ) {
-                            vault.reveal(group.source, selecting: mention.range, line: mention.line)
-                        }
+                            onLink: { link(mention, in: group.source) },
+                            action: { vault.open(row) }
+                        )
+                        .tag(row)
                     }
                 } label: {
                     Button {
-                        vault.reveal(group.source)
+                        vault.open(.source(group.source, kind))
                     } label: {
                         CountedLabel(title: group.source.name, systemImage: "doc.text", count: group.mentions.count)
                     }
                     .buttonStyle(.plain)
                     .help("Open “\(group.source.name)”")
                 }
+                .tag(InspectorRow.source(group.source, kind))
             }
         } header: {
-            SectionHeader(title: title, count: groups.reduce(0) { $0 + $1.mentions.count })
+            SectionHeader(
+                title: kind == .linked ? "Linked Mentions" : "Unlinked Mentions",
+                count: groups.reduce(0) { $0 + $1.mentions.count }
+            )
         }
     }
 
-    private func expansion(of group: MentionGroup, in section: String) -> Binding<Bool> {
-        let key = "\(section)/\(group.id)"
+    @ViewBuilder
+    private func menu(for row: InspectorRow) -> some View {
+        switch row {
+        case .source(let source, _):
+            Button("Open “\(source.name)”") { vault.open(row) }
+        case .mention(let mention, let source, let kind):
+            Button("Show in “\(source.name)”") { vault.open(row) }
+            if kind == .unlinked {
+                Button("Link Mention") { link(mention, in: source) }
+                    .disabled(linkedSources.contains(source.path))
+            }
+        case .outgoing(let link):
+            Button(link.file.map { "Open “\($0.name)”" } ?? "Show Link in Note") { vault.open(row) }
+        }
+    }
+
+    /// For the menu bar: links the selected row while it is an unlinked mention the list shows.
+    private var linkSelectedMention: LinkMentionAction? {
+        guard case .mention(let mention, let source, .unlinked)? = selection,
+              !linkedSources.contains(source.path),
+              backlinks?.unlinked.contains(where: { $0.source == source && $0.mentions.contains(mention) }) == true
+        else { return nil }
+        return LinkMentionAction(mention: mention, source: source) { link(mention, in: source) }
+    }
+
+    private func link(_ mention: Mention, in source: VaultItem) {
+        guard let file = found?.file, vault.link(mention, in: source, to: file) else { return }
+        linkedSources.insert(source.path)
+    }
+
+    private func expansion(of group: MentionGroup, in kind: InspectorRow.Kind) -> Binding<Bool> {
+        let key = "\(kind)/\(group.id)"
         return Binding {
             !collapsedGroups.contains(key)
         } set: { isExpanded in
@@ -126,6 +171,71 @@ struct BacklinksInspector: View {
     }
 }
 
+/// A row the list can select, so the arrow keys move through the inspector and Return opens the row.
+private enum InspectorRow: Hashable {
+    enum Kind: Hashable {
+        case linked, unlinked
+    }
+
+    /// A note in Linked or Unlinked Mentions.
+    case source(VaultItem, Kind)
+    case mention(Mention, in: VaultItem, Kind)
+    case outgoing(OutgoingLink)
+}
+
+private extension VaultModel {
+    /// Opens the file a row stands for, with the mention selected when the row is one.
+    func open(_ row: InspectorRow) {
+        switch row {
+        case .source(let source, _):
+            reveal(source)
+        case .mention(let mention, let source, _):
+            reveal(source, selecting: mention.range, line: mention.line)
+        case .outgoing(let link):
+            if let file = link.file {
+                reveal(file)
+            } else if let note = openNote, let mention = link.mentions.first {
+                // Nothing to open, so show where the link is.
+                reveal(note.item, selecting: mention.range, line: mention.line)
+            }
+        }
+    }
+}
+
+/// Links the unlinked mention selected in the backlinks inspector.
+struct LinkMentionAction: Equatable {
+    let mention: Mention
+    let source: VaultItem
+    let perform: () -> Void
+
+    func callAsFunction() {
+        perform()
+    }
+
+    // The menu bar updates only when the selection does.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.mention == rhs.mention && lhs.source == rhs.source
+    }
+}
+
+extension FocusedValues {
+    /// Set while the backlinks inspector's list has focus and an unlinked mention is selected.
+    @Entry var linkMention: LinkMentionAction?
+}
+
+/// Link Mention in the Edit menu, for the mention selected in the backlinks inspector.
+struct BacklinksCommands: Commands {
+    @FocusedValue(\.linkMention) private var linkMention
+
+    var body: some Commands {
+        CommandGroup(after: .textEditing) {
+            Button("Link Mention") { linkMention?() }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+                .disabled(linkMention == nil)
+        }
+    }
+}
+
 /// The open note's links, one row per file. They follow the text as you type, before it is saved.
 private struct OutgoingLinksSection: View {
     let note: NoteSession
@@ -147,13 +257,9 @@ private struct OutgoingLinksSection: View {
             }
             ForEach(links) { link in
                 OutgoingLinkRow(link: link) {
-                    if let file = link.file {
-                        vault.reveal(file)
-                    } else if let mention = link.mentions.first {
-                        // Nothing to open, so show where the link is.
-                        vault.reveal(note.item, selecting: mention.range, line: mention.line)
-                    }
+                    vault.open(.outgoing(link))
                 }
+                .tag(InspectorRow.outgoing(link))
             }
         } header: {
             SectionHeader(title: "Outgoing Links", count: links.count)
@@ -234,13 +340,6 @@ private struct MentionRow: View {
                     .controlSize(.small)
                     .disabled(!canLink)
                     .help("Turn “\(mention.text)” into a link to “\(linkTarget.name)”")
-            }
-        }
-        .contextMenu {
-            Button("Show in “\(source.name)”", action: action)
-            if linkTarget != nil {
-                Button("Link Mention", action: onLink)
-                    .disabled(!canLink)
             }
         }
     }
