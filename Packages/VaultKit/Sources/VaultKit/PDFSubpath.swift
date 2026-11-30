@@ -82,10 +82,15 @@ public struct PDFFindOptions: Hashable, Sendable {
         while searched.length > 0 {
             let found = text.range(of: query, options: compareOptions, range: searched)
             guard found.location != NSNotFound, found.length > 0 else { break }
+            let resume: Int
             if keeps(found, in: text) {
                 ranges.append(found)
+                resume = NSMaxRange(found)
+            } else {
+                // A match that isn't a whole word can hide one that starts inside it, as `ab ab` in `xab ab ab`.
+                resume = NSMaxRange(text.rangeOfComposedCharacterSequence(at: found.location))
             }
-            searched = NSRange(location: NSMaxRange(found), length: text.length - NSMaxRange(found))
+            searched = NSRange(location: resume, length: text.length - resume)
         }
         return ranges
     }

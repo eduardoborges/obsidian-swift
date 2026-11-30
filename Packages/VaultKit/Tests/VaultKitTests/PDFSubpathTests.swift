@@ -137,6 +137,12 @@ import Testing
         #expect(matches("ab", in: "ab_ ab1 ab", PDFFindOptions(matchesWholeWords: true)) == ["ab", "ab"])
     }
 
+    @Test func findsAWholeWordThatStartsInsideARejectedMatch() {
+        #expect(PDFFindOptions(matchesWholeWords: true).ranges(of: "ab ab", in: "xab ab ab") == [NSRange(location: 4, length: 5)])
+        #expect(matches("aa", in: "aaa aa", PDFFindOptions(matchesWholeWords: true)) == ["aa"])
+        #expect(matches("é", in: "cé é", PDFFindOptions(matchesWholeWords: true)) == ["é"])
+    }
+
     @Test func findsEveryMatchInOrderWithoutOverlaps() {
         #expect(matches("aa", in: "aaaa a", PDFFindOptions()) == ["aa", "aa"])
         #expect(PDFFindOptions().ranges(of: "", in: "texto") == [])
