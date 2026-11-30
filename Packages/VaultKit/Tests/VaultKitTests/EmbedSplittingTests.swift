@@ -116,6 +116,12 @@ import Testing
         #expect([3, 4, 5, 6, 8].map(index) == [0, 1, 2, 2, 3])
     }
 
+    @Test func leavesAParagraphWithoutBlockEmbedsAsItIs() {
+        let runs = [InlineRun(text: " a "), InlineRun(text: "tela.png", kind: .embed(image)), InlineRun(text: " b")]
+        #expect(ReadingModel.paragraphBlocks(runs) == [.paragraph(runs)])
+        #expect(ReadingModel.paragraphBlocks([]) == [.paragraph([])])
+    }
+
     @Test func aParagraphThatStartsWithAnEmbedHasNoTextBlockBeforeIt() {
         let note = "![[tela.png]]\nDepois\n"
         #expect([0, 1].map { ReadingModel.blockIndex(containingLine: $0, in: note) } == [0, 1])

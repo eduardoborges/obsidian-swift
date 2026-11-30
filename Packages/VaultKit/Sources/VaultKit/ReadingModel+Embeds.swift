@@ -43,6 +43,9 @@ extension ReadingModel {
 
     /// Each block with the paragraph line it starts on, counting from zero.
     private static func paragraphPieces(_ runs: [InlineRun]) -> [(block: Block, firstLine: Int)] {
+        let cuts = runs.indices.filter { isBlockEmbed(at: $0, in: runs) }
+        guard !cuts.isEmpty else { return [(.paragraph(runs), 0)] }
+
         var lines: [Int] = []
         var line = 0
         for run in runs {
@@ -57,7 +60,7 @@ extension ReadingModel {
             }
         }
         var start = runs.startIndex
-        for cut in runs.indices where isBlockEmbed(at: cut, in: runs) {
+        for cut in cuts {
             appendParagraph(start..<cut)
             if case .embed(let embed) = runs[cut].kind {
                 pieces.append((.embed(embed), lines[cut]))
