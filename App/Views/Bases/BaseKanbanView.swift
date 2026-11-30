@@ -16,7 +16,7 @@ struct BaseKanbanView: View {
     /// How tall the columns are, which an embed takes as its height.
     @State private var contentHeight: CGFloat = 0
 
-    /// Mark the dragged text as a card or a column, so a column ignores other text dropped on it.
+    /// These mark the dragged text as a card or a column, so a column ignores other text dropped on it.
     static let cardPrefix = "obsidian-swift-kanban-card:"
     static let columnPrefix = "obsidian-swift-kanban-column:"
 
