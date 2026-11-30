@@ -28,19 +28,27 @@ public enum VaultScanner {
     /// setting asks. Such a file is left out of the vault, so a link to it doesn't resolve either. Throws when the
     /// vault or one of its folders can't be listed, but not for a folder that goes away mid-scan.
     ///
-    /// A symbolic link to a folder is followed, and its files get paths through the link, as in Obsidian. A link
-    /// that leads back to a folder the scan is inside is left out, so a loop can't go on forever, and so is a
-    /// linked folder that can't be listed, as one outside the app's sandbox.
+    /// A symbolic link to a folder is followed, and its files get paths through the link, as in Obsidian. Like
+    /// Obsidian, the scan leaves out a link whose folder is inside the vault, holds the vault, or overlaps a folder
+    /// an earlier link led to, so no file shows twice and no loop goes on forever. A linked folder that can't be
+    /// listed, as one outside the app's sandbox, is left out too.
     public static func scan(_ root: URL, showsUnsupportedFiles: Bool = true) throws -> [VaultItem] {
-        try Scan(showsUnsupportedFiles: showsUnsupportedFiles).items(in: root, pathPrefix: "", ancestors: [root])
+        try Scan(root: root, showsUnsupportedFiles: showsUnsupportedFiles).items(in: root, pathPrefix: "")
     }
 
-    private struct Scan {
+    /// A class, since the folders links lead to are shared by the whole scan.
+    private final class Scan {
         let showsUnsupportedFiles: Bool
+        /// The vault folder and every folder a followed link leads to, resolved, as path components.
+        private var claimedFolders: [[String]]
 
-        /// `ancestors` are the folders from the vault folder down to `folder`, as listed. `folder` can be a link
-        /// to a folder, whose files keep their URLs through the link.
-        func items(in folder: URL, pathPrefix: String, ancestors: [URL], isLink: Bool = false) throws -> [VaultItem] {
+        init(root: URL, showsUnsupportedFiles: Bool) {
+            self.showsUnsupportedFiles = showsUnsupportedFiles
+            claimedFolders = [Self.resolvedComponents(root)]
+        }
+
+        /// `folder` can be a link to a folder, whose files keep their URLs through the link.
+        func items(in folder: URL, pathPrefix: String, isLink: Bool = false) throws -> [VaultItem] {
             // The Foundation call refuses a link, though it lists the folder a link leads through.
             var urls = try FileManager.default.contentsOfDirectory(
                 at: isLink ? folder.resolvingSymlinksInPath() : folder,
@@ -50,6 +58,8 @@ public enum VaultScanner {
             if isLink {
                 urls = urls.map { folder.appending(path: $0.lastPathComponent) }
             }
+            // When two links lead to one folder, the first by name wins, whatever order the disk lists them in.
+            urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
             let items = try urls.compactMap { url -> VaultItem? in
                 let path = pathPrefix + url.lastPathComponent
@@ -62,11 +72,11 @@ public enum VaultScanner {
                 // A link is never a directory itself, so for one this asks about its target.
                 let isFolder = isLink ? Self.isFolder(url.resolvingSymlinksInPath()) : values?.isDirectory == true
                 if isFolder {
-                    if isLink, Self.leadsBack(url, toOneOf: ancestors) {
+                    if isLink, !claimFolder(of: url) {
                         return nil
                     }
                     do {
-                        let children = try items(in: url, pathPrefix: path + "/", ancestors: ancestors + [url], isLink: isLink)
+                        let children = try items(in: url, pathPrefix: path + "/", isLink: isLink)
                         return VaultItem(url: url, path: path, kind: .folder, children: children)
                     } catch CocoaError.fileReadNoSuchFile {
                         // Moved or deleted since its parent was listed. The scan after that change finds it.
@@ -95,14 +105,25 @@ public enum VaultScanner {
             }
         }
 
-        private static func isFolder(_ url: URL) -> Bool {
-            (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        /// Whether the scan may follow `link`: Obsidian wants a link's folder kept apart from the vault and from
+        /// the folders other links lead to, with neither inside the other. When it is, the folder is claimed.
+        private func claimFolder(of link: URL) -> Bool {
+            let target = Self.resolvedComponents(link)
+            let overlaps = claimedFolders.contains { claimed in
+                target.starts(with: claimed) || claimed.starts(with: target)
+            }
+            if !overlaps {
+                claimedFolders.append(target)
+            }
+            return !overlaps
         }
 
-        /// Whether the folder `link` points to is one of `ancestors`, so following it would list them again.
-        private static func leadsBack(_ link: URL, toOneOf ancestors: [URL]) -> Bool {
-            let target = link.resolvingSymlinksInPath().pathComponents
-            return ancestors.contains { $0.resolvingSymlinksInPath().pathComponents == target }
+        private static func resolvedComponents(_ url: URL) -> [String] {
+            url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        }
+
+        private static func isFolder(_ url: URL) -> Bool {
+            (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
         }
     }
 }

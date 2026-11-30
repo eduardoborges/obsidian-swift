@@ -400,16 +400,47 @@ func copyOfSampleVault() throws -> URL {
         #expect(tree.item(atPath: "Notas/Eu") == nil)
     }
 
-    @Test func stopsAtALoopBetweenTwoLinks() throws {
+    @Test func leavesOutLinksBetweenTheVaultsOwnFolders() throws {
+        let (_, vault, _) = try makeVault()
+        // Obsidian ignores these, so `[[Dia]]` can't resolve to a second copy of the note.
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Atalho"), withDestinationURL: vault.appending(path: "Notas"))
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/Irmã"), withDestinationURL: URL(filePath: "../Atalho"))
+
+        let tree = try VaultScanner.scan(vault)
+        #expect(tree.allFiles.map(\.path) == ["Notas/Dia.md"])
+        #expect(LinkResolver(tree: tree).resolve(WikiLink(target: "Dia"), from: "Atalho.md")?.path == "Notas/Dia.md")
+    }
+
+    @Test func leavesOutALinkToAFolderThatHoldsTheVault() throws {
+        let (root, vault, _) = try makeVault()
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Acima"), withDestinationURL: root)
+
+        let tree = try VaultScanner.scan(vault)
+        // Following it would list the vault again and the folders beside it, like `Externo`.
+        #expect(tree.allFiles.map(\.path) == ["Notas/Dia.md"])
+    }
+
+    @Test func followsOnlyTheFirstOfLinksThatOverlap() throws {
+        let (_, vault, outside) = try makeVault()
+        try FileManager.default.createDirectory(at: outside.appending(path: "Sub"), withIntermediateDirectories: false)
+        try Data("sub".utf8).write(to: outside.appending(path: "Sub/Dentro.md"))
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "B"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "A"), withDestinationURL: outside)
+        try FileManager.default.createSymbolicLink(at: vault.appending(path: "Notas/C"), withDestinationURL: outside.appending(path: "Sub"))
+
+        let paths = try VaultScanner.scan(vault).allFiles.map(\.path)
+        // `A` comes first by name, so `B`, to the same folder, and `Notas/C`, to a folder inside it, are left out.
+        #expect(paths == ["A/Sub/Dentro.md", "A/Fora.md", "Notas/Dia.md"])
+    }
+
+    @Test func stopsAtLoopsThroughLinks() throws {
         let (root, vault, outside) = try makeVault()
         try FileManager.default.createSymbolicLink(at: vault.appending(path: "Ida"), withDestinationURL: outside)
         try FileManager.default.createSymbolicLink(at: outside.appending(path: "Volta"), withDestinationURL: root)
+        try FileManager.default.createSymbolicLink(at: outside.appending(path: "Eco"), withDestinationURL: outside)
 
         let paths = try VaultScanner.scan(vault).allFiles.map(\.path)
-        // `Volta` reaches the vault again once, through the folder that holds it, and stops there.
-        #expect(paths.contains("Ida/Fora.md"))
-        #expect(paths.contains("Ida/Volta/Cofre/Notas/Dia.md"))
-        #expect(!paths.contains { $0.hasPrefix("Ida/Volta/Cofre/Ida/") })
+        #expect(paths == ["Ida/Fora.md", "Notas/Dia.md"])
     }
 
     @Test func skipsBrokenAndUnreadableLinks() throws {
