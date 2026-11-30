@@ -31,6 +31,8 @@ final class VaultModel {
     @ObservationIgnored private(set) var index = VaultIndex()
     /// Goes up each time the index sees a file change, so an open base can show the new values.
     private(set) var indexGeneration = 0
+    /// The files opened last in this vault, kept for it between launches.
+    private(set) var recentFiles = RecentFiles()
 
     var mode: NoteMode = .editing
     /// Edit the raw Markdown instead of the visual editor.
@@ -101,6 +103,7 @@ final class VaultModel {
         root?.stopAccessingSecurityScopedResource()
 
         root = url
+        recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil
         expandedFolders = []
@@ -263,6 +266,10 @@ final class VaultModel {
         openBase?.commitEdit()
         openBase = nil
 
+        if let root, let item = selectedItem, item.kind != .folder {
+            recentFiles.add(item.path)
+            recentFiles.store(for: root)
+        }
         if let item = selectedItem, item.kind == .base {
             openNote = nil
             openBase = BaseDocument(item: item, vault: self)
