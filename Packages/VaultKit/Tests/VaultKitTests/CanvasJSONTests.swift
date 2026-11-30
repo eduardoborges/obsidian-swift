@@ -33,6 +33,17 @@ import Testing
         #expect(try roundTrip(text) == text)
     }
 
+    @Test func readsAnObjectWithManyKeysQuickly() throws {
+        let count = 30_000
+        let text = "{" + (0..<count).map { #""k\#($0)":\#($0)"# }.joined(separator: ",") + "}"
+        var object: JSONObject?
+        let time = try ContinuousClock().measure { object = try JSONParser.parse(text).object }
+        #expect(object?.members.count == count)
+        #expect(object?["k\(count - 1)"] == .int(count - 1))
+        // Searching the keys before each new one took over 40 seconds in a debug build.
+        #expect(time < .seconds(3))
+    }
+
     @Test func readsEscapes() throws {
         let value = try JSONParser.parse(#""\"\\\/\b\f\n\r\t\u00e9\ud83d\ude00\ud800x""#)
         #expect(value == .string("\"\\/\u{08}\u{0C}\n\r\té😀\u{FFFD}x"))

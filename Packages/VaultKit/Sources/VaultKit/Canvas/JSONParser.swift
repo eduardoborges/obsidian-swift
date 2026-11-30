@@ -57,11 +57,11 @@ struct JSONParser {
         try enterContainer()
         defer { depth -= 1 }
         index += 1
-        var object = JSONObject()
+        var members: [JSONObject.Member] = []
         skipWhitespace()
         if current == UInt8(ascii: "}") {
             index += 1
-            return object
+            return JSONObject()
         }
         while true {
             skipWhitespace()
@@ -70,14 +70,13 @@ struct JSONParser {
             skipWhitespace()
             try expect(":")
             skipWhitespace()
-            // A repeated key keeps its first place and takes the last value, as in JavaScript.
-            object[key] = try value()
+            members.append(JSONObject.Member(key: key, value: try value()))
             skipWhitespace()
             if current == UInt8(ascii: ",") {
                 index += 1
             } else {
                 try expect("}")
-                return object
+                return JSONObject(listing: members)
             }
         }
     }

@@ -41,6 +41,24 @@ struct JSONObject: Equatable, Sendable {
 
     private(set) var members: [Member] = []
 
+    init() {}
+
+    /// The members as a file lists them. A repeated key keeps its first place and takes the last value, as
+    /// in JavaScript. Takes linear time, where setting each key in turn would search the keys before it.
+    init(listing members: [Member]) {
+        // Keys by their UTF-8 bytes, which match when their scalars do (see `index(of:)`).
+        var places: [[UInt8]: Int] = [:]
+        for member in members {
+            let bytes = Array(member.key.utf8)
+            if let place = places[bytes] {
+                self.members[place].value = member.value
+            } else {
+                places[bytes] = self.members.count
+                self.members.append(member)
+            }
+        }
+    }
+
     var isEmpty: Bool { members.isEmpty }
 
     /// Setting a key that exists keeps its place. A new key goes last, and `nil` removes the key.
