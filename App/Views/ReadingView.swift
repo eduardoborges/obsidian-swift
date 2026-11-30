@@ -239,6 +239,11 @@ private struct BlockView: View {
                 .font(.system(size: Typography.codeSize, design: .monospaced))
                 .foregroundStyle(.secondary)
 
+        case .math(let source):
+            Text(source)
+                .font(.system(size: Typography.codeSize, design: .monospaced))
+                .frame(maxWidth: .infinity)
+
         case .anchored(let id, let block):
             // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
             BlockView(block: block, isFirst: isFirst, context: context)
@@ -277,6 +282,8 @@ struct InlineText: View {
             switch run.kind {
             case .text, .lineBreak:
                 break
+            case .math:
+                intent.insert(.code)
             case .code:
                 intent.insert(.code)
                 piece.backgroundColor = Color.secondary.opacity(0.14)

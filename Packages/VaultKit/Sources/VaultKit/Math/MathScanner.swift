@@ -1,0 +1,435 @@
+import Foundation
+import Markdown
+
+/// A TeX formula in a note, which reading view and the editor draw with MathJax, as Obsidian does.
+public struct MathSpan: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        /// `$…$` in a line of text.
+        case inline
+        /// `$$…$$` inside a paragraph. It shows displayed: centered, on a line of its own.
+        case display
+        /// A line that starts with `$$`, then lines of TeX up to a line that ends with `$$`.
+        case block
+    }
+
+    /// The whole formula, dollar signs included.
+    public let range: Range<String.Index>
+    /// The TeX between the dollar signs, without the quote marks and indentation of the lines it runs over.
+    public let source: String
+    public let kind: Kind
+    /// False for a block that nothing closes, which runs to the end of the note.
+    var isClosed = true
+
+    public var isDisplay: Bool { kind != .inline }
+}
+
+/// Finds formulas the way Obsidian's reading view does, before CommonMark sees the text, since cmark would read
+/// the `_`, `*` and backslashes inside them as Markdown.
+///
+/// Inline: a `$` that isn't followed by a space or a tab opens a formula, which the next `$` closes that doesn't
+/// follow a space or a tab and isn't followed by a digit. So `$5 and $10` stays text, while `$100K … R$ 25` is a
+/// formula, as in Obsidian. `$$…$$` is displayed. A backslash keeps the next character from opening or closing
+/// one, and a formula stays inside its paragraph, heading or table cell. Block: a line that starts with `$$`
+/// and has no other `$` opens one, which runs to the first line that ends with as many `$` and has no `$`
+/// before them, or to the end of the note. A `$` in code, HTML, a comment or a link's address is text.
+enum MathScanner {
+    /// The formulas in `text` from `start`, which has to be where a line starts, in the order they come.
+    /// `document` is `text` parsed as it is.
+    static func spans(in text: String, from start: String.Index, document: Document, map: SourceMap) -> [MathSpan] {
+        guard text.utf8[start...].contains(UInt8(ascii: "$")) else { return [] }
+        var skipped = Comments.codeRanges(in: document, map: map) + htmlRanges(in: document, map: map)
+        if text.utf8[start...].contains(UInt8(ascii: "%")) {
+            skipped += Comments.ranges(in: text, from: start, code: Comments.codeRanges(in: document, map: map))
+        }
+        skipped.sort { $0.lowerBound < $1.lowerBound }
+
+        let blocks = blockSpans(in: text, from: start, skipping: skipped)
+        var spans = blocks
+        for container in inlineContainers(in: document, map: map) {
+            var excluded = skipped.filter { $0.overlaps(container.range) } + container.excluded
+            excluded.sort { $0.lowerBound < $1.lowerBound }
+            for segment in subtracting(blocks.map(\.range), from: container.range) {
+                spans += inlineSpans(in: text, segment, excluded: excluded)
+            }
+        }
+        // Never two over the same text, which masking relies on.
+        var kept: [MathSpan] = []
+        for span in spans.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) where kept.last.map({ $0.range.upperBound <= span.range.lowerBound }) ?? true {
+            kept.append(span)
+        }
+        return kept
+    }
+
+    /// `text` with each formula's characters swapped for `x`s of the same UTF-8 length, so cmark parses what's
+    /// around them as Obsidian does, and the source map still points at the right characters. Line breaks
+    /// stay, and so do the indentation and quote marks that start each line a formula runs over.
+    static func masking(_ spans: [MathSpan], in text: String) -> String {
+        rewriting(spans, in: text) { span, piece, output in
+            for scalar in piece {
+                output.append(contentsOf: repeatElement("x", count: UTF8.width(scalar)))
+            }
+        }
+    }
+
+    /// Rebuilds `text` with `replace` writing each formula's characters (see `replacement(for:in:replace:)`).
+    static func rewriting(_ spans: [MathSpan], in text: String, replace: Replacer) -> String {
+        let scalars = text.unicodeScalars
+        var output = String.UnicodeScalarView()
+        var cursor = scalars.startIndex
+        for span in spans {
+            output.append(contentsOf: scalars[cursor..<span.range.lowerBound])
+            output.append(contentsOf: replacement(for: span, in: scalars, replace: replace))
+            cursor = span.range.upperBound
+        }
+        output.append(contentsOf: scalars[cursor...])
+        return String(output)
+    }
+
+    /// Writes a line of a formula's characters in its place.
+    typealias Replacer = (_ span: MathSpan, _ line: Substring.UnicodeScalarView, _ output: inout String.UnicodeScalarView) -> Void
+
+    /// What takes a formula's place: `replace` writes its characters a line at a time. Between lines, the line
+    /// break stays, and so do the next line's indentation and its quote marks, as deep as the formula's first line,
+    /// so the formula stays in its quote, callout or list item.
+    static func replacement(for span: MathSpan, in scalars: String.UnicodeScalarView, replace: Replacer) -> String.UnicodeScalarView {
+        var output = String.UnicodeScalarView()
+        let depth = quoteDepth(before: span.range.lowerBound, in: scalars)
+        var lineStart = span.range.lowerBound
+        while lineStart < span.range.upperBound {
+            var lineEnd = lineStart
+            while lineEnd < span.range.upperBound, !isLineBreak(scalars[lineEnd]) {
+                lineEnd = scalars.index(after: lineEnd)
+            }
+            replace(span, scalars[lineStart..<lineEnd], &output)
+            guard lineEnd < span.range.upperBound else { break }
+            let next = lineBreakEnd(at: lineEnd, in: scalars, limit: span.range.upperBound)
+            output.append(contentsOf: scalars[lineEnd..<next])
+            let prefixEnd = prefixEnd(from: next, depth: depth, in: scalars, limit: span.range.upperBound)
+            output.append(contentsOf: scalars[next..<prefixEnd])
+            lineStart = prefixEnd
+        }
+        return output
+    }
+
+    // MARK: Blocks
+
+    private static func blockSpans(in text: String, from start: String.Index, skipping skipped: [Range<String.Index>]) -> [MathSpan] {
+        let scalars = text.unicodeScalars
+        var spans: [MathSpan] = []
+        var lineStart = start
+        while lineStart < scalars.endIndex {
+            let lineEnd = contentEnd(ofLineAt: lineStart, in: scalars)
+            let open = contentStart(ofLineAt: lineStart, in: scalars)
+            var dollarsEnd = open
+            while dollarsEnd < lineEnd, scalars[dollarsEnd] == "$" {
+                dollarsEnd = scalars.index(after: dollarsEnd)
+            }
+            let dollars = scalars.distance(from: open, to: dollarsEnd)
+            // The opening line holds no other `$`, and a line has to follow it.
+            if dollars >= 2, lineEnd < scalars.endIndex, !scalars[dollarsEnd..<lineEnd].contains("$"),
+               !skipped.contains(where: { $0.contains(open) }) {
+                let span = block(openingAt: open, dollars: dollars, firstLineEnd: lineEnd, in: scalars, text: text)
+                spans.append(span)
+                guard span.range.upperBound < scalars.endIndex else { break }
+                lineStart = lineBreakEnd(at: span.range.upperBound, in: scalars, limit: scalars.endIndex)
+                continue
+            }
+            guard lineEnd < scalars.endIndex else { break }
+            lineStart = lineBreakEnd(at: lineEnd, in: scalars, limit: scalars.endIndex)
+        }
+        return spans
+    }
+
+    private static func block(openingAt open: String.Index, dollars: Int, firstLineEnd: String.Index,
+                              in scalars: String.UnicodeScalarView, text: String) -> MathSpan {
+        let depth = quoteDepth(before: open, in: scalars)
+        var lines: [Substring] = []
+        let first = text[scalars.index(open, offsetBy: dollars)..<firstLineEnd].drop { $0 == " " }
+        if !first.isEmpty { lines.append(first) }
+
+        var lineStart = lineBreakEnd(at: firstLineEnd, in: scalars, limit: scalars.endIndex)
+        var end = scalars.endIndex
+        var isClosed = false
+        while lineStart < scalars.endIndex {
+            let lineEnd = contentEnd(ofLineAt: lineStart, in: scalars)
+            let content = prefixEnd(from: lineStart, depth: depth, in: scalars, limit: lineEnd)
+            var trimmed = lineEnd
+            while trimmed > content, scalars[scalars.index(before: trimmed)] == " " {
+                trimmed = scalars.index(before: trimmed)
+            }
+            var run = trimmed
+            while run > content, scalars[scalars.index(before: run)] == "$" {
+                run = scalars.index(before: run)
+            }
+            let isClosing = scalars.distance(from: run, to: trimmed) >= dollars && !scalars[content..<run].contains("$")
+            if isClosing {
+                let before = text[content..<run].trimmingSuffix(while: { $0 == " " })
+                if !before.isEmpty { lines.append(Substring(before)) }
+                end = lineEnd
+                isClosed = true
+                break
+            }
+            lines.append(text[content..<lineEnd])
+            guard lineEnd < scalars.endIndex else { break }
+            lineStart = lineBreakEnd(at: lineEnd, in: scalars, limit: scalars.endIndex)
+        }
+        return MathSpan(range: open..<end, source: lines.joined(separator: "\n"), kind: .block, isClosed: isClosed)
+    }
+
+    // MARK: Inline
+
+    /// Paragraphs, headings and table cells, each with the places inside it where a `$` is text: code, HTML,
+    /// images and links' addresses.
+    private static func inlineContainers(in document: Document, map: SourceMap) -> [(range: Range<String.Index>, excluded: [Range<String.Index>])] {
+        var containers: [(range: Range<String.Index>, excluded: [Range<String.Index>])] = []
+        func visit(_ markup: Markup) {
+            switch markup {
+            case is Paragraph, is Heading, is Markdown.Table.Cell:
+                // From the first character of its text to the last: cmark ends a setext heading on the line after
+                // its underline, over the next block.
+                let ranges = markup.children.compactMap { $0.range.flatMap(map.range(of:)) }
+                guard markup.childrenHaveSourceRanges, let first = ranges.first, let last = ranges.map(\.upperBound).max() else { return }
+                let range = first.lowerBound..<max(first.lowerBound, last)
+                var excluded: [Range<String.Index>] = []
+                collectInlineExclusions(in: markup, map: map, into: &excluded)
+                containers.append((range, excluded))
+            case is CodeBlock, is HTMLBlock:
+                return
+            default:
+                guard markup.childrenHaveSourceRanges else { return }
+                markup.children.forEach(visit)
+            }
+        }
+        visit(document)
+        return containers
+    }
+
+    private static func collectInlineExclusions(in markup: Markup, map: SourceMap, into excluded: inout [Range<String.Index>]) {
+        for child in markup.children {
+            guard let range = child.range.flatMap(map.range(of:)) else { continue }
+            switch child {
+            case is InlineCode, is InlineHTML, is Markdown.Image:
+                excluded.append(range)
+            case let link as Markdown.Link:
+                // An autolink is its address. Otherwise the label can hold a formula, and what comes after it can't.
+                let labelEnd = link.children.compactMap { $0.range.flatMap(map.range(of:))?.upperBound }.max()
+                if map.text.unicodeScalars[range.lowerBound] == "<" || labelEnd == nil {
+                    excluded.append(range)
+                } else if let labelEnd, labelEnd < range.upperBound {
+                    excluded.append(labelEnd..<range.upperBound)
+                    collectInlineExclusions(in: link, map: map, into: &excluded)
+                }
+            default:
+                collectInlineExclusions(in: child, map: map, into: &excluded)
+            }
+        }
+    }
+
+    private static func inlineSpans(in text: String, _ bounds: Range<String.Index>, excluded: [Range<String.Index>]) -> [MathSpan] {
+        let scalars = text.unicodeScalars
+        var spans: [MathSpan] = []
+        var nextExcluded = 0
+        var index = bounds.lowerBound
+        while index < bounds.upperBound {
+            while nextExcluded < excluded.count, excluded[nextExcluded].upperBound <= index {
+                nextExcluded += 1
+            }
+            if nextExcluded < excluded.count, excluded[nextExcluded].lowerBound <= index {
+                index = excluded[nextExcluded].upperBound
+                continue
+            }
+            let scalar = scalars[index]
+            let next = scalars.index(after: index)
+            if scalar == "\\" {
+                index = next < bounds.upperBound && asciiPunctuation.contains(scalars[next]) ? scalars.index(after: next) : next
+            } else if scalar == "[", next < bounds.upperBound, scalars[next] == "[", let end = wikiLinkEnd(from: index, in: scalars, limit: bounds.upperBound) {
+                index = end
+            } else if scalar == "$", let span = formula(openingAt: index, before: bounds.upperBound, in: text) {
+                spans.append(span)
+                index = span.range.upperBound
+            } else {
+                index = next
+            }
+        }
+        return spans
+    }
+
+    private static func formula(openingAt open: String.Index, before limit: String.Index, in text: String) -> MathSpan? {
+        let scalars = text.unicodeScalars
+        var contentStart = scalars.index(after: open)
+        let isDouble = contentStart < limit && scalars[contentStart] == "$"
+        if isDouble {
+            contentStart = scalars.index(after: contentStart)
+        } else if contentStart >= limit || scalars[contentStart] == " " || scalars[contentStart] == "\t" {
+            return nil
+        }
+
+        var index = contentStart
+        while index < limit {
+            let scalar = scalars[index]
+            let next = scalars.index(after: index)
+            if scalar == "\\" {
+                index = next < limit ? scalars.index(after: next) : next
+                continue
+            }
+            if scalar == "$" {
+                if isDouble {
+                    if next < limit, scalars[next] == "$" {
+                        return span(open..<scalars.index(after: next), content: contentStart..<index, kind: .display, in: text)
+                    }
+                } else {
+                    let before = scalars[scalars.index(before: index)]
+                    let isDigitNext = next < limit && ("0"..."9").contains(scalars[next])
+                    if before != " ", before != "\t", !isDigitNext {
+                        return span(open..<next, content: contentStart..<index, kind: .inline, in: text)
+                    }
+                }
+            }
+            index = next
+        }
+        return nil
+    }
+
+    private static func span(_ range: Range<String.Index>, content: Range<String.Index>, kind: MathSpan.Kind, in text: String) -> MathSpan {
+        let scalars = text.unicodeScalars
+        let depth = quoteDepth(before: range.lowerBound, in: scalars)
+        var source = ""
+        var lineStart = content.lowerBound
+        while true {
+            var lineEnd = lineStart
+            while lineEnd < content.upperBound, !isLineBreak(scalars[lineEnd]) {
+                lineEnd = scalars.index(after: lineEnd)
+            }
+            source += text[lineStart..<lineEnd]
+            guard lineEnd < content.upperBound else { break }
+            source += "\n"
+            let next = lineBreakEnd(at: lineEnd, in: scalars, limit: content.upperBound)
+            lineStart = prefixEnd(from: next, depth: depth, in: scalars, limit: content.upperBound)
+        }
+        return MathSpan(range: range, source: source, kind: kind)
+    }
+
+    /// Past the `]]` of a wikilink that starts at `start`, which the formula can't open inside.
+    private static func wikiLinkEnd(from start: String.Index, in scalars: String.UnicodeScalarView, limit: String.Index) -> String.Index? {
+        var index = scalars.index(start, offsetBy: 2)
+        var isEmpty = true
+        while index < limit {
+            let scalar = scalars[index]
+            if scalar == "]" {
+                let next = scalars.index(after: index)
+                return !isEmpty && next < limit && scalars[next] == "]" ? scalars.index(after: next) : nil
+            }
+            if scalar == "[" || scalar == "\n" { return nil }
+            isEmpty = false
+            index = scalars.index(after: index)
+        }
+        return nil
+    }
+
+    // MARK: Lines
+
+    /// Code and HTML blocks, and inline HTML, where a line starting with `$$` opens nothing.
+    private static func htmlRanges(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
+        if markup is HTMLBlock || markup is InlineHTML {
+            return markup.range.flatMap(map.range(of:)).map { [$0] } ?? []
+        }
+        guard markup.childrenHaveSourceRanges else { return [] }
+        return markup.children.flatMap { htmlRanges(in: $0, map: map) }
+    }
+
+    /// Ranges in `ranges`' bounds minus `holes`, in order.
+    private static func subtracting(_ holes: [Range<String.Index>], from range: Range<String.Index>) -> [Range<String.Index>] {
+        var pieces: [Range<String.Index>] = []
+        var start = range.lowerBound
+        for hole in holes where hole.overlaps(range) {
+            if hole.lowerBound > start { pieces.append(start..<hole.lowerBound) }
+            start = max(start, hole.upperBound)
+        }
+        if start < range.upperBound { pieces.append(start..<range.upperBound) }
+        return pieces
+    }
+
+    /// Where a line's text starts, past indentation, quote marks and a list marker.
+    static func contentStart(ofLineAt lineStart: String.Index, in scalars: String.UnicodeScalarView) -> String.Index {
+        var index = lineStart
+        func skip(while predicate: (Unicode.Scalar) -> Bool) {
+            while index < scalars.endIndex, predicate(scalars[index]) {
+                index = scalars.index(after: index)
+            }
+        }
+        skip { $0 == " " || $0 == "\t" || $0 == ">" }
+        let markerStart = index
+        if index < scalars.endIndex, "-*+".unicodeScalars.contains(scalars[index]) {
+            index = scalars.index(after: index)
+        } else {
+            skip { ("0"..."9").contains($0) }
+            if index > markerStart, index < scalars.endIndex, scalars[index] == "." || scalars[index] == ")" {
+                index = scalars.index(after: index)
+            } else {
+                index = markerStart
+            }
+        }
+        // A marker needs a space after it, or it's text.
+        if index > markerStart, index < scalars.endIndex, scalars[index] != " ", scalars[index] != "\t" {
+            index = markerStart
+        }
+        skip { $0 == " " || $0 == "\t" }
+        return index
+    }
+
+    /// How many `>` come before `index` on its line, which a formula's later lines repeat.
+    private static func quoteDepth(before index: String.Index, in scalars: String.UnicodeScalarView) -> Int {
+        var start = index
+        while start > scalars.startIndex, !isLineBreak(scalars[scalars.index(before: start)]) {
+            start = scalars.index(before: start)
+        }
+        return scalars[start..<index].prefix { $0 == " " || $0 == "\t" || $0 == ">" }.filter { $0 == ">" }.count
+    }
+
+    /// Past the indentation and up to `depth` quote marks that start the line at `lineStart`.
+    private static func prefixEnd(from lineStart: String.Index, depth: Int, in scalars: String.UnicodeScalarView, limit: String.Index) -> String.Index {
+        var index = lineStart
+        var marks = 0
+        while index < limit {
+            let scalar = scalars[index]
+            guard scalar == " " || scalar == "\t" || (scalar == ">" && marks < depth) else { break }
+            if scalar == ">" { marks += 1 }
+            index = scalars.index(after: index)
+        }
+        return index
+    }
+
+    private static func contentEnd(ofLineAt lineStart: String.Index, in scalars: String.UnicodeScalarView) -> String.Index {
+        var index = lineStart
+        while index < scalars.endIndex, !isLineBreak(scalars[index]) {
+            index = scalars.index(after: index)
+        }
+        return index
+    }
+
+    /// Past the line break at `index`. CRLF counts as one.
+    private static func lineBreakEnd(at index: String.Index, in scalars: String.UnicodeScalarView, limit: String.Index) -> String.Index {
+        let next = scalars.index(after: index)
+        if scalars[index] == "\r", next < limit, scalars[next] == "\n" {
+            return scalars.index(after: next)
+        }
+        return next
+    }
+
+    static func isLineBreak(_ scalar: Unicode.Scalar) -> Bool {
+        scalar == "\n" || scalar == "\r"
+    }
+
+    /// What a backslash escapes in CommonMark.
+    private static let asciiPunctuation = Set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".unicodeScalars)
+}
+
+private extension Substring {
+    func trimmingSuffix(while predicate: (Character) -> Bool) -> Substring {
+        var result = self
+        while let last = result.last, predicate(last) {
+            result.removeLast()
+        }
+        return result
+    }
+}

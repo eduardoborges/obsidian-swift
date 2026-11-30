@@ -27,12 +27,12 @@ public struct SyntaxSpan: Equatable, Sendable {
 /// Styles for the source editor, in the order to apply them, so markers end up on top.
 public enum SyntaxHighlighter {
     public static func spans(in text: String) -> [SyntaxSpan] {
-        let note = ParsedNote(text)
+        let note = ParsedNote(text, readsMath: true)
         return spans(in: note, inline: InlineScanner.matches(in: text), comments: note.comments())
     }
 
     static func spans(in note: ParsedNote, inline: [InlineMatch], comments: [Range<String.Index>]) -> [SyntaxSpan] {
-        var collector = SpanCollector(text: note.text, map: note.map, comments: comments)
+        var collector = SpanCollector(text: note.text, map: note.map, comments: comments, math: note.math)
         if let frontmatter = note.frontmatter {
             collector.addFrontmatter(frontmatter)
         }
@@ -48,18 +48,29 @@ struct ParsedNote {
     let map: SourceMap
     let frontmatter: Frontmatter?
     let document: Document
+    /// The formulas, for a note parsed with `readsMath`. The parse saw them blanked out (see `MathScanner`).
+    let math: [MathSpan]
 
     /// `detectsFrontmatter` is false for a piece of a note that doesn't start at its top.
-    init(_ text: String, detectsFrontmatter: Bool = true) {
+    init(_ text: String, detectsFrontmatter: Bool = true, readsMath: Bool = false) {
         self.text = text
         map = SourceMap(text: text)
-        frontmatter = detectsFrontmatter ? Frontmatter.find(in: text) : nil
-        if let frontmatter {
+        let frontmatter = detectsFrontmatter ? Frontmatter.find(in: text) : nil
+        self.frontmatter = frontmatter
+        // The body starts at the same UTF-8 offset in the text with its formulas blanked out.
+        let bodyOffset = frontmatter.map { text.utf8.distance(from: text.startIndex, to: $0.blockRange.upperBound) } ?? 0
+        func parse(_ source: String) -> Document {
+            guard let frontmatter else { return Document(parsing: source) }
             // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
-            document = Document(parsing: String(repeating: "\n", count: frontmatter.lineCount) + text[frontmatter.blockRange.upperBound...])
-        } else {
-            document = Document(parsing: text)
+            let body = source.utf8.index(source.startIndex, offsetBy: bodyOffset)
+            return Document(parsing: String(repeating: "\n", count: frontmatter.lineCount) + source[body...])
         }
+        var document = parse(text)
+        math = readsMath ? MathScanner.spans(in: text, from: frontmatter?.blockRange.upperBound ?? text.startIndex, document: document, map: map) : []
+        if !math.isEmpty {
+            document = parse(MathScanner.masking(math, in: text))
+        }
+        self.document = document
     }
 }
 
@@ -76,23 +87,29 @@ struct SpanCollector {
     var tables: [Range<String.Index>] = []
     /// Markdown inside a comment is just text.
     let comments: CommentRanges<String.Index>
+    /// So is Markdown inside a formula.
+    let formulas: CommentRanges<String.Index>
 
-    init(text: String, map: SourceMap, comments: [Range<String.Index>]) {
+    init(text: String, map: SourceMap, comments: [Range<String.Index>], math: [MathSpan] = []) {
         self.text = text
         self.map = map
         self.comments = CommentRanges(ranges: comments)
-        excluded = comments
+        formulas = CommentRanges(ranges: math.map(\.range))
+        excluded = comments + math.map(\.range)
     }
 
     mutating func visit(_ markup: Markup) {
         if let range = markup.range.flatMap(map.range(of:)) {
-            guard !comments.contains(range) else { return }
+            guard !comments.contains(range), !formulas.contains(range) else { return }
             let before = (spans: spans.count, markers: markers.count)
             style(markup, in: range)
             // A block can start inside a comment and run past it, as when the line after the comment carries on
-            // its list item or quote. Its style starts in the comment, so it goes.
-            if !comments.ranges.isEmpty {
-                let startsInComment = { (span: SyntaxSpan) in comments.holds(text.utf16.index(text.startIndex, offsetBy: span.range.location)) }
+            // its list item or quote. Its style starts in the comment, so it goes. The same goes for a formula.
+            if !comments.ranges.isEmpty || !formulas.ranges.isEmpty {
+                let startsInComment = { (span: SyntaxSpan) in
+                    let location = text.utf16.index(text.startIndex, offsetBy: span.range.location)
+                    return comments.holds(location) || formulas.holds(location)
+                }
                 spans.removeAll(from: before.spans, where: startsInComment)
                 markers.removeAll(from: before.markers, where: startsInComment)
             }
