@@ -23,6 +23,7 @@ struct ReadingView: View {
                     .padding(.vertical, 28)
                     .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
+                    .environment(\.showsPagePreviews, true)
             }
             .scrollsWithKeyboard(takingFocusFor: note.item.path, in: vault)
             .onAppear {
@@ -65,6 +66,8 @@ struct ReadingView: View {
             if let propertyWriter {
                 undoManager?.removeAllActions(withTarget: propertyWriter)
             }
+            // Like a section moved or a mention linked from a side pane.
+            note.removeUndoSteps(from: undoManager)
         }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
@@ -102,7 +105,8 @@ struct ReadingView: View {
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
         guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return }
         vault.pendingAnchor = nil
-        let located = anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
+        let located = anchor.line.flatMap { AnchorLocator.locate(headingOnLine: $0, in: note.text) }
+            ?? anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
         let found = located.flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: note.text) }
         proxy.scrollTo(BlockID(index: found ?? 0), anchor: .top)
         if let located, found != nil {
@@ -269,10 +273,15 @@ private struct BlockView: View {
 struct InlineText: View {
     let runs: [InlineRun]
     let context: BlockContext
+    @Environment(\.showsPagePreviews) private var showsPagePreviews
+    @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
         if runs.contains(where: { context.imageLocation(for: $0) != nil || $0.isMath }) {
             InlineImageText(runs: runs, context: context)
+        } else if showsPagePreviews, !rendersStill, context.vault?.showsPagePreviews == true,
+                  let previewable = Self.previewable(runs, context: context) {
+            PreviewableText(text: previewable.text, links: previewable.links, context: context)
         } else {
             Text(Self.attributed(runs, context: context))
                 .lineSpacing(Typography.lineSpacing)
@@ -305,9 +314,10 @@ struct InlineText: View {
                 if !link.target.isEmpty, context.resolver.resolve(link) == nil {
                     piece.foregroundColor = Color.accentColor.opacity(0.55)
                 }
-            case .tag:
+            case .tag(let name):
                 piece.foregroundColor = .purple
                 piece.backgroundColor = Color.purple.opacity(0.12)
+                piece.link = NoteLink.tag(name).url
             case .embed(let embed):
                 // An embed the line can't show, as in a table cell, reads as a link to its file. A missing one
                 // shows as the note writes it.

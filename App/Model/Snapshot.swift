@@ -8,7 +8,9 @@ import VaultKit
 /// empty state. Optional: `OS_OPEN` (note path), `OS_MODE` (`editing`, `source` or `reading`),
 /// `OS_APPEARANCE` (`light` or `dark`), `OS_EXPAND` (`all` opens every folder), `OS_CONFLICT` (puts the
 /// open note in conflict), `OS_QUICK_OPEN` (shows the quick switcher), `OS_BACKLINKS` (`1` shows the
-/// backlinks inspector, `0` hides it), `OS_SEARCH` (types a query in the sidebar search), `OS_SORT` (an
+/// inspector on its Backlinks pane, `0` hides it), `OS_PANE` (an `InspectorPane` raw value, like `outline`, shows
+/// the inspector on that pane), `OS_PANE_SORT` (`name` or `frequency`, the default, for the Tags and All
+/// properties panes), `OS_PANE_FLAT` (`1` lists tags flat), `OS_SEARCH` (types a query in the sidebar search), `OS_SORT` (an
 /// `ExplorerSortOrder` raw value, like `byModifiedTime`), `OS_FILTER` (types in the file explorer's filter),
 /// `OS_SETTINGS` (`editor` or `files` opens the Settings window on that tab, and its window is the one
 /// printed), `OS_DRIVE` (edits to replay, see `EditorDriver`) and `OS_PRINT_WINDOW` (prints the window number
@@ -51,7 +53,16 @@ enum Snapshot {
         }
         if let backlinks = environment["OS_BACKLINKS"] {
             vault.showsBacklinks = backlinks == "1"
+            if backlinks == "1" { vault.inspectorPane = .backlinks }
         }
+        if let pane = environment["OS_PANE"].flatMap(InspectorPane.init(rawValue:)) {
+            vault.show(pane)
+        }
+        // The panes keep their options between runs, so a capture would depend on the last one.
+        let paneOrder = environment["OS_PANE_SORT"].flatMap(PaneSortOrder.init(rawValue:)) ?? .frequency
+        UserDefaults.standard.set(paneOrder.rawValue, forKey: TagsPane.orderKey)
+        UserDefaults.standard.set(paneOrder.rawValue, forKey: AllPropertiesPane.orderKey)
+        UserDefaults.standard.set(environment["OS_PANE_FLAT"] != "1", forKey: TagsPane.showsNestedKey)
         if environment["OS_CONFLICT"] != nil, let note = vault.openNote {
             note.text += "\nEdited here."
             try? Data("Edited elsewhere.".utf8).write(to: note.item.url)

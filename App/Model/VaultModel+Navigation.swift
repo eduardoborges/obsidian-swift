@@ -9,7 +9,8 @@ extension VaultModel {
     /// from, and nil for a link no note holds.
     ///
     /// A link to a heading or block opens the note there, and one to the note already open scrolls it. A link
-    /// to a note that doesn't exist creates the note, as in Obsidian. An `obsidian://` link runs in the app.
+    /// to a note that doesn't exist creates the note, as in Obsidian. An `obsidian://` link runs in the app, and a
+    /// tag searches the vault for it.
     func follow(_ link: NoteLink, from sourcePath: String?) {
         let target: String
         let subpath: LinkSubpath?
@@ -30,6 +31,9 @@ extension VaultModel {
         case .uri(let url):
             // Runs here, never through Launch Services, which could hand it to Obsidian.app.
             run(url.absoluteString)
+            return
+        case .tag(let name):
+            search(tag: name)
             return
         }
 
