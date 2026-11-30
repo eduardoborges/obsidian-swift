@@ -1,0 +1,51 @@
+filters:
+  and:
+    - file.inFolder("Leituras")
+    - 'tipo == "livro"'
+formulas:
+  restantes: 'if(lido, 0, paginas)'
+  estrelas: 'if(nota, "★".repeat(nota), "")'
+properties:
+  autor:
+    displayName: Autor
+  paginas:
+    displayName: Páginas
+  nota:
+    displayName: Nota
+  lido:
+    displayName: Lido
+  inicio:
+    displayName: Início
+  formula.restantes:
+    displayName: Restantes
+  formula.estrelas:
+    displayName: Estrelas
+summaries:
+  mediaArredondada: 'values.mean().round(1)'
+views:
+  - type: table
+    name: Todos
+    order:
+      - file.name
+      - autor
+      - paginas
+      - nota
+      - formula.estrelas
+      - lido
+      - inicio
+      - formula.restantes
+    summaries:
+      paginas: Sum
+      nota: mediaArredondada
+      lido: Checked
+      inicio: Earliest
+      formula.restantes: Sum
+  - type: table
+    name: Na fila
+    filters: 'lido != true'
+    order:
+      - file.name
+      - autor
+      - paginas
+    summaries:
+      paginas: Average

@@ -2,7 +2,8 @@ import Foundation
 
 public struct VaultItem: Identifiable, Sendable {
     public enum Kind: Sendable {
-        case folder, note, attachment
+        /// `base` is an Obsidian base: a `.base` file that shows notes as a table.
+        case folder, note, base, attachment
     }
 
     public let url: URL
@@ -15,7 +16,7 @@ public struct VaultItem: Identifiable, Sendable {
     public var id: String { path }
 
     public var name: String {
-        kind == .note ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        kind == .note || kind == .base ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
     }
 }
 
@@ -39,7 +40,11 @@ public enum VaultScanner {
                 let children = try items(in: url, pathPrefix: path + "/")
                 return VaultItem(url: url, path: path, kind: .folder, children: children)
             }
-            let kind: VaultItem.Kind = url.pathExtension.lowercased() == "md" ? .note : .attachment
+            let kind: VaultItem.Kind = switch url.pathExtension.lowercased() {
+            case "md": .note
+            case "base": .base
+            default: .attachment
+            }
             return VaultItem(url: url, path: path, kind: kind, children: nil)
         }
 

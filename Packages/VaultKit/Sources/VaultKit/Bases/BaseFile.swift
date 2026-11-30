@@ -1,0 +1,115 @@
+import Foundation
+import Yams
+
+/// A `.base` file: filters that pick notes, formulas that add columns, and views that show them.
+/// Follows the syntax in Obsidian's help (Bases › Bases syntax).
+public struct BaseFile: Equatable, Sendable {
+    public indirect enum Filter: Equatable, Sendable {
+        case expression(String)
+        case and([Filter])
+        case or([Filter])
+        /// True when none of its filters are.
+        case not([Filter])
+    }
+
+    public struct View: Equatable, Sendable {
+        public var type: String
+        public var name: String
+        public var filters: Filter?
+        /// Column keys, in order: `file.name`, `autor`, `formula.restantes`.
+        public var order: [String]
+        public var limit: Int?
+        /// Column key to summary name, built in (`Sum`) or defined in the file's `summaries`.
+        public var summaries: [String: String]
+    }
+
+    public var filters: Filter?
+    public var formulas: [String: String]
+    /// Column key to the name shown in its header.
+    public var displayNames: [String: String]
+    /// Custom summaries: name to a formula over `values`.
+    public var summaries: [String: String]
+    public var views: [View]
+    /// Parts of the file this app couldn't read, shown above the table instead of being dropped quietly.
+    public var problems: [String] = []
+
+    public static func parse(_ yaml: String) throws(BaseError) -> BaseFile {
+        let root: [String: Any]
+        do {
+            guard let loaded = try Yams.load(yaml: yaml) else {
+                return BaseFile(filters: nil, formulas: [:], displayNames: [:], summaries: [:], views: [], problems: [])
+            }
+            guard let dictionary = loaded as? [String: Any] else { throw BaseError.invalidFile("A base file has to be a YAML mapping.") }
+            root = dictionary
+        } catch let error as BaseError {
+            throw error
+        } catch {
+            throw .invalidFile("This base isn't valid YAML: \(error)")
+        }
+
+        let properties = root["properties"] as? [String: Any] ?? [:]
+        var displayNames: [String: String] = [:]
+        for (key, value) in properties {
+            if let name = (value as? [String: Any])?["displayName"] as? String {
+                displayNames[columnKey(key)] = name
+            }
+        }
+
+        var problems: [String] = []
+        let views = (root["views"] as? [[String: Any]] ?? []).enumerated().map { index, view in
+            View(
+                type: view["type"] as? String ?? "table",
+                name: view["name"] as? String ?? "View \(index + 1)",
+                filters: view["filters"].flatMap { filter($0, problems: &problems) },
+                order: (view["order"] as? [Any] ?? []).map { columnKey(String(describing: $0)) },
+                limit: view["limit"] as? Int,
+                summaries: Dictionary(
+                    (view["summaries"] as? [String: Any] ?? [:]).map { (columnKey($0.key), String(describing: $0.value)) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+            )
+        }
+
+        let filters = root["filters"].flatMap { filter($0, problems: &problems) }
+        return BaseFile(
+            filters: filters,
+            formulas: (root["formulas"] as? [String: Any] ?? [:]).mapValues { String(describing: $0) },
+            displayNames: displayNames,
+            summaries: (root["summaries"] as? [String: Any] ?? [:]).mapValues { String(describing: $0) },
+            views: views,
+            problems: problems
+        )
+    }
+
+    /// `note.autor` and `autor` name the same column.
+    static func columnKey(_ key: String) -> String {
+        key.hasPrefix("note.") ? String(key.dropFirst(5)) : key
+    }
+
+    private static func filter(_ value: Any, problems: inout [String]) -> Filter? {
+        if let string = value as? String {
+            return .expression(string)
+        }
+        guard let object = value as? [String: Any], object.count == 1, let (key, list) = object.first,
+              let items = list as? [Any], ["and", "or", "not"].contains(key) else {
+            problems.append("A filter isn't in a shape this app reads: \(value)")
+            return nil
+        }
+        let filters = items.compactMap { filter($0, problems: &problems) }
+        switch key {
+        case "and": return .and(filters)
+        case "or": return .or(filters)
+        default: return .not(filters)
+        }
+    }
+
+    /// The header for a column: its display name, or the key without its `formula.` or `file.` prefix.
+    public func title(for key: String) -> String {
+        if let name = displayNames[key] { return name }
+        if key == "file.name" { return "Name" }
+        for prefix in ["formula.", "file."] where key.hasPrefix(prefix) {
+            return String(key.dropFirst(prefix.count))
+        }
+        return key
+    }
+}

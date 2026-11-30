@@ -19,8 +19,8 @@ func copyOfSampleVault() throws -> URL {
     @Test func listsFoldersFirstAndSkipsHiddenEntries() throws {
         let tree = try VaultScanner.scan(sampleVault)
         #expect(tree.map(\.path) == [
-            "Anexos", "Áreas", "Diário", "Projetos",
-            "Bem-vindo.md", "Ideias soltas.md", "Rascunho vazio.md",
+            "Anexos", "Áreas", "Diário", "Leituras", "Projetos",
+            "Bem-vindo.md", "Ideias soltas.md", "Leituras.base", "Rascunho vazio.md",
         ])
     }
 
@@ -38,7 +38,7 @@ func copyOfSampleVault() throws -> URL {
 
     @Test func flattensFiles() throws {
         let files = try VaultScanner.scan(sampleVault).allFiles
-        #expect(files.count == 7)
+        #expect(files.count == 14)
         #expect(!files.contains { $0.kind == .folder })
     }
 }

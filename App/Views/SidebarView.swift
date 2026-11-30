@@ -97,6 +97,7 @@ private struct ItemRow: View {
         switch item.kind {
         case .folder: "folder"
         case .note: "doc.text"
+        case .base: "tablecells"
         case .attachment: UTType(filenameExtension: item.url.pathExtension)?.conforms(to: .image) == true ? "photo" : "doc"
         }
     }

@@ -1,0 +1,184 @@
+import Foundation
+import Yams
+
+/// What a base knows about one file: its properties, tags, links and file info.
+public struct BaseRecord: Sendable {
+    public let item: VaultItem
+    let properties: [String: BaseValue]
+    /// With their `#`: `#ficcao`.
+    let tags: [String]
+    /// Wikilink targets as written.
+    let links: [String]
+    let size: Int
+    let created: Date?
+    let modified: Date?
+
+    /// Reads the file. Notes get their frontmatter, tags and links; other files only their file info.
+    public static func load(_ item: VaultItem) -> BaseRecord {
+        let attributes = try? item.url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
+        var properties: [String: BaseValue] = [:]
+        var tags: [String] = []
+        var links: [String] = []
+
+        if item.kind == .note, let text = try? NoteStore.load(item.url).text {
+            if let frontmatter = Frontmatter.find(in: text),
+               let yaml = try? Yams.load(yaml: String(text[frontmatter.yamlRange])) as? [String: Any] {
+                properties = yaml.mapValues { BaseValue(yaml: $0) }
+            }
+            switch properties["tags"] {
+            case .string(let tag): tags.append(tag)
+            case .list(let list): tags += list.map(\.text)
+            default: break
+            }
+            for match in InlineScanner.matches(in: String(Frontmatter.body(of: text))) {
+                switch match.kind {
+                case .tag(let tag): tags.append(tag)
+                case .wikiLink(let link): links.append(link.target)
+                }
+            }
+            for case .link(let target) in properties.values.flatMap({ if case .list(let list) = $0 { list } else { [$0] } }) {
+                links.append(target)
+            }
+        }
+
+        return BaseRecord(
+            item: item,
+            properties: properties,
+            tags: tags.map { $0.hasPrefix("#") ? $0 : "#" + $0 },
+            links: links,
+            size: attributes?.fileSize ?? 0,
+            created: attributes?.creationDate,
+            modified: attributes?.contentModificationDate
+        )
+    }
+}
+
+/// One view of a base, worked out: its columns, the rows that pass the filters, and the summary under each column.
+public struct BaseTable: Sendable {
+    public struct Column: Identifiable, Sendable {
+        public let key: String
+        public let title: String
+        public var id: String { key }
+    }
+
+    public struct Row: Identifiable, Sendable {
+        public let item: VaultItem
+        public let cells: [BaseValue]
+        public var id: String { item.path }
+    }
+
+    public struct Summary: Sendable {
+        public let name: String
+        public let value: BaseValue
+    }
+
+    public let columns: [Column]
+    public let rows: [Row]
+    /// One per column, `nil` where the view asks for none.
+    public let summaries: [Summary?]
+    /// Filters that failed. Each one hid its rows, so the table says why.
+    public let problems: [String]
+}
+
+/// Runs a base's filters, formulas and summaries over the vault.
+public final class BaseQuery {
+    let base: BaseFile
+    let basePath: String
+    let records: [BaseRecord]
+    let recordsByPath: [String: BaseRecord]
+    let resolver: LinkResolver
+    private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
+    private var filterProblems: [String] = []
+
+    public init(base: BaseFile, basePath: String, records: [BaseRecord], resolver: LinkResolver) {
+        self.base = base
+        self.basePath = basePath
+        self.records = records
+        self.resolver = resolver
+        recordsByPath = Dictionary(records.map { ($0.item.path, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    public func table(for view: BaseFile.View) -> BaseTable {
+        filterProblems = []
+        let keys = view.order.isEmpty ? ["file.name"] : view.order
+        var matching = records.filter { record in
+            let row = RowEvaluation(query: self, record: record)
+            return [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
+        }
+        // Sorting isn't in Obsidian's syntax docs, so rows are sorted by name, like the file tree.
+        matching.sort { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        if let limit = view.limit {
+            matching = Array(matching.prefix(limit))
+        }
+
+        let rows = matching.map { record in
+            let row = RowEvaluation(query: self, record: record)
+            return BaseTable.Row(item: record.item, cells: keys.map { row.column($0) })
+        }
+        let summaries = keys.enumerated().map { index, key in
+            view.summaries[key].map { name in
+                BaseTable.Summary(name: name, value: summary(name, of: rows.map { $0.cells[index] }))
+            }
+        }
+        return BaseTable(
+            columns: keys.map { .init(key: $0, title: base.title(for: $0)) },
+            rows: rows,
+            summaries: summaries,
+            problems: filterProblems
+        )
+    }
+
+    func reportFilterProblem(_ problem: String) {
+        if !filterProblems.contains(problem) {
+            filterProblems.append(problem)
+        }
+    }
+
+    func expression(_ source: String) -> Result<BaseExpression, BaseError> {
+        if let cached = parsed[source] { return cached }
+        let result = Result { () throws(BaseError) in try BaseExpression.parse(source) }
+        parsed[source] = result
+        return result
+    }
+
+    // MARK: Summaries
+
+    func summary(_ name: String, of values: [BaseValue]) -> BaseValue {
+        let numbers = values.compactMap { if case .number(let number) = $0 { number } else { nil } }
+        let dates = values.compactMap { if case .date(let date) = $0 { date } else { nil } }
+        let mean = numbers.isEmpty ? nil : numbers.reduce(0, +) / Double(numbers.count)
+
+        switch name {
+        case "Sum": return .number(numbers.reduce(0, +))
+        case "Average": return mean.map(BaseValue.number) ?? .null
+        case "Min": return numbers.min().map(BaseValue.number) ?? .null
+        case "Max": return numbers.max().map(BaseValue.number) ?? .null
+        case "Range":
+            if let earliest = dates.min(), let latest = dates.max(), numbers.isEmpty {
+                return .duration(BaseDuration(seconds: latest.timeIntervalSince(earliest)))
+            }
+            guard let min = numbers.min(), let max = numbers.max() else { return .null }
+            return .number(max - min)
+        case "Median":
+            let sorted = numbers.sorted()
+            guard !sorted.isEmpty else { return .null }
+            let middle = sorted.count / 2
+            return .number(sorted.count.isMultiple(of: 2) ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle])
+        case "Stddev":
+            // The docs don't say which kind, so this is the population deviation.
+            guard let mean else { return .null }
+            return .number((numbers.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(numbers.count)).squareRoot())
+        case "Earliest": return dates.min().map(BaseValue.date) ?? .null
+        case "Latest": return dates.max().map(BaseValue.date) ?? .null
+        case "Checked": return .number(Double(values.filter { $0 == .bool(true) }.count))
+        case "Unchecked": return .number(Double(values.filter { $0 == .bool(false) }.count))
+        case "Empty": return .number(Double(values.filter(\.isEmpty).count))
+        case "Filled": return .number(Double(values.filter { !$0.isEmpty }.count))
+        case "Unique": return .number(Double(Set(values.filter { !$0.isEmpty }.map(\.text)).count))
+        default:
+            guard let formula = base.summaries[name] else { return .error("Unknown summary \(name)") }
+            let evaluation = RowEvaluation(query: self, record: nil)
+            return evaluation.evaluate(formula, locals: ["values": .list(values)])
+        }
+    }
+}

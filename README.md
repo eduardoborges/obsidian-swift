@@ -14,6 +14,7 @@ A native macOS client for Obsidian vaults, written in SwiftUI. It needs macOS 26
   - Markdown tables inside a note still show as source
 - View › Show Markdown Source (⇧⌘E) switches to a plain source editor with highlighting
 - Reading view (⌘E) with callouts, tables, tasks, embeds and clickable wikilinks
+- Bases (`.base` files) open as a table with one row per note that passes the filters, formula columns, and the view's summaries in a row under the columns. The table is read-only for now, and it ignores `groupBy` and sorting.
 - Notes save themselves a second after you stop typing. If the file changed on disk in the meantime, the app asks which version to keep instead of overwriting it
 
 ## Build
@@ -30,7 +31,7 @@ open ObsidianSwift.xcodeproj
 cd Packages/VaultKit && swift test
 ```
 
-`swift test -c release --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note.
+`swift test -c release --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note and how long a base takes over 2,000 notes.
 
 ## Screenshots
 

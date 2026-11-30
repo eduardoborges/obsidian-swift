@@ -1,0 +1,487 @@
+import Foundation
+
+/// Evaluates filters, formulas and columns for one row. A failure becomes a `.error` value that flows
+/// through the rest of the formula, so one bad cell doesn't take down the table.
+final class RowEvaluation {
+    private let query: BaseQuery
+    private let record: BaseRecord?
+    private var formulas: [String: BaseValue] = [:]
+    /// Formulas can use other formulas; this catches a formula that ends up using itself.
+    private var formulasInProgress: Set<String> = []
+
+    init(query: BaseQuery, record: BaseRecord?) {
+        self.query = query
+        self.record = record
+    }
+
+    func passes(_ filter: BaseFile.Filter) -> Bool {
+        switch filter {
+        case .expression(let source):
+            let value = evaluate(source)
+            if case .error(let message) = value {
+                query.reportFilterProblem("Filter \(source): \(message)")
+            }
+            return value.isTruthy
+        case .and(let filters): return filters.allSatisfy(passes)
+        case .or(let filters): return filters.contains(where: passes)
+        case .not(let filters): return !filters.contains(where: passes)
+        }
+    }
+
+    /// A column key names a file field, a formula or a property. It isn't parsed as a formula, since a
+    /// property like `due-date` would read as `due - date`.
+    func column(_ key: String) -> BaseValue {
+        if key.hasPrefix("file.") {
+            return record.map { fileField(String(key.dropFirst(5)), path: $0.item.path) } ?? .null
+        }
+        if key.hasPrefix("formula.") {
+            return formula(String(key.dropFirst(8)))
+        }
+        return record?.properties[key] ?? .null
+    }
+
+    func evaluate(_ source: String, locals: [String: BaseValue] = [:]) -> BaseValue {
+        switch query.expression(source) {
+        case .success(let expression): evaluate(expression, locals: locals)
+        case .failure(let error): .error(error.message)
+        }
+    }
+
+    private func formula(_ name: String) -> BaseValue {
+        if let value = formulas[name] { return value }
+        guard let source = query.base.formulas[name] else { return .error("Unknown formula \(name)") }
+        guard formulasInProgress.insert(name).inserted else { return .error("Formula \(name) uses itself") }
+        let value = evaluate(source)
+        formulasInProgress.remove(name)
+        formulas[name] = value
+        return value
+    }
+
+    // MARK: Expressions
+
+    private func evaluate(_ expression: BaseExpression, locals: [String: BaseValue]) -> BaseValue {
+        switch expression {
+        case .literal(let value):
+            return value
+        case .list(let items):
+            return .list(items.map { evaluate($0, locals: locals) })
+        case .identifier(let name):
+            return identifier(name, locals: locals)
+        case .member(.identifier("formula"), let name) where locals["formula"] == nil:
+            return formula(name)
+        case .member(let base, let name):
+            return member(name, of: evaluate(base, locals: locals))
+        case .index(let base, let index):
+            switch (evaluate(base, locals: locals), evaluate(index, locals: locals)) {
+            case (.list(let list), .number):
+                guard let position = Self.integer(evaluate(index, locals: locals)) else { return .null }
+                return list.indices.contains(position) ? list[position] : .null
+            case (.object(let object), .string(let key)):
+                return object[key] ?? .null
+            case (.error(let message), _), (_, .error(let message)):
+                return .error(message)
+            default:
+                return .null
+            }
+        case .call(.identifier(let name), let arguments):
+            return function(name, arguments, locals: locals)
+        case .call(.member(let receiver, let name), let arguments):
+            return method(name, of: evaluate(receiver, locals: locals), arguments, locals: locals)
+        case .call:
+            return .error("Only functions and methods can be called")
+        case .unary("!", let operand):
+            let value = evaluate(operand, locals: locals)
+            if case .error = value { return value }
+            return .bool(!value.isTruthy)
+        case .unary(_, let operand):
+            return arithmetic("-", .number(0), evaluate(operand, locals: locals))
+        case .binary("&&", let left, let right):
+            let value = evaluate(left, locals: locals)
+            return value.isTruthy ? evaluate(right, locals: locals) : value
+        case .binary("||", let left, let right):
+            let value = evaluate(left, locals: locals)
+            return value.isTruthy ? value : evaluate(right, locals: locals)
+        case .binary(let operation, let left, let right):
+            return binary(operation, evaluate(left, locals: locals), evaluate(right, locals: locals))
+        }
+    }
+
+    private func identifier(_ name: String, locals: [String: BaseValue]) -> BaseValue {
+        if let value = locals[name] { return value }
+        switch name {
+        case "file": return record.map { .file($0.item.path) } ?? .null
+        case "note": return .object(record?.properties ?? [:])
+        case "this": return .object(["file": .file(query.basePath)])
+        default: return record?.properties[name] ?? .null
+        }
+    }
+
+    private func member(_ name: String, of value: BaseValue) -> BaseValue {
+        switch value {
+        case .error: return value
+        case .file(let path): return fileField(name, path: path)
+        case .object(let object): return object[name] ?? .null
+        case .string(let string) where name == "length": return .number(Double(string.count))
+        case .list(let list) where name == "length": return .number(Double(list.count))
+        case .date(let date):
+            let parts = BaseDates.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second, .nanosecond], from: date)
+            let field: Int? = switch name {
+            case "year": parts.year
+            case "month": parts.month
+            case "day": parts.day
+            case "hour": parts.hour
+            case "minute": parts.minute
+            case "second": parts.second
+            case "millisecond": (parts.nanosecond ?? 0) / 1_000_000
+            default: nil
+            }
+            return field.map { .number(Double($0)) } ?? .null
+        default: return .null
+        }
+    }
+
+    private func fileField(_ name: String, path: String) -> BaseValue {
+        let file = query.recordsByPath[path]
+        let nsPath = path as NSString
+        switch name {
+        case "name": return .string(nsPath.lastPathComponent)
+        case "basename": return .string((nsPath.lastPathComponent as NSString).deletingPathExtension)
+        case "path": return .string(path)
+        case "folder": return .string(nsPath.deletingLastPathComponent)
+        case "ext": return .string(nsPath.pathExtension)
+        case "size": return .number(Double(file?.size ?? 0))
+        case "ctime": return file?.created.map(BaseValue.date) ?? .null
+        case "mtime": return file?.modified.map(BaseValue.date) ?? .null
+        case "tags": return .list(file?.tags.map(BaseValue.string) ?? [])
+        case "links": return .list(file?.links.map(BaseValue.link) ?? [])
+        case "properties": return .object(file?.properties ?? [:])
+        case "file": return .file(path)
+        default: return .null
+        }
+    }
+
+    // MARK: Operators
+
+    private func binary(_ operation: String, _ left: BaseValue, _ right: BaseValue) -> BaseValue {
+        if case .error = left { return left }
+        if case .error = right { return right }
+        switch operation {
+        case "==": return .bool(left.equals(right))
+        case "!=": return .bool(!left.equals(right))
+        case "<": return .bool(left.compare(right) == .orderedAscending)
+        case ">": return .bool(left.compare(right) == .orderedDescending)
+        case "<=": return .bool([.orderedAscending, .orderedSame].contains(left.compare(right)))
+        case ">=": return .bool([.orderedDescending, .orderedSame].contains(left.compare(right)))
+        default: return arithmetic(operation, left, right)
+        }
+    }
+
+    private func arithmetic(_ operation: String, _ left: BaseValue, _ right: BaseValue) -> BaseValue {
+        if case .error = left { return left }
+        if case .error = right { return right }
+
+        switch (operation, left, right) {
+        case ("+", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration, to: date))
+        case ("-", .date(let date), .duration(let duration)): return .date(BaseDates.adding(duration.multiplied(by: -1), to: date))
+        case ("+", .date(let date), .string(let text)):
+            return BaseDuration(text).map { .date(BaseDates.adding($0, to: date)) } ?? .string(left.text + text)
+        case ("-", .date(let date), .string(let text)):
+            return BaseDuration(text).map { .date(BaseDates.adding($0.multiplied(by: -1), to: date)) } ?? .error("Can't subtract \"\(text)\" from a date")
+        case ("-", .date(let lhs), .date(let rhs)): return .duration(BaseDuration(seconds: lhs.timeIntervalSince(rhs)))
+        case ("+", .duration(let lhs), .duration(let rhs)): return .duration(BaseDuration(months: lhs.months + rhs.months, seconds: lhs.seconds + rhs.seconds))
+        case ("*", .duration(let duration), .number(let factor)): return .duration(duration.multiplied(by: factor))
+        case ("+", .list(let lhs), .list(let rhs)): return .list(lhs + rhs)
+        case ("+", .string, _), ("+", _, .string): return .string(left.text + right.text)
+        default: break
+        }
+
+        // As in JavaScript, a missing value counts as 0 in arithmetic.
+        guard let lhs = Self.number(left), let rhs = Self.number(right) else {
+            return .error("Can't use \(operation) on \(left.text.isEmpty ? "an empty value" : left.text) and \(right.text.isEmpty ? "an empty value" : right.text)")
+        }
+        switch operation {
+        case "+": return .number(lhs + rhs)
+        case "-": return .number(lhs - rhs)
+        case "*": return .number(lhs * rhs)
+        case "/": return .number(lhs / rhs)
+        case "%": return .number(lhs.truncatingRemainder(dividingBy: rhs))
+        default: return .error("Unknown operator \(operation)")
+        }
+    }
+
+    private static func number(_ value: BaseValue) -> Double? {
+        switch value {
+        case .number(let number): number
+        case .null: 0
+        case .bool(let bool): bool ? 1 : 0
+        default: nil
+        }
+    }
+
+    // MARK: Functions
+
+    private func function(_ name: String, _ arguments: [BaseExpression], locals: [String: BaseValue]) -> BaseValue {
+        // `if` only evaluates the branch it takes.
+        if name == "if" {
+            guard arguments.count >= 2 else { return .error("if() needs a condition and a result") }
+            let condition = evaluate(arguments[0], locals: locals)
+            if case .error = condition { return condition }
+            if condition.isTruthy { return evaluate(arguments[1], locals: locals) }
+            return arguments.count > 2 ? evaluate(arguments[2], locals: locals) : .null
+        }
+
+        let values = arguments.map { evaluate($0, locals: locals) }
+        if let error = values.first(where: { if case .error = $0 { true } else { false } }) { return error }
+        let first = values.first ?? .null
+
+        switch name {
+        case "today": return .date(BaseDates.today())
+        case "now": return .date(Date())
+        case "date":
+            if case .date = first { return first }
+            return BaseDates.parse(first.text).map(BaseValue.date) ?? .error("\"\(first.text)\" isn't a date")
+        case "duration":
+            if case .duration = first { return first }
+            return BaseDuration(first.text).map(BaseValue.duration) ?? .error("\"\(first.text)\" isn't a duration")
+        case "number":
+            switch first {
+            case .date(let date): return .number(date.timeIntervalSince1970 * 1000)
+            case .string(let string): return .number(Double(string.trimmingCharacters(in: .whitespaces)) ?? .nan)
+            default: return Self.number(first).map(BaseValue.number) ?? .number(.nan)
+            }
+        case "min", "max":
+            let numbers = values.compactMap(Self.number)
+            guard !numbers.isEmpty else { return .null }
+            return .number(name == "min" ? numbers.min()! : numbers.max()!)
+        case "list":
+            if case .list = first { return first }
+            return .list([first])
+        case "link":
+            switch first {
+            case .file(let path): return .link((path as NSString).deletingPathExtension)
+            default: return .link(first.text)
+            }
+        case "file":
+            if case .file = first { return first }
+            if query.recordsByPath[first.text] != nil { return .file(first.text) }
+            return query.resolver.resolve(WikiLink(target: first.text)).map { .file($0.path) } ?? .null
+        case "random": return .number(Double.random(in: 0..<1))
+        default: return .error("Unknown function \(name)()")
+        }
+    }
+
+    // MARK: Methods
+
+    private func method(_ name: String, of receiver: BaseValue, _ arguments: [BaseExpression], locals: [String: BaseValue]) -> BaseValue {
+        if case .error = receiver { return receiver }
+
+        // `map`, `filter` and `reduce` run their argument once per element, with `value`, `index` and `acc` set.
+        if case .list(let list) = receiver, ["map", "filter", "reduce"].contains(name) {
+            return listCallback(name, list, arguments, locals: locals)
+        }
+
+        let values = arguments.map { evaluate($0, locals: locals) }
+        if let error = values.first(where: { if case .error = $0 { true } else { false } }) { return error }
+        let first = values.first ?? .null
+
+        switch name {
+        case "isTruthy": return .bool(receiver.isTruthy)
+        case "toString": return .string(receiver.text)
+        case "isEmpty": return .bool(receiver.isEmpty)
+        case "isType": return .bool(Self.typeName(receiver) == first.text.lowercased())
+        default: break
+        }
+
+        switch receiver {
+        case .string(let string): return stringMethod(name, string, values)
+        case .number(let number): return numberMethod(name, number, values)
+        case .list(let list): return listMethod(name, list, values)
+        case .date(let date): return dateMethod(name, date, values)
+        case .file(let path): return fileMethod(name, path: path, values)
+        case .link(let target):
+            switch name {
+            case "asFile": return query.resolver.resolve(WikiLink(target: target)).map { .file($0.path) } ?? .null
+            case "linksTo":
+                guard case .file(let path) = first else { return .bool(false) }
+                return .bool(query.resolver.resolve(WikiLink(target: target))?.path == path)
+            default: break
+            }
+        case .object(let object):
+            switch name {
+            case "keys": return .list(object.keys.sorted().map(BaseValue.string))
+            case "values": return .list(object.keys.sorted().map { object[$0]! })
+            default: break
+            }
+        case .null:
+            // Methods on a missing property give nothing back, so `nota.round()` on an empty cell stays empty.
+            return .null
+        default: break
+        }
+        return .error("Unknown method \(name)() on \(Self.typeName(receiver))")
+    }
+
+    private func stringMethod(_ name: String, _ string: String, _ values: [BaseValue]) -> BaseValue {
+        let texts = values.map(\.text)
+        let first = texts.first ?? ""
+        switch name {
+        case "contains": return .bool(string.contains(first))
+        case "containsAll": return .bool(texts.allSatisfy(string.contains))
+        case "containsAny": return .bool(texts.contains(where: string.contains))
+        case "startsWith": return .bool(string.hasPrefix(first))
+        case "endsWith": return .bool(string.hasSuffix(first))
+        case "lower": return .string(string.lowercased())
+        case "title": return .string(string.capitalized)
+        case "trim": return .string(string.trimmingCharacters(in: .whitespacesAndNewlines))
+        case "reverse": return .string(String(string.reversed()))
+        case "repeat":
+            guard let count = Self.integer(values.first), (0...10_000).contains(count) else {
+                return .error("repeat() needs a count from 0 to 10000")
+            }
+            return .string(String(repeating: string, count: count))
+        case "replace":
+            // Like JavaScript's replace with a string pattern: only the first match.
+            guard texts.count == 2, let range = string.range(of: texts[0]) else { return .string(string) }
+            return .string(string.replacingCharacters(in: range, with: texts[1]))
+        case "slice":
+            let characters = Array(string)
+            return .string(String(Self.slice(characters, values)))
+        case "split":
+            var parts = string.components(separatedBy: first).map(BaseValue.string)
+            if let limit = Self.integer(values.dropFirst().first) { parts = Array(parts.prefix(max(limit, 0))) }
+            return .list(parts)
+        default: return .error("Unknown method \(name)() on string")
+        }
+    }
+
+    private func numberMethod(_ name: String, _ number: Double, _ values: [BaseValue]) -> BaseValue {
+        let digits = min(max(Self.integer(values.first) ?? 0, 0), 20)
+        switch name {
+        case "abs": return .number(abs(number))
+        case "ceil": return .number(number.rounded(.up))
+        case "floor": return .number(number.rounded(.down))
+        case "round":
+            let scale = pow(10, Double(digits))
+            return .number((number * scale).rounded() / scale)
+        case "toFixed": return .string(String(format: "%.\(digits)f", number))
+        default: return .error("Unknown method \(name)() on number")
+        }
+    }
+
+    private func listMethod(_ name: String, _ list: [BaseValue], _ values: [BaseValue]) -> BaseValue {
+        let first = values.first ?? .null
+        switch name {
+        case "contains": return .bool(list.contains { $0.equals(first) })
+        case "containsAll": return .bool(values.allSatisfy { value in list.contains { $0.equals(value) } })
+        case "containsAny": return .bool(values.contains { value in list.contains { $0.equals(value) } })
+        case "join": return .string(list.map(\.text).joined(separator: first.text))
+        case "reverse": return .list(list.reversed())
+        case "slice": return .list(Array(Self.slice(list, values)))
+        case "sort": return .list(list.sorted { $0.compare($1) == .orderedAscending })
+        case "unique":
+            var seen: [BaseValue] = []
+            for value in list where !seen.contains(value) { seen.append(value) }
+            return .list(seen)
+        case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
+        case "mean":
+            // Not in the function list, but the docs' own custom summary example uses it.
+            let numbers = list.compactMap { if case .number(let number) = $0 { number } else { nil } }
+            return numbers.isEmpty ? .null : .number(numbers.reduce(0, +) / Double(numbers.count))
+        default: return .error("Unknown method \(name)() on list")
+        }
+    }
+
+    private func listCallback(_ name: String, _ list: [BaseValue], _ arguments: [BaseExpression], locals: [String: BaseValue]) -> BaseValue {
+        guard let body = arguments.first else { return .error("\(name)() needs an expression") }
+        func scope(_ value: BaseValue, _ index: Int) -> [String: BaseValue] {
+            locals.merging(["value": value, "index": .number(Double(index))]) { _, new in new }
+        }
+        switch name {
+        case "map":
+            return .list(list.enumerated().map { evaluate(body, locals: scope($1, $0)) })
+        case "filter":
+            return .list(list.enumerated().filter { evaluate(body, locals: scope($1, $0)).isTruthy }.map(\.element))
+        default:
+            var accumulator = arguments.count > 1 ? evaluate(arguments[1], locals: locals) : .null
+            for (index, value) in list.enumerated() {
+                accumulator = evaluate(body, locals: scope(value, index).merging(["acc": accumulator]) { _, new in new })
+            }
+            return accumulator
+        }
+    }
+
+    private func dateMethod(_ name: String, _ date: Date, _ values: [BaseValue]) -> BaseValue {
+        switch name {
+        case "date": return .date(BaseDates.calendar.startOfDay(for: date))
+        case "time": return .string(BaseDates.format(date, "HH:mm:ss"))
+        case "format": return .string(BaseDates.format(date, values.first?.text ?? "YYYY-MM-DD"))
+        case "relative":
+            let formatter = RelativeDateTimeFormatter()
+            return .string(formatter.localizedString(for: date, relativeTo: Date()))
+        default: return .error("Unknown method \(name)() on date")
+        }
+    }
+
+    private func fileMethod(_ name: String, path: String, _ values: [BaseValue]) -> BaseValue {
+        let file = query.recordsByPath[path]
+        switch name {
+        case "hasTag":
+            let tags = (file?.tags ?? []).map { $0.dropFirst().lowercased() }
+            let wanted = values.map { $0.text.hasPrefix("#") ? String($0.text.dropFirst()).lowercased() : $0.text.lowercased() }
+            // Nested tags count: `#ficcao/cientifica` has the tag `ficcao`.
+            return .bool(wanted.contains { tag in tags.contains { $0 == tag || $0.hasPrefix(tag + "/") } })
+        case "inFolder":
+            let folder = values.first?.text.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
+            return .bool(LinkResolver.normalized(path).hasPrefix(LinkResolver.normalized(folder) + "/"))
+        case "hasProperty":
+            return .bool(file?.properties[values.first?.text ?? ""] != nil)
+        case "hasLink":
+            let targetPath: String? = switch values.first {
+            case .file(let other): other
+            case .link(let target), .string(let target): query.resolver.resolve(WikiLink(target: target))?.path
+            default: nil
+            }
+            guard let targetPath else { return .bool(false) }
+            return .bool((file?.links ?? []).contains { query.resolver.resolve(WikiLink(target: $0))?.path == targetPath })
+        case "asLink":
+            return .link((path as NSString).deletingPathExtension)
+        default:
+            return .error("Unknown method \(name)() on file")
+        }
+    }
+
+    // MARK: Helpers
+
+    private static func typeName(_ value: BaseValue) -> String {
+        switch value {
+        case .null: "null"
+        case .bool: "boolean"
+        case .number: "number"
+        case .string: "string"
+        case .date: "date"
+        case .duration: "duration"
+        case .list: "list"
+        case .link: "link"
+        case .file: "file"
+        case .object: "object"
+        case .error: "error"
+        }
+    }
+
+    /// Whole numbers for counts and positions. Infinity and NaN (a missing value divided by zero, say)
+    /// give `nil`, since converting them to `Int` would crash.
+    static func integer(_ value: BaseValue?) -> Int? {
+        guard case .number(let number) = value, number.isFinite, abs(number) < 1e9 else { return nil }
+        return Int(number)
+    }
+
+    /// JavaScript's `slice`: negative positions count from the end.
+    private static func slice<Element>(_ items: [Element], _ values: [BaseValue]) -> ArraySlice<Element> {
+        func position(_ value: BaseValue?, default fallback: Int) -> Int {
+            guard let index = integer(value) else { return fallback }
+            return min(max(index < 0 ? items.count + index : index, 0), items.count)
+        }
+        let start = position(values.first, default: 0)
+        let end = position(values.dropFirst().first, default: items.count)
+        return start < end ? items[start..<end] : []
+    }
+}
