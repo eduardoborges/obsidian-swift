@@ -500,10 +500,7 @@ final class RowEvaluation {
         case "reverse": return .list(list.reversed())
         case "slice": return .list(Array(Self.slice(list, values)))
         case "sort": return .list(list.sorted { $0.compare($1) == .orderedAscending })
-        case "unique":
-            var seen: [BaseValue] = []
-            for value in list where !seen.contains(where: { equal($0, value) }) { seen.append(value) }
-            return .list(seen)
+        case "unique": return .list(unique(list))
         case "flat": return .list(list.flatMap { if case .list(let inner) = $0 { inner } else { [$0] } })
         case "earliest", "latest":
             // Like the summaries of the same name, which custom summaries call as `values.earliest()`.
@@ -599,6 +596,36 @@ final class RowEvaluation {
         if link.subpath == nil, link.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let source = link.source ?? record?.item.path else { return query.resolver.resolve(link.wikiLink) }
         return query.resolver.resolve(link.wikiLink, from: source)
+    }
+
+    /// The items, minus each one that `==` finds equal to an earlier item. Each link resolves once, since
+    /// `file.links` or a summary over a column of links would otherwise resolve both sides of every pair.
+    private func unique(_ items: [BaseValue]) -> [BaseValue] {
+        let paths = items.map { item -> String? in if case .link(let link) = item { resolve(link)?.path } else { nil } }
+
+        // Links and files are equal exactly when they point to the same file, or, for links that point
+        // nowhere, when they're written the same, so a set finds the repeats.
+        let keys = zip(items, paths).compactMap { item, path -> String? in
+            switch item {
+            case .link(let link): path.map { "file:" + $0 } ?? "link:" + link.writtenTarget
+            case .file(let path): "file:" + path
+            default: nil
+            }
+        }
+        if keys.count == items.count {
+            var seen: Set<String> = []
+            return zip(items, keys).filter { seen.insert($1).inserted }.map(\.0)
+        }
+
+        var kept: [Int] = []
+        for (index, item) in items.enumerated() {
+            let isRepeated = kept.contains { keptIndex in
+                // `equals` asks for the path of one of the two links it compares.
+                items[keptIndex].equals(item) { link in items[keptIndex] == .link(link) ? paths[keptIndex] : paths[index] }
+            }
+            if !isRepeated { kept.append(index) }
+        }
+        return kept.map { items[$0] }
     }
 
     /// Whether an item in `items` equals `value`. A link in `value` is the same for every item, so it

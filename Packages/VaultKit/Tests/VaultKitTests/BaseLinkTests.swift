@@ -157,6 +157,10 @@ struct SyntheticVault {
         let cafe = "Lugares/Café Girondino.md"
         #expect(places.evaluate(#"[perto, link("Praça", "a praça"), link("Lugares")].unique().length"#, at: cafe) == .number(2))
         #expect(places.evaluate(#"[link("Cafés"), link("Cafés|café"), "a", "a"].unique().length"#, at: cafe) == .number(2))
+        // The first of the equal items stays, in its place.
+        #expect(places.evaluate(#"[link("Lugares"), perto, file("Lugares/Praça.md"), file("Lugares.md")].unique()"#, at: cafe)
+            == .list([.link(BaseLink(target: "Lugares")), .link(BaseLink(target: "Lugares/Praça"))]))
+        #expect(places.evaluate(#"[link("Cafés"), "Cafés", 1, link("Praça"), file("Lugares/Praça.md")].unique().length"#, at: cafe) == .number(3))
     }
 
     @Test func makesALinkOrAFileFromThis() {
