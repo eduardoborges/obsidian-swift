@@ -136,7 +136,7 @@ import Testing
 
         #expect(blockEmbeds.map(\.displayText) == [
             "paisagem.png", "paisagem.png", "paisagem.png", "paisagem.png", "exame.pdf", "animacao.gif", "icone.png",
-            "Transparência", "Duna", "Duna > Duna", "Leituras.base", "faltando.png", "sumiu.pdf",
+            "Transparência", "Duna", "Duna › Duna", "Leituras.base", "faltando.png", "sumiu.pdf",
         ])
         #expect(blockEmbeds.map(\.size) == [
             nil, EmbedSize(width: 320), EmbedSize(width: 240, height: 80), EmbedSize(width: 360), nil, nil, nil,
@@ -153,7 +153,7 @@ import Testing
         let text = try NoteStore.load(sampleVault.appending(path: "Imagens e anexos.md")).text
         #expect(ReadingModel.embeds(in: ReadingModel.blocks(for: text)).map(\.displayText) == [
             "paisagem.png", "paisagem.png", "paisagem.png", "paisagem.png", "icone.png", "exame.pdf", "animacao.gif",
-            "icone.png", "Ícone", "paisagem", "Transparência", "icone.png", "exame.pdf", "Duna", "Duna > Duna",
+            "icone.png", "Ícone", "paisagem", "Transparência", "icone.png", "exame.pdf", "Duna", "Duna › Duna",
             "Leituras.base", "faltando.png", "sumiu.pdf",
         ])
         #expect(ReadingModel.embeds(in: ReadingModel.blocks(for: "> [!tip] Veja ![[a.png]]\n> texto\n")).map(\.displayText) == ["a.png"])
