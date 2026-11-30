@@ -14,6 +14,77 @@ import Testing
         print("perf: 5000 lines, highlighter \(highlight), full analysis \(analyze)")
     }
 
+    /// Types a character at 200 places spread over a 5,000-line note with every kind of block, and times the
+    /// visual editor's work outside the app for each keystroke: a full analysis, as the editor used to run,
+    /// against catching the tracker up and reading what the editor restyles.
+    @Test func typeInALongNote() {
+        let text = NSMutableString(string: Self.mixedNote(lines: 5000))
+        let tracker = LivePreviewTracker(text)
+        let clock = ContinuousClock()
+        var full: [Duration] = []
+        var incremental: [Duration] = []
+        var restyled = 0
+        for index in 0..<200 {
+            let location = text.length * index / 200
+            text.insert("x", at: text.rangeOfComposedCharacterSequence(at: location).location)
+            let edit = LivePreviewTracker.Edit(range: NSRange(location: text.rangeOfComposedCharacterSequence(at: location).location, length: 1), changeInLength: 1)
+            full.append(clock.measure { _ = LivePreview.analyze(text as String) })
+            incremental.append(clock.measure {
+                let range = tracker.update(text, after: edit)
+                restyled += range.length
+                _ = tracker.preview(in: range)
+            })
+        }
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        print("perf: 200 keystrokes in a 5000-line note (\(text.length) characters). Full analysis \(Self.summary(full)). Tracker \(Self.summary(incremental)), restyling \(restyled / 200) characters on average")
+    }
+
+    /// Headings, paragraphs with inline syntax, lists, tasks, callouts, code fences, tables and quotes under a frontmatter.
+    static func mixedNote(lines target: Int) -> String {
+        var lines = ["---", "title: Long note", "tags: [perf, editor]", "aliases:", "  - Big", "---", ""]
+        var index = 0
+        while lines.count < target {
+            index += 1
+            lines += [
+                "# Section \(index)",
+                "",
+                "Some **bold**, *italic* and `code` text with a [[Link \(index)]], an [[Folder/Note|alias]], a [site](https://example.com/\(index)) and #tag/\(index).",
+                "A second line of the paragraph that wraps a little further than the first one does.",
+                "",
+                "- item with [[Link]]",
+                "- item two",
+                "\t- nested item",
+                "- [ ] open task \(index)",
+                "- [x] done task",
+                "1. first",
+                "2. second",
+                "",
+                "> [!note] Callout \(index)",
+                "> Body with **bold** and [[Link]].",
+                "",
+                "```swift",
+                "let value = \(index) // not a [[link]]",
+                "```",
+                "",
+                "| Name | Value |",
+                "| --- | --- |",
+                "| a | [[Link \(index)]] |",
+                "",
+                "> A plain quote.",
+                "",
+                "---",
+                "",
+            ]
+        }
+        return lines.prefix(target).joined(separator: "\n") + "\n"
+    }
+
+    static func summary(_ durations: [Duration]) -> String {
+        let milliseconds = durations.map { Double($0.components.seconds) * 1000 + Double($0.components.attoseconds) / 1e15 }.sorted()
+        let mean = milliseconds.reduce(0, +) / Double(milliseconds.count)
+        return String(format: "mean %.2f ms, median %.2f ms, slowest %.2f ms", mean, milliseconds[milliseconds.count / 2], milliseconds.last ?? 0)
+    }
+
     @Test func runBaseOverManyNotes() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "base-perf-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

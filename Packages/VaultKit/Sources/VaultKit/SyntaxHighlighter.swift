@@ -28,14 +28,13 @@ public enum SyntaxHighlighter {
         spans(in: ParsedNote(text))
     }
 
-    static func spans(in note: ParsedNote) -> [SyntaxSpan] {
+    static func spans(in note: ParsedNote, inline: [InlineMatch]? = nil) -> [SyntaxSpan] {
         var collector = SpanCollector(text: note.text, map: note.map)
         if let frontmatter = note.frontmatter {
-            collector.add(frontmatter.blockRange, .frontmatter)
-            collector.excluded.append(frontmatter.blockRange)
+            collector.addFrontmatter(frontmatter)
         }
         collector.visit(note.document)
-        collector.addObsidianSyntax()
+        collector.addObsidianSyntax(inline ?? InlineScanner.matches(in: note.text))
         return collector.spans + collector.markers
     }
 }
@@ -47,10 +46,11 @@ struct ParsedNote {
     let frontmatter: Frontmatter?
     let document: Document
 
-    init(_ text: String) {
+    /// `detectsFrontmatter` is false for a piece of a note that doesn't start at its top.
+    init(_ text: String, detectsFrontmatter: Bool = true) {
         self.text = text
         map = SourceMap(text: text)
-        frontmatter = Frontmatter.find(in: text)
+        frontmatter = detectsFrontmatter ? Frontmatter.find(in: text) : nil
         if let frontmatter {
             // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
             document = Document(parsing: String(repeating: "\n", count: frontmatter.lineCount) + text[frontmatter.blockRange.upperBound...])
@@ -60,7 +60,7 @@ struct ParsedNote {
     }
 }
 
-private struct SpanCollector {
+struct SpanCollector {
     let text: String
     let map: SourceMap
     var spans: [SyntaxSpan] = []
@@ -115,8 +115,14 @@ private struct SpanCollector {
         }
     }
 
-    mutating func addObsidianSyntax() {
-        for match in InlineScanner.matches(in: text) where !excluded.contains(where: { $0.overlaps(match.range) }) {
+    mutating func addFrontmatter(_ frontmatter: Frontmatter) {
+        add(frontmatter.blockRange, .frontmatter)
+        excluded.append(frontmatter.blockRange)
+    }
+
+    /// Wikilinks and tags, from `InlineScanner.matches(in: text)`.
+    mutating func addObsidianSyntax(_ matches: [InlineMatch]) {
+        for match in matches where !excluded.contains(where: { $0.overlaps(match.range) }) {
             switch match.kind {
             case .wikiLink(let link):
                 add(match.range, .link)
@@ -184,6 +190,11 @@ struct SourceMap {
 
     var lineCount: Int {
         lineStarts.count
+    }
+
+    /// Where the line holding `index` starts.
+    func lineStart(of index: String.Index) -> String.Index {
+        lineStarts[line(of: index)]
     }
 
     /// The zero-based line that `index` is on.
