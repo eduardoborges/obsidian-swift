@@ -222,6 +222,16 @@ public enum FileOperations {
         return candidate
     }
 
+    /// The vault path of the file or folder at `url`, as for a file dropped from the Finder. Nil when it isn't
+    /// inside the vault. A folder's URL can end in a slash, as one restored from a bookmark does, so this compares
+    /// path components rather than strings.
+    public static func vaultPath(of url: URL, inVault root: URL) -> String? {
+        let rootComponents = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let components = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        guard components.count > rootComponents.count, components.starts(with: rootComponents) else { return nil }
+        return components.dropFirst(rootComponents.count).joined(separator: "/")
+    }
+
     /// Everything before the last slash, or `""` for an item in the vault folder.
     static func parent(of path: String) -> String {
         guard let slash = path.lastIndex(of: "/") else { return "" }

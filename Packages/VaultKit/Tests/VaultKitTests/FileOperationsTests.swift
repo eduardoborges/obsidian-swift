@@ -148,6 +148,28 @@ import Testing
         #expect(exists("Bem-vindo.md"))
     }
 
+    // MARK: Dropped files
+
+    @Test func findsTheVaultPathOfADroppedFile() {
+        let base = vault.path(percentEncoded: false).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        // The forms a vault folder's URL comes in: a bookmark and an open panel end it in a slash.
+        let roots = [
+            URL(filePath: "/" + base),
+            URL(filePath: "/" + base + "/"),
+            URL(fileURLWithPath: "/" + base, isDirectory: true),
+            URL(filePath: "/" + base, directoryHint: .isDirectory),
+        ]
+        for root in roots {
+            #expect(FileOperations.vaultPath(of: root.appending(path: "Áreas/Saúde/Treino.md"), inVault: root) == "Áreas/Saúde/Treino.md")
+            #expect(FileOperations.vaultPath(of: URL(filePath: "/" + base + "/Áreas/Saúde/"), inVault: root) == "Áreas/Saúde")
+            #expect(FileOperations.vaultPath(of: URL(filePath: "/" + base + "/Bem-vindo.md"), inVault: root) == "Bem-vindo.md")
+            // The vault itself, a folder beside it that starts with its name, and a file elsewhere.
+            #expect(FileOperations.vaultPath(of: root, inVault: root) == nil)
+            #expect(FileOperations.vaultPath(of: URL(filePath: "/" + base + "2/Bem-vindo.md"), inVault: root) == nil)
+            #expect(FileOperations.vaultPath(of: URL(filePath: "/tmp/Bem-vindo.md"), inVault: root) == nil)
+        }
+    }
+
     // MARK: Delete and new folders
 
     @Test func deletesToTheVaultsTrashFolder() throws {

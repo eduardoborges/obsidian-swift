@@ -48,13 +48,9 @@ extension VaultModel {
     /// none can go there, as for files from outside the vault, or a folder dropped into itself.
     func moveDropped(_ urls: [URL], toFolder folder: String) -> Bool {
         guard let root else { return false }
-        let rootPath = root.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
-        let items = urls.compactMap { url -> VaultItem? in
-            let path = url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
-            guard path.hasPrefix(rootPath + "/") else { return nil }
-            return tree.item(atPath: String(path.dropFirst(rootPath.count + 1)))
-        }
-        .filter { destinations(for: $0).contains(folder) }
+        let items = urls
+            .compactMap { FileOperations.vaultPath(of: $0, inVault: root).flatMap(tree.item(atPath:)) }
+            .filter { destinations(for: $0).contains(folder) }
         guard !items.isEmpty else { return false }
         Task {
             for item in items {

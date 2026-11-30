@@ -23,7 +23,8 @@ enum Snapshot {
         }
 
         if vaultPath != "none" {
-            vault.open(URL(filePath: vaultPath))
+            // A directory URL, ending in a slash like the one the vault's bookmark gives at launch.
+            vault.open(URL(filePath: vaultPath, directoryHint: .isDirectory))
         }
         if environment["OS_EXPAND"] == "all" {
             vault.expandedFolders = Set(vault.tree.allFolderPaths)
