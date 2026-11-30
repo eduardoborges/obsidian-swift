@@ -163,7 +163,7 @@ final class RowEvaluation {
         case "ctime": return file?.created.map(BaseValue.date) ?? .null
         case "mtime": return file?.modified.map(BaseValue.date) ?? .null
         case "tags": return .list(file?.tags.map(BaseValue.string) ?? [])
-        case "links": return .list(file?.links.map(BaseValue.link) ?? [])
+        case "links": return .list(file?.links.map { .link(BaseLink(target: $0)) } ?? [])
         case "properties": return .object(file?.properties ?? [:])
         case "file": return .file(path)
         default: return .null
@@ -298,14 +298,23 @@ final class RowEvaluation {
             if case .list = first { return first }
             return .list([first])
         case "link":
+            let display = values.count > 1 ? Self.linkDisplay(values[1]) : nil
             switch first {
-            case .file(let path): return .link((path as NSString).deletingPathExtension)
-            default: return .link(first.text)
+            case .null: return .null
+            case .file(let path): return .link(BaseLink(target: Self.linkTarget(ofPath: path), display: display))
+            case .link(var link):
+                link.display = display ?? link.display
+                return .link(link)
+            default: return .link(Self.link(fromText: first.text, display: display))
             }
         case "file":
-            if case .file = first { return first }
-            if query.recordsByPath[first.text] != nil { return .file(first.text) }
-            return query.resolver.resolve(WikiLink(target: first.text)).map { .file($0.path) } ?? .null
+            switch first {
+            case .file, .null: return first
+            case .link(let link): return resolve(link).map { .file($0.path) } ?? .null
+            default:
+                if query.recordsByPath[first.text] != nil { return .file(first.text) }
+                return resolve(Self.link(fromText: first.text)).map { .file($0.path) } ?? .null
+            }
         case "random": return .number(query.randomNumber(for: record?.item.path))
         case "html": return .html(first.text)
         default: return .error("Unknown function \(name)()")
@@ -340,12 +349,12 @@ final class RowEvaluation {
         case .list(let list): return listMethod(name, list, values)
         case .date(let date): return dateMethod(name, date, values)
         case .file(let path): return fileMethod(name, path: path, values)
-        case .link(let target):
+        case .link(let link):
             switch name {
-            case "asFile": return query.resolver.resolve(WikiLink(target: target)).map { .file($0.path) } ?? .null
+            case "asFile": return resolve(link).map { .file($0.path) } ?? .null
             case "linksTo":
                 // Whether the note the link points to has a link to the file, as Obsidian defines it.
-                guard let linked = query.resolver.resolve(WikiLink(target: target)) else { return .bool(false) }
+                guard let linked = resolve(link) else { return .bool(false) }
                 return fileMethod("hasLink", path: linked.path, values)
             default: break
             }
@@ -524,16 +533,51 @@ final class RowEvaluation {
         case "hasLink":
             let targetPath: String? = switch values.first {
             case .file(let other): other
-            case .link(let target), .string(let target): query.resolver.resolve(WikiLink(target: target))?.path
+            case .link(let link): resolve(link)?.path
+            case .string(let text): query.recordsByPath[text] != nil ? text : resolve(Self.link(fromText: text))?.path
             default: nil
             }
             guard let targetPath else { return .bool(false) }
-            return .bool((file?.links ?? []).contains { query.resolver.resolve(WikiLink(target: $0))?.path == targetPath })
+            // The file's own links resolve from where they're written.
+            return .bool((file?.links ?? []).contains { query.resolver.resolve(WikiLink(target: $0), from: path)?.path == targetPath })
         case "asLink":
-            return .link((path as NSString).deletingPathExtension)
+            return .link(BaseLink(target: Self.linkTarget(ofPath: path), display: values.first.flatMap(Self.linkDisplay)))
         default:
             return .error("Unknown method \(name)() on file")
         }
+    }
+
+    // MARK: Links
+
+    /// The file a link points to, read from the row's note, the way a click on the link in that note goes.
+    func resolve(_ link: BaseLink) -> VaultItem? {
+        guard let source = record?.item.path else { return query.resolver.resolve(link.wikiLink) }
+        return query.resolver.resolve(link.wikiLink, from: source)
+    }
+
+    /// What `link()` reads: a path like `Leituras/Duna`, with a heading after `#` if it has one, or a whole
+    /// wikilink, `[[Duna|o livro]]`, whose brackets go.
+    static func link(fromText text: String, display: BaseLink.Display? = nil) -> BaseLink {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var link: BaseLink
+        if let match = InlineScanner.matches(in: text).first, match.range == text.startIndex..<text.endIndex,
+           case .wikiLink(let wikiLink) = match.kind {
+            link = BaseLink(wikiLink)
+        } else {
+            link = BaseLink(WikiLink(inner: text[...], isEmbed: false))
+        }
+        link.display = display ?? link.display
+        return link
+    }
+
+    /// The target a link to the file at `path` gets: notes without `.md`, attachments with their extension.
+    static func linkTarget(ofPath path: String) -> String {
+        path.lowercased().hasSuffix(".md") ? String(path.dropLast(3)) : path
+    }
+
+    /// The text a link shows instead of its target. Without one, as with `null`, it shows its target.
+    static func linkDisplay(_ value: BaseValue) -> BaseLink.Display? {
+        value == .null ? nil : .text(value.text)
     }
 
     // MARK: Helpers

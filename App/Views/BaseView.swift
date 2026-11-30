@@ -251,7 +251,7 @@ private struct BaseCell: View {
         } else if !document.isEditable(value, column: column, row: row) {
             BaseValueView(value: value, vault: vault)
                 .help(column.isProperty
-                    ? "This value can't be written back exactly from here (a link with an alias, say, or a list item with a comma). Edit it in the note."
+                    ? "This value can't be written back exactly from here (a list item with a comma, say). Edit it in the note."
                     : "The base works this out, so it can't be edited here.")
         } else if document.columnTypes[column.key] == .checkbox {
             let isOn = value == .bool(true)
@@ -317,9 +317,10 @@ struct BaseValueView: View {
         case .list(let items):
             Text(items.map(\.text).joined(separator: ", "))
                 .lineLimit(1)
-        case .link(let target):
-            Button(target) { vault.follow(WikiLink(target: target)) }
+        case .link(let link):
+            Button(link.label) { vault.follow(link.wikiLink) }
                 .buttonStyle(.link)
+                .help("Open \(link.target)")
         case .html(let source):
             HTMLLabelView(label: HTMLLabel(source))
         case .error(let message):

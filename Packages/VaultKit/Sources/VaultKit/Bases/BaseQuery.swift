@@ -11,8 +11,8 @@ public struct BaseRecord: Sendable {
     let size: Int
     let created: Date?
     let modified: Date?
-    /// Properties whose value can't be written back exactly, like a link with an alias, since the value
-    /// keeps only the link's target. The table doesn't let you edit them.
+    /// Properties whose value can't be written back exactly, like a link with blanks inside its brackets,
+    /// which would come back without them. The table doesn't let you edit them.
     var inexactKeys: Set<String> = []
 
     /// Reads the file. Notes get their frontmatter, tags and links; other files only their file info.
@@ -60,8 +60,8 @@ extension BaseRecord {
                 case .wikiLink(let link): links.append(link.target)
                 }
             }
-            for case .link(let target) in properties.values.flatMap({ if case .list(let list) = $0 { list } else { [$0] } }) {
-                links.append(target)
+            for case .link(let link) in properties.values.flatMap({ if case .list(let list) = $0 { list } else { [$0] } }) {
+                links.append(link.target)
             }
         }
 

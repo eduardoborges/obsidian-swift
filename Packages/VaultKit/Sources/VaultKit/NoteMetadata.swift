@@ -109,8 +109,8 @@ public struct NoteMetadata: Equatable, Sendable {
     static func propertyLinks(in properties: [String: BaseValue]) -> [IndexedLink] {
         properties.sorted { $0.key < $1.key }.flatMap { key, value in
             values(of: value).compactMap { value in
-                guard case .link(let target) = value else { return nil }
-                return IndexedLink(source: .property(key: key), target: target)
+                guard case .link(let link) = value else { return nil }
+                return IndexedLink(source: .property(key: key), target: link.target, subpath: link.subpath)
             }
         }
     }

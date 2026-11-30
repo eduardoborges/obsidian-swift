@@ -253,9 +253,9 @@ private struct FormulaPreviewBox: View {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
                 .lineLimit(2)
-        case .link(let target)?:
+        case .link(let link)?:
             // Shown as text: following it from here, by click, keyboard or VoiceOver, would leave the base.
-            Text(target)
+            Text(link.label)
                 .foregroundStyle(.tint)
                 .lineLimit(1)
         case let value?:

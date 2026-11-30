@@ -11,8 +11,8 @@ public enum BaseValue: Equatable, Sendable {
     case date(Date)
     case duration(BaseDuration)
     case list([BaseValue])
-    /// A wikilink target, as written: `Ideias soltas`.
-    case link(String)
+    /// A wikilink, with the heading and display text it was written with.
+    case link(BaseLink)
     /// A file in the vault, by path.
     case file(String)
     case object([String: BaseValue])
@@ -33,9 +33,10 @@ public enum BaseValue: Equatable, Sendable {
         case let double as Double: self = double.isNaN ? .error("Not a number") : .number(double)
         case let date as Date: self = .date(date)
         case let string as String:
+            // Only a value that is one whole link: `[[A]] and [[B]]` is text.
             if string.hasPrefix("[["), string.hasSuffix("]]"), let link = InlineScanner.matches(in: string).first,
-               case .wikiLink(let wikiLink) = link.kind {
-                self = .link(wikiLink.target)
+               link.range == string.startIndex..<string.endIndex, case .wikiLink(let wikiLink) = link.kind {
+                self = .link(BaseLink(wikiLink))
             } else {
                 self = .string(string)
             }
@@ -80,7 +81,7 @@ public enum BaseValue: Equatable, Sendable {
         case .date(let date): BaseDates.isMidnight(date) ? BaseDates.format(date, "YYYY-MM-DD") : BaseDates.format(date, "YYYY-MM-DD HH:mm")
         case .duration(let duration): duration.description
         case .list(let list): list.map(\.text).joined(separator: ", ")
-        case .link(let target): target
+        case .link(let link): link.target
         case .file(let path): (path as NSString).lastPathComponent
         case .object(let object): object.keys.sorted().map { "\($0): \(object[$0]!.text)" }.joined(separator: ", ")
         case .regex(let pattern, let flags): "/\(pattern)/\(flags)"
@@ -139,8 +140,8 @@ public enum BaseValue: Equatable, Sendable {
     /// `==` in formulas. Numbers compare by value, everything else structurally.
     func equals(_ other: BaseValue) -> Bool {
         switch (self, other) {
-        case (.link(let lhs), .string(let rhs)), (.string(let lhs), .link(let rhs)):
-            return LinkResolver.normalized(lhs) == LinkResolver.normalized(rhs)
+        case (.link(let link), .string(let text)), (.string(let text), .link(let link)):
+            return LinkResolver.normalized(link.target) == LinkResolver.normalized(text)
         case (.date(let date), .string(let text)), (.string(let text), .date(let date)):
             // Obsidian reads the text as a date, and a date without a time matches any time on that day.
             guard let other = BaseDates.parseDateText(text) else { return false }

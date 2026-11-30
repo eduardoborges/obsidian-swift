@@ -124,7 +124,7 @@ extension BaseValue {
             } else {
                 BaseDates.format(date, BaseDates.calendar.component(.second, from: date) == 0 ? "YYYY-MM-DD HH:mm" : "YYYY-MM-DD HH:mm:ss")
             }
-        case .link(let target): "[[\(target)]]"
+        case .link(let link): link.wikiText
         case .list(let items): items.map(\.editingText).joined(separator: ", ")
         default: text
         }
@@ -137,15 +137,16 @@ extension BaseValue {
         (try? PropertyType.inferred(forKey: key, from: [self]).value(from: editingText)) == self
     }
 
-    /// Whether writing the value Yams read as `raw` gives the same YAML value back. Links lose their
-    /// heading and alias, and values Yams reads as other types become text.
+    /// Whether writing the value Yams read as `raw` gives the same YAML value back. A link is written as
+    /// `[[target#heading|alias]]`, so one written another way, like with blanks inside the brackets, isn't,
+    /// and values Yams reads as other types become text.
     static func writesBackExactly(_ raw: Any?) -> Bool {
         switch raw {
         case nil, is NSNull, is Bool, is Int, is Double, is Date:
             return true
         case let string as String:
-            if case .link(let target) = BaseValue(yaml: string) {
-                return string == "[[\(target)]]"
+            if case .link(let link) = BaseValue(yaml: string) {
+                return string == link.wikiText
             }
             return true
         case let list as [Any]:
