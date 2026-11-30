@@ -293,8 +293,11 @@ private struct OutgoingLinkRow: View {
 
     var body: some View {
         Button(action: action) {
-            CountedLabel(title: link.file?.name ?? link.target, systemImage: symbol, count: link.mentions.count)
-                .foregroundStyle(link.file == nil ? .secondary : .primary)
+            CountedLabel(
+                title: link.file?.name ?? link.target, systemImage: symbol, count: link.mentions.count,
+                unit: "link", status: link.file == nil ? "unresolved" : nil
+            )
+            .foregroundStyle(link.file == nil ? .secondary : .primary)
         }
         .buttonStyle(.plain)
         .help(link.file.map { "Open “\($0.name)”" } ?? "No file matches “\(link.target)”. Click to show the link in this note.")
@@ -356,6 +359,10 @@ private struct CountedLabel: View {
     let title: String
     let systemImage: String
     let count: Int
+    /// What VoiceOver says the count is of.
+    var unit = "mention"
+    /// Read after the title, since VoiceOver doesn't read the symbol.
+    var status: String?
 
     var body: some View {
         HStack {
@@ -367,7 +374,9 @@ private struct CountedLabel: View {
                 .foregroundStyle(.secondary)
         }
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status.map { "\(title), \($0)" } ?? title)
+        .accessibilityValue(count == 1 ? "1 \(unit)" : "\(count) \(unit)s")
     }
 }
 
