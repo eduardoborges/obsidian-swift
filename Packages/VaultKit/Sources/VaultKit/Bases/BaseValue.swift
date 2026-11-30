@@ -148,9 +148,8 @@ public enum BaseValue: Equatable, Sendable {
     }
 }
 
-/// A span of time, kept the way Moment keeps one: months, days and seconds apart. A month's length depends on
-/// the date it's added to, and a day is a calendar day, so one day after 9:00 is 9:00 the next day, even
-/// across a daylight saving change.
+/// A span of time, kept as months, days and seconds apart, since each moves a different field of a date. See
+/// `BaseDates.adding`.
 public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
     public var months: Int = 0
     public var days: Int = 0
@@ -317,13 +316,21 @@ enum BaseDates {
         return sign * (hours * 3_600 + minutes * 60)
     }
 
-    /// In Moment's order: months, then days, then seconds. Months and days follow the local calendar, so
-    /// 31 January plus a month is 28 February, and a day later is the same time of day. `nil` when the result
-    /// is a date JavaScript can't hold, which Obsidian would show as an invalid date.
+    /// As Obsidian adds a duration: it moves the fields of the local date with JavaScript's setters, the month,
+    /// then the day, then the time. A day the new month doesn't have rolls over, so 31 January plus a month is
+    /// 3 March. The time moves on the clock, so 24 hours after noon is noon the next day even across a daylight
+    /// saving change. `nil` when the result is a date JavaScript can't hold, which Obsidian shows as invalid.
     static func adding(_ duration: BaseDuration, to date: Date) -> Date? {
-        guard let byMonths = calendar.date(byAdding: .month, value: duration.months, to: date),
-              let byDays = calendar.date(byAdding: .day, value: duration.days, to: byMonths) else { return nil }
-        let shifted = byDays.addingTimeInterval(duration.seconds)
+        guard abs(duration.seconds) < 1e15 else { return nil }
+        var fields = calendar.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: date)
+        guard let wholeSecond = calendar.date(from: fields) else { return nil }
+        let wholeSeconds = duration.seconds.rounded(.towardZero)
+        // The calendar rolls a day, hour or second past its range over into the next, as JavaScript does.
+        fields.month! += duration.months
+        fields.day! += duration.days
+        fields.second! += Int(wholeSeconds)
+        guard let moved = calendar.date(from: fields) else { return nil }
+        let shifted = moved.addingTimeInterval(date.timeIntervalSince(wholeSecond) + duration.seconds - wholeSeconds)
         return MomentFormat.wholeMilliseconds(of: shifted) == nil ? nil : shifted
     }
 

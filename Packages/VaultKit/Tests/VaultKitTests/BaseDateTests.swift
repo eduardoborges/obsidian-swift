@@ -272,7 +272,12 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
     @Test(arguments: testZones) func addsDurationsToDates(zone: String) {
         inZone(zone) {
             #expect(evaluate(#"(date("2024-12-01") + "1M" + "4h" + "3m").format("YYYY-MM-DD HH:mm:ss")"#) == .string("2025-01-01 04:03:00"))
-            #expect(evaluate(#"(date("2026-01-31") + "1M").format("YYYY-MM-DD")"#) == .string("2026-02-28"))
+            // A day the month doesn't have rolls over into the next, as JavaScript's setMonth does.
+            #expect(evaluate(#"(date("2026-01-31") + "1M").format("YYYY-MM-DD")"#) == .string("2026-03-03"))
+            #expect(evaluate(#"(date("2026-03-31") + "1M").toString()"#) == .string("2026-05-01"))
+            #expect(evaluate(#"(date("2026-03-31") - "1M").toString()"#) == .string("2026-03-03"))
+            #expect(evaluate(#"(date("2024-02-29") + "1y").toString()"#) == .string("2025-03-01"))
+            #expect(evaluate(#"(date("2026-12-31") - "1y").toString()"#) == .string("2025-12-31"))
             #expect(evaluate(#"(date("2026-11-30") + "1.5d").format("YYYY-MM-DD HH:mm")"#) == .string("2026-12-01 12:00"))
             #expect(evaluate(#"(today() + "7d").toString()"#) == .string("2026-12-07"))
             #expect(evaluate(#"(today() - duration("1w")).toString()"#) == .string("2026-11-23"))
@@ -280,11 +285,15 @@ func evaluate(_ source: String, on record: BaseRecord? = nil) -> BaseValue {
     }
 
     /// Brazil started daylight saving time at midnight on 4 November 2018, so that day was 23 hours long.
-    @Test func addsCalendarDaysAcrossADaylightSavingChange() {
+    /// Obsidian moves hours on the clock, as JavaScript's setHours does.
+    @Test func addsTimeOnTheClockAcrossADaylightSavingChange() {
         inZone("America/Sao_Paulo") {
             #expect(evaluate(#"(date("2018-11-03 12:00") + "1d").format("YYYY-MM-DD HH:mm")"#) == .string("2018-11-04 12:00"))
             #expect(evaluate(#"(date("2018-11-03") + "1d").toString()"#) == .string("2018-11-04"))
-            #expect(evaluate(#"(date("2018-11-03 12:00") + "24h").format("YYYY-MM-DD HH:mm")"#) == .string("2018-11-04 13:00"))
+            #expect(evaluate(#"(date("2018-11-03 12:00") + "24h").format("YYYY-MM-DD HH:mm")"#) == .string("2018-11-04 12:00"))
+            // 00:30 on the 4th never happened, so the clock moves on to 01:30.
+            #expect(evaluate(#"(date("2018-11-03 23:30") + "1h").format("YYYY-MM-DD HH:mm")"#) == .string("2018-11-04 01:30"))
+            #expect(evaluate(#"(date("2018-11-03") + (date("2018-11-05") - date("2018-11-04"))).format("YYYY-MM-DD HH:mm")"#) == .string("2018-11-03 23:00"))
             // The 4th runs from 01:00 to midnight.
             #expect(evaluate(#"(date("2018-11-05") - date("2018-11-04")).hours"#) == .number(23))
             #expect(evaluate(#"(date("2018-11-04") - date("2018-11-03")).hours"#) == .number(24))
