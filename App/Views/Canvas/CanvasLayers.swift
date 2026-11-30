@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VaultKit
 
@@ -34,9 +35,6 @@ struct CanvasGrid: View {
 
 /// The edges, drawn in one pass at screen resolution, so lines stay sharp at any zoom. When the cards are too
 /// small to show their content, they're drawn here too, as shapes in their colors.
-///
-/// Lines and shapes of one color go into one path each, so a board of thousands of cards takes a handful of
-/// draw calls instead of one per card.
 struct CanvasEdgeLayer: View {
     let edges: [CanvasScene.Edge]
     let outlines: [CanvasNode]
@@ -46,8 +44,9 @@ struct CanvasEdgeLayer: View {
     var selectedEdges: Set<String> = []
     let viewport: CanvasViewport
 
-    private static let edgeWidth: CGFloat = 3
     private static let labelSize: CGFloat = 14
+    /// The most room a label's text takes before it wraps or is cut.
+    private static let labelLimit = CGSize(width: 320, height: 200)
 
     var body: some View {
         Canvas { context, size in
@@ -56,7 +55,7 @@ struct CanvasEdgeLayer: View {
             context.translateBy(x: origin.x, y: origin.y)
             context.scaleBy(x: zoom, y: zoom)
             // At least a point wide on screen, so edges stay visible when zoomed far out.
-            let lineWidth = max(Self.edgeWidth, 1 / zoom)
+            let lineWidth = max(CanvasShapes.edgeWidth, 1 / zoom)
 
             drawEdges(in: &context, lineWidth: lineWidth)
             drawOutlines(in: &context, lineWidth: lineWidth)
@@ -64,22 +63,40 @@ struct CanvasEdgeLayer: View {
             // Labels go last, over the lines and the shapes. Text under about 5 points can't be read.
             guard Self.labelSize * zoom >= 5 else { return }
             for edge in edges {
-                guard let label = edge.edge.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { continue }
+                guard let label = Self.label(of: edge) else { continue }
                 let text = context.resolve(Text(label).font(.system(size: Self.labelSize)).foregroundStyle(.secondary))
-                let textSize = text.measure(in: CGSize(width: 320, height: 200))
-                let center = edge.curve.midpoint
-                let pill = CGRect(
-                    x: center.x - textSize.width / 2 - 6,
-                    y: center.y - textSize.height / 2 - 3,
-                    width: textSize.width + 12,
-                    height: textSize.height + 6
-                )
+                let pill = Self.pill(around: text.measure(in: Self.labelLimit), at: edge.curve.midpoint)
                 context.fill(Path(roundedRect: pill, cornerRadius: 6), with: .color(CanvasMetrics.background))
                 context.draw(text, in: pill.insetBy(dx: 6, dy: 3))
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// Where `edge`'s label goes, in canvas units, with its text measured by AppKit. Export as Image keeps it
+    /// inside the picture.
+    static func labelFrame(of edge: CanvasScene.Edge) -> CGRect? {
+        guard let label = label(of: edge) else { return nil }
+        let text = NSAttributedString(string: label, attributes: [.font: NSFont.systemFont(ofSize: labelSize)])
+        let bounds = text.boundingRect(with: labelLimit, options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let size = CGSize(width: ceil(bounds.width), height: ceil(min(bounds.height, labelLimit.height)))
+        return pill(around: size, at: edge.curve.midpoint)
+    }
+
+    private static func label(of edge: CanvasScene.Edge) -> String? {
+        guard let label = edge.edge.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+        return label
+    }
+
+    /// The rounded box behind a label's text, centered on the connection's midpoint.
+    private static func pill(around textSize: CGSize, at center: CGPoint) -> CGRect {
+        CGRect(
+            x: center.x - textSize.width / 2 - 6,
+            y: center.y - textSize.height / 2 - 3,
+            width: textSize.width + 12,
+            height: textSize.height + 6
+        )
     }
 
     private func drawEdges(in context: inout GraphicsContext, lineWidth: CGFloat) {
@@ -94,6 +111,34 @@ struct CanvasEdgeLayer: View {
             }
             context.stroke(selected, with: .color(.accentColor.opacity(0.5)), style: StrokeStyle(lineWidth: lineWidth + 6 / viewport.zoom, lineCap: .round, lineJoin: .round))
         }
+        CanvasShapes.drawEdges(edges, in: &context, lineWidth: lineWidth)
+    }
+
+    private func drawOutlines(in context: inout GraphicsContext, lineWidth: CGFloat) {
+        guard !outlines.isEmpty else { return }
+        CanvasShapes.drawCards(outlines, in: &context, lineWidth: lineWidth)
+
+        let width = CanvasMetrics.selectionWidth(zoom: viewport.zoom)
+        for node in outlines where selection.contains(node.id) {
+            let ring = Path(
+                roundedRect: node.frame.insetBy(dx: -width * 1.5, dy: -width * 1.5),
+                cornerRadius: CanvasMetrics.cornerRadius + width * 1.5
+            )
+            context.stroke(ring, with: .color(.accentColor), lineWidth: width)
+        }
+    }
+}
+
+/// A canvas's shapes drawn in canvas units: edges, and cards and groups without what they hold. The board draws
+/// its edges this way, and its cards too when they're too small to read, and so does a canvas embedded in a note.
+///
+/// Lines and shapes of one color go into one path each, so a board of thousands of cards takes a handful of
+/// draw calls instead of one per card.
+enum CanvasShapes {
+    static let edgeWidth: CGFloat = 3
+
+    /// Each edge's line and the arrowheads its ends ask for, in the edge's color.
+    static func drawEdges(_ edges: [CanvasScene.Edge], in context: inout GraphicsContext, lineWidth: CGFloat) {
         var lines: [CanvasColor?: Path] = [:]
         var arrows: [CanvasColor?: Path] = [:]
         for edge in edges {
@@ -121,12 +166,13 @@ struct CanvasEdgeLayer: View {
         }
     }
 
-    private func drawOutlines(in context: inout GraphicsContext, lineWidth: CGFloat) {
-        guard !outlines.isEmpty else { return }
+    /// Cards as rounded rectangles in their colors, which hide what's under them, with a dashed border for a
+    /// node of a type the app doesn't know.
+    static func drawCards(_ cards: [CanvasNode], in context: inout GraphicsContext, lineWidth: CGFloat) {
         var backgrounds = Path()
         var shapes: [CanvasColor?: Path] = [:]
         var unknown = Path()
-        for node in outlines {
+        for node in cards {
             let shape = Path(roundedRect: node.frame, cornerRadius: CanvasMetrics.cornerRadius)
             backgrounds.addPath(shape)
             // A color the app can't read draws like no color at all.
@@ -141,16 +187,18 @@ struct CanvasEdgeLayer: View {
             context.fill(path, with: .color(tint.opacity(color == nil ? 0.12 : 0.3)))
             context.stroke(path, with: .color(tint), lineWidth: lineWidth)
         }
-        // A node of a type the app doesn't know gets a dashed border over the solid one, in the board's color.
+        // The dashes go over the solid border, in the board's color.
         context.stroke(unknown, with: .color(CanvasMetrics.background), style: StrokeStyle(lineWidth: lineWidth, dash: [4 * lineWidth, 3 * lineWidth]))
+    }
 
-        let width = CanvasMetrics.selectionWidth(zoom: viewport.zoom)
-        for node in outlines where selection.contains(node.id) {
-            let ring = Path(
-                roundedRect: node.frame.insetBy(dx: -width * 1.5, dy: -width * 1.5),
-                cornerRadius: CanvasMetrics.cornerRadius + width * 1.5
-            )
-            context.stroke(ring, with: .color(.accentColor), lineWidth: width)
+    /// Groups tinted as the board tints them, without their labels or background images. They don't hide what's
+    /// under them, so a group inside another shows through it.
+    static func drawGroups(_ groups: [CanvasNode], in context: inout GraphicsContext, lineWidth: CGFloat) {
+        for group in groups {
+            let shape = Path(roundedRect: group.frame, cornerRadius: CanvasMetrics.cornerRadius)
+            let tint = group.tint ?? CanvasMetrics.defaultColor
+            context.fill(shape, with: .color(tint.opacity(group.tint == nil ? 0.05 : 0.1)))
+            context.stroke(shape, with: .color(tint.opacity(group.tint == nil ? 0.5 : 1)), lineWidth: lineWidth)
         }
     }
 }
@@ -234,6 +282,8 @@ struct CanvasGroupView: View, Equatable {
     let isSelected: Bool
     /// Goes up when a file in the vault changes, so an edited background loads again.
     let generation: Int
+    /// The background, read ahead for a picture, which is drawn before the image could load.
+    var preloadedImage: LoadedImage?
     @State private var image: LoadedImage?
 
     private struct Reload: Hashable {
@@ -251,7 +301,7 @@ struct CanvasGroupView: View, Equatable {
         let shape = RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius)
         let tint = node.tint ?? CanvasMetrics.defaultColor
         ZStack {
-            if let image {
+            if let image = image ?? preloadedImage {
                 backgroundImage(image)
             }
             shape.fill(tint.opacity(node.tint == nil ? 0.05 : 0.1))
@@ -290,8 +340,14 @@ struct CanvasGroupView: View, Equatable {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    @ViewBuilder
+    /// An exported picture's privacy mode hides text, not pictures.
     private func backgroundImage(_ image: LoadedImage) -> some View {
+        styledBackground(image)
+            .unredacted()
+    }
+
+    @ViewBuilder
+    private func styledBackground(_ image: LoadedImage) -> some View {
         switch backgroundStyle {
         case .cover:
             EmbedPicture(image: image)

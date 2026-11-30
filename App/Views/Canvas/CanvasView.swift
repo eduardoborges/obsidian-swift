@@ -30,6 +30,7 @@ struct CanvasView: View {
                 viewer = CanvasViewer(item: item, vault: vault)
             }
             viewer?.undoManager = undoManager
+            vault.openCanvas = viewer
             #if DEBUG
             EditorDriver.canvas = viewer
             #endif
@@ -38,6 +39,7 @@ struct CanvasView: View {
             viewer?.undoManager = undoManager
         }
         .onDisappear {
+            if vault.openCanvas === viewer { vault.openCanvas = nil }
             switch viewer?.close() {
             case .copied(let copy):
                 vault.reloadTree()
@@ -209,6 +211,9 @@ struct CanvasBoard: View {
             Button("Select All") { viewer.selectAll() }
             Button("Zoom to Fit") { viewer.zoomToFit() }
             Button("Reset Zoom") { viewer.resetZoom() }
+            if viewer.canExportImage {
+                Button("Export as Image…") { viewer.sheet = .exportImage }
+            }
         }
     }
 

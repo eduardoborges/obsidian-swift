@@ -1,8 +1,8 @@
 import SwiftUI
 import VaultKit
 
-/// The sheet the board asks for: a file from the vault, a web page's address, a new note's name, or a heading
-/// or block of a note.
+/// The sheet the board asks for: a file from the vault, a web page's address, a new note's name, a heading or
+/// block of a note, or Export as Image's choices.
 struct CanvasSheetView: View {
     let sheet: CanvasSheet
     let viewer: CanvasViewer
@@ -34,6 +34,8 @@ struct CanvasSheetView: View {
             CanvasNarrowSheet(node: node, viewer: viewer, vault: vault)
         case .connect(let node):
             CanvasConnectSheet(node: node, viewer: viewer)
+        case .exportImage:
+            CanvasExportSheet(viewer: viewer, vault: vault)
         }
     }
 }

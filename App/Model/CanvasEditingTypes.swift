@@ -133,6 +133,8 @@ enum CanvasSheet: Identifiable, Equatable {
     case narrow(node: String)
     /// The node a new connection from this one goes to.
     case connect(from: String)
+    /// Export as Image's choices and preview.
+    case exportImage
 
     var id: String {
         switch self {
@@ -144,6 +146,7 @@ enum CanvasSheet: Identifiable, Equatable {
         case .convertToFile(let node): "convert-\(node)"
         case .narrow(let node): "narrow-\(node)"
         case .connect(let node): "connect-\(node)"
+        case .exportImage: "export-image"
         }
     }
 }

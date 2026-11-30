@@ -36,6 +36,8 @@ extension EditorDriver {
     /// whether Undo takes back the card alone.
     /// `drop:PATH` drops a file or folder in the middle of the board as Finder would, by its path in the vault or
     /// an absolute one.
+    /// `export:whole,2` or `export:visible,1,private` writes the picture Export as Image would save (see
+    /// `exportImage`), and `exportsheet` opens Export as Image's sheet.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
     /// in a card, `KeyViewProxy` for the board).
@@ -49,6 +51,9 @@ extension EditorDriver {
         guard let viewer = canvas, let scene = viewer.scene else {
             print("drive=error no canvas")
             return false
+        }
+        if action == "export" {
+            return await exportImage(viewer, value)
         }
         if let handled = driveCanvasEditing(viewer, action: action, value: value) {
             guard handled else { return fail(argument) }
@@ -87,6 +92,8 @@ extension EditorDriver {
             scroll(at: CGPoint(x: numbers[0], y: numbers[1]), by: numbers[2], command: parts.count > 3 && parts[3] == "cmd")
         case "key":
             guard sendKey(value) else { return fail(argument) }
+        case "exportsheet":
+            viewer.sheet = .exportImage
         case "info":
             break
         default:
@@ -95,6 +102,34 @@ extension EditorDriver {
         // Zooming animates for a quarter of a second.
         try? await Task.sleep(for: .milliseconds(400))
         printCanvasState()
+        return true
+    }
+
+    /// `export:AREA,SCALE[,private]` draws the picture Export as Image saves, of the `whole` canvas or the
+    /// `visible` area, at SCALE, with privacy mode for `private`, in the app's appearance, and writes it to
+    /// `canvas-export.png` in the app's temporary folder, inside its container.
+    private static func exportImage(_ viewer: CanvasViewer, _ value: String) async -> Bool {
+        let parts = value.split(separator: ",").map(String.init)
+        guard let vault, let scene = viewer.scene, parts.count >= 2, let scale = Double(parts[1]) else { return fail("export:\(value)") }
+        let area: CanvasImageExport.Area = parts[0] == "visible" ? .visibleArea : .wholeCanvas
+        guard let export = CanvasPictureRenderer.export(area, scale: scale, viewer: viewer) else {
+            print("drive=export nothing to export")
+            return true
+        }
+        let content = await CanvasStillContent.load(scene.nodes, viewer: viewer)
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        guard let picture = CanvasPictureRenderer.render(
+            export, area: area, scene: scene, content: content, hidesText: parts.contains("private"),
+            colorScheme: isDark ? .dark : .light, vault: vault, viewport: viewer.viewport
+        ) else { return fail("export:\(value)") }
+        let url = FileManager.default.temporaryDirectory.appending(path: "canvas-export.png")
+        do {
+            try picture.png.write(to: url, options: .atomic)
+        } catch {
+            print("drive=error export: \(error.localizedDescription)")
+            return false
+        }
+        print("drive=export \(url.path(percentEncoded: false)) \(Int(picture.pixelSize.width))x\(Int(picture.pixelSize.height)) \(picture.png.count) bytes reduced=\(export.isReduced)")
         return true
     }
 

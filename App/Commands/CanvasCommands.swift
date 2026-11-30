@@ -6,7 +6,7 @@ extension FocusedValues {
     @Entry var canvasViewer: CanvasViewer?
 }
 
-/// File › Canvas Card, with the selected card's context menu, View › Zoom In, Zoom Out, Reset Zoom, Zoom to
+/// File › Canvas Card, with the selected card's context menu, File › Export Canvas as Image, View › Zoom In, Zoom Out, Reset Zoom, Zoom to
 /// Fit, Zoom to Selection and Show Canvas Problems, and the Canvas menu, which adds cards, edits the selection,
 /// jumps to a group and holds Read-Only and snapping, for the canvas on screen. Zoom In and Zoom Out work on a PDF
 /// too, when no canvas shows.
@@ -28,6 +28,10 @@ struct CanvasCommands: Commands {
                 }
             }
             .disabled(node == nil)
+        }
+        CommandGroup(after: .importExport) {
+            Button("Export Canvas as Image…") { viewer?.sheet = .exportImage }
+                .disabled(!(viewer?.canExportImage ?? false))
         }
         CommandGroup(after: .toolbar) {
             Section {

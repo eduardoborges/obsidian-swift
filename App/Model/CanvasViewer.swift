@@ -466,7 +466,8 @@ final class CanvasViewer {
             if kind == .note {
                 return overflowingCards.contains(node.id)
             }
-            return kind != .image && EmbedViews.registered[kind] != nil
+            // An image or a canvas has nothing to scroll.
+            return kind != .image && kind != .canvas && EmbedViews.registered[kind] != nil
         case .group, .unknown:
             return false
         }

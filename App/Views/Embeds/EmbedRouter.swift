@@ -26,8 +26,8 @@ struct EmbedRequest {
 }
 
 /// The view each kind of file embeds as. A package that renders a kind adds its line here, as in
-/// `.pdf: { AnyView(PDFEmbedView(request: $0)) }`. A kind left out shows a card (notes, bases and canvases)
-/// or a file chip (the rest).
+/// `.pdf: { AnyView(PDFEmbedView(request: $0)) }`. A kind left out shows a card (notes) or a file chip (the
+/// rest).
 enum EmbedViews {
     static let registered: [EmbedKind: (EmbedRequest) -> AnyView] = [
         .image: { AnyView(EmbedImageView(request: $0)) },
@@ -35,6 +35,7 @@ enum EmbedViews {
         .pdf: { AnyView(PDFEmbedView(request: $0)) },
         .video: { AnyView(MediaEmbedView(request: $0)) },
         .audio: { AnyView(MediaEmbedView(request: $0)) },
+        .canvas: { AnyView(CanvasEmbedView(request: $0)) },
     ]
 }
 
@@ -42,9 +43,12 @@ enum EmbedViews {
 struct EmbedRouter: View {
     let embed: Embed
     let context: BlockContext
+    @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
-        if let url = embed.remoteURL {
+        if rendersStill {
+            EmbedStillChip(embed: embed)
+        } else if let url = embed.remoteURL {
             EmbedImageView(webImage: url, embed: embed, context: context)
         } else if let file = context.file(for: embed) {
             let request = EmbedRequest(embed: embed, file: file, context: context)
