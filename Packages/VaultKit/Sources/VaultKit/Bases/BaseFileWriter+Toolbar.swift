@@ -57,36 +57,37 @@ extension BaseFileWriter {
         }.text
     }
 
-    /// Sets the direction of the view's sort item at `position`.
+    /// Sets the direction of the view's sort item at `position`. A position counts the sort items `BaseFile`
+    /// reads, as the Sort popover lists them, so an item without a property doesn't shift the rest.
     public static func settingSortDirection(ascending: Bool, at position: Int, inView index: Int, of original: String) throws(BaseError) -> String {
         try write(original) { root throws(BaseError) in
-            try sortItem(position, inView: index, in: root)
-            return SetChange(["views", .index(index), "sort", .index(position), "direction"], to: direction(ascending), in: root)
+            let item = try sortIndex(position, inView: index, in: root)
+            return SetChange(["views", .index(index), "sort", .index(item), "direction"], to: direction(ascending), in: root)
         }.text
     }
 
     /// Sorts by another property at `position`, keeping its direction.
     public static func settingSortProperty(_ property: String, at position: Int, inView index: Int, of original: String) throws(BaseError) -> String {
         try write(original) { root throws(BaseError) in
-            try sortItem(position, inView: index, in: root)
-            return SetChange(["views", .index(index), "sort", .index(position), "property"], to: .text(property), in: root)
+            let item = try sortIndex(position, inView: index, in: root)
+            return SetChange(["views", .index(index), "sort", .index(item), "property"], to: .text(property), in: root)
         }.text
     }
 
     /// Stops sorting by the property at `position`. The last one takes `sort` along.
     public static func removingSort(at position: Int, inView index: Int, of original: String) throws(BaseError) -> String {
         try write(original) { root throws(BaseError) in
-            try sortItem(position, inView: index, in: root)
-            return RemoveItemChange(path: ["views", .index(index), "sort"], index: position, whenEmpty: .removeKey)
+            let item = try sortIndex(position, inView: index, in: root)
+            return RemoveItemChange(path: ["views", .index(index), "sort"], index: item, whenEmpty: .removeKey)
         }.text
     }
 
     /// Moves a sort property to `destination`, which sets which one decides first.
     public static func movingSort(from source: Int, to destination: Int, inView index: Int, of original: String) throws(BaseError) -> String {
         try write(original) { root throws(BaseError) in
-            try sortItem(source, inView: index, in: root)
-            try sortItem(destination, inView: index, in: root)
-            return MoveItemChange(path: ["views", .index(index), "sort"], source: source, destination: destination)
+            let from = try sortIndex(source, inView: index, in: root)
+            let to = try sortIndex(destination, inView: index, in: root)
+            return MoveItemChange(path: ["views", .index(index), "sort"], source: from, destination: to)
         }.text
     }
 
@@ -206,10 +207,13 @@ extension BaseFileWriter {
         .mapping([("property", .text(property)), ("direction", direction(ascending))])
     }
 
-    private static func sortItem(_ position: Int, inView index: Int, in root: Node.Mapping) throws(BaseError) {
-        guard let sort = try root.view(index)["sort"]?.sequence, sort.indices.contains(position) else {
-            throw .invalidFile("The view has no sort property \(position + 1).")
-        }
+    /// Where the sort item at `position` is in the view's `sort` list, counting only the items with a
+    /// `property`, which are the ones `BaseFile` reads.
+    private static func sortIndex(_ position: Int, inView index: Int, in root: Node.Mapping) throws(BaseError) -> Int {
+        let sort = try root.view(index)["sort"]?.sequence ?? []
+        let readable = sort.indices.filter { sort[$0].mapping?["property"] != nil }
+        guard readable.indices.contains(position) else { throw .invalidFile("The view has no sort property \(position + 1).") }
+        return readable[position]
     }
 
     /// `ASC` and `DESC`, as Obsidian writes them.

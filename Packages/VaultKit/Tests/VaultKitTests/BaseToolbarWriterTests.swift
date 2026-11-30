@@ -147,6 +147,28 @@ import Yams
             == replacing("      - property: prazo", with: "      - property: status"))
     }
 
+    /// A sort item without a property isn't in the Sort popover, so the rows after it still act on their own items.
+    @Test func skipsSortItemsWithoutAProperty() throws {
+        let text = """
+            views:
+              - type: table
+                name: T
+                sort:
+                  - property: a
+                  - direction: DESC
+                  - property: b
+                    direction: DESC
+            """
+        #expect(try BaseFile.parse(text).views[0].sort.map(\.property) == ["a", "b"])
+        let removed = try BaseFileWriter.removingSort(at: 1, inView: 0, of: text)
+        #expect(removed == text.replacingOccurrences(of: "\n      - property: b\n        direction: DESC", with: ""))
+        let turned = try BaseFileWriter.settingSortDirection(ascending: true, at: 1, inView: 0, of: text)
+        #expect(try BaseFile.parse(turned).views[0].sort.map(\.ascending) == [true, true])
+        let moved = try BaseFileWriter.movingSort(from: 1, to: 0, inView: 0, of: text)
+        #expect(try BaseFile.parse(moved).views[0].sort.map(\.property) == ["b", "a"])
+        #expect(throws: BaseError.self) { try BaseFileWriter.removingSort(at: 2, inView: 0, of: text) }
+    }
+
     @Test func removesASortProperty() throws {
         #expect(try BaseFileWriter.removingSort(at: 0, inView: 0, of: source)
             == replacing("    sort:\n      - property: prazo\n        direction: ASC\n", with: ""))
