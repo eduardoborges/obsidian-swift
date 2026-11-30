@@ -243,7 +243,7 @@ final class CanvasViewer {
         }
     }
 
-    /// Opens a file card's file in the app, at its heading, or a link card's page in the browser.
+    /// Opens a file card's file in the app, at its heading or block, or a link card's page in the browser.
     func open(_ node: CanvasNode) {
         switch node.content {
         case .file(let path, let subpath):
@@ -251,12 +251,29 @@ final class CanvasViewer {
                 NSSound.beep()
                 return
             }
-            vault.openEmbedded(file, subpath: subpath.map(Self.withoutHash))
+            if file.kind == .note, case .block(let id)? = subpath.flatMap({ LinkSubpath(Self.withoutHash($0)) }) {
+                Task { await openNote(file, atBlock: id) }
+            } else {
+                vault.openEmbedded(file, subpath: subpath.map(Self.withoutHash))
+            }
         case .link(let address):
             openInBrowser(address)
         case .text, .group, .unknown:
             break
         }
+    }
+
+    /// Opens a note with the caret at the start of the block's last line, which reading view scrolls to as well.
+    /// A block the note no longer has opens the note at the top.
+    private func openNote(_ note: VaultItem, atBlock id: String) async {
+        guard let vault else { return }
+        guard let text = await text(of: note), let line = ReadingModel.line(ofBlockID: id, in: text) else {
+            vault.reveal(note)
+            return
+        }
+        let location = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(line)
+            .reduce(0) { $0 + $1.utf16.count + 1 }
+        vault.reveal(note, selecting: NSRange(location: location, length: 0), line: line)
     }
 
     func openInBrowser(_ address: String) {

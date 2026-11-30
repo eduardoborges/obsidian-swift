@@ -293,21 +293,15 @@ struct CanvasNoteContent: View {
         }
     }
 
-    /// Where a subpath points in the note. A heading scrolls by its text, a block by the top-level block that
-    /// holds its `^id`.
+    /// Where a subpath points in the note. A heading scrolls by its text, a block by the top-level block its
+    /// `^id` names.
     static func anchor(for subpath: String?, in text: String) -> CanvasMarkdown.Anchor? {
         guard let subpath, let parsed = LinkSubpath(CanvasViewer.withoutHash(subpath)) else { return nil }
         switch parsed {
         case .headings(let headings):
             return headings.last.map(CanvasMarkdown.Anchor.heading)
         case .block(let id):
-            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            let marker = "^" + id
-            guard let line = lines.firstIndex(where: { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return trimmed == marker || trimmed.hasSuffix(" " + marker)
-            }), let index = ReadingModel.blockIndex(containingLine: line, in: text) else { return nil }
-            return .block(index)
+            return ReadingModel.blockIndex(ofBlockID: id, in: text).map(CanvasMarkdown.Anchor.block)
         }
     }
 }
