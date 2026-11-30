@@ -77,17 +77,23 @@ public enum EditingRules {
         return toggleTask(in: text, at: start)
     }
 
-    /// Where a zero-based line starts, or nil past the last line.
+    /// Where a zero-based line starts, or nil past the last line. Lines break at LF, CR and CRLF only, as cmark
+    /// numbers them for reading view, so a U+2028 in a paragraph doesn't shift the tasks below it.
     static func location(ofLine line: Int, in text: NSString) -> Int? {
         guard line >= 0 else { return nil }
-        var start = 0
-        for _ in 0..<line {
-            let end = NSMaxRange(text.lineRange(for: NSRange(location: start, length: 0)))
-            // Only a line that ends in a break has another line after it.
-            guard end > start, [0x0A, 0x0D, 0x2028, 0x2029].contains(text.character(at: end - 1)) else { return nil }
-            start = end
+        var remaining = line
+        var location = 0
+        while remaining > 0 {
+            guard location < text.length else { return nil }
+            let character = text.character(at: location)
+            location += 1
+            guard character == 0x0A || character == 0x0D else { continue }
+            if character == 0x0D, location < text.length, text.character(at: location) == 0x0A {
+                location += 1
+            }
+            remaining -= 1
         }
-        return start
+        return location
     }
 
     /// Tab and Shift-Tab on a list item nest it one level deeper or shallower.
@@ -206,9 +212,10 @@ public enum EditingRules {
         pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*(?:[-*+][ \t]+(?:\(TaskBox.pattern)[ \t]+)?|\\d{1,9}[.)][ \t]+(\(TaskBox.pattern)[ \t]+)?|#{1,6}[ \t]+)|\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*)?"
     )
 
-    /// A task's line up to its box, in a quote or not, with the character in the box as group 1.
+    /// A task's line up to its box, in a quote or not, with the character in the box as group 1. An item can start on
+    /// its parent's line, as in `- - [ ] task`.
     private static let taskLine = try! NSRegularExpression(
-        pattern: "^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\\d{1,9}[.)])[ \t]+\\[(\\X)\\](?:[ \t]|$)"
+        pattern: "^[ \t]*(?:>[ \t]?)*[ \t]*(?:(?:[-*+]|\\d{1,9}[.)])[ \t]+)+\\[(\\X)\\](?:[ \t]|$)"
     )
 
     /// Counts the code fences above `lineStart`, which is much cheaper than parsing the note on every Enter.

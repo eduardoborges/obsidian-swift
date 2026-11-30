@@ -51,6 +51,25 @@ import Testing
         #expect(EditingRules.toggleTask(in: "- [ ] a", line: 1) == nil)
     }
 
+    /// Reading view numbers lines as cmark does, which breaks them only at LF, CR and CRLF.
+    @Test(arguments: ["\u{2028}", "\u{2029}", "\u{85}"])
+    func countsLinesAsReadingViewDoes(separator: String) throws {
+        let note = "para\(separator)more\n- [ ] one\r\n- [x] two\n"
+        guard case .list(let list) = try #require(ReadingModel.blocks(for: note).last) else {
+            Issue.record("expected a list")
+            return
+        }
+        #expect(list.items.map(\.line) == [1, 2])
+        #expect(apply(EditingRules.toggleTask(in: note, line: 1), to: note) == "para\(separator)more\n- [x] one\r\n- [x] two\n")
+        #expect(apply(EditingRules.toggleTask(in: note, line: 2), to: note) == "para\(separator)more\n- [ ] one\r\n- [ ] two\n")
+    }
+
+    /// An item that starts on its parent's line shows its box there in reading view.
+    @Test(arguments: [("- - [ ] a", "- - [x] a"), ("1. - [x] a", "1. - [ ] a"), ("- 2) [/] a", "- 2) [ ] a")])
+    func togglesATaskThatStartsOnItsParentsLine(text: String, toggled: String) {
+        #expect(apply(EditingRules.toggleTask(in: text, line: 0), to: text) == toggled)
+    }
+
     /// Reading view's Undo of a toggle. A toggle writes a single space or `x`, so checking only that character at its
     /// old offset would match almost anywhere.
     @Test func undoingAToggleOnlyTakesBackTheTextItLeft() throws {
