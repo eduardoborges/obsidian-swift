@@ -145,8 +145,11 @@ public struct AppSettings: Equatable, Sendable {
     }
     /// `userIgnoreFilters` with their patterns compiled once, since suggestions check every file as you type.
     public private(set) var excludedFiles = ExcludedFiles([])
-    /// Whether `obsidian://` URLs may call back through `x-success` and `x-error`.
-    public var uriCallbacks = false
+    // Obsidian keeps the switch for `obsidian://` callbacks on each device, outside the vault, so it isn't here.
+
+    /// What opens with the vault: empty for the files open last time, `new` for a new note, `daily` for today's
+    /// daily note, or `file:` and a vault path.
+    public var openBehavior = ""
 
     // MARK: Editor
 
@@ -251,7 +254,7 @@ public struct AppSettings: Equatable, Sendable {
         .bool("promptDelete", \.promptDelete),
         .bool("showUnsupportedFiles", \.showUnsupportedFiles),
         .strings("userIgnoreFilters", \.userIgnoreFilters),
-        .bool("uriCallbacks", \.uriCallbacks),
+        .string("openBehavior", \.openBehavior),
         .bool("readableLineLength", \.readableLineLength),
         .bool("strictLineBreaks", \.strictLineBreaks),
         .bool("spellcheck", \.spellcheck),
@@ -363,7 +366,8 @@ public struct DailyNoteSettings: Equatable, Sendable {
     public var format = "YYYY-MM-DD"
     /// The template's path relative to the vault, as written in the setting. Empty when none is set.
     public var template = ""
-    /// Open today's note when the vault opens.
+    /// Open today's note when the vault opens, as older versions of Obsidian wrote it. Obsidian 1.15 moves it to
+    /// `AppSettings.openBehavior` and takes the key out.
     public var autorun = false
 
     public init() {}

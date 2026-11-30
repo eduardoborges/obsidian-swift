@@ -56,7 +56,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
             "autoPairBrackets": .bool(true), "autoPairMarkdown": .bool(true), "showLineNumber": .bool(false),
             "showIndentGuide": .bool(true), "foldHeading": .bool(true), "foldIndent": .bool(true),
             "propertiesInDocument": .string("visible"), "defaultViewMode": .string("source"), "livePreview": .bool(true),
-            "uriCallbacks": .bool(false),
+            "openBehavior": .string(""),
         ]
         let defaults = AppSettings()
         for field in AppSettings.fields where field.key != "alwaysUpdateLinks" {
@@ -79,7 +79,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
               "promptDelete": false,
               "showUnsupportedFiles": true,
               "userIgnoreFilters": ["Arquivo/", "/\\\\.excalidraw/"],
-              "uriCallbacks": true,
+              "openBehavior": "daily",
               "readableLineLength": false,
               "strictLineBreaks": true,
               "spellcheck": true,
@@ -108,7 +108,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(!app.promptDelete)
         #expect(app.showUnsupportedFiles)
         #expect(app.userIgnoreFilters == ["Arquivo/", "/\\.excalidraw/"])
-        #expect(app.uriCallbacks)
+        #expect(app.openBehavior == "daily")
         #expect(!app.readableLineLength)
         #expect(app.strictLineBreaks)
         #expect(app.spellcheck)
