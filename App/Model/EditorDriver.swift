@@ -9,7 +9,8 @@ import VaultKit
 /// `select=TEXT` selects it, `type=TEXT` types it one character at a time, `toggle=TEXT` clicks the
 /// checkbox on the line holding `TEXT`, `follow=TEXT` clicks the link on `TEXT`, `compose=´é` types `é`
 /// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
-/// typing (as a click does), `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
+/// typing (as a click does), `mark=´` starts a composition and leaves it open until `unmark` ends it, so other
+/// steps can look at the editor in the middle of one, `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
@@ -184,6 +185,10 @@ enum EditorDriver {
                 textView.setMarkedText(String(marked), selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 try? await Task.sleep(for: .milliseconds(80))
                 textView.insertText(String(final), replacementRange: NSRange(location: NSNotFound, length: 0))
+            case "mark":
+                textView.setMarkedText(argument, selectedRange: NSRange(location: (argument as NSString).length, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            case "unmark":
+                textView.unmarkText()
             case "abandon":
                 textView.setMarkedText(argument, selectedRange: NSRange(location: (argument as NSString).length, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 try? await Task.sleep(for: .milliseconds(80))

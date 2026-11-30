@@ -129,6 +129,22 @@ import Testing
         #expect(visible(text, caret: NSMaxRange(span.range)) == "Item\n  ![[tela.png]]\nDepois")
     }
 
+    /// While an accent is composed, the editor doesn't restyle, so its widgets find their embeds through the edits
+    /// since the last analysis.
+    @Test func findsAnEmbedThroughTheEditsOfAComposition() throws {
+        let before = "- Item\n  ![[tela.png]]\n"
+        let span = try #require(embeds(before).first)
+        let caret = (before as NSString).range(of: "Item").location
+        let marked = LivePreviewTracker.Edit(range: NSRange(location: caret, length: 1), changeInLength: 1)
+        let replaced = LivePreviewTracker.Edit(range: NSRange(location: caret, length: 1), changeInLength: 0)
+
+        let after = "- ´Item\n  ![[tela.png]]\n" as NSString
+        let location = marked.map(NSRange(location: span.range.location, length: 0)).location
+        #expect(after.substring(from: location).hasPrefix("![[tela.png]]"))
+        let composed = marked.followed(by: replaced).map(NSRange(location: span.range.location, length: 0)).location
+        #expect(composed == location)
+    }
+
     @Test func hidesAMarkdownImageWithItsAltText() throws {
         let text = "Veja ![um *ícone*|24](Anexos/icone.png) aqui"
         #expect(visible(text, caret: 0) == "Veja  aqui")

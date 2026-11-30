@@ -191,6 +191,9 @@ enum EditorEmbedWidgets {
 final class EditorWidgetHost {
     /// The note the editor shows, which embeds resolve from, and the vault that opens their files.
     var context = BlockContext(resolver: LinkResolver(tree: []))
+    /// The edits since the last restyle, which the widgets' ranges don't include yet, as while an accent or IME
+    /// text is being composed.
+    var pendingEdit: () -> LivePreviewTracker.Edit? = { nil }
     /// Gets the note's embeds in order whenever they change, for File › Embedded Files.
     var onEmbedsChange: ([Embed]) -> Void = { _ in }
     /// `nil` until the first list goes out, so a new editor always sends one, even an empty one, in place of the
@@ -402,8 +405,8 @@ final class EditorWidgetHost {
     /// Gives the widgets whose size changed new anchors, so their lines get laid out again.
     private func updateSizes() {
         guard !resized.isEmpty, let textView, let storage = textView.textStorage else { return }
-        // Between a keystroke of a composition and its restyle, the widgets' ranges don't match the text yet.
-        guard !textView.hasMarkedText() else { return }
+        // Until the restyle, the anchors go on where the ranges say, so this waits for it.
+        guard pendingEdit() == nil else { return }
         let ids = resized
         resized = []
         var changed: [Widget] = []
@@ -447,15 +450,16 @@ final class EditorWidgetHost {
             nearby = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         }
 
+        let edit = pendingEdit()
         for widget in widgets {
-            let location = widget.range.location
+            let location = edit.map { $0.map(NSRange(location: widget.range.location, length: 0)).location } ?? widget.range.location
             let isShown = location < storage.length && NSLocationInRange(location, nearby) && layout.widgetAnchor(at: location) != nil
             if isShown {
                 if widget.needsReload {
                     widget.needsReload = false
                     widget.view.content.reload()
                 }
-                let frame = self.frame(of: widget, layout: layout, container: container, origin: origin)
+                let frame = self.frame(of: widget, at: location, layout: layout, container: container, origin: origin)
                 if widget.view.frame != frame {
                     widget.view.frame = frame
                 }
@@ -466,8 +470,9 @@ final class EditorWidgetHost {
         }
     }
 
-    private func frame(of widget: Widget, layout: LiveLayoutManager, container: NSTextContainer, origin: NSPoint) -> NSRect {
-        let glyph = layout.glyphIndexForCharacter(at: widget.range.location)
+    /// Where the widget goes with its text at `location`, which is ahead of its range during a composition.
+    private func frame(of widget: Widget, at location: Int, layout: LiveLayoutManager, container: NSTextContainer, origin: NSPoint) -> NSRect {
+        let glyph = layout.glyphIndexForCharacter(at: location)
         let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         let size = widget.anchor.size
         switch widget.placement {
@@ -476,11 +481,11 @@ final class EditorWidgetHost {
             let x = max(container.lineFragmentPadding + widget.indent, layout.location(forGlyphAt: glyph).x)
             return NSRect(x: origin.x + line.minX + x, y: origin.y + line.minY + LiveLayoutManager.blockPadding, width: size.width, height: size.height)
         case .inline:
-            let location = layout.location(forGlyphAt: glyph)
-            let baseline = line.minY + location.y
+            let point = layout.location(forGlyphAt: glyph)
+            let baseline = line.minY + point.y
             return NSRect(
-                x: origin.x + line.minX + location.x,
-                y: origin.y + baseline + layout.inlineDescent(at: widget.range.location) - size.height,
+                x: origin.x + line.minX + point.x,
+                y: origin.y + baseline + layout.inlineDescent(at: location) - size.height,
                 width: size.width, height: size.height
             )
         }

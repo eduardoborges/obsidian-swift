@@ -163,6 +163,7 @@ struct VisualEditor: NSViewRepresentable {
             self.resolver = resolver
             layout.tracker = tracker
             widgets.attach(textView, layout: layout)
+            widgets.pendingEdit = { [weak self] in self?.pendingEdit }
             textView.textStorage?.delegate = self
             textView.onToggleTask = { [weak self] location in
                 guard let self, let textView = self.textView,
