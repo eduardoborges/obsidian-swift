@@ -16,6 +16,8 @@ import Testing
     @Test func markdownPathsStayInsideTheVault() throws {
         let url = try #require(NoteLink.url(forMarkdownDestination: "Projetos/Roteiro%20do%20app.md"))
         #expect(NoteLink(url: url) == .path("Projetos/Roteiro%20do%20app.md"))
+        let heading = try #require(NoteLink.url(forMarkdownDestination: "Treino.md#Semana%20atual"))
+        #expect(NoteLink(url: heading) == .path("Treino.md#Semana%20atual"))
     }
 
     @Test func webLinksOpenInTheBrowser() throws {

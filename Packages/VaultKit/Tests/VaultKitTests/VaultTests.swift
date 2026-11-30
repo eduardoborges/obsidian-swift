@@ -250,4 +250,10 @@ func copyOfSampleVault() throws -> URL {
             == "Projetos/Roteiro do app.md")
         #expect(resolver.resolve(markdownPath: "https://obsidian.md", from: "Bem-vindo.md") == nil)
     }
+
+    @Test func resolvesAMarkdownPathToAHeading() {
+        #expect(resolver.resolve(markdownPath: "Áreas/Saúde/Treino.md#Semana%20atual", from: "Bem-vindo.md")?.path
+            == "Áreas/Saúde/Treino.md")
+        #expect(resolver.resolve(markdownPath: "#Semana%20atual", from: "Bem-vindo.md") == nil)
+    }
 }

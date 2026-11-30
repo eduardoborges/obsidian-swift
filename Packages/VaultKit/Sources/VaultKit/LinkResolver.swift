@@ -45,9 +45,11 @@ public struct LinkResolver: Sendable {
     }
 
     /// A Markdown link such as `Projetos/Roteiro%20do%20app.md`, relative to the note's folder or to the vault root.
+    /// A heading after `#` doesn't change the file.
     public func resolve(markdownPath: String, from notePath: String) -> VaultItem? {
+        let (path, _) = markdownPath[...].splitOnce("#")
         guard URL(string: markdownPath)?.scheme == nil,
-              let decoded = markdownPath.removingPercentEncoding else { return nil }
+              let decoded = path.removingPercentEncoding else { return nil }
 
         let noteFolder = notePath.split(separator: "/").dropLast().joined(separator: "/")
         let candidates = noteFolder.isEmpty ? [decoded] : [noteFolder + "/" + decoded, decoded]
