@@ -12,6 +12,8 @@ extension EditorDriver {
     /// does, and `load:ID` loads a link card's page. `click:X,Y` clicks the board at that point of the window,
     /// counted from its top left, and `click:X,Y,2` double-clicks, both through the board's own event handling.
     /// `wheel:X,Y,DY` scrolls a trackpad's DY points there, and `wheel:X,Y,DY,cmd` holds ⌘ to zoom.
+    /// `key:NAME` sends `tab`, `shift-tab`, `control-tab`, `escape` or `return` to the window as the keyboard
+    /// would, to whatever has the keyboard, so `click` the board first.
     /// `stress:COUNT` writes `Stress.canvas` with that many cards and edges at the vault's root and opens it.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen and the selection.
@@ -55,6 +57,8 @@ extension EditorDriver {
             let numbers = parts.prefix(3).compactMap { Int($0) }
             guard numbers.count == 3 else { return fail(argument) }
             scroll(at: CGPoint(x: numbers[0], y: numbers[1]), by: numbers[2], command: parts.count > 3 && parts[3] == "cmd")
+        case "key":
+            guard sendKey(value) else { return fail(argument) }
         case "info":
             break
         default:
@@ -127,6 +131,27 @@ extension EditorDriver {
         let height = window.contentView?.frame.height ?? 0
         let remaining = board.route(event, at: board.convert(NSPoint(x: point.x, y: height - point.y), from: nil))
         print("drive=canvas wheel \(remaining == nil ? "moved the board" : "went to a card")")
+    }
+
+    /// A key press as AppKit delivers it: Shift-Tab, for one, comes as U+0019 rather than a tab.
+    private static func sendKey(_ name: String) -> Bool {
+        let keys: [String: (code: UInt16, characters: String, flags: NSEvent.ModifierFlags)] = [
+            "tab": (48, "\t", []),
+            "shift-tab": (48, "\u{19}", [.shift]),
+            "control-tab": (48, "\t", [.control]),
+            "escape": (53, "\u{1b}", []),
+            "return": (36, "\r", []),
+        ]
+        guard let key = keys[name], let window = CanvasInputView.current?.window else { return false }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: key.flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: key.characters,
+                charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
+            ) else { return false }
+            window.sendEvent(event)
+        }
+        return true
     }
 
     /// A grid of text cards, each joined to the next one in its row, to check that a large board stays fast.

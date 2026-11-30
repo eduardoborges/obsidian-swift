@@ -218,13 +218,16 @@ final class CanvasViewer {
 
     // MARK: Selection
 
-    /// Tab and Shift-Tab: the next card, top to bottom and left to right, moved into view.
-    func selectNext(forward: Bool) {
-        guard let cards = scene?.cardsInReadingOrder, !cards.isEmpty else { return }
+    /// Tab and Shift-Tab: the next card, top to bottom and left to right, moved into view. `false` for a canvas
+    /// without cards, so Tab can move the keyboard on instead.
+    @discardableResult
+    func selectNext(forward: Bool) -> Bool {
+        guard let cards = scene?.cardsInReadingOrder, !cards.isEmpty else { return false }
         let index = selection.flatMap { id in cards.firstIndex { $0.id == id } }
         let next = index.map { (forward ? $0 + 1 : $0 - 1 + cards.count) % cards.count } ?? (forward ? 0 : cards.count - 1)
         selection = cards[next].id
         animate(to: viewport.revealing(cards[next].frame, in: size, padding: Self.fitPadding))
+        return true
     }
 
     func requestFocus() {

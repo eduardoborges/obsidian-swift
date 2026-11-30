@@ -46,6 +46,8 @@ struct CanvasBoard: View {
     nonisolated static let coordinateSpace = "canvas-board"
     /// How far an arrow key moves the board, in points. Shift moves four times as far.
     private static let arrowStep: CGFloat = 60
+    /// AppKit sends Shift-Tab as this character, which `.tab` doesn't match.
+    private static let backtab = KeyEquivalent("\u{19}")
 
     var body: some View {
         let visible = viewer.visible
@@ -93,7 +95,7 @@ struct CanvasBoard: View {
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
-        .onKeyPress(keys: [.tab, .escape, .return, .upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+        .onKeyPress(keys: [.tab, Self.backtab, .escape, .return, .upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
             handle(press) ? .handled : .ignored
         }
         .onChange(of: viewer.focusRequests) { isFocused = true }
@@ -131,8 +133,10 @@ struct CanvasBoard: View {
     private func handle(_ press: KeyPress) -> Bool {
         let step = Self.arrowStep * (press.modifiers.contains(.shift) ? 4 : 1)
         switch press.key {
-        case .tab:
-            viewer.selectNext(forward: !press.modifiers.contains(.shift))
+        case .tab, Self.backtab:
+            // Control-Tab and Option-Tab leave the board, as they leave other views that take Tab.
+            guard press.modifiers.isDisjoint(with: [.control, .option]) else { return false }
+            return viewer.selectNext(forward: press.key == .tab && !press.modifiers.contains(.shift))
         case .escape:
             guard viewer.selection != nil else { return false }
             viewer.selection = nil
