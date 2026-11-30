@@ -334,6 +334,10 @@ final class BaseDocument {
     /// The window moves on to another file. The formula being edited is saved when it can be, and Undo
     /// forgets this base's changes: it doesn't keep the document alive, and the window no longer shows it.
     func close() {
+        // Let go of Undo before the formula is saved. A step registered and then removed in the same event
+        // leaves an empty Undo item behind in the Edit menu.
+        let undoManager = undoManager
+        self.undoManager = nil
         closeFormulaEditor()
         undoManager?.removeAllActions(withTarget: self)
     }
