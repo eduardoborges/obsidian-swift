@@ -89,6 +89,8 @@ final class DocumentMatcher {
     private var inlineTags: [(name: String, range: Range<String.Index>)]?
     private lazy var map = SourceMap(text: document.text)
     private lazy var outline = SearchOutline(text: document.text, map: map)
+    /// The values as the frontmatter writes them. YAML reads `"[[Note]]"` as a link to `Note`.
+    private lazy var writtenProperties = Frontmatter.properties(in: document.text)
 
     init(_ document: SearchDocument, patterns: SearchPatterns) {
         self.document = document
@@ -257,24 +259,27 @@ final class DocumentMatcher {
     private func property(_ key: String, matches query: SearchQuery?) -> Bool {
         let key = LinkResolver.normalized(key)
         guard let value = document.properties.first(where: { LinkResolver.normalized($0.key) == key })?.value else { return false }
-        return query.map { propertyValue(value, matches: $0) } ?? true
+        guard let query else { return true }
+        let written = writtenProperties.first { LinkResolver.normalized($0.key) == key }?.values ?? []
+        return propertyValue(value, written: written, matches: query)
     }
 
-    /// A list matches when one of its items does.
-    private func propertyValue(_ value: BaseValue, matches query: SearchQuery) -> Bool {
+    /// A list matches when one of its items does. A term can match an item as YAML reads it, like a link's
+    /// target, or as `written` in the frontmatter, like `[[Note|alias]]`.
+    private func propertyValue(_ value: BaseValue, written: [String], matches query: SearchQuery) -> Bool {
         switch query {
         case .and(let queries):
-            queries.allSatisfy { propertyValue(value, matches: $0) }
+            queries.allSatisfy { propertyValue(value, written: written, matches: $0) }
         case .or(let queries):
-            queries.contains { propertyValue(value, matches: $0) }
+            queries.contains { propertyValue(value, written: written, matches: $0) }
         case .not(let query):
-            !propertyValue(value, matches: query)
+            !propertyValue(value, written: written, matches: query)
         case .emptyValue:
             value == .null
         case .compare(let comparison, let operand):
             Self.items(of: value).contains { Self.compare($0, comparison, operand) }
         case .term(let term):
-            Self.items(of: value).contains { text($0.text, matches: term) }
+            Self.items(of: value).contains { text($0.text, matches: term) } || written.contains { text($0, matches: term) }
         case .tag, .within, .property:
             false
         }

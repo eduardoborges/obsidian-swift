@@ -222,6 +222,20 @@ import Testing
         #expect(found.lines.map(highlighted) == [["status"]])
     }
 
+    @Test func aLinkPropertyMatchesAsWritten() throws {
+        let notes = [
+            "a.md": "---\nlink: \"[[Some Note|Alias]]\"\nprojetos: [\"[[bulk]]\", \"[[other]]\"]\n---\n",
+            "b.md": "---\nprojetos: [\"[[bulky]]\"]\n---\n",
+        ]
+        #expect(try paths("[link:Some]", notes) == ["a.md"])
+        #expect(try paths("[link:Alias]", notes) == ["a.md"])
+        #expect(try paths("[link:\"[[Some Note|Alias]]\"]", notes) == ["a.md"])
+        #expect(try paths("[projetos:\"[[bulk]]\"]", notes) == ["a.md"])
+        #expect(try paths("[projetos:[[bulk]]]", notes) == ["a.md"])
+        #expect(try paths("[projetos:bulk]", notes) == ["a.md", "b.md"])
+        #expect(try paths("[projetos:-\"[[bulk]]\"]", notes) == ["b.md"])
+    }
+
     @Test func regularExpressions() throws {
         let notes = ["a.md": "on 2022-01-01 we met", "b.md": "on 2022-1-1"]
         #expect(try paths(#"/\d{4}-\d{2}-\d{2}/"#, notes) == ["a.md"])
