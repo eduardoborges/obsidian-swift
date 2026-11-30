@@ -266,8 +266,8 @@ struct SizeReporting<Content: View>: View {
 /// The view each kind of file shows as in the editor when its embed has a line to itself, or goes under the text
 /// of the line it's in, the editor's counterpart of `EmbedViews`. A package that renders a kind adds its line
 /// here, as in `.pdf: { PDFEmbedWidget(request: $0) }`, and a SwiftUI view goes in a `HostedWidgetContent`. A
-/// kind left out shows a card (notes, bases and canvases) or a file chip (the rest). In the line itself, images
-/// show as a thumbnail and other files as a chip.
+/// kind left out shows a card (notes) or a file chip (the rest). In the line itself, images show as a thumbnail
+/// and other files as a chip.
 enum EditorEmbedWidgets {
     static let registered: [EmbedKind: (EmbedRequest) -> any EditorWidgetContent] = [
         .image: { EmbedImageWidget(location: .file($0.file.url), embed: $0.embed, placement: .block) },
@@ -275,6 +275,7 @@ enum EditorEmbedWidgets {
         .pdf: { HostedWidgetContent(rootView: PDFEmbedView(request: $0)) },
         .video: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
         .audio: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
+        .canvas: { HostedWidgetContent(rootView: CanvasEmbedView(request: $0)) },
     ]
 }
 
