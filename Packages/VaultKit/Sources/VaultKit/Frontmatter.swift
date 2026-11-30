@@ -77,11 +77,7 @@ public struct FrontmatterProperty: Equatable, Sendable {
     /// Whether the properties panel can write the value back. A nested map, or a list inside a list, can only be
     /// edited in the Markdown source.
     public var isEditable: Bool {
-        switch value {
-        case .object: false
-        case .list(let items): !items.contains { if case .object = $0 { true } else if case .list = $0 { true } else { false } }
-        default: true
-        }
+        !value.nestsCollections
     }
 }
 
@@ -158,6 +154,15 @@ extension Frontmatter {
 }
 
 extension BaseValue {
+    /// A map, or a list that holds a map or another list: a value with no single line to edit it on.
+    var nestsCollections: Bool {
+        switch self {
+        case .object: true
+        case .list(let items): items.contains { if case .object = $0 { true } else if case .list = $0 { true } else { false } }
+        default: false
+        }
+    }
+
     /// Like `init(yaml:)`, but text stays text, so a link or a web address writes back exactly as written.
     init(plainYAML value: Any?) {
         switch value {
