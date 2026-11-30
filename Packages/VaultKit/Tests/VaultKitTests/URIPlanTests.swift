@@ -1,0 +1,203 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+@Suite struct URIPlanTests {
+    private static let root = URL(filePath: "/Users/me/Notas", directoryHint: .isDirectory)
+    private let saoPaulo = TimeZone(identifier: "America/Sao_Paulo")!
+
+    /// Notes and their text. Folders come from the paths.
+    private var notes: [String: String] = [
+        "Treino.md": "# Treino\n\n## Plano\n- agachamento\n\n## Log\n",
+        "Projetos/Roteiro.md": "---\ntags: [app]\n---\n# Roteiro\n\n## Tasks\n- a\n",
+        "Projetos/Untitled.md": "",
+        "Diário/2026-11-29.md": "ontem\n",
+        "Modelos/Diário.md": "---\ntags: [diario]\ndata: {{date:YYYY-MM-DD}}\n---\n# {{title}}\n\n## Log\n",
+        "Anexos/foto.png": "",
+    ]
+    private var config = VaultConfig()
+    private var clipboard: String?
+    private var currentFile: String?
+
+    /// 23:30 on the 30th in São Paulo, already the 1st in UTC.
+    private let now = try! Date("2026-11-30T23:30:00-03:00", strategy: .iso8601)
+
+    private func plan(_ link: String) throws -> URIPlan {
+        try ObsidianURI(parsing: link).plan(in: context)
+    }
+
+    private var context: URIContext {
+        let notes = notes
+        let clipboard = clipboard
+        return URIContext(
+            vault: Self.root, tree: Self.tree(notes.keys), config: config, currentFile: currentFile, now: now,
+            timeZone: saoPaulo, locale: Locale(identifier: "en_US_POSIX"),
+            readNote: { notes[$0] }, clipboard: { clipboard }
+        )
+    }
+
+    /// A tree with folders, without reading anything from disk.
+    private static func tree(_ paths: some Sequence<String>) -> [VaultItem] {
+        func items(_ paths: [[Substring]], prefix: String) -> [VaultItem] {
+            let groups = Dictionary(grouping: paths) { String($0[0]) }
+            return groups.keys.sorted().map { name in
+                let path = prefix.isEmpty ? name : "\(prefix)/\(name)"
+                let rest = groups[name]!.filter { $0.count > 1 }.map { Array($0.dropFirst()) }
+                if !rest.isEmpty {
+                    return VaultItem(url: root.appending(path: path), path: path, kind: .folder, children: items(rest, prefix: path))
+                }
+                let kind: VaultItem.Kind = path.hasSuffix(".md") ? .note : .attachment
+                return VaultItem(url: root.appending(path: path), path: path, kind: kind, children: nil)
+            }
+        }
+        return items(paths.map { $0.split(separator: "/") }, prefix: "")
+    }
+
+    // MARK: open
+
+    @Test func opensANoteAtItsHeading() throws {
+        #expect(try plan("obsidian://open?vault=Notas&file=Treino%23Log") == .open(path: "Treino.md", subpath: .headings(["Log"])))
+        #expect(try plan("obsidian://open?file=Projetos%2FRoteiro.md") == .open(path: "Projetos/Roteiro.md", subpath: nil))
+        #expect(try plan("obsidian://open?file=Roteiro%23%5Ebloco") == .open(path: "Projetos/Roteiro.md", subpath: .block("bloco")))
+        #expect(try plan("obsidian://vault/Notas/Projetos/Roteiro%23Tasks") == .open(path: "Projetos/Roteiro.md", subpath: .headings(["Tasks"])))
+        #expect(try plan("obsidian://open?file=foto.png") == .open(path: "Anexos/foto.png", subpath: nil))
+        #expect(try plan("obsidian://open?vault=Notas") == .showVault)
+    }
+
+    @Test func opensAnAbsolutePathInsideTheVault() throws {
+        #expect(try plan("obsidian:///Users/me/Notas/Projetos/Roteiro.md") == .open(path: "Projetos/Roteiro.md", subpath: nil))
+        #expect(try plan("obsidian://open?path=%2FUsers%2Fme%2FNotas%2FTreino") == .open(path: "Treino.md", subpath: nil))
+        // `path` wins over a `vault` that isn't open.
+        #expect(try plan("obsidian://open?vault=Outro&path=%2FUsers%2Fme%2FNotas%2FTreino.md") == .open(path: "Treino.md", subpath: nil))
+        #expect(throws: URIProblem.outsideVault("/Users/me/Outro/Nota.md")) { try plan("obsidian:///Users/me/Outro/Nota.md") }
+        #expect(throws: URIProblem.outsideVault("/Users/me/Notas/../Segredo.md")) { try plan("obsidian:///Users/me/Notas/../Segredo.md") }
+    }
+
+    @Test func refusesAnotherVaultOrAMissingFile() {
+        #expect(throws: URIProblem.vaultNotOpen("Outro")) { try plan("obsidian://open?vault=Outro&file=Treino") }
+        #expect(throws: URIProblem.vaultID("ef6ca3e3b524d22f")) { try plan("obsidian://open?vault=ef6ca3e3b524d22f") }
+        #expect(throws: URIProblem.fileNotFound("Nada")) { try plan("obsidian://open?file=Nada") }
+        #expect(throws: URIProblem.noVault) {
+            try ObsidianURI(parsing: "obsidian://open?file=Treino").plan(in: URIContext(vault: nil, tree: [], config: VaultConfig(), readNote: { _ in nil }))
+        }
+    }
+
+    // MARK: new
+
+    @Test func createsANoteWhereNewNotesGo() throws {
+        #expect(try plan("obsidian://new?name=Ideia&content=Oi") == .write(NoteWrite(path: "Ideia.md", original: nil, text: "Oi"), opens: true))
+        var plans = self
+        plans.config.app.newFileLocation = .folder
+        plans.config.app.newFileFolderPath = "Projetos"
+        #expect(try plans.plan("obsidian://new?name=Ideia&silent") == .write(NoteWrite(path: "Projetos/Ideia.md", original: nil, text: ""), opens: false))
+        plans.config.app.newFileLocation = .current
+        plans.currentFile = "Diário/2026-11-29.md"
+        #expect(try plans.plan("obsidian://new?name=Ideia") == .write(NoteWrite(path: "Diário/Ideia.md", original: nil, text: ""), opens: true))
+        // `file` is a path from the vault folder, whatever the setting says.
+        #expect(try plans.plan("obsidian://new?file=Inbox%2FIdeia") == .write(NoteWrite(path: "Inbox/Ideia.md", original: nil, text: ""), opens: true))
+        #expect(try plan("obsidian://new?path=%2FUsers%2Fme%2FNotas%2FNova.md") == .write(NoteWrite(path: "Nova.md", original: nil, text: ""), opens: true))
+    }
+
+    @Test func numbersANameThatsTaken() throws {
+        #expect(try plan("obsidian://new?file=Treino&content=x") == .write(NoteWrite(path: "Treino 1.md", original: nil, text: "x"), opens: true))
+        var plans = self
+        plans.config.app.newFileLocation = .folder
+        plans.config.app.newFileFolderPath = "Projetos"
+        #expect(try plans.plan("obsidian://new") == .write(NoteWrite(path: "Projetos/Untitled 1.md", original: nil, text: ""), opens: true))
+    }
+
+    @Test func appendsToANoteThatExists() throws {
+        let original = notes["Projetos/Roteiro.md"]!
+        let planned = try plan("obsidian://new?file=Projetos%2FRoteiro&append=true&heading=Tasks&spacing=newline&content=-%20b")
+        #expect(planned == .write(NoteWrite(path: "Projetos/Roteiro.md", original: original, text: original + "- b\n"), opens: true))
+
+        let merged = try plan("obsidian://new?file=Treino&append=true&content=---%0Atags%3A%20%5Bperna%5D%0A---%0AFeito")
+        #expect(merged == .write(NoteWrite(
+            path: "Treino.md", original: notes["Treino.md"],
+            text: "---\ntags: [perna]\n---\n# Treino\n\n## Plano\n- agachamento\n\n## Log\n\nFeito\n"
+        ), opens: true))
+    }
+
+    @Test func prependsAndOverwrites() throws {
+        let prepended = try plan("obsidian://new?file=Diário%2F2026-11-29&prepend&content=primeiro")
+        #expect(prepended == .write(NoteWrite(path: "Diário/2026-11-29.md", original: "ontem\n", text: "primeiro\n\nontem\n"), opens: true))
+        let overwritten = try plan("obsidian://new?file=Diário%2F2026-11-29&overwrite=true&content=novo")
+        #expect(overwritten == .write(NoteWrite(path: "Diário/2026-11-29.md", original: "ontem\n", text: "novo"), opens: true))
+        // Nothing to add only opens the note.
+        #expect(try plan("obsidian://new?file=Treino&append=true") == .open(path: "Treino.md", subpath: nil))
+    }
+
+    @Test func takesTheClipboardWhenAsked() throws {
+        var plans = self
+        plans.clipboard = "colado"
+        #expect(try plans.plan("obsidian://new?name=Colado&clipboard&content=ignorado")
+            == .write(NoteWrite(path: "Colado.md", original: nil, text: "colado"), opens: true))
+    }
+
+    @Test func refusesNamesANoteCantHave() {
+        #expect(throws: URIProblem.notANote("Mapa.canvas")) { try plan("obsidian://new?file=Mapa.canvas") }
+        #expect(throws: URIProblem.invalidName(.reservedCharacter(":"))) { try plan("obsidian://new?name=a%3Ab") }
+        #expect(throws: URIProblem.invalidName(.emptyFolder)) { try plan("obsidian://new?file=..%2F..%2Fetc%2Fx") }
+        #expect(throws: URIProblem.invalidName(.startsWithDot)) { try plan("obsidian://new?file=.obsidian%2Fapp") }
+        #expect(throws: URIProblem.outsideVault("/tmp/x.md")) { try plan("obsidian://new?path=%2Ftmp%2Fx.md") }
+    }
+
+    // MARK: daily and unique
+
+    @Test func createsTodaysNoteFromItsTemplate() throws {
+        var plans = self
+        plans.config.dailyNotes.folder = "Diário"
+        plans.config.dailyNotes.template = "Modelos/Diário"
+        let planned = try plans.plan("obsidian://daily?vault=Notas")
+        // Named after the local day, though UTC has moved on.
+        #expect(planned == .write(NoteWrite(
+            path: "Diário/2026-11-30.md", original: nil,
+            text: "---\ntags: [diario]\ndata: 2026-11-30\n---\n# 2026-11-30\n\n## Log\n"
+        ), opens: true))
+
+        let logged = try plans.plan("obsidian://daily?append=true&heading=Log&content=Liguei%20pro%20Sam")
+        #expect(logged == .write(NoteWrite(
+            path: "Diário/2026-11-30.md", original: nil,
+            text: "---\ntags: [diario]\ndata: 2026-11-30\n---\n# 2026-11-30\n\n## Log\nLiguei pro Sam\n"
+        ), opens: true))
+    }
+
+    @Test func opensOrChangesTodaysNoteWhenItExists() throws {
+        var plans = self
+        plans.config.dailyNotes.folder = "Diário"
+        plans.notes["Diário/2026-11-30.md"] = "## Log\n- 9h\n"
+        #expect(try plans.plan("obsidian://daily") == .open(path: "Diário/2026-11-30.md", subpath: nil))
+        #expect(try plans.plan("obsidian://daily?heading=Log&content=-%2010h&spacing=newline")
+            == .write(NoteWrite(path: "Diário/2026-11-30.md", original: "## Log\n- 9h\n", text: "## Log\n- 9h\n- 10h\n"), opens: true))
+        #expect(throws: URIProblem.dailyNoteExists("Diário/2026-11-30.md")) { try plans.plan("obsidian://daily?content=x") }
+    }
+
+    @Test func needsThePluginsOn() throws {
+        var plans = self
+        plans.config.corePlugins = CorePlugins(json: ["daily-notes": false])
+        #expect(throws: URIProblem.pluginOff("Daily notes")) { try plans.plan("obsidian://daily") }
+        // The Unique note creator is off unless the vault turns it on.
+        #expect(throws: URIProblem.pluginOff("Unique note creator")) { try plan("obsidian://unique") }
+    }
+
+    @Test func createsAUniqueNote() throws {
+        var plans = self
+        plans.config.corePlugins = CorePlugins(json: ["zk-prefixer": true])
+        #expect(try plans.plan("obsidian://unique?content=Hello%20World")
+            == .write(NoteWrite(path: "202611302330.md", original: nil, text: "Hello World"), opens: true))
+        plans.notes["202611302330.md"] = ""
+        plans.config.uniqueNotes.folder = ""
+        #expect(try plans.plan("obsidian://unique")
+            == .write(NoteWrite(path: "202611302330 1.md", original: nil, text: ""), opens: true))
+    }
+
+    // MARK: The rest
+
+    @Test func plansTheOtherActions() throws {
+        #expect(try plan("obsidian://search?vault=Notas&query=tag%3A%23app") == .search("tag:#app"))
+        #expect(try plan("obsidian://search") == .search(""))
+        #expect(try plan("obsidian://choose-vault") == .chooseVault)
+        #expect(try plan("obsidian://hook-get-address") == .copyAddress)
+        #expect(throws: URIProblem.vaultNotOpen("Outro")) { try plan("obsidian://search?vault=Outro&query=x") }
+    }
+}
