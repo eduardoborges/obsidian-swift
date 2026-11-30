@@ -68,8 +68,9 @@ enum MathScanner {
         var spans = blocks
         for container in inlineContainers(in: document, map: map) {
             let comments = comments.filter { $0.overlaps(container.range) }
+            let column = column(of: container.range.lowerBound, in: text.unicodeScalars)
             for segment in subtracting(blocks.map(\.range), from: container.range) {
-                spans += inlineSpans(in: text, segment, comments: comments, constructs: container.constructs)
+                spans += inlineSpans(in: text, segment, comments: comments, constructs: container.constructs, paragraphColumn: column)
             }
         }
         // Never two over the same text, which masking relies on.
@@ -409,9 +410,10 @@ enum MathScanner {
     }
 
     /// The formulas in `bounds`, read from left to right as Obsidian does: a construct that starts before a `$`
-    /// takes its text first, so `**$5**` is bold and a `$` in a bare URL is part of it.
+    /// takes its text first, so `**$5**` is bold and a `$` in a bare URL is part of it. `paragraphColumn` is
+    /// where the text of the paragraph's first line starts.
     private static func inlineSpans(in text: String, _ bounds: Range<String.Index>, comments: [Range<String.Index>],
-                                    constructs: [String.Index: Construct]) -> [MathSpan] {
+                                    constructs: [String.Index: Construct], paragraphColumn: Int) -> [MathSpan] {
         let scalars = text.unicodeScalars
         var spans: [MathSpan] = []
         var nextComment = 0
@@ -427,7 +429,7 @@ enum MathScanner {
             // One that runs past `bounds` doesn't count, as in a highlight that ends inside it.
             if let construct = constructs[index], construct.range.upperBound <= bounds.upperBound {
                 if let content = construct.content {
-                    spans += inlineSpans(in: text, content, comments: comments, constructs: constructs)
+                    spans += inlineSpans(in: text, content, comments: comments, constructs: constructs, paragraphColumn: paragraphColumn)
                 }
                 index = construct.range.upperBound
                 continue
@@ -442,9 +444,9 @@ enum MathScanner {
                       let end = BareURL.urlEnd(in: scalars, at: index, after: index > scalars.startIndex ? scalars[scalars.index(before: index)] : nil, limit: bounds.upperBound) {
                 index = end
             } else if scalar == "=", let highlight = highlight(openingAt: index, in: scalars, limit: bounds.upperBound) {
-                spans += inlineSpans(in: text, highlight.content, comments: comments, constructs: constructs)
+                spans += inlineSpans(in: text, highlight.content, comments: comments, constructs: constructs, paragraphColumn: paragraphColumn)
                 index = highlight.end
-            } else if scalar == "$", let span = formula(openingAt: index, before: bounds.upperBound, in: text) {
+            } else if scalar == "$", let span = formula(openingAt: index, before: bounds.upperBound, paragraphColumn: paragraphColumn, in: text) {
                 spans.append(span)
                 index = span.range.upperBound
             } else {
@@ -478,7 +480,7 @@ enum MathScanner {
         scalar.properties.isWhitespace
     }
 
-    private static func formula(openingAt open: String.Index, before limit: String.Index, in text: String) -> MathSpan? {
+    private static func formula(openingAt open: String.Index, before limit: String.Index, paragraphColumn: Int, in text: String) -> MathSpan? {
         let scalars = text.unicodeScalars
         var contentStart = scalars.index(after: open)
         let isDouble = contentStart < limit && scalars[contentStart] == "$"
@@ -496,6 +498,9 @@ enum MathScanner {
                 index = next < limit ? scalars.index(after: next) : next
                 continue
             }
+            if isLineBreak(scalar), commentEndsParagraph(after: index, paragraphColumn: paragraphColumn, in: scalars, limit: limit) {
+                return nil
+            }
             if scalar == "$" {
                 if isDouble {
                     if next < limit, scalars[next] == "$" {
@@ -512,6 +517,18 @@ enum MathScanner {
             index = next
         }
         return nil
+    }
+
+    /// Whether the line after the break at `index` starts with `%%`, which Obsidian reads as a comment that ends the
+    /// paragraph before it, unless the line is indented 4 columns past the paragraph's text and carries it on.
+    private static func commentEndsParagraph(after index: String.Index, paragraphColumn: Int,
+                                             in scalars: String.UnicodeScalarView, limit: String.Index) -> Bool {
+        var start = lineBreakEnd(at: index, in: scalars, limit: limit)
+        while start < limit, scalars[start] == " " || scalars[start] == "\t" || scalars[start] == ">" {
+            start = scalars.index(after: start)
+        }
+        guard scalars[start..<limit].prefix(2).elementsEqual("%%".unicodeScalars) else { return false }
+        return column(of: start, in: scalars) - paragraphColumn < 4
     }
 
     private static func span(_ range: Range<String.Index>, content: Range<String.Index>, kind: MathSpan.Kind, in text: String) -> MathSpan {

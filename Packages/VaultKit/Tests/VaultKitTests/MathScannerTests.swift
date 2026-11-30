@@ -103,6 +103,17 @@ import Testing
         #expect(formulas("a ~b $c\nd~ e$") == ["c\nd~ e"])
     }
 
+    /// Obsidian reads a line that starts with `%%` as a comment that ends the paragraph before it.
+    @Test func aCommentThatStartsALineEndsTheParagraph() {
+        #expect(formulas("p $x\n%% alt\ny$ z %%").isEmpty)
+        #expect(formulas("> p $x\n> %% alt\n> y$ z %%").isEmpty)
+        #expect(formulas("- p $x\n  %% alt\n  y$ z %%").isEmpty)
+        #expect(formulas("p $x\n    %% alt\ny$ z %%").count == 1)
+        #expect(formulas("p $x %%\nalt %% y$") == ["x %%\nalt %% y"])
+        // A formula over the comment and a block inside it no longer take turns from one parse to the next.
+        #expect(formulas("a $x\n%% b\n$$c\n\n%% d $$\n\ne $$f$$") == ["f"])
+    }
+
     /// A bare URL runs to the next space, `$` and all, as OData and Microsoft Graph queries write them.
     @Test func aDollarInABareURLIsPartOfIt() {
         let text = "See https://graph.microsoft.com/v1.0/users?$select=id&$top=5 for details"
