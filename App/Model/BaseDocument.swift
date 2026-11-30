@@ -74,9 +74,23 @@ final class BaseDocument {
     var searchFocusRequest = 0
     /// Worked out once per table, since every cell in a column asks for it.
     private(set) var columnTypes: [String: PropertyType] = [:]
+    /// The cell the keyboard is on and the cells selected with it, by place in the table, as Obsidian keeps
+    /// them. See `BaseDocument+Selection`.
+    var selection: BaseCellSelection?
+    /// Groups folded shut, by `BaseTable.Group.id`. The keyboard skips their rows.
+    var foldedGroups: Set<String> = [] {
+        didSet { selection = selection.flatMap { $0.fitted(to: tableShape) } }
+    }
+    /// Goes up each time something, like the driver, asks the table to take the keyboard.
+    var tableFocusRequest = 0
+    /// The vault's notes and tags for the suggestions of the cell being edited, and the index generation they
+    /// were read at. See `BaseDocument+Completion`.
+    var completionCatalog: (generation: Int, catalog: LinkCompletionCatalog)?
 
-    private unowned let vault: VaultModel
-    private var query: BaseQuery?
+    /// Read by the extensions too, such as the suggestions, which link to notes as the vault resolves them.
+    unowned let vault: VaultModel
+    /// Read by the table's extensions, such as a summary's preview.
+    private(set) var query: BaseQuery?
     private var declaredTypes: [String: PropertyType] = [:]
     /// Notes written while a load was reading the vault. That load may have read them before the write,
     /// so it reads them again when it finishes, or the table would show the old value.
@@ -203,6 +217,8 @@ final class BaseDocument {
             (column.key, declaredTypes[column.key] ?? .inferred(forKey: column.key, from: table.rows.map { $0.cells[index] }))
         })
         self.table = table
+        // The keyboard stays where it was, as in Obsidian, even when an edit moves the row it was on.
+        selection = selection.flatMap { $0.fitted(to: tableShape) }
     }
 
     /// Every column a view can show: the notes' properties, the base's formulas, then the file fields.
@@ -242,8 +258,13 @@ final class BaseDocument {
     /// Note properties can be edited when the app can write them back exactly. Formulas and file info
     /// are worked out by the base.
     func isEditable(_ value: BaseValue, column: BaseTable.Column, row: BaseTable.Row) -> Bool {
+        canWrite(row, column) && value.survivesEditing(forKey: column.key)
+    }
+
+    /// Whether a paste or a clear can replace a cell's whole value. Unlike editing the cell's text, that doesn't
+    /// need the value to read back the same.
+    func canWrite(_ row: BaseTable.Row, _ column: BaseTable.Column) -> Bool {
         column.isProperty && row.item.kind == .note && !row.readOnlyKeys.contains(column.key)
-            && value.survivesEditing(forKey: column.key)
             // The note open in the window, as around an embed, has unsaved typing that a write would run into.
             && row.item.path != vault.openNote?.item.path
     }
@@ -255,11 +276,7 @@ final class BaseDocument {
 
     func beginEditing(_ cell: Cell) {
         guard isEditable(cell), editing != cell else { return }
-        // Moving to another cell saves the one before. Text that doesn't fit its column is dropped, and
-        // the error says why.
-        if editing != nil, !commitEdit() {
-            editing = nil
-        }
+        leaveEditedCell()
         editing = cell
         draft = value(of: cell)?.editingText ?? ""
     }
@@ -276,11 +293,19 @@ final class BaseDocument {
         do {
             let value = try (columnTypes[cell.key] ?? .text).value(from: draft)
             editing = nil
-            write(value, to: cell)
+            write([(cell, value)], actionName: "Edit Cell")
             return true
         } catch {
             editError = error.message
             return false
+        }
+    }
+
+    /// Moving to another cell saves the one being edited. Text that doesn't fit its column is dropped, and the
+    /// error says why.
+    func leaveEditedCell() {
+        if editing != nil, !commitEdit() {
+            editing = nil
         }
     }
 
@@ -289,38 +314,110 @@ final class BaseDocument {
         editError = nil
     }
 
+    /// A date picked in the cell being edited. It waits in the draft like typed text, so Escape lets it go and
+    /// saving it is one step for Undo, however many dates were tried.
+    func pickDate(_ date: Date) {
+        guard let editing, let type = columnTypes[editing.key] else { return }
+        draft = type.editingText(for: date)
+    }
+
     /// Checkboxes change on click, with no text field.
     func toggle(_ cell: Cell) {
         guard isEditable(cell) else { return }
-        write(.bool(value(of: cell) != .bool(true)), to: cell)
+        let isOn = value(of: cell) == .bool(true)
+        write([(cell, .bool(!isOn))], actionName: isOn ? "Uncheck" : "Check")
     }
 
-    private func write(_ value: BaseValue, to cell: Cell) {
-        guard let (row, _) = locate(cell) else { return }
-        let note = row.item
-        do {
-            // Reads the note again instead of trusting the table, so a change made in Obsidian since the
-            // table loaded survives, and the save is refused if the file changes in between.
-            let snapshot = try NoteStore.load(note.url)
-            let text = PropertyWriter.setting(cell.key, to: value, in: snapshot.text)
-            if text != snapshot.text {
-                _ = try NoteStore.save(text, to: note.url, replacing: snapshot)
-                vault.didWriteFile()
-                writeSerial += 1
-                if runningLoads > 0 {
-                    writesDuringLoads.append((writeSerial, note))
+    /// Writes `values` into their notes' frontmatter, as one step that Undo takes back under `actionName`.
+    /// Each note is read again instead of trusting the table, so a change made in Obsidian since the table
+    /// loaded survives, and a note that changes in between isn't written.
+    func write(_ values: [(cell: Cell, value: BaseValue)], actionName: String) {
+        var steps: [CellWriteStep] = []
+        var errors: [String] = []
+        let paths = values.map(\.cell.path).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        for path in paths {
+            guard let note = table?.rows.first(where: { $0.item.path == path })?.item else { continue }
+            do {
+                let snapshot = try NoteStore.load(note.url)
+                let text = values.filter { $0.cell.path == path }.reduce(snapshot.text) { text, write in
+                    PropertyWriter.setting(write.cell.key, to: write.value, in: text)
                 }
+                if text != snapshot.text {
+                    let written = try NoteStore.save(text, to: note.url, replacing: snapshot)
+                    steps.append(CellWriteStep(note: note, before: snapshot, after: written))
+                    noteWritten(note)
+                }
+            } catch {
+                errors.append(Self.message(for: error, writing: note, action: "the edit wasn't saved"))
             }
-            editError = nil
-        } catch NoteStoreError.changedOnDisk {
-            editError = "“\(note.name)” changed on disk while saving, so the edit wasn't saved. The table now shows the note as it is."
-        } catch NoteStoreError.notUTF8 {
-            editError = "“\(note.name)” isn't UTF-8 text, so it can't be edited."
-        } catch {
-            editError = "Couldn't save “\(note.name)”: \(error.localizedDescription)"
+            query?.replace(BaseRecord.load(note))
         }
-        query?.replace(BaseRecord.load(note))
+        if !steps.isEmpty {
+            vault.didWriteFile()
+            registerUndo(actionName, restoring: steps)
+        }
+        editError = errors.first
         updateTable()
+    }
+
+    /// A note a cell edit wrote, with its bytes from before the edit, which Undo writes back, and from after it,
+    /// which still have to be on disk for Undo to run.
+    private struct CellWriteStep {
+        let note: VaultItem
+        let before: NoteSnapshot
+        let after: NoteSnapshot
+
+        var reversed: CellWriteStep { CellWriteStep(note: note, before: after, after: before) }
+    }
+
+    private func registerUndo(_ actionName: String, restoring steps: [CellWriteStep]) {
+        undoManager?.registerUndo(withTarget: self) { document in
+            document.restore(steps, actionName: actionName)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    /// Writes each note back as it was. A note changed since stays as it is, and the error says so. Undoing
+    /// registers the way back for the notes it wrote, which is what Redo runs.
+    private func restore(_ steps: [CellWriteStep], actionName: String) {
+        let undone = undoManager?.isRedoing == true ? "redone" : "undone"
+        var restored: [CellWriteStep] = []
+        var errors: [String] = []
+        for step in steps {
+            do {
+                let written = try NoteStore.save(step.before, to: step.note.url, replacing: step.after)
+                restored.append(CellWriteStep(note: step.note, before: step.after, after: written))
+                noteWritten(step.note)
+            } catch {
+                errors.append(Self.message(for: error, writing: step.note, action: "“\(actionName)” wasn't \(undone) there"))
+            }
+            query?.replace(BaseRecord.load(step.note))
+        }
+        if !restored.isEmpty {
+            vault.didWriteFile()
+            registerUndo(actionName, restoring: restored)
+        }
+        editError = errors.first
+        updateTable()
+    }
+
+    /// A load running now may have read the note before this write, so it reads the note again when it ends.
+    private func noteWritten(_ note: VaultItem) {
+        writeSerial += 1
+        if runningLoads > 0 {
+            writesDuringLoads.append((writeSerial, note))
+        }
+    }
+
+    private static func message(for error: Error, writing note: VaultItem, action: String) -> String {
+        switch error {
+        case NoteStoreError.changedOnDisk:
+            "“\(note.name)” changed on disk while saving, so \(action). The table now shows the note as it is."
+        case NoteStoreError.notUTF8:
+            "“\(note.name)” isn't UTF-8 text, so it can't be edited."
+        default:
+            "Couldn't save “\(note.name)”: \(error.localizedDescription)"
+        }
     }
 
     // MARK: Summaries
@@ -363,6 +460,15 @@ final class BaseDocument {
     /// Formulas being edited. A draft stays after its editor closes when it can't be saved yet, so the
     /// editor shows it again, error and all. Only Cancel throws it away.
     var formulaDrafts: [FormulaTarget: BaseFormulaEdit] = [:]
+    /// The column whose Add Summary editor is open, and the summaries being defined, by column. See
+    /// `BaseDocument+Table`.
+    var summaryEditor: String?
+    var summaryDrafts: [String: SummaryDraft] = [:]
+    /// Widths given to an embed's columns, by view and column. An embed can't write its base, so they last until it
+    /// goes away.
+    var embeddedColumnWidths: [Int: [String: Int]] = [:]
+    /// The column whose Resize Column… alert is up.
+    var columnToResize: String?
     /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
     private var formulaPropertyKeys: [String] = []
 

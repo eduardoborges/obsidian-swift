@@ -52,6 +52,13 @@ import Testing
         #expect(try table("limit: 2\nsort:\n  - property: paginas\n    direction: DESC").rows.map(\.item.name) == ["Duna", "Sapiens"])
     }
 
+    @Test func showsAGroupsTotalsOnlyBesideOtherGroups() throws {
+        #expect(try table("groupBy:\n  property: nota").showsGroupSummaries)
+        // One group's totals are the summary bar's.
+        #expect(try !table("groupBy:\n  property: tipo").showsGroupSummaries)
+        #expect(try !table("sort:\n  - property: nota").showsGroupSummaries)
+    }
+
     @Test func groupsRowsWithTheirOwnTotals() throws {
         let table = try table("groupBy:\n  property: nota\n  direction: ASC")
         let groups = try #require(table.groups)

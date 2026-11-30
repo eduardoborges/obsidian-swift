@@ -43,6 +43,14 @@ struct BaseView: View {
                             .onChange(of: document.formulaEditor) { _, target in
                                 if let target { proxy.scrollTo(target.anchor) }
                             }
+                            // The keyboard can move onto a cell out of sight.
+                            .onChange(of: document.selection?.active) {
+                                if let cell = document.activeCell { proxy.scrollTo(BaseTableView.cellAnchor(for: cell)) }
+                            }
+                            // Base › Summarize can open Add Summary on a column out of sight too.
+                            .onChange(of: document.summaryEditor) { _, key in
+                                if let key { proxy.scrollTo(BaseTableView.headerAnchor(for: key)) }
+                            }
                             // Undo and Redo can change a column out of sight. The table gets the column in
                             // this update, so the scroll waits for the next one.
                             .onChange(of: document.revealed) { _, revealed in
@@ -82,6 +90,7 @@ struct BaseView: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .columnResizeAlert(document: document)
         .task(id: document.item.path) {
             if document.undoManager == nil {
                 // The window's stack may still hold typing from the note shown before. Its text view is gone,
@@ -131,11 +140,13 @@ struct BaseTableView: View {
     let document: BaseDocument
     let vault: VaultModel
     private let alignments: [String: Alignment]
-    @FocusState private var focusedCell: BaseDocument.Cell?
-    /// Groups folded shut, by `BaseTable.Group.id`.
-    @State private var collapsed: Set<String> = []
+    @FocusState private var focus: BaseTableFocus?
     /// How tall the rows are, which an embed takes as its height.
     @State private var contentHeight: CGFloat = 0
+    /// The width of a column while its header's edge is being dragged.
+    @State private var liveWidths: [String: CGFloat] = [:]
+    /// The header a dragged header is over.
+    @State private var columnDropTarget: String?
 
     init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
@@ -157,7 +168,7 @@ struct BaseTableView: View {
                 .frame(height: contentHeight)
         } else {
             scrollingGrid
-                .scrollsWithKeyboard(takingFocusFor: document.item.path, in: vault)
+                .baseTableKeyboard(document: document, vault: vault, focus: $focus)
         }
     }
 
@@ -171,6 +182,22 @@ struct BaseTableView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .cell(width: width(of: column), alignment: alignment(of: column))
+                            .contentShape(Rectangle())
+                            .reorderableColumn(column, document: document, dropTarget: $columnDropTarget)
+                            .contextMenu {
+                                // An embed can't change its base.
+                                if !document.isEmbedded {
+                                    ColumnHeaderMenu(column: column, document: document)
+                                }
+                            }
+                            .summaryEditor(for: column, document: document, vault: vault)
+                            .id(Self.headerAnchor(for: column.key))
+                            .overlay(alignment: .trailing) {
+                                ColumnResizeHandle(
+                                    column: column, width: restingWidth(of: column), document: document,
+                                    liveWidth: Binding(get: { liveWidths[column.key] }, set: { liveWidths[column.key] = $0 })
+                                )
+                            }
                     }
                     if !document.isEmbedded {
                         AddFormulaButton(document: document, vault: vault)
@@ -180,33 +207,34 @@ struct BaseTableView: View {
                 Divider()
 
                 if let groups = table.groups {
-                    ForEach(groups) { group in
-                        let isCollapsed = collapsed.contains(group.id)
+                    ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
+                        let isCollapsed = document.foldedGroups.contains(group.id)
                         GridRow {
                             GroupHeader(group: group, isCollapsed: isCollapsed, vault: vault) {
-                                if isCollapsed { collapsed.remove(group.id) } else { collapsed.insert(group.id) }
+                                if isCollapsed { document.foldedGroups.remove(group.id) } else { document.foldedGroups.insert(group.id) }
                             }
                             .gridCellColumns(table.columns.count)
                         }
-                        Divider()
-                        if !isCollapsed {
-                            rows(group.rows)
-                            if group.summaries.contains(where: { $0 != nil }) {
-                                GridRow {
-                                    ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
-                                        GroupSummaryCell(summary: group.summaries[index])
-                                            .cell(width: width(of: column), alignment: alignment(of: column))
-                                    }
+                        // A group's totals sit at its top, as in Obsidian, so they show while it's folded too.
+                        if table.showsGroupSummaries {
+                            GridRow {
+                                ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                                    GroupSummaryCell(summary: group.summaries[index])
+                                        .cell(width: width(of: column), alignment: alignment(of: column))
                                 }
                             }
                         }
+                        Divider()
+                        if !isCollapsed {
+                            rows(group.rows, inGroup: groupIndex)
+                        }
                     }
                 } else {
-                    rows(table.rows)
+                    rows(table.rows, inGroup: 0)
                 }
 
-                // An embed can't add a summary, so without one it has no summary row.
-                if !document.isEmbedded || table.summaries.contains(where: { $0 != nil }) {
+                // The summary bar shows once a column has a summary, as in Obsidian. A header's Summarize menu adds one.
+                if table.summaries.contains(where: { $0 != nil }) {
                     summaryRow
                 }
             }
@@ -216,11 +244,11 @@ struct BaseTableView: View {
         }
         // The text field shows up in the same update that starts the edit, so focus moves on the next one.
         .onChange(of: document.editing) { _, cell in
-            Task { focusedCell = cell }
+            if let cell { Task { focus = .cell(cell) } }
         }
         // Clicking away from a cell saves it, as in Notion.
-        .onChange(of: focusedCell) { previous, current in
-            if let previous, current == nil, document.editing == previous {
+        .onChange(of: focus) { previous, current in
+            if case .cell(let cell) = previous, current != previous, document.editing == cell {
                 document.commitEdit()
             }
         }
@@ -236,29 +264,53 @@ struct BaseTableView: View {
         }
     }
 
-    private func rows(_ rows: [BaseTable.Row]) -> some View {
-        ForEach(rows) { row in
+    private func rows(_ rows: [BaseTable.Row], inGroup group: Int) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { rowIndex, row in
             GridRow {
                 ForEach(Array(table.columns.enumerated()), id: \.element.id) { index, column in
+                    let cell = BaseDocument.Cell(path: row.item.path, key: column.key)
                     BaseCell(
-                        cell: BaseDocument.Cell(path: row.item.path, key: column.key),
+                        cell: cell,
+                        position: BaseCellSelection.Position(group: group, row: rowIndex, column: index),
                         value: row.cells[index],
                         row: row,
                         column: column,
                         alignment: alignment(of: column),
                         document: document,
                         vault: vault,
-                        focus: $focusedCell
+                        focus: $focus
                     )
                     .cell(width: width(of: column), alignment: alignment(of: column))
+                    .selectableCell(
+                        at: BaseCellSelection.Position(group: group, row: rowIndex, column: index),
+                        cell: cell, document: document, focus: $focus
+                    )
+                    .id(Self.cellAnchor(for: cell))
                 }
             }
             Divider()
         }
     }
 
+    /// The id to scroll to when the keyboard moves onto a cell.
+    static func cellAnchor(for cell: BaseDocument.Cell) -> String {
+        "cell:" + cell.path + "\u{1F}" + cell.key
+    }
+
+    /// The id to scroll to before a popover opens on a column's header.
+    static func headerAnchor(for key: String) -> String {
+        "header:" + key
+    }
+
+    /// The width being dragged, or else the column's resting width.
     private func width(of column: BaseTable.Column) -> CGFloat {
-        column.key == "file.name" ? 180 : 110
+        liveWidths[column.key] ?? restingWidth(of: column)
+    }
+
+    /// The width the view saves for the column, or the table's own. A drag adds to this, not to the width it has
+    /// already dragged to.
+    private func restingWidth(of column: BaseTable.Column) -> CGFloat {
+        CGFloat(document.restingColumnWidth(of: column.key))
     }
 
     private func alignment(of column: BaseTable.Column) -> Alignment {
@@ -268,13 +320,14 @@ struct BaseTableView: View {
 
 private struct BaseCell: View {
     let cell: BaseDocument.Cell
+    let position: BaseCellSelection.Position
     let value: BaseValue
     let row: BaseTable.Row
     let column: BaseTable.Column
     let alignment: Alignment
     let document: BaseDocument
     let vault: VaultModel
-    var focus: FocusState<BaseDocument.Cell?>.Binding
+    var focus: FocusState<BaseTableFocus?>.Binding
 
     @State private var isHovered = false
 
@@ -289,12 +342,14 @@ private struct BaseCell: View {
             .buttonStyle(.plain)
             .help("Open \(row.item.name)")
         } else if !document.isEditable(value, column: column, row: row) {
-            BaseValueView(value: value, vault: vault)
+            BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
                 .help(readOnlyHelp)
         } else if document.columnTypes[column.key] == .checkbox {
             let isOn = value == .bool(true)
             Button {
+                document.select(position)
                 document.toggle(cell)
+                returnToTable()
             } label: {
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
                     .foregroundStyle(isOn ? Color.accentColor : .secondary)
@@ -302,27 +357,48 @@ private struct BaseCell: View {
             .buttonStyle(.plain)
             .accessibilityLabel(column.title)
             .accessibilityValue(isOn ? "On" : "Off")
+        } else if document.editing == cell, let type = document.columnTypes[column.key], type == .date || type == .dateTime {
+            BaseDateField(cell: cell, title: column.title, type: type, document: document, focus: focus)
         } else if document.editing == cell {
             @Bindable var document = document
             TextField(column.title, text: $document.draft, prompt: Text(prompt))
                 .labelsHidden()
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
-                .focused(focus, equals: cell)
-                .onSubmit { document.commitEdit() }
-                .onExitCommand { document.cancelEdit() }
+                .focused(focus, equals: .cell(cell))
+                .onSubmit {
+                    if document.commitEdit() { returnToTable() }
+                }
+                .cellEditingKeys(document: document, focus: focus)
+                // Notes after `[[`, and tags in a tags column.
+                .cellSuggestions(for: cell, document: document)
                 .padding(.horizontal, 4)
                 .background(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 1.5))
         } else {
-            BaseValueView(value: value, vault: vault)
+            BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
                 .frame(maxWidth: .infinity, minHeight: 16, alignment: alignment)
                 .contentShape(Rectangle())
-                .onTapGesture { document.beginEditing(cell) }
+                .onTapGesture { click() }
                 .background(RoundedRectangle(cornerRadius: 4).fill(isHovered ? Color.primary.opacity(0.06) : .clear).padding(-4))
                 .onHover { isHovered = $0 }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Edits \(column.title)")
         }
+    }
+
+    private var isTags: Bool {
+        column.key == "file.tags" || document.columnTypes[column.key] == .tags
+    }
+
+    private func click() {
+        if !document.click(cell, at: position, extending: NSEvent.modifierFlags.contains(.shift)) {
+            returnToTable()
+        }
+    }
+
+    /// The keyboard goes back to the table once the cell is saved or let go, so the arrows move on from it.
+    private func returnToTable() {
+        if !document.isEmbedded { focus.wrappedValue = .table }
     }
 
     private var readOnlyHelp: String {
@@ -341,9 +417,13 @@ private struct BaseCell: View {
     }
 }
 
+/// A value as a cell draws it. `source` is the note the row stands for, which links resolve from, and `isTags`
+/// draws a list's text as tags, for a tags column.
 struct BaseValueView: View {
     let value: BaseValue
     let vault: VaultModel
+    var source: String? = nil
+    var isTags = false
 
     var body: some View {
         switch value {
@@ -358,32 +438,28 @@ struct BaseValueView: View {
                 .monospacedDigit()
         case .date:
             Text(value.shownText())
+                .lineLimit(1)
+        case .string(let text) where isTags && !text.isEmpty:
+            BaseTagPill(tag: text, vault: vault)
         case .list(let items):
-            Text(items.map(\.text).joined(separator: ", "))
-                .lineLimit(1)
+            BaseListValue(items: items, vault: vault, source: source, isTags: isTags)
         case .link(let link):
-            Button(link.label) { vault.follow(link.wikiLink) }
-                .buttonStyle(.link)
-                .help("Open \(link.target)")
-        case .url(let address, _):
-            if let url = URL(string: address) {
-                Link(value.shownText(), destination: url)
-                    .lineLimit(1)
-                    .help(address)
-            } else {
-                Text(address)
-                    .lineLimit(1)
-            }
+            BaseLinkPill(link: link, vault: vault, source: source)
+        case .file(let path):
+            BaseFilePill(path: path, vault: vault)
+        case .url(let address, let display):
+            BaseURLValue(address: address, display: display, vault: vault, source: source)
         case .image(let source):
-            // Shown as its path or address until the table draws images.
-            Label(source, systemImage: "photo")
-                .lineLimit(1)
+            BaseImageValue(source: source, vault: vault)
         case .icon(let name):
-            // A Lucide name; the table doesn't draw these yet.
-            Text(name)
-                .lineLimit(1)
+            BaseIconValue(name: name)
         case .html(let source):
             HTMLLabelView(label: HTMLLabel(source))
+                // Links in the markup open the way a link in a note does, so `obsidian://` stays in the app.
+                .environment(\.openURL, OpenURLAction { url in
+                    vault.openLink(url.absoluteString, from: self.source)
+                    return .handled
+                })
         case .error(let message):
             Label("Error", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
@@ -474,7 +550,7 @@ private struct GroupHeader: View {
     }
 }
 
-/// A group's own total for one column, under its last row.
+/// A group's own total for one column, under the group's header.
 private struct GroupSummaryCell: View {
     let summary: BaseTable.Summary?
 
@@ -492,7 +568,8 @@ private struct GroupSummaryCell: View {
     }
 }
 
-/// The total under a column. A click opens the summaries that fit the column, as in Notion.
+/// The total under a column. A click opens the summaries that fit the column, as in Notion. A column without
+/// one shows Calculate while the pointer is over it.
 private struct SummaryCell: View {
     let summary: BaseTable.Summary?
     let column: BaseTable.Column
@@ -501,23 +578,12 @@ private struct SummaryCell: View {
     @State private var isHovered = false
 
     var body: some View {
-        if column.key == "file.name" {
-            Text("")
-        } else if document.isEmbedded {
+        if document.isEmbedded {
             // An embed can't change its base, so its summaries only show.
             if summary != nil { label }
         } else {
             Menu {
-                ForEach(document.summaryChoices(for: column), id: \.self) { name in
-                    Toggle(name, isOn: Binding(
-                        get: { summary?.name == name },
-                        set: { _ in document.setSummary(name, forColumn: column.key) }
-                    ))
-                }
-                if summary != nil {
-                    Divider()
-                    Button("None") { document.setSummary(nil, forColumn: column.key) }
-                }
+                SummaryMenuItems(column: column, document: document)
             } label: {
                 label
             }

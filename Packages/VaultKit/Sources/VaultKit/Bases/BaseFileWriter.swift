@@ -175,13 +175,16 @@ struct SummaryChange: BaseChange {
 
 // MARK: - Formulas
 
-/// Sets a formula's expression under the top-level `formulas`, adding the formula when it's new.
+/// Sets a formula's expression under the top-level `formulas`, adding the formula when it's new. With `section`
+/// set to `summaries`, it does the same for a custom summary, whose formula works on `values`.
 struct FormulaChange: BaseChange {
+    let section: String
     let name: ScalarText
     let expression: ScalarText
 
-    init(_ name: String, expression: String, in root: Node.Mapping) throws(BaseError) {
-        let formulas = root["formulas"]?.mapping ?? [:]
+    init(_ name: String, expression: String, section: String = "formulas", in root: Node.Mapping) throws(BaseError) {
+        let formulas = root[section]?.mapping ?? [:]
+        self.section = section
         self.name = try ScalarText(name, as: .key)
         let existing = formulas.existingKey(self.name.string).flatMap { formulas[$0] }
         // A new expression goes in single quotes like the examples in Obsidian's help, so none of its
@@ -190,18 +193,18 @@ struct FormulaChange: BaseChange {
     }
 
     func apply(to root: inout Node.Mapping) throws(BaseError) {
-        var formulas = root["formulas"]?.mapping ?? [:]
+        var formulas = root[section]?.mapping ?? [:]
         let existing = formulas.existingKey(name.string)
         if let existing, formulas[existing]?.readsInBase(as: expression.requested) == true { return }
         formulas[existing ?? name.node] = expression.node
-        root["formulas"] = .mapping(formulas)
+        root[section] = .mapping(formulas)
     }
 
     func edits(in yaml: YAMLLines) throws(YAMLLines.Unsupported) -> [YAMLLines.Edit] {
         func line(_ column: Int) -> String { yaml.entryLine(name.text, expression.text, column: column) }
-        guard let formulas = yaml.root["formulas"] else {
-            let lines = [yaml.entryLine("formulas", column: yaml.root.column), line(yaml.root.column + yaml.indentUnit)]
-            return [yaml.inserting(lines, key: "formulas", into: yaml.root, order: YAMLLines.baseKeys)]
+        guard let formulas = yaml.root[section] else {
+            let lines = [yaml.entryLine(section, column: yaml.root.column), line(yaml.root.column + yaml.indentUnit)]
+            return [yaml.inserting(lines, key: section, into: yaml.root, order: YAMLLines.baseKeys)]
         }
         switch formulas.value {
         case .mapping(let mapping):
@@ -211,7 +214,7 @@ struct FormulaChange: BaseChange {
             return [yaml.inserting([line(mapping.column)], after: mapping.lastLine)]
         case .empty, .inline, .sequence:
             guard let edits = yaml.filling(formulas, with: [line(formulas.column + yaml.indentUnit)]) else {
-                throw YAMLLines.Unsupported(reason: "The base's formulas aren't a block mapping.")
+                throw YAMLLines.Unsupported(reason: "The base's \(section) aren't a block mapping.")
             }
             return edits
         }

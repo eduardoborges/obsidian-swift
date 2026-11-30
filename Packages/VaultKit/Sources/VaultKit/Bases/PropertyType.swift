@@ -61,10 +61,7 @@ public enum PropertyType: String, Sendable {
         case .text:
             return Self.textOrLink(text)
         case .list, .tags:
-            let items = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            return .list(items.map { item in
-                self == .tags ? .string(item.hasPrefix("#") ? String(item.dropFirst()) : item) : Self.textOrLink(item)
-            })
+            return .list(Self.listItems(in: text).compactMap { item(from: String($0)) })
         case .number:
             // A comma works as the decimal separator too, as in "4,5".
             let normalized = text.contains(".") ? text : text.replacingOccurrences(of: ",", with: ".")
@@ -80,6 +77,45 @@ public enum PropertyType: String, Sendable {
             guard let date = BaseDates.parse(text) else { throw .evaluation("“\(text)” isn't a date. Type it as YYYY-MM-DD.") }
             return .date(date)
         }
+    }
+
+    /// A list typed as text, cut into its items. Commas separate them, except inside a `[[link]]`, whose note or
+    /// alias can have one, as in `[[Smith, John]]`.
+    static func listItems(in text: String) -> [Substring] {
+        var items: [Substring] = []
+        var start = text.startIndex
+        for comma in itemSeparators(in: text[...]) {
+            items.append(text[start..<comma])
+            start = text.index(after: comma)
+        }
+        return items + [text[start...]]
+    }
+
+    /// The commas that separate a list's items: those outside `[[` and `]]`. A link that isn't closed yet runs to
+    /// the end of the text, as one being typed does.
+    static func itemSeparators(in text: Substring) -> [String.Index] {
+        var separators: [String.Index] = []
+        var isInLink = false
+        var index = text.startIndex
+        while index < text.endIndex {
+            let rest = text[index...]
+            if rest.hasPrefix(isInLink ? "]]" : "[[") {
+                isInLink.toggle()
+                index = text.index(index, offsetBy: 2)
+                continue
+            }
+            if !isInLink, text[index] == "," { separators.append(index) }
+            index = text.index(after: index)
+        }
+        return separators
+    }
+
+    /// One item of a list or tags property, read whole, commas and all: a tag without its `#`, or text or a link.
+    /// `nil` for blank text.
+    func item(from input: String) -> BaseValue? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        return self == .tags ? .string(text.hasPrefix("#") ? String(text.dropFirst()) : text) : Self.textOrLink(text)
     }
 
     /// The value as a property of this type holds it. Obsidian goes by the declared type, so text that spells
@@ -131,8 +167,8 @@ extension BaseValue {
     }
 
     /// Whether the cell's text reads back to this same value, so an edit can't change the parts you
-    /// didn't touch. A list item with a comma in it fails, since commas separate the items, and so do
-    /// objects, which have no single text.
+    /// didn't touch. A list item with a comma in it fails, since commas separate the items (a link's comma
+    /// doesn't), and so do objects, which have no single text.
     public func survivesEditing(forKey key: String) -> Bool {
         (try? PropertyType.inferred(forKey: key, from: [self]).value(from: editingText)) == self
     }

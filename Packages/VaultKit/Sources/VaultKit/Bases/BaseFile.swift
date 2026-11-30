@@ -33,6 +33,9 @@ public struct BaseFile: Equatable, Sendable {
         /// The groups to show, in this order, by their value's text, with `nil` for the files that have no
         /// value. `nil` shows every group in `groupBy`'s order, and an empty list hides them all.
         public var groupOrder: [String?]? = nil
+        /// Column key to the width a table view gives it, in points, from the `columnSize` Obsidian writes when a
+        /// column is resized.
+        public var columnSize: [String: Int] = [:]
     }
 
     public var filters: Filter?
@@ -81,7 +84,8 @@ public struct BaseFile: Equatable, Sendable {
                 ),
                 sort: (view["sort"] as? [Any] ?? []).compactMap(order),
                 groupBy: view["groupBy"].flatMap(order),
-                groupOrder: (view["groupOrder"] as? [Any]).map { $0.map(groupValue) }
+                groupOrder: (view["groupOrder"] as? [Any]).map { $0.map(groupValue) },
+                columnSize: columnSizes(view["columnSize"])
             )
         }
 
@@ -109,6 +113,22 @@ public struct BaseFile: Equatable, Sendable {
         guard let dictionary = value as? [String: Any], let property = dictionary["property"] else { return nil }
         let direction = (dictionary["direction"] as? String)?.uppercased()
         return View.Order(property: columnKey(String(describing: property)), ascending: direction != "DESC")
+    }
+
+    /// `columnSize` as Obsidian reads it: a width above zero for each column, by key. Obsidian looks a column up by
+    /// its full id, like `note.area`, so a bare `area` counts for nothing, and neither does anything else.
+    private static func columnSizes(_ value: Any?) -> [String: Int] {
+        var sizes: [String: Int] = [:]
+        for (key, width) in value as? [String: Any] ?? [:] where columnSizeKey(for: columnKey(key)) == key {
+            let width = (width as? Int) ?? (width as? Double).flatMap { $0.isFinite ? Int($0.rounded()) : nil }
+            if let width, width > 0 { sizes[columnKey(key)] = width }
+        }
+        return sizes
+    }
+
+    /// The key `columnSize` gives a column: its full id, as `note.area`, `file.name` or `formula.total`.
+    static func columnSizeKey(for column: String) -> String {
+        column.hasPrefix("file.") || column.hasPrefix("formula.") ? column : "note." + column
     }
 
     /// A `groupOrder` item as the text of the group it names. `null` names the files without a value.
@@ -159,13 +179,43 @@ public struct BaseFile: Equatable, Sendable {
         views.indices.contains(index) && views[index].name == name ? index : viewIndex(named: name)
     }
 
-    /// The header for a column: its display name, or the key without its `formula.` or `file.` prefix.
+    /// The header for a column: its display name, Obsidian's label for a file property, or the key without its
+    /// `formula.` or `file.` prefix.
     public func title(for key: String) -> String {
         if let name = displayNames[key] { return name }
         if key == "file.name" { return "Name" }
+        if let label = Self.fileLabels[key] { return label }
         for prefix in ["formula.", "file."] where key.hasPrefix(prefix) {
             return String(key.dropFirst(prefix.count))
         }
         return key
+    }
+
+    /// The labels Obsidian gives file properties without a display name, in lowercase as it writes them (its
+    /// `labelFileProp…` strings, as of 1.15).
+    static let fileLabels = [
+        "file.file": "file",
+        "file.basename": "file base name",
+        "file.fullname": "file full name",
+        "file.path": "file path",
+        "file.folder": "folder",
+        "file.ext": "file extension",
+        "file.ctime": "created time",
+        "file.mtime": "modified time",
+        "file.size": "file size",
+        "file.links": "file links",
+        "file.backlinks": "file backlinks",
+        "file.embeds": "file embeds",
+        "file.tags": "file tags",
+    ]
+}
+
+extension BaseFile.View {
+    /// The narrowest Obsidian draws a column, whatever `columnSize` says: its `--bases-table-column-min-width`.
+    public static let minimumColumnWidth = 40
+
+    /// The width the view gives column `key`, as Obsidian draws it, or `nil` for the table's own.
+    public func columnWidth(of key: String) -> Int? {
+        columnSize[key].map { max($0, Self.minimumColumnWidth) }
     }
 }

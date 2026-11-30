@@ -43,6 +43,29 @@ struct BaseCommands: Commands {
                 Button("Group…") { document.openPanel = .group }
                 Button("Filter…") { document.openPanel = .filter }
                 Button("Properties…") { document.openPanel = .properties }
+                Menu("Summarize") {
+                    ForEach(document.table?.columns ?? []) { column in
+                        Menu(column.title) {
+                            SummaryMenuItems(column: column, document: document)
+                        }
+                    }
+                }
+                // What a header's context menu does, for any column, from the keyboard.
+                Menu("Columns") {
+                    ForEach(document.table?.columns ?? []) { column in
+                        Menu(column.title) {
+                            BaseColumnMenuItems(column: column, document: document, includesSummaries: false)
+                        }
+                    }
+                }
+                Button("Edit Cell") { document.perform(.activate) }
+                    .disabled(!document.canActivateActiveCell)
+                // Control-Space and Shift-Space do these in the table. Input sources can take Control-Space, so the
+                // menu items carry no shortcut.
+                Button("Select Columns") { document.perform(.selectColumns) }
+                    .disabled(!document.hasSelection)
+                Button("Select Rows") { document.perform(.selectRows) }
+                    .disabled(!document.hasSelection)
                 Button("Search Rows") { document.searchFocusRequest += 1 }
                     .keyboardShortcut("f", modifiers: [.command, .option])
                 Divider()
@@ -76,6 +99,11 @@ struct BaseCommands: Commands {
                     Button("Group…") {}
                     Button("Filter…") {}
                     Button("Properties…") {}
+                    Menu("Summarize") {}
+                    Menu("Columns") {}
+                    Button("Edit Cell") {}
+                    Button("Select Columns") {}
+                    Button("Select Rows") {}
                     Button("Search Rows") {}
                         .keyboardShortcut("f", modifiers: [.command, .option])
                     Divider()

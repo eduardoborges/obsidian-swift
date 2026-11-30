@@ -70,12 +70,12 @@ extension BaseTable.Row {
 
 extension BaseValue {
     /// The text the table draws for the value. Numbers have at most two decimals and group their digits, and
-    /// dates read like "Sep 2, 2026", both as `locale` writes them. Values drawn as something other than text,
-    /// like a checkbox, give their plain text.
+    /// dates read like "Sep 2, 2026", with the local time after them unless they're at midnight, all as `locale`
+    /// writes them. Values drawn as something other than text, like a checkbox, give their plain text.
     public func shownText(locale: Locale = .current) -> String {
         switch self {
         case .number(let number): number.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
-        case .date(let date): date.formatted(Self.shownDateStyle.locale(locale))
+        case .date(let date): date.formatted(Self.shownStyle(for: date).locale(locale))
         case .link(let link): link.label
         case .url(let address, .text(let display)?): display.isEmpty ? address : display
         case .url(let address, .icon(let name)?): name.isEmpty ? address : name
@@ -84,8 +84,13 @@ extension BaseValue {
         }
     }
 
-    /// In local time, where the base reads its dates. A date property is local midnight.
-    static let shownDateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
+    /// In the zone the base reads its dates in, so the time shown is the one `isMidnight` and `format()` see. A date
+    /// property is midnight there, and shows no time.
+    private static func shownStyle(for date: Date) -> Date.FormatStyle {
+        var style = Date.FormatStyle(date: .abbreviated, time: BaseDates.isMidnight(date) ? .omitted : .shortened)
+        style.timeZone = BaseDates.calendar.timeZone
+        return style
+    }
 
     /// The text a copied or exported cell holds: a link's label rather than its target, and nothing for an
     /// error, whose message isn't the note's data.

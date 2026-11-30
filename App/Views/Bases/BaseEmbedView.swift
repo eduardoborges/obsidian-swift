@@ -62,6 +62,8 @@ struct BaseEmbedView: View {
         .onChange(of: document.editError) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
         }
+        // A cell left mid-edit, a picked date included, is saved when the note around the embed goes away.
+        .onDisappear { document.commitEdit() }
     }
 
     private var header: some View {
