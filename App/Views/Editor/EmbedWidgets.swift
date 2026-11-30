@@ -19,7 +19,7 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
     var sizeDidChange: (() -> Void)?
     private var phase = Phase.loading
     private let imageView = PassiveImageView()
-    private var failure: EmbedChipWidget?
+    private var failureChip: EmbedChipWidget?
     private var loading: Task<Void, Never>?
     nonisolated(unsafe) private var settingsObserver: NSObjectProtocol?
 
@@ -75,21 +75,29 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
             if case .loaded(let shown) = phase, shown.image === image.image { return }
             phase = .loaded(image)
             imageView.image = image.image
-            failure?.removeFromSuperview()
-            failure = nil
+            failureChip?.removeFromSuperview()
+            failureChip = nil
         } else {
             if case .failed = phase { return }
             phase = .failed
             imageView.image = nil
-            // The app's own viewer would fail on the same bytes, so a double-click still opens the file.
             let chip = EmbedChipWidget(symbol: "photo.badge.exclamationmark", title: name, placement: placement)
             chip.frame = bounds
             chip.autoresizingMask = [.width, .height]
             addSubview(chip)
-            failure = chip
+            failureChip = chip
         }
         needsDisplay = true
         sizeDidChange?()
+    }
+
+    var failure: String? {
+        guard case .failed = phase else { return nil }
+        return switch location {
+        case .file: "This image can't be shown here. Double-click to open it in its default app."
+        case .web(let url) where url.isDataURI: "This image can't be shown. Press Return to edit its Markdown."
+        case .web(let url): "Couldn't load the image from \(url.host() ?? "the web"). Double-click to open it in the browser."
+        }
     }
 
     private var name: String {
@@ -109,7 +117,7 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
             }
             return placement == .inline ? CGSize(width: 16, height: 16) : CGSize(width: min(CGFloat(embed.size?.width ?? 160), maxWidth), height: 32)
         case .failed:
-            return failure?.preferredSize(maxWidth: maxWidth) ?? .zero
+            return failureChip?.preferredSize(maxWidth: maxWidth) ?? .zero
         }
     }
 

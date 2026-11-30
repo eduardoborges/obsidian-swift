@@ -162,11 +162,15 @@ protocol EditorWidgetContent: NSView {
     var handlesClicks: Bool { get }
     /// A file in the vault changed, so a view that shows one can load it again.
     func reload()
+    /// Why the view can't show its file, as for an image that doesn't decode. The widget's help says so, and a
+    /// double-click opens the file in its default app instead.
+    var failure: String? { get }
 }
 
 extension EditorWidgetContent {
     var handlesClicks: Bool { false }
     func reload() {}
+    var failure: String? { nil }
 }
 
 /// A SwiftUI view in an editor widget. It handles its own clicks, and tells the host when its height changes, as
@@ -263,13 +267,15 @@ final class EditorWidgetHost {
         var indent: CGFloat
         /// What a double-click does.
         let open: (() -> Void)?
+        /// What a double-click does once the content reports a failure.
+        let openFailed: (() -> Void)?
         /// A file in the vault changed while the widget was out of sight.
         var needsReload = false
 
         var range: NSRange { span.range }
 
         init(id: Int, identity: AnyHashable, span: LivePreview.EmbedSpan, placement: LiveWidgetAnchor.Placement,
-             view: EditorWidgetView, indent: CGFloat, open: (() -> Void)?) {
+             view: EditorWidgetView, indent: CGFloat, open: (() -> Void)?, openFailed: (() -> Void)?) {
             self.id = id
             self.identity = identity
             self.span = span
@@ -277,6 +283,7 @@ final class EditorWidgetHost {
             self.view = view
             self.indent = indent
             self.open = open
+            self.openFailed = openFailed
             anchor = LiveWidgetAnchor(widgetID: id, placement: placement, size: .zero)
         }
     }
@@ -362,7 +369,7 @@ final class EditorWidgetHost {
                 let view = EditorWidgetView(content: plan.makeContent(), host: self, widgetID: nextID)
                 view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu)
                 widget = Widget(id: nextID, identity: plan.identity, span: span, placement: plan.placement,
-                                view: view, indent: plan.indent, open: plan.open)
+                                view: view, indent: plan.indent, open: plan.open, openFailed: plan.openFailed)
                 view.content.sizeDidChange = { [weak self, id = widget.id] in self?.contentSizeDidChange(id) }
                 view.isHidden = true
                 textView?.addSubview(view)
@@ -449,6 +456,7 @@ final class EditorWidgetHost {
     }
 
     private func contentSizeDidChange(_ id: Int) {
+        widget(id)?.view.contentStateDidChange()
         resized.insert(id)
         DispatchQueue.main.async { [weak self] in self?.updateSizes() }
     }
@@ -664,7 +672,9 @@ final class EditorWidgetHost {
 
     func open(_ id: Int) {
         guard let widget = widget(id) else { return }
-        if let open = widget.open {
+        if widget.view.content.failure != nil, let openFailed = widget.openFailed {
+            openFailed()
+        } else if let open = widget.open {
             open()
         } else {
             editSource(of: id)
@@ -684,6 +694,8 @@ extension EditorWidgetHost {
         let help: String
         let isImage: Bool
         let open: (() -> Void)?
+        /// The app's own viewer can't show what the widget couldn't, so this opens it elsewhere.
+        var openFailed: (() -> Void)? = nil
         let menu: [WidgetMenuItem]
         let makeContent: () -> any EditorWidgetContent
     }
@@ -711,6 +723,7 @@ extension EditorWidgetHost {
                 help: url.isDataURI ? "Press Return to edit the image's Markdown" : "Double-click to open \(url.host() ?? "the image") in the browser",
                 isImage: true,
                 open: url.isDataURI ? nil : { NSWorkspace.shared.open(url) },
+                openFailed: url.isDataURI ? nil : { NSWorkspace.shared.open(url) },
                 menu: (url.isDataURI ? [] : [WidgetMenuItem("Open in Browser") { NSWorkspace.shared.open(url) }]) + [.editLink],
                 makeContent: { EmbedImageWidget(location: .web(url), embed: embed, placement: placement) }
             )
@@ -754,6 +767,7 @@ extension EditorWidgetHost {
             help: "Double-click to open “\(name)”",
             isImage: kind == .image,
             open: request.open,
+            openFailed: request.openInDefaultApp,
             menu: [
                 WidgetMenuItem("Open", action: request.open),
                 WidgetMenuItem("Open in Default App", action: request.openInDefaultApp),

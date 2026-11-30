@@ -9,6 +9,8 @@ final class EditorWidgetView: NSView {
     private weak var host: EditorWidgetHost?
     private let widgetID: Int
     private var menuItems: [WidgetMenuItem] = []
+    private var help = ""
+    private var isImage = false
 
     init(content: any EditorWidgetContent, host: EditorWidgetHost, widgetID: Int) {
         self.content = content
@@ -28,11 +30,19 @@ final class EditorWidgetView: NSView {
 
     func configure(label: String, help: String, isImage: Bool, menu: [WidgetMenuItem]) {
         menuItems = menu
-        toolTip = help
+        self.help = help
+        self.isImage = isImage
         setAccessibilityElement(true)
-        setAccessibilityRole(isImage ? .image : .button)
         setAccessibilityLabel(label)
-        setAccessibilityHelp(help)
+        contentStateDidChange()
+    }
+
+    /// An image that fails to load turns into a chip that opens the file elsewhere, and its help says so.
+    func contentStateDidChange() {
+        let failure = content.failure
+        toolTip = failure ?? help
+        setAccessibilityHelp(failure ?? help)
+        setAccessibilityRole(isImage && failure == nil ? .image : .button)
     }
 
     override var isFlipped: Bool { true }
