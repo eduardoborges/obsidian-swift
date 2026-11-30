@@ -1,0 +1,105 @@
+import SwiftUI
+import VaultKit
+
+struct ContentView: View {
+    @Bindable var vault: VaultModel
+    @State private var search = ""
+
+    var body: some View {
+        NavigationSplitView {
+            SidebarView(vault: vault, search: search)
+                .searchable(text: $search, placement: .sidebar, prompt: "Find a note")
+                .navigationSplitViewColumnWidth(min: 200, ideal: 250, max: 400)
+        } detail: {
+            DetailView(vault: vault)
+        }
+        .fileImporter(isPresented: $vault.isChoosingVault, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result {
+                vault.openVault(at: url)
+            }
+        }
+        .alert(
+            "Something went wrong",
+            isPresented: Binding(get: { vault.errorMessage != nil }, set: { if !$0 { vault.errorMessage = nil } }),
+            presenting: vault.errorMessage
+        ) { _ in
+            Button("OK") {}
+        } message: { message in
+            Text(message)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            vault.refreshFromDisk()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            vault.openNote?.saveIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            vault.closeOpenNote()
+        }
+    }
+}
+
+private struct DetailView: View {
+    @Bindable var vault: VaultModel
+
+    var body: some View {
+        content
+            .navigationTitle(title)
+            .navigationSubtitle(subtitle)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Picker("View", selection: $vault.mode) {
+                        Label("Edit", systemImage: "pencil")
+                            .accessibilityLabel("Edit")
+                            .tag(NoteMode.source)
+                        Label("Read", systemImage: "book")
+                            .accessibilityLabel("Read")
+                            .tag(NoteMode.reading)
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Switch between editing and reading (⌘E)")
+                    .disabled(vault.openNote == nil)
+                }
+
+                ToolbarSpacer(.fixed)
+
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New Note", systemImage: "square.and.pencil") {
+                        vault.createNote()
+                    }
+                    .help("New note (⌘N)")
+                    .disabled(vault.root == nil)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if vault.root == nil {
+            ContentUnavailableView {
+                Label("No Vault Open", systemImage: "books.vertical")
+            } description: {
+                Text("Open a folder of Markdown notes, like an Obsidian vault.")
+            } actions: {
+                Button("Open Vault…") { vault.isChoosingVault = true }
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+            }
+        } else if let note = vault.openNote {
+            NoteView(note: note, vault: vault)
+        } else if let item = vault.selectedItem, item.kind == .attachment {
+            AttachmentView(item: item)
+        } else {
+            ContentUnavailableView("No Note Selected", systemImage: "doc.text", description: Text("Pick a note in the sidebar."))
+        }
+    }
+
+    private var title: String {
+        vault.selectedItem?.name ?? vault.root?.lastPathComponent ?? "Obsidian Swift"
+    }
+
+    private var subtitle: String {
+        guard let path = vault.selectedItem?.path else { return "" }
+        return path.split(separator: "/").dropLast().joined(separator: " › ")
+    }
+}

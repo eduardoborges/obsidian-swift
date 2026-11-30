@@ -1,0 +1,178 @@
+import AppKit
+import Observation
+import VaultKit
+
+enum NoteMode: Hashable {
+    case source, reading
+}
+
+struct NoteAnchor: Equatable {
+    let path: String
+    let heading: String
+}
+
+@Observable
+final class VaultModel {
+    private(set) var root: URL?
+    private(set) var tree: [VaultItem] = []
+    private(set) var resolver = LinkResolver(tree: [])
+    private(set) var openNote: NoteSession?
+
+    var mode: NoteMode = .source
+    var expandedFolders: Set<String> = []
+    var isChoosingVault = false
+    var errorMessage: String?
+    /// Set when following `[[Note#Heading]]`, cleared once reading view scrolls there.
+    var pendingAnchor: NoteAnchor?
+
+    var selection: String? {
+        didSet {
+            guard selection != oldValue else { return }
+            openSelection()
+        }
+    }
+
+    var selectedItem: VaultItem? {
+        selection.flatMap { tree.item(atPath: $0) }
+    }
+
+    func start() {
+        #if DEBUG
+        if Snapshot.configure(self) { return }
+        #endif
+        if let url = VaultBookmark.restore() {
+            open(url)
+        }
+    }
+
+    // MARK: Vault
+
+    /// A folder the user picked, so its URL is security scoped.
+    func openVault(at url: URL) {
+        guard url.startAccessingSecurityScopedResource() else {
+            errorMessage = "Obsidian Swift can't access “\(url.lastPathComponent)”."
+            return
+        }
+        do {
+            try VaultBookmark.save(url)
+        } catch {
+            errorMessage = "The vault opened, but it won't reopen at launch: \(error.localizedDescription)"
+        }
+        open(url)
+    }
+
+    func open(_ url: URL) {
+        closeOpenNote()
+        openNote = nil
+        root?.stopAccessingSecurityScopedResource()
+
+        root = url
+        selection = nil
+        expandedFolders = []
+        reloadTree()
+    }
+
+    func reloadTree() {
+        guard let root else { return }
+        do {
+            tree = try VaultScanner.scan(root)
+            resolver = LinkResolver(tree: tree)
+        } catch {
+            errorMessage = "Couldn't read the vault: \(error.localizedDescription)"
+        }
+    }
+
+    /// Picks up changes made in Obsidian or by iCloud while the app was in the background.
+    func refreshFromDisk() {
+        reloadTree()
+        if selection != nil, selectedItem == nil {
+            selection = nil
+        }
+        openNote?.reloadIfUntouched()
+    }
+
+    // MARK: Notes
+
+    func toggleMode() {
+        mode = mode == .source ? .reading : .source
+    }
+
+    func reveal(_ item: VaultItem) {
+        var folder = ""
+        for component in item.path.split(separator: "/").dropLast() {
+            folder += folder.isEmpty ? String(component) : "/\(component)"
+            expandedFolders.insert(folder)
+        }
+        selection = item.path
+    }
+
+    func follow(_ link: WikiLink) {
+        guard let item = resolver.resolve(link) else {
+            NSSound.beep()
+            return
+        }
+        pendingAnchor = link.heading.map { NoteAnchor(path: item.path, heading: $0) }
+        reveal(item)
+    }
+
+    func follow(markdownPath: String) {
+        guard let notePath = openNote?.item.path,
+              let item = resolver.resolve(markdownPath: markdownPath, from: notePath) else {
+            NSSound.beep()
+            return
+        }
+        reveal(item)
+    }
+
+    /// Creates `Untitled.md` in the selected folder, or next to the selected file.
+    func createNote() {
+        guard let root else { return }
+
+        let folderPath: String = if let item = selectedItem {
+            item.kind == .folder ? item.path : item.path.split(separator: "/").dropLast().joined(separator: "/")
+        } else {
+            ""
+        }
+        let folder = folderPath.isEmpty ? root : root.appending(path: folderPath)
+
+        let url: URL
+        do {
+            url = try NoteStore.createUntitledNote(in: folder)
+        } catch {
+            errorMessage = "Couldn't create the note: \(error.localizedDescription)"
+            return
+        }
+
+        reloadTree()
+        mode = .source
+        let path = folderPath.isEmpty ? url.lastPathComponent : "\(folderPath)/\(url.lastPathComponent)"
+        if let item = tree.item(atPath: path) {
+            reveal(item)
+        }
+    }
+
+    /// Saves the open note, or keeps its unsaved edits in a conflicted copy and says so.
+    func closeOpenNote() {
+        guard let note = openNote, let copy = note.close() else { return }
+        reloadTree()
+        errorMessage = "Your edits to “\(note.item.name)” couldn't be saved to the file, so they were kept in “\(copy.deletingPathExtension().lastPathComponent)”."
+    }
+
+    private func openSelection() {
+        closeOpenNote()
+
+        guard let item = selectedItem, item.kind == .note else {
+            openNote = nil
+            return
+        }
+        do {
+            openNote = try NoteSession(item: item)
+        } catch NoteStoreError.notUTF8 {
+            openNote = nil
+            errorMessage = "“\(item.name)” isn't UTF-8 text, so it can't be opened."
+        } catch {
+            openNote = nil
+            errorMessage = "Couldn't open “\(item.name)”: \(error.localizedDescription)"
+        }
+    }
+}

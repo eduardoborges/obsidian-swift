@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Captures the app window in a known state, at the same 1240x800 size as the GPUI client.
+# The app opens in the background and never takes focus, so it can run while you work.
+# Usage: scripts/snapshot.sh <out.png> [note path] [source|reading] [light|dark]
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+out="$1"
+[[ "$out" = /* ]] || out="$PWD/$out"
+note="${2:-}"
+mode="${3:-source}"
+appearance="${4:-light}"
+
+app="$PWD/build/DerivedData/Build/Products/Debug/ObsidianSwift.app"
+container="$HOME/Library/Containers/dev.obsidianswift.app/Data"
+log="$(mktemp)"
+
+app_pid() { pgrep -n -f "$app/Contents/MacOS/ObsidianSwift" || true; }
+
+cleanup() {
+  local pid
+  pid="$(app_pid)"
+  [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
+  if command -v yabai >/dev/null; then
+    yabai -m rule --remove obsidian-swift-snapshot >/dev/null 2>&1 || true
+  fi
+  rm -f "$log"
+}
+trap cleanup EXIT
+
+# A temporary yabai rule keeps the window floating, since tiling would change its size.
+if command -v yabai >/dev/null; then
+  yabai -m rule --add label=obsidian-swift-snapshot app="^Obsidian ?Swift$" manage=off >/dev/null 2>&1 || true
+fi
+
+# The sandbox only lets the app read inside its container. The first launch creates it.
+if [[ ! -d "$container" ]]; then
+  open -g -n "$app"
+  sleep 3
+  kill "$(app_pid)" 2>/dev/null || true
+  sleep 1
+fi
+rsync -a --delete Fixtures/SampleVault/ "$container/SampleVault/"
+
+# Start from the default layout instead of whatever the last run left behind.
+prefs="$container/Library/Preferences/dev.obsidianswift.app"
+defaults delete "$prefs" "NSSplitView Subview Frames main, SidebarNavigationSplitView" >/dev/null 2>&1 || true
+defaults delete "$prefs" "NSWindow Frame main" >/dev/null 2>&1 || true
+
+vault="$container/SampleVault"
+[[ "${OS_VAULT:-}" == none ]] && vault=none
+
+open -g -n --stdout "$log" \
+  --env OS_VAULT="$vault" --env OS_CONFLICT="${OS_CONFLICT:-}" --env OS_OPEN="$note" --env OS_MODE="$mode" \
+  --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_PRINT_WINDOW=1 \
+  "$app"
+
+for _ in $(seq 1 40); do
+  window="$(sed -n 's/^window=//p' "$log")"
+  [[ -n "$window" ]] && break
+  sleep 0.25
+done
+[[ -n "${window:-}" ]] || { echo "the app never reported its window" >&2; cat "$log" >&2; exit 1; }
+
+screencapture -o -x -l "$window" "$out"
+echo "$out"

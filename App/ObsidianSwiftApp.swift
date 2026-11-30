@@ -1,0 +1,44 @@
+import SwiftUI
+
+@main
+struct ObsidianSwiftApp: App {
+    @State private var vault = VaultModel()
+
+    var body: some Scene {
+        Window("Obsidian Swift", id: "main") {
+            ContentView(vault: vault)
+                .task { vault.start() }
+        }
+        .defaultSize(width: 1240, height: 800)
+        .commands {
+            VaultCommands(vault: vault)
+        }
+    }
+}
+
+private struct VaultCommands: Commands {
+    let vault: VaultModel
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Note") { vault.createNote() }
+                .keyboardShortcut("n")
+                .disabled(vault.root == nil)
+            Button("Open Vault…") { vault.isChoosingVault = true }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+        }
+
+        CommandGroup(replacing: .saveItem) {
+            Button("Save") { vault.openNote?.saveIfNeeded() }
+                .keyboardShortcut("s")
+                .disabled(vault.openNote == nil)
+        }
+
+        CommandGroup(before: .sidebar) {
+            Button(vault.mode == .source ? "Reading View" : "Editing View") { vault.toggleMode() }
+                .keyboardShortcut("e")
+                .disabled(vault.openNote == nil)
+            Divider()
+        }
+    }
+}
