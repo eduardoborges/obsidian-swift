@@ -113,7 +113,7 @@ import Testing
         #expect(Embed(markdownDestination: "file:///tmp/x.png", alt: "").remoteURL == nil)
     }
 
-    @Test func resolvesMarkdownImagesLikeObsidian() throws {
+    @Test func resolvesMarkdownImagesByPathThenByName() throws {
         let resolver = LinkResolver(tree: try VaultScanner.scan(sampleVault))
         #expect(resolver.resolve(Embed(markdownDestination: "Anexos/grafico-cargas.png", alt: ""), from: "Projetos/Referências.md")?.path == "Anexos/grafico-cargas.png")
         #expect(resolver.resolve(Embed(markdownDestination: "grafico-cargas.png", alt: "Gráfico"), from: "Projetos/Referências.md")?.path == "Anexos/grafico-cargas.png")

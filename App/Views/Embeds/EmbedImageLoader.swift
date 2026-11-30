@@ -101,7 +101,7 @@ nonisolated private enum DecodedImage: Sendable {
     case data(Data, isAnimated: Bool)
 
     /// Twice the readable width covers a Retina screen. Larger images decode smaller, which saves most of
-    /// their memory: a 2880-pixel screenshot takes 16 MB in full.
+    /// their memory: a 2880 by 1800 screenshot takes about 20 MB in full.
     private static let maxPixelWidth = 2 * Typography.readableWidth
 
     init?(_ data: Data) {

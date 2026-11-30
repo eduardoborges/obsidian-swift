@@ -4,7 +4,7 @@ import Foundation
 public enum EmbedKind: Hashable, Sendable {
     case image, pdf, video, audio, note, base, canvas, other
 
-    /// The formats Obsidian embeds. `webm` can hold either, and Obsidian plays it as a video.
+    /// The formats Obsidian accepts. Its list has `webm` under both audio and video, and here it counts as video.
     public init(fileExtension: String) {
         switch fileExtension.lowercased() {
         case "avif", "bmp", "gif", "jpeg", "jpg", "png", "svg", "webp": self = .image
@@ -128,7 +128,8 @@ public struct Embed: Hashable, Sendable {
 
 extension LinkResolver {
     /// The vault file an embed shows. A Markdown path is tried relative to the note and to the vault root,
-    /// then by file name the way a wikilink is, since Obsidian writes the shortest path that's unique.
+    /// then by file name the way a wikilink is, since the "Shortest path when possible" link format can leave
+    /// just the name.
     public func resolve(_ embed: Embed, from notePath: String) -> VaultItem? {
         switch embed.source {
         case .wiki(let link):

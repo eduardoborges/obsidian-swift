@@ -85,7 +85,7 @@ struct InlineImageText: View {
     }
 
     private func scaled(_ image: LoadedImage, for embed: Embed) -> NSImage {
-        // A table's width limit stands on its own: the cell is only as wide as what's in it.
+        // A table's limit is used as is, since measuring a cell would give the width of its text.
         let maxWidth = min(widthLimit ?? columnWidth ?? Typography.readableWidth, Typography.readableWidth)
         guard let copy = image.image.copy() as? NSImage else { return image.image }
         copy.size = EmbedSize.displaySize(natural: image.naturalSize, requested: embed.size, maxWidth: maxWidth)
