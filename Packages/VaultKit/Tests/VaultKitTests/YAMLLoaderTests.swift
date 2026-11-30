@@ -49,6 +49,8 @@ import Yams
                 let text = try String(contentsOf: item.url, encoding: .utf8)
                 guard let frontmatter = Frontmatter.find(in: text) else { continue }
                 let yaml = String(text[frontmatter.yamlRange])
+                // A template's `{{date}}` crashes `Yams.load`, which the test above covers.
+                guard !yaml.contains("{{") else { continue }
                 #expect(BaseValue(yaml: try YAMLLoader.load(yaml)) == BaseValue(yaml: try Yams.load(yaml: yaml)), "\(item.path)")
             }
         }
