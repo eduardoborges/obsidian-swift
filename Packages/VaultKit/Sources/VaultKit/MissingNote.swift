@@ -44,16 +44,15 @@ public enum MissingNote {
         return name.path(in: location.folder(currentFile: sourcePath, in: tree))
     }
 
-    /// The extension of the target's file name, other than `.md`. Only letters and digits with at least one
-    /// letter count, so `Versão 1.16` and `Dr. Silva` are names of notes.
+    /// The extension of the target's file name, as written, when it's one of the other formats Obsidian
+    /// accepts. Anything else after a dot is part of the note's name, as in `Node.js` or `Versão 1.16`, and
+    /// Obsidian adds `.md` to it too.
     static func fileExtension(of target: String) -> String? {
         let name = target.split(separator: "/").last ?? ""
         guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return nil }
-        let ext = name[name.index(after: dot)...]
-        guard !ext.isEmpty, ext.lowercased() != "md",
-              ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
-              ext.contains(where: \.isLetter) else { return nil }
-        return String(ext)
+        let ext = String(name[name.index(after: dot)...])
+        guard let format = FileFormat(pathExtension: ext), format != .markdown else { return nil }
+        return ext
     }
 
     /// Reads the leading `./` and `../` steps from `folder`, stopping at the vault folder, as links do.

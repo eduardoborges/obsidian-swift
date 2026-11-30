@@ -47,6 +47,8 @@ import Testing
         #expect(throws: MissingNote.Problem.notANote(extension: "base")) { try path("Leituras.base") }
         #expect(throws: MissingNote.Problem.notANote(extension: "PDF")) { try path("Anexos/exame.PDF") }
         #expect(throws: MissingNote.Problem.notANote(extension: "mp4")) { try path("../video.mp4") }
+        #expect(throws: MissingNote.Problem.notANote(extension: "canvas")) { try path("Mapa.canvas") }
+        #expect(throws: MissingNote.Problem.notANote(extension: "webp")) { try path("foto.webp") }
     }
 
     @Test func dotsInANameDontMakeAnExtension() throws {
@@ -54,6 +56,13 @@ import Testing
         #expect(try path("Dr. Silva") == "Dr. Silva.md")
         #expect(try path("Notas v1.2") == "Notas v1.2.md")
         #expect(try path("Café...") == "Café....md")
+        // Only the formats Obsidian accepts make an extension, so names from tech and abbreviations stay notes.
+        #expect(try path("Node.js") == "Node.js.md")
+        #expect(try path("ASP.NET") == "ASP.NET.md")
+        #expect(try path("Mr.Robot") == "Mr.Robot.md")
+        #expect(try path("v1.2b") == "v1.2b.md")
+        #expect(try path("e.g") == "e.g.md")
+        #expect(try path("relatorio.xml") == "relatorio.xml.md")
     }
 
     @Test func refusesNamesObsidianCantStore() {
