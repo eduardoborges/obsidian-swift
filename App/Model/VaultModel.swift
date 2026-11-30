@@ -35,6 +35,8 @@ final class VaultModel {
     private(set) var indexGeneration = 0
     /// The files opened last in this vault, kept for it between launches.
     private(set) var recentFiles = RecentFiles()
+    /// Where Go › Back and Forward lead. The app has one window, so this is the window's history.
+    var history = NavigationHistory()
 
     var mode: NoteMode = .editing
     /// Edit the raw Markdown instead of the visual editor.
@@ -65,6 +67,8 @@ final class VaultModel {
     @ObservationIgnored private var reportsScanError = false
     /// Counts tree updates, so a background scan that finishes after a newer one is dropped.
     @ObservationIgnored private var treeSerial = 0
+    /// True while Back or Forward opens a file, which the history already knows about.
+    @ObservationIgnored var isMovingThroughHistory = false
 
     var selection: String? {
         didSet {
@@ -114,6 +118,7 @@ final class VaultModel {
         index = VaultIndex()
         selection = nil
         expandedFolders = []
+        history = NavigationHistory()
         reloadTree()
         watcher = VaultWatcher(root: url) { [weak self] in
             self?.updateIndex(rescanning: true)
@@ -262,6 +267,7 @@ final class VaultModel {
         if let root, let item = selectedItem, item.kind != .folder {
             recentFiles.add(item.path)
             recentFiles.store(for: root)
+            recordVisit(to: item)
         }
         if let item = selectedItem, item.kind == .base {
             openNote = nil

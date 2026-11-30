@@ -49,7 +49,10 @@ extension VaultModel {
     func open(_ file: VaultItem, at subpath: LinkSubpath?) {
         let isOpen = file.path == selection
         pendingAnchor = file.kind == .note && (subpath != nil || isOpen) ? NoteAnchor(path: file.path, subpath: subpath) : nil
-        if !isOpen {
+        if isOpen {
+            // The selection stays, so `openSelection` won't record this.
+            recordVisit(to: file)
+        } else {
             reveal(file)
         }
     }
@@ -71,5 +74,48 @@ extension VaultModel {
                 errorMessage = "Couldn't create a note for “\(target)”. \(problem.localizedDescription)"
             }
         }
+    }
+
+    // MARK: History
+
+    var canGoBack: Bool {
+        history.back.contains(where: isAvailable)
+    }
+
+    var canGoForward: Bool {
+        history.forward.contains(where: isAvailable)
+    }
+
+    func goBack() {
+        let isAvailable = isAvailable
+        show(history.goBack(where: isAvailable))
+    }
+
+    func goForward() {
+        let isAvailable = isAvailable
+        show(history.goForward(where: isAvailable))
+    }
+
+    /// Adds the file the window shows now to the history, unless Back or Forward opened it.
+    func recordVisit(to file: VaultItem) {
+        guard !isMovingThroughHistory else { return }
+        let subpath = pendingAnchor?.path == file.path ? pendingAnchor?.subpath : nil
+        history.visit(NavigationHistory.Entry(path: file.path, subpath: subpath))
+    }
+
+    /// Files deleted or moved since they were opened drop out of the history.
+    private var isAvailable: (NavigationHistory.Entry) -> Bool {
+        let tree = tree
+        return { tree.item(atPath: $0.path) != nil }
+    }
+
+    private func show(_ entry: NavigationHistory.Entry?) {
+        guard let entry, let file = tree.item(atPath: entry.path) else {
+            NSSound.beep()
+            return
+        }
+        isMovingThroughHistory = true
+        defer { isMovingThroughHistory = false }
+        open(file, at: entry.subpath)
     }
 }
