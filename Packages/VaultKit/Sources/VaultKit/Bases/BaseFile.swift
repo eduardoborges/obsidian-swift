@@ -137,11 +137,16 @@ public struct BaseFile: Equatable, Sendable {
         return base
     }
 
-    /// The view `![[Base.base#Name]]` asks for, by its `name`. A name written in another case still finds it, as a
-    /// heading link does. `nil` when no view has the name.
+    /// The view `![[Base.base#Name]]` asks for, by its exact `name`, as Obsidian finds it. `nil` when no view has the
+    /// name.
     public func viewIndex(named name: String) -> Int? {
         views.firstIndex { $0.name == name }
-            ?? views.firstIndex { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }
+    }
+
+    /// Where the view shown at `index` under `name` is after the base is read again: still at `index` when the view
+    /// there has that name, so two views with the same name stay apart, or else the first view with the name.
+    public func viewIndex(following name: String, at index: Int) -> Int? {
+        views.indices.contains(index) && views[index].name == name ? index : viewIndex(named: name)
     }
 
     /// The header for a column: its display name, or the key without its `formula.` or `file.` prefix.

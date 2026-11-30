@@ -130,8 +130,8 @@ final class BaseDocument {
             base = base.withDefaultView()
         }
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
-        // The view on screen, by name, so a reload stays on it even when the views move around in the file.
-        let shownView = self.base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex].name : nil } ?? viewName
+        // The view on screen, so a reload stays on it even when the views move around in the file.
+        let shownView = self.base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex].name : nil }
         self.base = base
         let query = BaseQuery(
             base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes, thisPath: thisPath
@@ -144,10 +144,14 @@ final class BaseDocument {
             query.replace(BaseRecord.load(write.item))
         }
         self.query = query
-        viewIndex = shownView.flatMap(base.viewIndex(named:)) ?? min(viewIndex, max(base.views.count - 1, 0))
+        if let shownView {
+            viewIndex = base.viewIndex(following: shownView, at: viewIndex) ?? min(viewIndex, max(base.views.count - 1, 0))
+        } else {
+            viewIndex = viewName.flatMap(base.viewIndex(named:)) ?? min(viewIndex, max(base.views.count - 1, 0))
+        }
         viewProblem = viewName.flatMap { name in
             guard !base.views.isEmpty, base.viewIndex(named: name) == nil else { return nil }
-            return "There's no view named “\(name)”, so this shows “\(base.views[viewIndex].name)”."
+            return "This base has no view named exactly “\(name)”, so Obsidian shows an error here. This shows “\(base.views[viewIndex].name)” instead."
         }
         loadError = nil
         updateTable()

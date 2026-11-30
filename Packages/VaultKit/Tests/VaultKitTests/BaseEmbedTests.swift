@@ -137,23 +137,31 @@ import Testing
                 name: Pagos
             """)
         #expect(base.viewIndex(named: "Pagos") == 1)
-        #expect(base.viewIndex(named: "pagos") == 1)
+        // Obsidian wants the exact name, and shows an error for one in another case.
+        #expect(base.viewIndex(named: "pagos") == nil)
         #expect(base.viewIndex(named: "Pendentes") == 0)
         #expect(base.viewIndex(named: "Todas") == nil)
         #expect(try BaseFile.parse("").viewIndex(named: "Pagos") == nil)
     }
 
-    /// An exact name wins over one that only matches in another case.
-    @Test func prefersTheViewWithTheExactName() throws {
+    /// After a reload, the view on screen is found again by its name, at its old place when the view there still has
+    /// it, so the second of two views with the same name stays on screen.
+    @Test func followsTheViewOnScreenAcrossReloads() throws {
         let base = try BaseFile.parse("""
             views:
               - type: table
-                name: todas
+                name: Table
               - type: table
-                name: Todas
+                name: Table
+              - type: table
+                name: Pagos
             """)
-        #expect(base.viewIndex(named: "Todas") == 1)
-        #expect(base.viewIndex(named: "TODAS") == 0)
+        #expect(base.viewIndex(following: "Table", at: 1) == 1)
+        #expect(base.viewIndex(following: "Table", at: 0) == 0)
+        // The views moved, so the name finds it.
+        #expect(base.viewIndex(following: "Pagos", at: 0) == 2)
+        #expect(base.viewIndex(following: "Pagos", at: 5) == 2)
+        #expect(base.viewIndex(following: "Todas", at: 1) == nil)
     }
 
     /// The sample vault's note with an embedded view and a code block, as reading view and the editor run them.
