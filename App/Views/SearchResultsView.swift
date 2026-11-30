@@ -194,6 +194,8 @@ private struct ResultRow: View {
                 Text(result.matchCount, format: .number)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    // The row's value reads the count with its unit.
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .combine)
