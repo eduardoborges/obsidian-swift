@@ -39,7 +39,12 @@ import Testing
         let url = try #require(NoteLink.url(forMarkdownDestination: "obsidian://open?vault=Notas&file=Diário%2FNota%23Plano"))
         let uri = try ObsidianURI(parsing: url.absoluteString)
         #expect(uri.action == .open(.file("Diário/Nota#Plano")))
+        let brackets = try #require(NoteLink.url(forMarkdownDestination: "obsidian://open?vault=Notas&file=Diário%2F[x]"))
+        #expect(try ObsidianURI(parsing: brackets.absoluteString).action == .open(.file("Diário/[x]")))
         let web = try #require(NoteLink.url(forMarkdownDestination: "https://example.com/a b?q=100%"))
         #expect(web.scheme == "https")
+        // A web host with an accent stays the punycode one the browser needs.
+        #expect(NoteLink.url(forMarkdownDestination: "https://pão.example/á b")?.absoluteString
+            == "https://xn--po-sia.example/%C3%A1%20b")
     }
 }

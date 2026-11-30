@@ -51,21 +51,27 @@ public enum NoteLink: Equatable, Sendable {
 
     /// Web links open in the browser; anything without a scheme is a path inside the vault.
     public static func url(forMarkdownDestination destination: String) -> URL? {
-        // Once `URL(string:)` has a raw character to encode, as the `á` in `file=Diário%2FNota`, it encodes the `%`
-        // of the escapes too, and `%2F` would reach the link as text. So only what a URL can't hold is encoded here.
-        let url = URL(string: destination, encodingInvalidCharacters: false)
-            ?? destination.addingPercentEncoding(withAllowedCharacters: urlCharacters).flatMap { URL(string: $0, encodingInvalidCharacters: false) }
-            ?? URL(string: destination)
-        if let url, url.scheme != nil {
+        if let url = obsidianURL(destination) ?? URL(string: destination), url.scheme != nil {
             return url
         }
         return NoteLink.path(destination).url
     }
 
-    /// Everything a URL can hold as it is, `%` included.
-    private static let urlCharacters = CharacterSet.urlQueryAllowed
+    /// An `obsidian://` or `obsidian-swift://` link typed in a note. Once `URL(string:)` has a raw character to
+    /// encode, as the `á` in `file=Diário%2FNota`, it encodes the `%` of the escapes too, and `%2F` would reach
+    /// the link as text. So only what a URL can't hold is encoded here. Web links stay with `URL(string:)`, which
+    /// turns a host like `pão.example` into punycode.
+    private static func obsidianURL(_ destination: String) -> URL? {
+        let scheme = destination.prefix { $0 != ":" }.lowercased()
+        guard ObsidianURI.schemes.contains(scheme) else { return nil }
+        return URL(string: destination, encodingInvalidCharacters: false)
+            ?? destination.addingPercentEncoding(withAllowedCharacters: obsidianURLCharacters)
+                .flatMap { URL(string: $0, encodingInvalidCharacters: false) }
+    }
+
+    /// What an `obsidian://` link can hold as it is, `%` included.
+    private static let obsidianURLCharacters = CharacterSet.urlQueryAllowed
         .union(.urlPathAllowed)
         .union(.urlFragmentAllowed)
-        .union(.urlHostAllowed)
         .union(CharacterSet(charactersIn: "%#"))
 }
