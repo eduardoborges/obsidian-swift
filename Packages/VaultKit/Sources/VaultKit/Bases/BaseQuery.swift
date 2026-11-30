@@ -46,6 +46,9 @@ extension BaseRecord {
 
         if let text {
             (properties, inexactKeys) = Self.properties(in: text)
+            for (key, value) in properties where key.lowercased() != "tags" {
+                properties[key] = value.readingDateText()
+            }
             switch properties["tags"] {
             case .string(let tag): tags.append(tag)
             case .list(let list): tags += list.map(\.text)

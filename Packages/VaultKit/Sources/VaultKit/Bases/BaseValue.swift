@@ -108,6 +108,18 @@ public enum BaseValue: Equatable, Sendable {
         return Double(trimmed)
     }
 
+    /// The value with text shaped like `2026-11-01` or `2026-11-01T14:30` read as a date, in lists and objects too.
+    /// Obsidian reads a note's properties this way whatever type the vault gives them, so a quoted date or one
+    /// without seconds, which YAML leaves as text, sorts and formats like a date.
+    func readingDateText() -> BaseValue {
+        switch self {
+        case .string(let text): BaseDates.parseDateText(text).map(BaseValue.date) ?? self
+        case .list(let items): .list(items.map { $0.readingDateText() })
+        case .object(let object): .object(object.mapValues { $0.readingDateText() })
+        default: self
+        }
+    }
+
     /// An error in place of NaN, which a cell would print as "NaN". JavaScript gives NaN for `0 / 0`.
     func replacingNaN(with message: @autoclosure () -> String) -> BaseValue {
         if case .number(let number) = self, number.isNaN { return .error(message()) }
@@ -302,6 +314,17 @@ enum BaseDates {
         let components = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
         return calendar.date(from: components)?.addingTimeInterval(fraction)
     }
+
+    /// Text in the two shapes Obsidian turns into a date when a property holds it: `2026-11-01`, and a date
+    /// with a time like `2026-11-01T14:30` or `2026-11-01 14:30:05.250-03:00`. Unlike `parse`, it doesn't
+    /// take one-digit months, blanks around the text or bare digits.
+    static func parseDateText(_ text: String) -> Date? {
+        guard text.utf8.count >= 10, let first = text.utf8.first, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(first),
+              text.wholeMatch(of: dateTextPattern) != nil else { return nil }
+        return parse(text)
+    }
+
+    nonisolated(unsafe) private static let dateTextPattern = /[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,9})?)?(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?)?)?/
 
     /// Obsidian's `date()` also reads eight digits as a date and twelve as a date and time, with JavaScript's
     /// `new Date(year, month, day, hour, minute)`, which rolls any field over.

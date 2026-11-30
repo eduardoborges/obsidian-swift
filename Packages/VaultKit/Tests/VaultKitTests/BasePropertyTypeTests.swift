@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import VaultKit
 
-/// A property's type in `.obsidian/types.json` decides how its quoted values read.
+/// How a property's quoted values read: as a date when shaped like one, and as the type `.obsidian/types.json`
+/// gives a number or checkbox property.
 @Suite struct BasePropertyTypeTests {
     let types: [String: PropertyType] = [
         "due": .date, "start": .dateTime, "price": .number, "done": .checkbox, "soon": .date, "blank": .number, "title": .text,
@@ -39,9 +40,33 @@ import Testing
         let row = row(note(frontmatter))
         #expect(row.evaluate("soon") == .string("next week"))
         #expect(row.evaluate("blank") == .string(""))
-        #expect(row.evaluate("title") == .string("2026-11-01"))
         #expect(row.evaluate("other") == .string("42"))
-        #expect(self.row(note(frontmatter), types: [:]).evaluate("due") == .string("2026-11-01"))
+    }
+
+    /// Obsidian reads text shaped like a date as a date in any property, whatever types.json says.
+    @Test(arguments: testZones) func readsDateTextAsADateInAnyProperty(zone: String) {
+        inZone(zone) {
+            let record = note("""
+            title: '2026-11-01'
+            start: 2026-11-01T14:30
+            list: ['2026-11-02', 'texto']
+            nested: {when: '2026-11-03 09:15'}
+            loose: '2026-11-1'
+            spaced: ' 2026-11-01'
+            tags: ['2026-11-04']
+            """)
+            let row = row(record, types: [:])
+            #expect(row.evaluate("title.year") == .number(2026))
+            #expect(row.evaluate("title.toString()") == .string("2026-11-01"))
+            #expect(row.evaluate("start.hour") == .number(14))
+            #expect(row.evaluate("list[0].day") == .number(2))
+            #expect(row.evaluate("list[1]") == .string("texto"))
+            #expect(row.evaluate("nested.when.minute") == .number(15))
+            #expect(row.evaluate("loose") == .string("2026-11-1"))
+            #expect(row.evaluate("spaced") == .string(" 2026-11-01"))
+            #expect(row.evaluate("tags") == .list([.string("2026-11-04")]))
+            #expect(self.row(note(frontmatter)).evaluate("title.toString()") == .string("2026-11-01"))
+        }
     }
 
     @Test func keepsTheTypesForNotesTheAppWrites() {
