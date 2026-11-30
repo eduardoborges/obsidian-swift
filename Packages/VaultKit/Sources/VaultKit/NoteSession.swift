@@ -8,6 +8,15 @@ public protocol NoteTextEditor: AnyObject {
     /// Makes `edits`, which are in order, don't overlap and were made against `base`, as one change the user can
     /// undo. Returns false, changing nothing, when the editor doesn't show `base`.
     func apply(_ edits: [TextEdit], to base: String, actionName: String) -> Bool
+    /// Whether the editor holds text it hasn't passed to the note yet, as a table cell being edited does.
+    var hasPendingEdits: Bool { get }
+    /// Passes that text to the note, as before a save.
+    func commitPendingEdits()
+}
+
+extension NoteTextEditor {
+    public var hasPendingEdits: Bool { false }
+    public func commitPendingEdits() {}
 }
 
 /// The note being edited. Saves itself shortly after the last change.
@@ -77,7 +86,14 @@ public final class NoteSession {
         self.item = item
     }
 
+    /// Saves the note, with the text its editor hasn't passed on yet, as File › Save, quitting and closing do.
     public func saveIfNeeded() {
+        editor?.commitPendingEdits()
+        save()
+    }
+
+    /// The autosave leaves text the editor holds alone, so a cell being typed in isn't written halfway.
+    private func save() {
         autosave?.cancel()
         guard isDirty, !hasConflict else { return }
         do {
@@ -131,7 +147,8 @@ public final class NoteSession {
             reloadsAfterComposing = true
             return
         }
-        guard !isDirty, let fresh = try? NoteStore.load(item.url), fresh != snapshot else { return }
+        // Text the editor holds counts as an edit, as typing in the note does.
+        guard !isDirty, editor?.hasPendingEdits != true, let fresh = try? NoteStore.load(item.url), fresh != snapshot else { return }
         snapshot = fresh
         text = fresh.text
     }
@@ -141,7 +158,7 @@ public final class NoteSession {
         autosave = Task { [weak self, autosaveDelay] in
             try? await Task.sleep(for: autosaveDelay)
             guard !Task.isCancelled else { return }
-            self?.saveIfNeeded()
+            self?.save()
         }
     }
 }

@@ -46,6 +46,10 @@ import VaultKit
 /// In the editor, `widgets` prints where each embed's widget is and whether it shows, and `pick=NAME` and
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 ///
+/// In the editor's tables, `tables` prints each grid, `tcell=R,C` edits a cell, `tclick=R,C` clicks one, `ttype=TEXT`
+/// types into the cell, `tkey=tab` moves on, `taction=addRowBelow` runs a row or column action and `tinsert` runs
+/// Format › Insert Table (see `driveTables`).
+///
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
 ///
 /// `rename=PATH>NAME`, `move=PATH>FOLDER`, `delete=PATH` and `newfolder` change files the way the File menu does,
@@ -213,6 +217,12 @@ enum EditorDriver {
             }
             if ["embed", "replace", "embeds", "embedsmenu", "menuitem"].contains(command) {
                 guard driveEmbeds(command, argument) else { return }
+                continue
+            }
+            if ["tables", "ttable", "tcell", "tclick", "ttype", "tkey", "taction", "tmenu", "tinsert", "tsource", "tsave", "tedit"].contains(command) {
+                // The grid lays out and its field takes the keyboard a turn or two after an edit.
+                try? await Task.sleep(for: .milliseconds(250))
+                guard driveTables(command, argument) else { return }
                 continue
             }
             if ["widgets", "pick", "pickopen", "wtype", "target", "axwidgets"].contains(command) {

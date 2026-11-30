@@ -1,0 +1,151 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+/// A table, which the editor draws as a grid in place of its text.
+@Suite struct LivePreviewTableTests {
+    let note = "Antes\n\n| Nota | Link |\n| --- | --- |\n| a | [[Treino\\|treino]] ![[icone.png\\|24]] |\n\nDepois [[Fim]]\n"
+
+    private func range(of text: String, in note: String) -> NSRange {
+        (note as NSString).range(of: text)
+    }
+
+    @Test func hidesATableBehindItsDrawing() throws {
+        let preview = LivePreview.analyze(note)
+        let span = try #require(preview.renderedTables.first)
+        let table = range(of: "| Nota | Link |\n| --- | --- |\n| a | [[Treino\\|treino]] ![[icone.png\\|24]] |\n", in: note)
+        #expect(span.range == table)
+        #expect(span.header == range(of: "| Nota | Link |\n", in: note))
+
+        // The header's line stays for the drawing, and the rest folds away, until the caret goes in.
+        let hidden = preview.hidden.filter { $0.revealRange == table }
+        #expect(hidden.map(\.range) == [span.header, NSRange(location: NSMaxRange(span.header), length: NSMaxRange(table) - NSMaxRange(span.header))])
+        #expect(hidden.map(\.foldsLines) == [false, true])
+        #expect(hidden.allSatisfy { $0.isHidden(for: NSRange(location: 2, length: 0)) })
+        #expect(hidden.allSatisfy { $0.isHidden(for: NSRange(location: NSMaxRange(table), length: 0)) })
+        #expect(hidden.allSatisfy { !$0.isHidden(for: NSRange(location: table.location, length: 0)) })
+        #expect(hidden.allSatisfy { !$0.isHidden(for: NSRange(location: table.location + 20, length: 0)) })
+    }
+
+    /// The grid shows what's in the cells, so the links, embeds and syntax there get nothing of their own.
+    @Test func leavesTheCellsToTheGrid() {
+        let preview = LivePreview.analyze(note)
+        let nsText = note as NSString
+        #expect(preview.links.map { nsText.substring(with: $0.range) } == ["Fim"])
+        #expect(preview.embeds.isEmpty)
+        let table = preview.renderedTables[0].range
+        #expect(preview.hidden.filter { NSLocationInRange($0.range.location, table) }.allSatisfy { $0.revealRange == table })
+    }
+
+    @Test func leavesTablesInListsAndQuotesAsText() {
+        for text in ["- item\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n", "> | a | b |\n> | - | - |\n> | 1 | 2 |\n"] {
+            let preview = LivePreview.analyze(text)
+            #expect(preview.renderedTables.isEmpty, "\(text)")
+            #expect(preview.blocks.contains { $0.kind == .table })
+        }
+    }
+
+    /// cmark starts the table on the paragraph line above its header, which stays text.
+    @Test func startsTheGridAtTheHeader() throws {
+        let text = "Intro [[Nota]]\n| a | b |\n| - | - |\n| 1 | 2 |\n"
+        let preview = LivePreview.analyze(text)
+        let span = try #require(preview.renderedTables.first)
+        #expect(span.range == range(of: "| a | b |\n| - | - |\n| 1 | 2 |\n", in: text))
+        #expect(preview.links.count == 1)
+    }
+
+    /// At the end of the note, the caret after the last row is still in the table.
+    @Test func showsATableWithTheCaretAtTheEndOfTheNote() throws {
+        let text = "| a |\n| - |\n| 1 |"
+        let preview = LivePreview.analyze(text)
+        let span = try #require(preview.renderedTables.first)
+        #expect(span.range == NSRange(location: 0, length: (text as NSString).length))
+        let syntax = preview.hidden.filter { $0.revealRange == span.range }
+        #expect(syntax.allSatisfy { !$0.isHidden(for: NSRange(location: (text as NSString).length, length: 0)) })
+    }
+
+    /// Text typed on the blank line under a table would turn that line, and the paragraph under it, into rows, so
+    /// it gets blank lines around it. A row typed there with its pipe stays a row.
+    @Test(arguments: [
+        // The note with the caret at ‸, what's typed, and the note after.
+        ("| a | b |\n| - | - |\n| 1 | 2 |\n‸\nDepois\n", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx\n\nDepois\n"),
+        ("| a | b |\n| - | - |\n| 1 | 2 |\n‸", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx"),
+        ("| a | b |\n| - | - |\n| 1 | 2 |\n‸\n\nDepois\n", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx\n\nDepois\n"),
+        ("| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n  ‸\r\nDepois", "x", "| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n  \r\nx\r\n\r\nDepois"),
+    ])
+    func keepsTypingUnderATableOutOfIt(before: String, typed: String, after: String) throws {
+        let caret = (before as NSString).range(of: "‸").location
+        let text = before.replacingOccurrences(of: "‸", with: "")
+        let span = try #require(LivePreview.analyze(text).renderedTables.first)
+        let edit = try #require(span.separatedTyping(typed, at: caret, in: text as NSString))
+        let result = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+        #expect(result == after)
+        #expect(edit.caret == (after as NSString).range(of: typed, options: .backwards).location + 1)
+        // An input method gets the line breaks first, and the caret where its text goes.
+        let breaks = try #require(span.separatedTyping(typed, at: caret, in: text as NSString, insertsTyped: false))
+        #expect(breaks.replacement == edit.replacement.replacingOccurrences(of: typed, with: ""))
+        #expect(breaks.caret == edit.caret.map { $0 - 1 })
+        let tables = LivePreview.analyze(result).renderedTables
+        #expect(try #require(tables.first?.table(in: result as NSString)).rowCount == 2)
+    }
+
+    @Test func leavesARowTypedUnderATableAlone() throws {
+        let text = "| a | b |\n| - | - |\n| 1 | 2 |\n\nDepois\n"
+        let span = try #require(LivePreview.analyze(text).renderedTables.first)
+        let blank = NSMaxRange(span.range)
+        #expect(span.separation(forTyping: "|", at: blank, in: text as NSString) == nil)
+        #expect(span.separation(forTyping: "\n", at: blank, in: text as NSString) == nil)
+        #expect(span.separation(forTyping: " ", at: blank, in: text as NSString) == nil)
+        // Not on the line right under the table, nor inside it.
+        #expect(span.separation(forTyping: "x", at: blank + 1, in: text as NSString) == nil)
+        #expect(span.separation(forTyping: "x", at: 3, in: text as NSString) == nil)
+        // Obsidian reads a table without outer pipes by the pipes in its rows.
+        let bare = "a | b\n--- | ---\n1 | 2\n\n"
+        let bareSpan = try #require(LivePreview.analyze(bare).renderedTables.first)
+        #expect(bareSpan.separation(forTyping: "x", at: NSMaxRange(bareSpan.range), in: bare as NSString) == nil)
+    }
+
+    @Test func placesTheCaretAroundTheTable() throws {
+        let text = note as NSString
+        let span = try #require(LivePreview.analyze(note).renderedTables.first)
+        #expect(span.editingCaret == span.header.location)
+        #expect(span.exit(forward: true, in: text) == .caret(NSMaxRange(span.range)))
+        #expect(span.exit(forward: false, in: text) == .caret(6))
+        #expect(try #require(span.table(in: text)).text(at: .init(row: 1, column: 1)) == "[[Treino\\|treino]] ![[icone.png\\|24]]")
+
+        // Typing with the widget selected starts a line under the table, after a blank line.
+        let edit = span.insertion(in: text)
+        #expect(edit.range == NSRange(location: NSMaxRange(span.range) - 1, length: 0))
+        #expect(edit.replacement == "\n\n")
+        #expect(edit.caret == NSMaxRange(span.range) + 1)
+
+        let underFrontmatter = "---\na: 1\n---\n| a |\n| - |\n"
+        let first = try #require(LivePreview.analyze(underFrontmatter).renderedTables.first)
+        #expect(first.exit(forward: false, in: underFrontmatter as NSString) == .none)
+    }
+
+    /// The sample vault's note of tables, which the driver's table steps edit.
+    @Test func drawsEveryTableInTheSampleVault() throws {
+        let text = try String(contentsOf: sampleVault.appending(path: "Tabelas.md"), encoding: .utf8)
+        let tables = LivePreview.analyze(text).renderedTables.compactMap { $0.table(in: text as NSString) }
+        #expect(tables.map(\.columnCount) == [3, 2, 2, 2, 3, 7, 2, 1])
+        #expect(tables.map(\.rowCount) == [4, 3, 3, 3, 3, 2, 2, 2])
+        #expect(tables[0].alignments == [.left, .center, .right])
+        #expect(tables[3].text(at: .init(row: 1, column: 0)) == "`a \\| b`")
+        #expect(tables[4].text(at: .init(row: 1, column: 1)) == "")
+        #expect(tables[4].text(at: .init(row: 2, column: 2)) == "3")
+        #expect(tables[6].blockID != nil)
+    }
+
+    /// Typing in a cell's text re-reads only the table, and the tracker gets what a full analysis gets.
+    @Test func followsEditsInTheTable() throws {
+        let text = NSMutableString(string: "# Notas\n\n" + note + "\n" + (1...20).map { "Parágrafo \($0)\n\n" }.joined())
+        let tracker = LivePreviewTracker(text)
+        let cell = text.range(of: "| a |")
+        text.replaceCharacters(in: NSRange(location: cell.location + 2, length: 1), with: "abc")
+        tracker.update(text, after: .init(range: NSRange(location: cell.location + 2, length: 3), changeInLength: 2))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        let span = try #require(tracker.preview.renderedTables.first)
+        #expect(try #require(span.table(in: text)).text(at: .init(row: 1, column: 0)) == "abc")
+    }
+}

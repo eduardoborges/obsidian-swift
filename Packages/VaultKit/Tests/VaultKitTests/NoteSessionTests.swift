@@ -76,6 +76,53 @@ import Testing
         #expect(!session.isDirty)
     }
 
+    // MARK: Text the editor holds
+
+    /// A table cell being edited holds its text until it moves on, and File › Save, quitting or closing the note
+    /// save that text too.
+    @Test func savingTakesTheTextTheEditorHolds() throws {
+        let session = try NoteSession(item: item)
+        let editor = FakeEditor(session: session)
+        session.editor = editor
+        editor.pending = " na célula"
+        session.saveIfNeeded()
+        #expect(editor.pending == nil)
+        #expect(try disk().hasSuffix(" na célula"))
+
+        editor.pending = " ao fechar"
+        #expect(session.close() == nil)
+        #expect(try disk().hasSuffix(" na célula ao fechar"))
+    }
+
+    /// The autosave runs while you type, so it leaves a cell's text where it is.
+    @Test func theAutosaveLeavesTheTextTheEditorHolds() async throws {
+        let session = try NoteSession(item: item, autosaveDelay: .milliseconds(20))
+        let editor = FakeEditor(session: session)
+        session.editor = editor
+        session.text += " digitado"
+        editor.pending = " na célula"
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try disk().hasSuffix(" digitado"))
+        #expect(editor.pending == " na célula")
+    }
+
+    /// Text the editor holds is an edit, so a change on disk doesn't replace the note under it.
+    @Test func aReloadWaitsForTheTextTheEditorHolds() throws {
+        let session = try NoteSession(item: item)
+        let before = session.text
+        let editor = FakeEditor(session: session)
+        session.editor = editor
+        editor.pending = " na célula"
+        try Data("escrito no Obsidian".utf8).write(to: item.url)
+
+        session.reloadIfUntouched()
+        #expect(session.text == before)
+
+        session.saveIfNeeded()
+        #expect(session.hasConflict)
+        #expect(try disk() == "escrito no Obsidian")
+    }
+
     @Test func reportsEachWrite() throws {
         let session = try NoteSession(item: item)
         var saves = 0
@@ -278,5 +325,16 @@ private final class FakeEditor: NoteTextEditor {
         received.append(edits)
         session.text = TextEdit.applying(edits, to: base)
         return true
+    }
+
+    /// Text typed somewhere the note doesn't have yet, which goes at its end.
+    var pending: String?
+
+    var hasPendingEdits: Bool { pending != nil }
+
+    func commitPendingEdits() {
+        guard let pending else { return }
+        session.text += pending
+        self.pending = nil
     }
 }

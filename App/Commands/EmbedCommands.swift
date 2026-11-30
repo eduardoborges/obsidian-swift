@@ -62,9 +62,17 @@ struct SelectedEmbed: Equatable {
     var editTitle = "Edit Embed Link"
     /// Puts the caret in the embed's Markdown, as Return does.
     let editLink: () -> Void
+    /// The cell being edited, when the widget is a table.
+    var table: TableCellSelection? = nil
+    /// Starts editing a table's cells in its grid, for Format › Table › Edit Cell: a table widget that's selected,
+    /// or one whose Markdown the caret is in.
+    var editCell: (() -> Void)? = nil
+    /// False while the caret is in a table's Markdown, which needs no Edit Table Markdown.
+    var isWidgetSelected = true
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.host == rhs.host && lhs.widgetID == rhs.widgetID
+        lhs.host == rhs.host && lhs.widgetID == rhs.widgetID && lhs.table == rhs.table
+            && (lhs.editCell == nil) == (rhs.editCell == nil) && lhs.isWidgetSelected == rhs.isWidgetSelected
     }
 }
 
@@ -84,7 +92,7 @@ struct EmbedCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .pasteboard) {
             Button(selectedEmbed?.editTitle ?? "Edit Embed Link") { selectedEmbed?.editLink() }
-                .disabled(selectedEmbed == nil)
+                .disabled(selectedEmbed?.isWidgetSelected != true)
         }
         CommandGroup(after: .newItem) {
             let items = embeddedFiles?.items ?? []

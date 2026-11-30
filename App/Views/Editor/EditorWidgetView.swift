@@ -11,6 +11,7 @@ final class EditorWidgetView: NSView {
     private var menuItems: [WidgetMenuItem] = []
     private var help = ""
     private var isImage = false
+    private var role: NSAccessibility.Role?
 
     init(content: any EditorWidgetContent, host: EditorWidgetHost, widgetID: Int) {
         self.content = content
@@ -28,10 +29,11 @@ final class EditorWidgetView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(label: String, help: String, isImage: Bool, menu: [WidgetMenuItem]) {
+    func configure(label: String, help: String, isImage: Bool, menu: [WidgetMenuItem], role: NSAccessibility.Role? = nil) {
         menuItems = menu
         self.help = help
         self.isImage = isImage
+        self.role = role
         setAccessibilityElement(true)
         setAccessibilityLabel(label)
         contentStateDidChange()
@@ -42,7 +44,7 @@ final class EditorWidgetView: NSView {
         let failure = content.failure
         toolTip = failure ?? help
         setAccessibilityHelp(failure ?? help)
-        setAccessibilityRole(isImage && failure == nil ? .image : .button)
+        setAccessibilityRole(role ?? (isImage && failure == nil ? .image : .button))
     }
 
     override var isFlipped: Bool { true }
@@ -76,10 +78,11 @@ final class EditorWidgetView: NSView {
     }
 
     /// Clicks on the content go to the widget, unless the content handles them or they land on a control in it. A
-    /// right-click always gets the widget's menu, which a card's own menu would hide.
+    /// right-click gets the widget's menu, which a card's own menu would hide, except in text being typed, as in a
+    /// table's cell, which keeps its own menu with Cut, Copy and Paste.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        if Self.isContextClick(NSApp.currentEvent) { return self }
+        if Self.isContextClick(NSApp.currentEvent) { return hit is NSText ? hit : self }
         if content.handlesClicks || hit is NSControl { return hit }
         return self
     }
@@ -101,6 +104,9 @@ final class EditorWidgetView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        if let menu = content.contextMenu(at: content.convert(event.locationInWindow, from: nil)) {
+            return menu
+        }
         window?.makeFirstResponder(self)
         let menu = NSMenu()
         for item in menuItems {
@@ -122,7 +128,9 @@ final class EditorWidgetView: NSView {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        host?.open(widgetID)
+        if !content.activate() {
+            host?.open(widgetID)
+        }
         return true
     }
 

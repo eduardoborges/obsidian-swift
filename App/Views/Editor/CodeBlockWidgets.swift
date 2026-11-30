@@ -10,15 +10,17 @@ enum EditorCodeBlockWidgets {
     ]
 }
 
-/// What an editor widget stands in for: an embed, or a code block the editor draws, like ```base.
+/// What an editor widget stands in for: an embed, a code block the editor draws, like ```base, or a table.
 enum WidgetSpan: Equatable {
     case embed(LivePreview.EmbedSpan)
     case codeBlock(LivePreview.CodeBlockSpan)
+    case table(LivePreview.TableSpan)
 
     var range: NSRange {
         switch self {
         case .embed(let span): span.range
         case .codeBlock(let span): span.range
+        case .table(let span): span.range
         }
     }
 
@@ -27,6 +29,7 @@ enum WidgetSpan: Equatable {
         switch self {
         case .embed(let span): span.lines
         case .codeBlock(let span): span.range
+        case .table(let span): span.range
         }
     }
 
@@ -36,14 +39,20 @@ enum WidgetSpan: Equatable {
         if case .embed(let span) = self { span.embed } else { nil }
     }
 
-    var isCodeBlock: Bool {
-        if case .codeBlock = self { true } else { false }
+    /// The Edit menu's name for showing the widget's Markdown, as Return does.
+    var editTitle: String {
+        switch self {
+        case .embed: "Edit Embed Link"
+        case .codeBlock: "Edit Code"
+        case .table: "Edit Table Markdown"
+        }
     }
 
     var editingCaret: Int {
         switch self {
         case .embed(let span): span.editingCaret
         case .codeBlock(let span): span.editingCaret
+        case .table(let span): span.editingCaret
         }
     }
 
@@ -51,6 +60,7 @@ enum WidgetSpan: Equatable {
         switch self {
         case .embed(let span): .embed(span.offset(by: delta))
         case .codeBlock(let span): .codeBlock(span.offset(by: delta))
+        case .table(let span): .table(span.offset(by: delta))
         }
     }
 
@@ -58,6 +68,7 @@ enum WidgetSpan: Equatable {
         switch self {
         case .embed(let span): span.insertion(in: text)
         case .codeBlock(let span): span.insertion(in: text)
+        case .table(let span): span.insertion(in: text)
         }
     }
 
@@ -65,6 +76,7 @@ enum WidgetSpan: Equatable {
         switch self {
         case .embed(let span): span.deletionRange(in: text)
         case .codeBlock(let span): span.range
+        case .table(let span): span.range
         }
     }
 
@@ -74,6 +86,7 @@ enum WidgetSpan: Equatable {
         let exit = switch self {
         case .embed(let span): span.exit(forward: forward, in: text, blocks: blocks.compactMap { if case .embed(let span) = $0 { span } else { nil } })
         case .codeBlock(let span): span.exit(forward: forward, in: text)
+        case .table(let span): span.exit(forward: forward, in: text)
         }
         guard case .caret(let caret) = exit,
               let next = blocks.first(where: { $0.range != range && $0.lines.map { NSLocationInRange(caret, $0) } == true }) else { return exit }

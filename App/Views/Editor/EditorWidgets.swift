@@ -205,12 +205,26 @@ protocol EditorWidgetContent: NSView {
     /// Why the view can't show its file, as for an image that doesn't decode. The widget's help says so, and a
     /// double-click opens the file in its default app instead.
     var failure: String? { get }
+    /// The view's own context menu for a point in it, as for a table's cell, in place of the widget's menu.
+    func contextMenu(at point: NSPoint) -> NSMenu?
+    /// Files the view shows inside it, as a table does in its cells, for File › Embedded Files.
+    var embeds: [Embed] { get }
+    /// VoiceOver's press, in place of opening the widget's file, as a table edits its first cell. Returns false when
+    /// the view has nothing of its own to do.
+    func activate() -> Bool
+    /// The note's text changed some other way than through the view, as by Undo or a reload, before the restyle
+    /// that hands the view its new text. A table closes the cell it edits, which may hold another cell's text now.
+    func textDidChangeElsewhere()
 }
 
 extension EditorWidgetContent {
     var handlesClicks: Bool { false }
     func reload() {}
     var failure: String? { nil }
+    func contextMenu(at point: NSPoint) -> NSMenu? { nil }
+    var embeds: [Embed] { [] }
+    func activate() -> Bool { false }
+    func textDidChangeElsewhere() {}
 }
 
 /// A SwiftUI view in an editor widget. It handles its own clicks, and tells the host when its height changes, as
@@ -279,7 +293,7 @@ enum EditorEmbedWidgets {
 }
 
 /// Shows rendered blocks in the visual editor over the text they stand for, which stays in the note and hides:
-/// images and other embeds, and later tables and math. Each widget is an `NSView` on top of the text view,
+/// images and other embeds, tables, and later math. Each widget is an `NSView` on top of the text view,
 /// anchored to the first character of its text with a `.liveWidget` attribute, which tells the layout manager how
 /// much room to make. Widgets keep their view across restyles, so an image doesn't load again on every
 /// keystroke, and only widgets near the visible part of the note get placed.
@@ -297,6 +311,11 @@ final class EditorWidgetHost {
     /// `nil` until the first list goes out, so a new editor always sends one, even an empty one, in place of the
     /// list the last note's editor sent.
     private var publishedEmbeds: [Embed]?
+    /// Set while a widget writes its own change into the note, which the restyle after it doesn't tell the widgets
+    /// about as a change made elsewhere.
+    var isApplyingWidgetEdit = false
+    /// The table cell the caret is in, in the table's Markdown, as last sent to the menus.
+    var tableCaret: TableCaret?
 
     final class Widget {
         let id: Int
@@ -332,7 +351,7 @@ final class EditorWidgetHost {
         }
     }
 
-    private weak var textView: LiveTextView?
+    private(set) weak var textView: LiveTextView?
     private weak var layout: LiveLayoutManager?
     private(set) var widgets: [Widget] = []
     private var nextID = 0
@@ -377,6 +396,12 @@ final class EditorWidgetHost {
     /// move along with it. Runs inside the restyle's `beginEditing`, right after the styles, which cleared the
     /// anchors in `range`.
     func restyle(_ preview: LivePreview, in range: NSRange, after edit: LivePreviewTracker.Edit?, storage: NSTextStorage) {
+        // Before any view is handed to another embed or taken off, which would end a cell's editing and write it.
+        if edit != nil, !isApplyingWidgetEdit {
+            for widget in widgets {
+                widget.view.content.textDidChangeElsewhere()
+            }
+        }
         var reusable: [Widget] = []
         var kept: [Widget] = []
         let replacedEnd = edit.map { NSMaxRange($0.range) - $0.changeInLength }
@@ -398,13 +423,15 @@ final class EditorWidgetHost {
         }
 
         // The same embed can show more than once, so each identity keeps its widgets in the order of the text.
-        var pool = Dictionary(grouping: reusable, by: \.identity)
+        var pool = Dictionary(grouping: reusable.sorted { $0.range.location < $1.range.location }, by: \.identity)
         let text = storage.mutableString
         let spans = preview.embeds.map(WidgetSpan.embed) + preview.renderedCodeBlocks.map(WidgetSpan.codeBlock)
+            + preview.renderedTables.map(WidgetSpan.table)
         for span in spans.sorted(by: { $0.range.location < $1.range.location }) {
             let plan = switch span {
             case .embed(let embed): plan(for: embed, in: storage)
             case .codeBlock(let block): plan(for: block, in: storage)
+            case .table(let table): plan(for: table, in: storage)
             }
             let widget: Widget
             if let reused = pool[plan.identity]?.first {
@@ -412,10 +439,14 @@ final class EditorWidgetHost {
                 widget = reused
                 widget.span = span
                 widget.indent = plan.indent
+                if let update = plan.update {
+                    update(widget.view.content)
+                    widget.view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu, role: plan.role)
+                }
             } else {
                 nextID += 1
                 let view = EditorWidgetView(content: plan.makeContent(), host: self, widgetID: nextID)
-                view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu)
+                view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu, role: plan.role)
                 widget = Widget(id: nextID, identity: plan.identity, span: span, placement: plan.placement,
                                 view: view, indent: plan.indent, open: plan.open, openFailed: plan.openFailed)
                 view.content.sizeDidChange = { [weak self, id = widget.id] in self?.contentSizeDidChange(id) }
@@ -439,7 +470,7 @@ final class EditorWidgetHost {
 
     /// A restyle can run while SwiftUI updates the editor, which can't change state then, so this waits a turn.
     private func publishEmbeds() {
-        let embeds = widgets.sorted { $0.range.location < $1.range.location }.compactMap(\.span.embed)
+        let embeds = widgets.sorted { $0.range.location < $1.range.location }.flatMap { $0.span.embed.map { [$0] } ?? $0.view.content.embeds }
         guard embeds != publishedEmbeds else { return }
         publishedEmbeds = embeds
         DispatchQueue.main.async { [weak self] in
@@ -450,11 +481,15 @@ final class EditorWidgetHost {
 
     /// Called by a widget as it gains or loses the keyboard. Waits a turn, as `publishEmbeds` does.
     func selectionDidChange(to id: Int?) {
+        tableCaret = nil
         let selected = id.map { id in
-            let isCodeBlock = widgets.first { $0.id == id }?.span.isCodeBlock == true
-            return SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: isCodeBlock ? "Edit Code" : "Edit Embed Link") { [weak self] in
+            var selected = SelectedEmbed(host: ObjectIdentifier(self), widgetID: id, editTitle: widget(id)?.span.editTitle ?? "Edit Embed Link") { [weak self] in
                 self?.editSource(of: id)
             }
+            if let table = widget(id)?.view.content as? TableWidgetContent {
+                selected.editCell = { [weak table] in table?.edit(.init(row: 0, column: 0)) }
+            }
+            return selected
         }
         DispatchQueue.main.async { [weak self] in
             self?.onSelectionChange(selected)
@@ -763,6 +798,11 @@ extension EditorWidgetHost {
         var openFailed: (() -> Void)? = nil
         let menu: [WidgetMenuItem]
         let makeContent: () -> any EditorWidgetContent
+        /// Hands a reused view what changed in its text, for a widget whose identity outlasts its text, as a table's
+        /// does so that the cell being edited keeps the keyboard. Its label and help are set again too.
+        var update: ((any EditorWidgetContent) -> Void)? = nil
+        /// What VoiceOver calls the widget, when it's neither an image nor a button.
+        var role: NSAccessibility.Role? = nil
     }
 
     private struct EmbedIdentity: Hashable {

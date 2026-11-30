@@ -224,6 +224,12 @@ struct VisualEditor: NSViewRepresentable {
             textView.onCompositionStart = { [weak self] in
                 self?.isComposing.wrappedValue = true
             }
+            // An accent composed on the blank line under a table moves to a line of its own first, as typing does.
+            textView.onCompositionWillStart = { [weak self] marked in
+                guard let self, let textView = self.textView, textView.selectedRange().length == 0,
+                      let edit = self.widgets.tableSeparation(typing: marked, at: textView.selectedRange().location, insertsTyped: false) else { return }
+                self.apply(edit)
+            }
             // A composition can end without inserting anything new, as when a click lands mid-accent.
             // `textDidChange` doesn't run then, so catch up here.
             textView.onCompositionEnd = { [weak self] in
@@ -394,6 +400,13 @@ struct VisualEditor: NSViewRepresentable {
                 }
                 return false
             }
+            if range.length == 0, let typed = replacementString, (textView as? LiveTextView)?.isSettingMarkedText != true,
+               textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
+               let edit = widgets.tableSeparation(typing: typed, at: range.location, insertsTyped: true) {
+                // Text typed on the blank line under a table goes on a line of its own, or it would be a row.
+                DispatchQueue.main.async { [weak self] in self?.apply(edit) }
+                return false
+            }
             if range.length == 0, let typed = replacementString,
                let edit = EditingRules.shortcut(in: textView.string, at: range.location, typing: typed) {
                 // Applying another edit from inside this callback would re-enter the text system.
@@ -460,6 +473,15 @@ struct VisualEditor: NSViewRepresentable {
             return textView?.applyEdits(edits, to: base, actionName: actionName) ?? false
         }
 
+        /// Text typed in a table cell reaches the note when the cell is left, or here, before a save.
+        var hasPendingEdits: Bool {
+            widgets.hasUncommittedTableText
+        }
+
+        func commitPendingEdits() {
+            widgets.commitTableCells()
+        }
+
         /// Goes through `shouldChangeText` and `didChangeText`, so the edit lands on the undo stack.
         func apply(_ edit: TextEdit) {
             guard let textView, textView.shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
@@ -496,6 +518,16 @@ struct VisualEditor: NSViewRepresentable {
             if !isEditing, pendingEdit == nil {
                 suggester.selectionDidChange(isInCode: tracker.isInsideCode)
             }
+            if let textView {
+                widgets.caretDidMove(to: textView.selectedRange())
+            }
+        }
+
+        /// Insert Table, as in Obsidian's editor menu.
+        func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
+            menu.addItem(.separator())
+            menu.addItem(NSMenuItem(title: "Insert Table", action: #selector(LiveTextView.insertTable(_:)), keyEquivalent: ""))
+            return menu
         }
 
         func textView(
@@ -983,6 +1015,10 @@ final class LiveTextView: NSTextView {
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
     var onResignFirstResponder: (() -> Void)?
+    /// Gets a composition's first text before it goes in.
+    var onCompositionWillStart: ((String) -> Void)?
+    /// Set while composed text goes in, which the delegate mustn't turn down or replace.
+    private(set) var isSettingMarkedText = false
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
@@ -993,7 +1029,12 @@ final class LiveTextView: NSTextView {
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if !hasMarkedText(), replacementRange.location == NSNotFound {
+            onCompositionWillStart?((string as? NSAttributedString)?.string ?? (string as? String) ?? "")
+        }
+        isSettingMarkedText = true
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        isSettingMarkedText = false
         // Setting empty marked text cancels the composition without `unmarkText`.
         if hasMarkedText() {
             onCompositionStart?()
