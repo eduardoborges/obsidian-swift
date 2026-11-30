@@ -58,10 +58,18 @@ import Testing
 
     @Test func refusesNamesObsidianCantStore() {
         #expect(throws: MissingNote.Problem.invalidName(.reservedCharacter(":"))) { try path("Reunião 10:30") }
-        #expect(throws: MissingNote.Problem.invalidName(.reservedCharacter("?"))) { try path("Rascunhos/Por quê?") }
+        #expect(throws: MissingNote.Problem.invalidName(.reservedCharacter("\\"))) { try path("Rascunhos/a\\b") }
         #expect(throws: MissingNote.Problem.invalidName(.empty)) { try path("  ") }
         #expect(throws: MissingNote.Problem.invalidName(.startsWithDot)) { try path(".oculta") }
         #expect(throws: MissingNote.Problem.invalidName(.emptyFolder)) { try path("Rascunhos//Nova") }
+    }
+
+    /// Obsidian on macOS refuses only `\` and `:`. The characters Windows can't store go into the name.
+    @Test func keepsCharactersOnlyWindowsRefuses() throws {
+        #expect(try path("Rascunhos/Por quê?") == "Rascunhos/Por quê?.md")
+        #expect(try path("A <b>") == "A <b>.md")
+        #expect(try path("x*y") == "x*y.md")
+        #expect(try path("\"Aspas\"") == "\"Aspas\".md")
     }
 
     @Test func readsTheNavigationFixturesMissingLinks() throws {
@@ -78,5 +86,23 @@ import Testing
         let created = try VaultScanner.scan(vault).item(atPath: path)
         #expect(created?.kind == .note)
         #expect(LinkResolver(tree: try VaultScanner.scan(vault)).resolve(WikiLink(target: "Rascunhos/2026/Nova ideia")) == created)
+    }
+
+    /// A click reaches the app as a `vault-link:` URL, so the name has to come back from it whole.
+    @Test func createsANoteWhoseNameHoldsAQuestionMark() throws {
+        let vault = try copyOfSampleVault()
+        defer { try? FileManager.default.removeItem(at: vault) }
+
+        let url = try #require(NoteLink.wiki(WikiLink(target: "Por quê? <rascunho>")).url)
+        guard case .wiki(let link) = NoteLink(url: url) else {
+            Issue.record("The link didn't come back from \(url)")
+            return
+        }
+        let path = try MissingNote.path(forLinkTarget: link.target, from: "Bem-vindo.md", location: .vaultFolder, in: tree)
+        #expect(path == "Por quê? <rascunho>.md")
+        try NoteStore.createNote(at: vault.appending(path: path))
+        let created = try VaultScanner.scan(vault).item(atPath: path)
+        #expect(created?.kind == .note)
+        #expect(LinkResolver(tree: try VaultScanner.scan(vault)).resolve(link) == created)
     }
 }

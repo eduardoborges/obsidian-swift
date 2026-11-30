@@ -35,7 +35,8 @@ public enum MissingNote {
         }
         let name: NewNoteName
         do {
-            name = try NewNoteName(target)
+            // Obsidian on macOS creates `Por quê?.md` from a link, so only its Mac list counts here.
+            name = try NewNoteName(target, forbidding: NewNoteName.reservedCharactersOnMac)
         } catch {
             throw .invalidName(error)
         }
