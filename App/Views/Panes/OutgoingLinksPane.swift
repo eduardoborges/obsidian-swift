@@ -134,7 +134,8 @@ private struct OutgoingLinksList: View {
         Button(title(for: row)) { open(row) }
         switch row {
         case .link(let link):
-            if let mention = link.mentions.first {
+            // Without a file or a note to create, the row's own action already shows the link.
+            if link.file != nil || link.clickCreatesNote, let mention = link.mentions.first {
                 Button("Show Link in Note") { vault.reveal(note.item, selecting: mention.range, line: mention.line) }
             }
         case .mention(let mention, let target):
@@ -147,19 +148,24 @@ private struct OutgoingLinksList: View {
 
     private func title(for row: OutgoingRow) -> String {
         switch row {
-        case .link(let link): link.file.map { "Open “\($0.name)”" } ?? "Create “\(link.target)”"
+        case .link(let link):
+            link.file.map { "Open “\($0.name)”" } ?? (link.clickCreatesNote ? "Create “\(link.target)”" : "Show Link in Note")
         case .named(let target): "Open “\(target.name)”"
         case .mention: "Show in Note"
         }
     }
 
     /// An unresolved link creates its note, the way a click on it in the note does. Its mentions in the note are one
-    /// right-click away.
+    /// right-click away. One to a missing image or other file, which a click can't create, shows where it is.
     private func open(_ row: OutgoingRow) {
         switch row {
         case .link(let link):
             if let file = link.file {
                 vault.reveal(file)
+            } else if !link.clickCreatesNote {
+                if let mention = link.mentions.first {
+                    vault.reveal(note.item, selecting: mention.range, line: mention.line)
+                }
             } else if link.mentions.first.map({ isMarkdownLink($0) }) == true {
                 // A Markdown link's target is a path with its extension: `Rascunhos/Ideia.md`.
                 let target = link.target.hasSuffix(".md") ? String(link.target.dropLast(3)) : link.target
@@ -217,5 +223,14 @@ private struct OutgoingLinksList: View {
         }.value
         guard !Task.isCancelled else { return }
         found = result
+    }
+}
+
+extension OutgoingLink {
+    /// Whether a click creates the note the link names: it matches no file, and it names a note rather than an
+    /// image, a PDF or another kind of file a click can't create.
+    var clickCreatesNote: Bool {
+        guard file == nil else { return false }
+        return FileFormat(pathExtension: (target as NSString).pathExtension).map { $0 == .markdown } ?? true
     }
 }

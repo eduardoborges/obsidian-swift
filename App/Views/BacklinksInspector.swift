@@ -253,7 +253,7 @@ struct OutgoingLinkRow: View {
             .foregroundStyle(link.file == nil ? .secondary : .primary)
         }
         .buttonStyle(.plain)
-        .help(link.file.map { "Open “\($0.name)”" } ?? "No file matches “\(link.target)”. Click to create the note.")
+        .help(link.file.map { "Open “\($0.name)”" } ?? "No file matches “\(link.target)”. \(link.clickCreatesNote ? "Click to create the note." : "Click to show the link in this note.")")
     }
 
     private var symbol: String {
