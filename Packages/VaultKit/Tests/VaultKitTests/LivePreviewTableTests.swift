@@ -64,6 +64,47 @@ import Testing
         #expect(syntax.allSatisfy { !$0.isHidden(for: NSRange(location: (text as NSString).length, length: 0)) })
     }
 
+    /// Text typed on the blank line under a table would turn that line, and the paragraph under it, into rows, so
+    /// it gets blank lines around it. A row typed there with its pipe stays a row.
+    @Test(arguments: [
+        // The note with the caret at ‸, what's typed, and the note after.
+        ("| a | b |\n| - | - |\n| 1 | 2 |\n‸\nDepois\n", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx\n\nDepois\n"),
+        ("| a | b |\n| - | - |\n| 1 | 2 |\n‸", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx"),
+        ("| a | b |\n| - | - |\n| 1 | 2 |\n‸\n\nDepois\n", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx\n\nDepois\n"),
+        ("| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n  ‸\r\nDepois", "x", "| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n  \r\nx\r\n\r\nDepois"),
+    ])
+    func keepsTypingUnderATableOutOfIt(before: String, typed: String, after: String) throws {
+        let caret = (before as NSString).range(of: "‸").location
+        let text = before.replacingOccurrences(of: "‸", with: "")
+        let span = try #require(LivePreview.analyze(text).renderedTables.first)
+        let edit = try #require(span.separatedTyping(typed, at: caret, in: text as NSString))
+        let result = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+        #expect(result == after)
+        #expect(edit.caret == (after as NSString).range(of: typed, options: .backwards).location + 1)
+        // An input method gets the line breaks first, and the caret where its text goes.
+        let breaks = try #require(span.separatedTyping(typed, at: caret, in: text as NSString, insertsTyped: false))
+        #expect(breaks.replacement == edit.replacement.replacingOccurrences(of: typed, with: ""))
+        #expect(breaks.caret == edit.caret.map { $0 - 1 })
+        let tables = LivePreview.analyze(result).renderedTables
+        #expect(try #require(tables.first?.table(in: result as NSString)).rowCount == 2)
+    }
+
+    @Test func leavesARowTypedUnderATableAlone() throws {
+        let text = "| a | b |\n| - | - |\n| 1 | 2 |\n\nDepois\n"
+        let span = try #require(LivePreview.analyze(text).renderedTables.first)
+        let blank = NSMaxRange(span.range)
+        #expect(span.separation(forTyping: "|", at: blank, in: text as NSString) == nil)
+        #expect(span.separation(forTyping: "\n", at: blank, in: text as NSString) == nil)
+        #expect(span.separation(forTyping: " ", at: blank, in: text as NSString) == nil)
+        // Not on the line right under the table, nor inside it.
+        #expect(span.separation(forTyping: "x", at: blank + 1, in: text as NSString) == nil)
+        #expect(span.separation(forTyping: "x", at: 3, in: text as NSString) == nil)
+        // Obsidian reads a table without outer pipes by the pipes in its rows.
+        let bare = "a | b\n--- | ---\n1 | 2\n\n"
+        let bareSpan = try #require(LivePreview.analyze(bare).renderedTables.first)
+        #expect(bareSpan.separation(forTyping: "x", at: NSMaxRange(bareSpan.range), in: bare as NSString) == nil)
+    }
+
     @Test func placesTheCaretAroundTheTable() throws {
         let text = note as NSString
         let span = try #require(LivePreview.analyze(note).renderedTables.first)

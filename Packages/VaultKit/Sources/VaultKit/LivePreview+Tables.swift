@@ -55,6 +55,43 @@ extension LivePreview {
             return TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: insertion, caret: contentsEnd + (insertion as NSString).length)
         }
 
+        /// The line breaks that keep text typed on the blank line right under the table out of it, before and after
+        /// the text. cmark reads any text there as a row, and the paragraph under it too, where Obsidian's Live
+        /// Preview carries a table with outer pipes on only to lines that start with one. So the text gets a blank
+        /// line above it, and one below when a paragraph follows, as typing with the table selected does. `nil` for
+        /// text that starts a row with a pipe, for a table without outer pipes, whose rows Obsidian reads by their
+        /// pipes, and anywhere else.
+        public func separation(forTyping typed: String, at location: Int, in text: NSString) -> (before: String, after: String)? {
+            let end = NSMaxRange(range)
+            guard location >= end, location <= text.length, end > 0, end <= text.length, Self.isLineBreak(text.character(at: end - 1)),
+                  let first = typed.first(where: { $0 != " " && $0 != "\t" }), first != "|", !first.isNewline,
+                  text.substring(with: header).first(where: { $0 != " " && $0 != "\t" }) == "|" else { return nil }
+            var lineStart = 0
+            var lineEnd = 0
+            var contentsEnd = 0
+            text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
+            guard lineStart == end,
+                  text.substring(with: NSRange(location: lineStart, length: contentsEnd - lineStart)).allSatisfy({ $0 == " " || $0 == "\t" })
+            else { return nil }
+
+            var breakStart = 0
+            text.getLineStart(nil, end: nil, contentsEnd: &breakStart, for: NSRange(location: end - 1, length: 0))
+            let lineBreak = text.substring(with: NSRange(location: breakStart, length: end - breakStart))
+            let paragraphFollows = lineEnd < text.length
+                && !text.substring(with: text.lineRange(for: NSRange(location: lineEnd, length: 0))).allSatisfy(\.isWhitespace)
+            return (lineBreak, paragraphFollows ? lineBreak : "")
+        }
+
+        /// `typed` at `location` with `separation(forTyping:at:in:)`'s line breaks around it, as one edit with the caret
+        /// after `typed`. With `insertsTyped` false, the line breaks alone, with the caret where `typed` would go, for
+        /// an input method that's about to put it there.
+        public func separatedTyping(_ typed: String, at location: Int, in text: NSString, insertsTyped: Bool = true) -> TextEdit? {
+            guard let (before, after) = separation(forTyping: typed, at: location, in: text) else { return nil }
+            let inserted = before + (insertsTyped ? typed : "")
+            return TextEdit(range: NSRange(location: location, length: 0), replacement: inserted + after,
+                            caret: location + (inserted as NSString).length)
+        }
+
         /// The same table `delta` characters further on, after an edit before it.
         public func offset(by delta: Int) -> TableSpan {
             TableSpan(range: NSRange(location: range.location + delta, length: range.length),

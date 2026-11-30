@@ -825,6 +825,18 @@ extension EditorWidgetHost {
         editSource(of: id)
     }
 
+    /// Text typed at `location` with the line breaks that keep it out of the table right above it, if one is.
+    func tableSeparation(typing typed: String, at location: Int, insertsTyped: Bool) -> TextEdit? {
+        guard pendingEdit() == nil, let text = textView?.string as NSString? else { return nil }
+        for widget in widgets {
+            if case .table(let span) = widget.span,
+               let edit = span.separatedTyping(typed, at: location, in: text, insertsTyped: insertsTyped) {
+                return edit
+            }
+        }
+        return nil
+    }
+
     /// Whether a cell being edited holds text the note doesn't have yet.
     var hasUncommittedTableText: Bool {
         widgets.contains { ($0.view.content as? TableWidgetContent)?.hasUncommittedText == true }

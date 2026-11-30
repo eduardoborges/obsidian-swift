@@ -215,6 +215,12 @@ struct VisualEditor: NSViewRepresentable {
             textView.onCompositionStart = { [weak self] in
                 self?.isComposing.wrappedValue = true
             }
+            // An accent composed on the blank line under a table moves to a line of its own first, as typing does.
+            textView.onCompositionWillStart = { [weak self] marked in
+                guard let self, let textView = self.textView, textView.selectedRange().length == 0,
+                      let edit = self.widgets.tableSeparation(typing: marked, at: textView.selectedRange().location, insertsTyped: false) else { return }
+                self.apply(edit)
+            }
             // A composition can end without inserting anything new, as when a click lands mid-accent.
             // `textDidChange` doesn't run then, so catch up here.
             textView.onCompositionEnd = { [weak self] in
@@ -370,6 +376,13 @@ struct VisualEditor: NSViewRepresentable {
                     self?.apply(edit)
                     self?.addProperty()
                 }
+                return false
+            }
+            if range.length == 0, let typed = replacementString, (textView as? LiveTextView)?.isSettingMarkedText != true,
+               textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
+               let edit = widgets.tableSeparation(typing: typed, at: range.location, insertsTyped: true) {
+                // Text typed on the blank line under a table goes on a line of its own, or it would be a row.
+                DispatchQueue.main.async { [weak self] in self?.apply(edit) }
                 return false
             }
             if range.length == 0, let typed = replacementString,
@@ -969,9 +982,18 @@ final class LiveTextView: NSTextView {
     var onToggleTask: ((Int) -> Void)?
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
+    /// Gets a composition's first text before it goes in.
+    var onCompositionWillStart: ((String) -> Void)?
+    /// Set while composed text goes in, which the delegate mustn't turn down or replace.
+    private(set) var isSettingMarkedText = false
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if !hasMarkedText(), replacementRange.location == NSNotFound {
+            onCompositionWillStart?((string as? NSAttributedString)?.string ?? (string as? String) ?? "")
+        }
+        isSettingMarkedText = true
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        isSettingMarkedText = false
         // Setting empty marked text cancels the composition without `unmarkText`.
         if hasMarkedText() {
             onCompositionStart?()
