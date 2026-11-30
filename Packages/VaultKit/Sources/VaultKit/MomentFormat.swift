@@ -55,7 +55,7 @@ public enum MomentFormat {
         var pieces: [Piece] = []
         var rest = format[...]
         for match in format.matches(of: tokenPattern) {
-            // Moment drops what its pattern skips, which is only line breaks. Keeping them is kinder.
+            // Moment drops what its pattern skips, which is only line breaks. This keeps them.
             if rest.startIndex < match.range.lowerBound {
                 pieces.append(.literal(String(format[rest.startIndex..<match.range.lowerBound])))
             }

@@ -82,7 +82,7 @@ public enum PropertyType: String, Sendable {
         }
     }
 
-    /// A value as a property of this type holds it. Obsidian goes by the declared type, so text that spells
+    /// The value as a property of this type holds it. Obsidian goes by the declared type, so text that spells
     /// a date, a number, or true or false counts as one even when the YAML quotes it. Anything else stays as
     /// it is.
     func reading(_ value: BaseValue) -> BaseValue {

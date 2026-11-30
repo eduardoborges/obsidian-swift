@@ -127,7 +127,7 @@ public enum BaseValue: Equatable, Sendable {
         case (.link(let lhs), .string(let rhs)), (.string(let lhs), .link(let rhs)):
             LinkResolver.normalized(lhs) == LinkResolver.normalized(rhs)
         case (.duration(let lhs), .duration(let rhs)):
-            // As `<` and `>` compare them, so `1d` equals `24h`.
+            // Equal when `<` and `>` find neither larger, so `1d` equals `24h`.
             lhs.milliseconds == rhs.milliseconds
         default:
             self == other
@@ -149,8 +149,8 @@ public enum BaseValue: Equatable, Sendable {
 }
 
 /// A span of time, kept the way Moment keeps one: months, days and seconds apart. A month's length depends on
-/// the date it's added to, and a day is a calendar day, so a day after 9:00 is 9:00 even across a daylight
-/// saving change.
+/// the date it's added to, and a day is a calendar day, so one day after 9:00 is 9:00 the next day, even
+/// across a daylight saving change.
 public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
     public var months: Int = 0
     public var days: Int = 0
@@ -184,8 +184,8 @@ public struct BaseDuration: Equatable, Sendable, CustomStringConvertible {
         self.seconds = seconds
     }
 
-    /// Whole days stay days, and the rest of a fraction of a day becomes seconds. So many days that no
-    /// calendar holds them go into seconds too.
+    /// Whole days stay days, and the rest of a fraction of a day becomes seconds. A day count too large for a
+    /// calendar goes into seconds too.
     private mutating func add(days amount: Double) {
         let whole = amount.rounded(.towardZero)
         guard abs(whole) < 1e9 else {

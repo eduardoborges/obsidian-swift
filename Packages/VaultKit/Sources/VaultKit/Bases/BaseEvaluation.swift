@@ -138,7 +138,8 @@ final class RowEvaluation {
             }
             return field.map { .number(Double($0)) } ?? .null
         case .duration(let duration):
-            // Totals, so `(date(due) - today()).days` counts every day until `due`.
+            // Each field is the whole duration in that unit, so `(date(due) - today()).days` counts every day
+            // until `due`.
             switch name {
             case "days": return .number(duration.total(inUnitsOf: 86_400))
             case "hours": return .number(duration.total(inUnitsOf: 3_600))
@@ -460,7 +461,7 @@ final class RowEvaluation {
         func scope(_ value: BaseValue, _ index: Int) -> [String: BaseValue] {
             locals.merging(["value": value, "index": .number(Double(index))]) { _, new in new }
         }
-        // An item that fails fails the whole call, so a total over `map` can't skip a value it couldn't read.
+        // When one item fails, the whole call fails, so a total over `map` can't skip a value it couldn't read.
         switch name {
         case "map":
             let mapped = list.enumerated().map { evaluate(body, locals: scope($1, $0)) }
