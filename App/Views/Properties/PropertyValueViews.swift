@@ -60,7 +60,8 @@ struct PropertyValue: View {
 // MARK: - Text
 
 /// A field that keeps what you type until Return, or until it loses the keyboard, and only then writes it. Esc
-/// puts the value back. The arrow keys move between rows, and ⌥↓ goes to the note's text.
+/// puts the value back. The arrow keys move between rows, and ⌥↓ goes to the note's text. See `FieldDraft` for
+/// what it does when the note changes while it has the keyboard.
 struct DraftTextField: View {
     let text: String
     let prompt: String
@@ -71,20 +72,19 @@ struct DraftTextField: View {
     /// Draws the text in this style, as when a link shows over the field.
     var textStyle: AnyShapeStyle = AnyShapeStyle(.primary)
     let commit: (String) -> Void
-    @State private var draft = ""
+    @State private var draft = FieldDraft("")
 
     private var target: PropertyFocus { focusValue ?? .value(key) }
-    private var isFocused: Bool { focus.wrappedValue == target }
 
     var body: some View {
-        TextField(prompt, text: $draft, prompt: Text(prompt))
+        TextField(prompt, text: Binding(get: { draft.text }, set: { draft.edit($0) }), prompt: Text(prompt))
             .textFieldStyle(.plain)
             .foregroundStyle(textStyle)
             .focused(focus, equals: target)
-            .onAppear { draft = text }
-            .onChange(of: text) { if !isFocused { draft = text } }
+            .onAppear { draft = FieldDraft(text) }
+            .onChange(of: text) { draft.valueChanged(to: text) }
             .onSubmit(save)
-            .onExitCommand { draft = text }
+            .onExitCommand { draft.revert() }
             .onChange(of: focus.wrappedValue) { old, new in
                 if old == target, new != target { save() }
             }
@@ -101,8 +101,9 @@ struct DraftTextField: View {
     }
 
     private func save() {
-        guard draft != text else { return }
-        commit(draft)
+        if let typed = draft.commit() {
+            commit(typed)
+        }
     }
 
     private func move(below: Bool) -> KeyPress.Result {
