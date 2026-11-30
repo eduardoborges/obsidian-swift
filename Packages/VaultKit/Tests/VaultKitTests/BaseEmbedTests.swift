@@ -72,4 +72,32 @@ import Testing
         query.replace(BaseRecord(item: note, text: "---\nstatus: pago\n---\n", size: 0, created: nil, modified: nil))
         #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS setembro"])
     }
+
+    @Test func findsTheViewAnEmbedNames() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: Pendentes
+              - type: table
+                name: Pagos
+            """)
+        #expect(base.viewIndex(named: "Pagos") == 1)
+        #expect(base.viewIndex(named: "pagos") == 1)
+        #expect(base.viewIndex(named: "Pendentes") == 0)
+        #expect(base.viewIndex(named: "Todas") == nil)
+        #expect(try BaseFile.parse("").viewIndex(named: "Pagos") == nil)
+    }
+
+    /// An exact name wins over one that only matches in another case.
+    @Test func prefersTheViewWithTheExactName() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: todas
+              - type: table
+                name: Todas
+            """)
+        #expect(base.viewIndex(named: "Todas") == 1)
+        #expect(base.viewIndex(named: "TODAS") == 0)
+    }
 }

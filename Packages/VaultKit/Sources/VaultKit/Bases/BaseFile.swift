@@ -121,6 +121,13 @@ public struct BaseFile: Equatable, Sendable {
         }
     }
 
+    /// The view `![[Base.base#Name]]` asks for, by its `name`. A name written in another case still finds it, as a
+    /// heading link does. `nil` when no view has the name.
+    public func viewIndex(named name: String) -> Int? {
+        views.firstIndex { $0.name == name }
+            ?? views.firstIndex { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }
+    }
+
     /// The header for a column: its display name, or the key without its `formula.` or `file.` prefix.
     public func title(for key: String) -> String {
         if let name = displayNames[key] { return name }
