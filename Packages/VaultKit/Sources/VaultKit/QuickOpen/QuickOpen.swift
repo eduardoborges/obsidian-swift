@@ -95,8 +95,9 @@ public struct QuickOpenCatalog: Sendable {
         self.takenNames = takenNames
     }
 
-    /// The files that match `query`, best first, at most `limit` of them. When no file has the name typed,
-    /// as its name, path or an alias, a last row offers to create a note with it.
+    /// The files that match `query`, best first, at most `limit` of them, plus any excluded file the query names
+    /// in full that the limit left out. When no file has the name typed, as its name, path or an alias, a last row
+    /// offers to create a note with it.
     ///
     /// `recent` holds paths of files opened lately, newest first. An empty query lists those first and
     /// then every other file by name, with excluded files after all of them. Otherwise a recent file wins over
@@ -116,11 +117,10 @@ public struct QuickOpenCatalog: Sendable {
             }
         }
 
-        let candidates = entries.compactMap { candidate(for: $0, matching: pattern, recency: recency) }
-        var rows = candidates
-            .sorted(by: Self.ranksHigher)
-            .prefix(limit)
-            .map { QuickOpenRow.file($0.file) }
+        let ranked = entries.compactMap { candidate(for: $0, matching: pattern, recency: recency) }.sorted(by: Self.ranksHigher)
+        // An excluded file whose whole name was typed stays reachable, after the rest, when the limit would cut it.
+        let shown = ranked.prefix(limit) + ranked.dropFirst(limit).filter { $0.file.isExcluded && $0.isExact }
+        var rows = shown.map { QuickOpenRow.file($0.file) }
         if let name = try? NewNoteName(query), !isTaken(name) {
             rows.append(.create(name))
         }

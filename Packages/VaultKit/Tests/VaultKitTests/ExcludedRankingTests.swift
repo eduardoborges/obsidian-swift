@@ -30,6 +30,16 @@ import Testing
         ])
     }
 
+    @Test func keepsAnExcludedFileTheQueryNamesInFullPastTheLimit() {
+        let others = (1...5).map { file("Treino \($0).md") }
+        let catalog = QuickOpenCatalog(files: others + [file("Arquivo/Treino.md"), file("Arquivo/Treino velho.md")], excluded: excluded)
+        let rows = paths(catalog.rows(for: "treino", recent: [], limit: 3))
+        // Only the excluded file named in full comes back, after the three that fit.
+        #expect(rows.count == 4)
+        #expect(rows.last == "Arquivo/Treino.md (excluded)")
+        #expect(!catalog.rows(for: "treino", recent: [], limit: 3).contains { if case .create = $0 { true } else { false } })
+    }
+
     @Test func searchMovesExcludedFilesToTheEndOfEachSection() {
         func result(_ path: String) -> SearchResult {
             SearchResult(item: file(path), lines: [], lineCount: 0, matchCount: 1)
