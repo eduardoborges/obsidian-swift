@@ -161,3 +161,20 @@ extension BaseEmbedView {
         }
     }
 }
+
+extension BaseEmbedView {
+    /// What a ```base block shows: the base its YAML describes, with the note around it, or the canvas whose card
+    /// holds it, as `this`. A block whose text changes starts a new table.
+    @ViewBuilder static func view(forCodeBlock yaml: String, context: BlockContext) -> some View {
+        if let vault = context.vault, let note = vault.tree.item(atPath: context.notePath) {
+            BaseEmbedView(codeBlock: yaml, in: note, vault: vault)
+                .id([yaml, note.path])
+        } else {
+            Text(yaml)
+                .font(.system(size: Typography.codeSize, design: .monospaced))
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
+        }
+    }
+}

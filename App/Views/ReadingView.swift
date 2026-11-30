@@ -175,7 +175,11 @@ private struct BlockView: View {
             CalloutView(callout: callout, context: context)
 
         case .code(let language, let code):
-            CodeBlockView(language: language, code: code)
+            if let view = language.flatMap({ CodeBlockViews.registered[$0] }) {
+                view(code, context)
+            } else {
+                CodeBlockView(language: language, code: code)
+            }
 
         case .table(let table):
             TableView(table: table, context: context)
