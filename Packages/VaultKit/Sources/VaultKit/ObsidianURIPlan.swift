@@ -156,7 +156,8 @@ extension ObsidianURI {
 
     private func checkVault(_ context: URIContext) throws(URIProblem) {
         guard let root = context.vault else { throw .noVault }
-        guard let name = vault, name != root.lastPathComponent else { return }
+        // Obsidian finds the vault by a name in any case.
+        guard let name = vault, name.compare(root.lastPathComponent, options: .caseInsensitive) != .orderedSame else { return }
         let isID = name.count == 16 && name.allSatisfy(\.isHexDigit)
         throw isID ? .vaultID(name) : .vaultNotOpen(name)
     }

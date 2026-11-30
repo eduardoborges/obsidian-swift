@@ -62,6 +62,7 @@ import Testing
         #expect(try plan("obsidian://vault/Notas/Projetos/Roteiro%23Tasks") == .open(path: "Projetos/Roteiro.md", subpath: .headings(["Tasks"])))
         #expect(try plan("obsidian://open?file=foto.png") == .open(path: "Anexos/foto.png", subpath: nil))
         #expect(try plan("obsidian://open?vault=Notas") == .showVault)
+        #expect(try plan("obsidian://open?vault=notas&file=Treino") == .open(path: "Treino.md", subpath: nil))
     }
 
     @Test func opensAnAbsolutePathInsideTheVault() throws {
