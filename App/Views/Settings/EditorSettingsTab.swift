@@ -65,11 +65,11 @@ struct EditorSettingsTab: View {
                     Text("Underline misspelled words while you type, in both editors.")
                 }
                 Toggle(isOn: settings[\.autoPairBrackets]) {
-                    Text("Auto-pair brackets")
+                    Text("Auto pair brackets")
                     Text("Selecting text and typing [[ makes it a link.")
                 }
                 Toggle(isOn: settings[\.autoPairMarkdown]) {
-                    Text("Auto-pair Markdown syntax")
+                    Text("Auto pair Markdown syntax")
                     ObsidianOnlyNote()
                 }
             }
