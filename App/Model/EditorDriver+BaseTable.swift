@@ -22,8 +22,10 @@ import VaultKit
 ///   Edit › Delete. Print the cells with `value=`.
 /// - `bsuggest=NOTE/KEY/TEXT` edits that cell with `TEXT` typed and prints its suggestions, each as what the cell
 ///   holds once it's picked. It leaves the cell without saving.
+/// - `bdate=NOTE/KEY/DATE,DATE/return|escape` edits that date cell, picks each date in turn as its date picker
+///   does, then saves with Return or lets go with Escape. It prints the cell's value and the Undo action.
 extension EditorDriver {
-    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey", "bcopy", "bpaste", "bclear", "bsuggest"]
+    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey", "bcopy", "bpaste", "bclear", "bsuggest", "bdate"]
 
     static func driveBaseTable(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -100,6 +102,21 @@ extension EditorDriver {
             await document.loadSuggestions()
             print("drive=bsuggest editing=\(document.editing == cell) \(document.suggestions(for: cell).map(\.completedDraft))")
             document.cancelEdit()
+        case "bdate":
+            let parts = argument.split(separator: "/").map(String.init)
+            guard parts.count == 4, let row = document.table?.rows.first(where: { $0.item.name == parts[0] }) else {
+                return unknownTableStep(command, argument)
+            }
+            let cell = BaseDocument.Cell(path: row.item.path, key: parts[1])
+            document.beginEditing(cell)
+            for date in parts[2].split(separator: ",").compactMap({ PropertyType.dateTime.date(fromEditingText: String($0)) }) {
+                document.pickDate(date)
+            }
+            if parts[3] == "escape" { document.cancelEdit() } else { document.commitEdit() }
+            let undo = document.undoManager.map { $0.canUndo ? $0.undoActionName : "none" } ?? "none"
+            let column = document.table?.columns.firstIndex { $0.key == cell.key }
+            let value = column.flatMap { index in document.table?.rows.first { $0.item.path == cell.path }?.cells[index] }
+            print("drive=bdate editing=\(document.editing == cell) value=\(value?.editingText ?? "nil") undo=\(undo)")
         default:
             return false
         }

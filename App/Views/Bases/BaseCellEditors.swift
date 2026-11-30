@@ -45,8 +45,8 @@ extension View {
     }
 }
 
-/// A date cell being edited: the system's date picker and a button that clears the date. Each change is saved
-/// as it's made, as Obsidian's date fields do, and Return or a click elsewhere closes the cell.
+/// A date cell being edited: the system's date picker and a button that clears the date. Return or a click
+/// elsewhere saves the date picked, and Escape puts the cell back as it was.
 struct BaseDateField: View {
     let cell: BaseDocument.Cell
     let title: String
@@ -60,10 +60,7 @@ struct BaseDateField: View {
                 title,
                 selection: Binding(
                     get: { type.date(fromEditingText: document.draft) ?? .now },
-                    set: { date in
-                        document.draft = type.editingText(for: date)
-                        document.commitEdit(keepingOpen: true)
-                    }
+                    set: { document.pickDate($0) }
                 ),
                 displayedComponents: type == .dateTime ? [.date, .hourAndMinute] : [.date]
             )

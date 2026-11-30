@@ -276,28 +276,23 @@ final class BaseDocument {
 
     func beginEditing(_ cell: Cell) {
         guard isEditable(cell), editing != cell else { return }
-        // Moving to another cell saves the one before. Text that doesn't fit its column is dropped, and
-        // the error says why.
-        if editing != nil, !commitEdit() {
-            editing = nil
-        }
+        leaveEditedCell()
         editing = cell
         draft = value(of: cell)?.editingText ?? ""
     }
 
     /// Saves the typed text. When it doesn't fit the column's type, the cell stays open and the error says
-    /// why, so nothing is written as the wrong type. `keepingOpen` saves without closing the cell, as a date
-    /// picker does on each change.
+    /// why, so nothing is written as the wrong type.
     @discardableResult
-    func commitEdit(keepingOpen: Bool = false) -> Bool {
+    func commitEdit() -> Bool {
         guard let cell = editing else { return true }
         guard draft != value(of: cell)?.editingText ?? "" else {
-            if !keepingOpen { editing = nil }
+            editing = nil
             return true
         }
         do {
             let value = try (columnTypes[cell.key] ?? .text).value(from: draft)
-            if !keepingOpen { editing = nil }
+            editing = nil
             write([(cell, value)], actionName: "Edit Cell")
             return true
         } catch {
@@ -306,9 +301,24 @@ final class BaseDocument {
         }
     }
 
+    /// Moving to another cell saves the one being edited. Text that doesn't fit its column is dropped, and the
+    /// error says why.
+    func leaveEditedCell() {
+        if editing != nil, !commitEdit() {
+            editing = nil
+        }
+    }
+
     func cancelEdit() {
         editing = nil
         editError = nil
+    }
+
+    /// A date picked in the cell being edited. It waits in the draft like typed text, so Escape lets it go and
+    /// saving it is one step for Undo, however many dates were tried.
+    func pickDate(_ date: Date) {
+        guard let editing, let type = columnTypes[editing.key] else { return }
+        draft = type.editingText(for: date)
     }
 
     /// Checkboxes change on click, with no text field.

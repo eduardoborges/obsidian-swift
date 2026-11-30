@@ -33,9 +33,13 @@ extension BaseDocument {
 
     var hasSelection: Bool { !isEmbedded && selection != nil }
 
-    /// A click on a cell makes it the active one. A Shift-click selects as far as it.
+    /// A click on a cell makes it the active one. A Shift-click selects as far as it. Moving off the cell being
+    /// edited saves it, as clicking away from it does, so a date picked there isn't left unsaved.
     func select(_ position: Position, extending: Bool = false) {
         guard !isEmbedded else { return }
+        if let editing, table?.position(ofRow: editing.path, column: editing.key) != position {
+            leaveEditedCell()
+        }
         if extending, let selection {
             self.selection = selection.extending(to: position)
         } else {
