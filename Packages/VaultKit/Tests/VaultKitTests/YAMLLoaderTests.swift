@@ -63,4 +63,16 @@ import Yams
             #expect(loaded?["texto"] as? String == "2026-11-30")
         }
     }
+
+    /// A timestamp YAML accepts but a JavaScript date doesn't stays text, instead of a UTC date on another day.
+    @Test(arguments: testZones) func keepsTimestampsItCantReadAsText(zone: String) {
+        inZone(zone) {
+            let record = note("a: 2026-02-30\nb: 2026-11-30T14:30:00.\nc: 2026-11-30 24:00:00\nd: 2026-13-45")
+            #expect(evaluate("a.toString()", on: record) == .string("2026-03-02"))
+            #expect(PropertyType.inferred(forKey: "a", from: [record.properties["a"]!]) == .date)
+            #expect(record.properties["b"] == .string("2026-11-30T14:30:00."))
+            #expect(evaluate("c.toString()", on: record) == .string("2026-12-01"))
+            #expect(record.properties["d"] == .string("2026-13-45"))
+        }
+    }
 }
