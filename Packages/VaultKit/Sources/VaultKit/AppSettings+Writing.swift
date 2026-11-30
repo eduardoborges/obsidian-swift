@@ -5,12 +5,12 @@ extension AppSettings {
     ///
     /// Reads the file again, applies `change` to what it holds, and writes only the keys whose values changed.
     /// Keys this app doesn't know, and anything Obsidian changed in the meantime, stay as they were. Setting
-    /// `alwaysUpdateLinks` to nil takes its key out. Creates the file and its folder when the vault has none.
-    /// Returns the settings as written.
+    /// `alwaysUpdateLinks` to nil takes its key out. Creates the file and its folder when a change needs them, and
+    /// writes through a symlinked `app.json` to the file it points to. Returns the settings as written.
     @discardableResult
     public static func update(inVault root: URL, _ change: (inout AppSettings) -> Void) throws -> AppSettings {
-        let url = file(inVault: root)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // An atomic write replaces the file, so writing to a symlink would turn it into a copy.
+        let url = file(inVault: root).resolvingSymlinksInPath()
 
         var coordinationError: NSError?
         var result: Result<AppSettings, Error> = .success(AppSettings())
@@ -21,6 +21,7 @@ extension AppSettings {
                 var updated = current
                 change(&updated)
                 if let changed = try current.json(updating: text, to: updated), changed != text {
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try Data(changed.utf8).write(to: url, options: .atomic)
                 }
                 return updated

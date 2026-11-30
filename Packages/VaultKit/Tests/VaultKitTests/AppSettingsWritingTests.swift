@@ -155,6 +155,30 @@ import Testing
         #expect(throws: JSONObjectTextError.notAnObject) { try JSONObjectText(#"{"a": "1}"#) }
     }
 
+    /// A folder of Markdown files only becomes an Obsidian vault once a setting changes.
+    @Test func leavesAVaultWithoutSettingsAloneWhenNothingChanges() throws {
+        let vault = FileManager.default.temporaryDirectory.appending(path: "VaultKitTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+        try AppSettings.update(inVault: vault) { $0.spellcheck = true }
+
+        #expect(!FileManager.default.fileExists(atPath: VaultConfig.folder(inVault: vault).path(percentEncoded: false)))
+    }
+
+    /// Vaults can share one `app.json` through a symlink, and the change belongs in the shared file.
+    @Test func writesThroughASymlinkedSettingsFile() throws {
+        let vault = try vaultWithSettings([:])
+        let shared = vault.appending(path: "shared-app.json")
+        try Data(#"{"vimMode": false}"#.utf8).write(to: shared)
+        let link = AppSettings.file(inVault: vault)
+        try FileManager.default.createSymbolicLink(atPath: link.path(percentEncoded: false), withDestinationPath: "../shared-app.json")
+
+        try AppSettings.update(inVault: vault) { $0.useMarkdownLinks = true }
+
+        let type = try FileManager.default.attributesOfItem(atPath: link.path(percentEncoded: false))[.type] as? FileAttributeType
+        #expect(type == .typeSymbolicLink)
+        #expect(try String(contentsOf: shared, encoding: .utf8) == #"{"vimMode": false, "useMarkdownLinks": true}"#)
+    }
+
     @Test func leavesABrokenFileAlone() throws {
         let vault = try vaultWithSettings(["app.json": "not json"])
         #expect(throws: JSONObjectTextError.notAnObject) {
