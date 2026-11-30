@@ -176,7 +176,7 @@ final class RowEvaluation {
         case "tags": return .list(file?.tags.map(BaseValue.string) ?? [])
         case "links": return .list(file?.links.map { .link(BaseLink($0, in: path)) } ?? [])
         case "embeds": return .list(file?.embeds.map { .link(BaseLink($0, in: path)) } ?? [])
-        case "backlinks": return .list(query.backlinks(to: path).map { .link(BaseLink(target: Self.linkTarget(ofPath: $0))) })
+        case "backlinks": return .list(query.backlinks(to: path).map(BaseValue.file))
         case "properties": return .object(file?.properties ?? [:])
         case "file": return .file(path)
         default: return .null

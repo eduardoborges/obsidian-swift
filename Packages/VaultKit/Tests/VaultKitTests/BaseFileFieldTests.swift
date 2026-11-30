@@ -60,12 +60,21 @@ import Testing
     }
 
     @Test func listsTheFilesThatLinkHere() {
-        #expect(links("backlinks", of: "Notas/Roteiro.md") == ["[[Duna]]", "[[Ideias]]"])
-        #expect(links("backlinks", of: "capa.png") == ["[[Notas/Roteiro]]"])
+        func backlinks(of path: String) -> BaseValue { vault.evaluate("file.backlinks", at: path) }
+        #expect(backlinks(of: "Notas/Roteiro.md") == .list([.file("Duna.md"), .file("Ideias.md")]))
+        #expect(backlinks(of: "capa.png") == .list([.file("Notas/Roteiro.md")]))
         // A link to a heading in the same note doesn't make the note its own backlink.
-        #expect(links("backlinks", of: "Projetos/Roteiro do app.md") == ["[[Notas/Roteiro]]"])
-        #expect(links("backlinks", of: "Codigo.md").isEmpty)
+        #expect(backlinks(of: "Projetos/Roteiro do app.md") == .list([.file("Notas/Roteiro.md")]))
+        #expect(backlinks(of: "Codigo.md") == .list([]))
         #expect(vault.evaluate("file.backlinks.contains(this)", at: "Notas/Roteiro.md", this: "Duna.md") == .bool(true))
+    }
+
+    /// They're files, so file fields and methods work on them.
+    @Test func readsTheBacklinkFilesFields() {
+        let roteiro = "Notas/Roteiro.md"
+        #expect(vault.evaluate("file.backlinks.map(value.name)", at: roteiro) == .list([.string("Duna.md"), .string("Ideias.md")]))
+        #expect(vault.evaluate(#"file.backlinks.filter(value.hasLink("Notas/Roteiro")).length"#, at: roteiro) == .number(2))
+        #expect(vault.evaluate(#"file.backlinks.filter(value.hasTag("projeto"))"#, at: "Duna.md") == .list([.file(roteiro)]))
     }
 
     @Test func findsLinksAndEmbedsWithHasLink() {

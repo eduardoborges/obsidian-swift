@@ -148,7 +148,7 @@ public struct FormulaCatalog: Sendable {
             Entry("tags", "The note's tags, with their #. Tags in code don't count", on: [.file]),
             Entry("links", "The note's links, in its text and properties. Embeds and links in code don't count", on: [.file]),
             Entry("embeds", "The files the note embeds", on: [.file]),
-            Entry("backlinks", "Links to the files that link to or embed this one", on: [.file]),
+            Entry("backlinks", "The files that link to or embed this one", on: [.file]),
             Entry("properties", "The note's properties", on: [.file]),
             Entry("file", "The file itself", on: [.file]),
         ]
