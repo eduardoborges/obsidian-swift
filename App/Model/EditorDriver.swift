@@ -67,9 +67,14 @@ import VaultKit
 ///
 /// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
 /// `driveSuggestions`). `key=tab` sends Tab too.
+///
+/// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, and `line=TEXT` prints the line
+/// holding `TEXT` and the selection (see `driveFormatting`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     static weak var vault: VaultModel?
+    /// Reading view's writer, which its checkboxes toggle tasks through.
+    static weak var readingWriter: ReadingPropertyWriter?
 
     static func run(_ script: String) async {
         for step in script.split(separator: "|").map(String.init) {
@@ -205,6 +210,10 @@ enum EditorDriver {
             }
             if ["uri", "incoming", "route", "daily", "unique"].contains(command) {
                 guard await driveURI(command, argument) else { return }
+                continue
+            }
+            if formattingSteps.contains(command) {
+                guard await driveFormatting(command, argument) else { return }
                 continue
             }
             if command == "suggest" || command == "suggestpick" {

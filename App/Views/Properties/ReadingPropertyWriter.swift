@@ -1,8 +1,8 @@
 import Foundation
 import VaultKit
 
-/// Writes the properties panel's edits into the note's text in reading view, each one a step for Edit › Undo, as
-/// in the editor.
+/// Writes the properties panel's edits, and clicks on a task's box, into the note's text in reading view, each one a
+/// step for Edit › Undo, as in the editor.
 @MainActor
 final class ReadingPropertyWriter {
     let note: NoteSession
@@ -16,6 +16,12 @@ final class ReadingPropertyWriter {
     func write(_ edit: PropertyEdit) {
         guard let change = PropertyWriter.textEdit(for: edit, in: note.text) else { return }
         replace(change.range, with: change.replacement, actionName: edit.undoName)
+    }
+
+    /// Checks or unchecks the task on a zero-based line of the note.
+    func toggleTask(atLine line: Int) {
+        guard let change = EditingRules.toggleTask(in: note.text, line: line) else { return }
+        replace(change.range, with: change.replacement, actionName: "Toggle Task")
     }
 
     /// Undo puts the old frontmatter back only while the note still holds the block this wrote, so it can't undo
