@@ -27,7 +27,6 @@ struct FormatCommands: Commands {
                     Divider()
                     item("Body", #selector(MarkdownTextView.formatHeading(_:)), tag: 0)
                 }
-                .disabled(!canFormat)
                 item("Bullet List", #selector(MarkdownTextView.formatBulletList(_:)))
                 item("Numbered List", #selector(MarkdownTextView.formatNumberedList(_:)))
                 item("Toggle Checklist", #selector(MarkdownTextView.toggleChecklist(_:)), shortcut: "l")
