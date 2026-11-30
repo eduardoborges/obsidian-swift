@@ -77,16 +77,17 @@ public enum AnchorLocator {
             .replacing(/(\s+#+)?\s*$/, with: "")
     }
 
-    /// How headings and link subpaths compare. Like Obsidian, case doesn't count, and the characters a link
-    /// can't hold (`: # | ^ \` and `%%`, `[[`, `]]`) count as spaces, so `[[Note#Q&A Plans]]` finds
-    /// `## Q&A: Plans`.
+    /// How headings and link subpaths compare, as in Obsidian's `resolveSubpath`: case doesn't count, and
+    /// punctuation counts as spaces, so `[[Note#Q&A Plans]]` finds `## Q&A: Plans` and `[[Note#O que é]]` finds
+    /// `## O que é?`.
     static func key(_ text: String) -> String {
-        text.precomposedStringWithCanonicalMapping
-            .lowercased()
-            .replacing(/[:#|^\\]|%%|\[\[|\]\]/, with: " ")
+        String(text.precomposedStringWithCanonicalMapping.lowercased().map { punctuation.contains($0) ? " " : $0 })
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
     }
+
+    /// The characters Obsidian's `stripHeading` turns into spaces. Not `'`, `-` or `_`.
+    private static let punctuation = Set(##"!"#$%&()*+,.:;<=>?@^`{|}~/[]\"##)
 
     // MARK: Blocks
 

@@ -57,6 +57,17 @@ import Testing
         #expect(locate("Cafe\u{301}", in: text)?.line == 6)
     }
 
+    /// A link typed by hand can leave out the heading's punctuation, which Obsidian ignores when it scrolls.
+    @Test func ignoresPunctuationLikeObsidian() {
+        let text = "## O que é?\n\n## Plano (v2)\n\n## Prazo: 10/12\n\n## Don't panic\n"
+        #expect(locate("O que é", in: text)?.line == 0)
+        #expect(locate("Plano v2", in: text)?.line == 2)
+        #expect(locate("Prazo 10 12", in: text)?.line == 4)
+        // An apostrophe is part of the word.
+        #expect(locate("Dont panic", in: text) == nil)
+        #expect(locate("don't panic", in: text)?.line == 6)
+    }
+
     @Test func skipsHeadingsInCode() {
         let text = "```\n# Fake\n```\n\n# Real\n"
         #expect(locate("Fake", in: text) == nil)
