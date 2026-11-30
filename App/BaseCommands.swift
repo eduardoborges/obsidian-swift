@@ -1,7 +1,7 @@
 import SwiftUI
 import VaultKit
 
-/// The Base menu, for the base open in the window.
+/// The Base menu, for the base open in the window, and Insert New Base for the note open in the editor.
 struct BaseCommands: Commands {
     let vault: VaultModel
 
@@ -29,6 +29,9 @@ struct BaseCommands: Commands {
                 }
             }
             .disabled(formulas.isEmpty && otherFormulas.isEmpty)
+            Divider()
+            Button("Insert New Base") { vault.insertNewBase() }
+                .disabled(vault.openNote == nil || vault.mode != .editing)
         }
     }
 

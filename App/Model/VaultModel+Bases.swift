@@ -1,0 +1,28 @@
+import AppKit
+import VaultKit
+
+extension VaultModel {
+    /// Base › Insert New Base: creates `Untitled.base` next to the open note and embeds it at the caret, as
+    /// Obsidian's command does. The embed goes in through the responder chain, so it lands in whichever editor has
+    /// the caret and Undo takes it out like typing.
+    func insertNewBase() {
+        // Without an editor to take the embed, the new file would be left over in the vault.
+        guard let root, let note = openNote, let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+              editor.isEditable, !editor.isFieldEditor else {
+            NSSound.beep()
+            return
+        }
+        let created: URL
+        do {
+            created = try BaseFile.createUntitled(in: note.item.url.deletingLastPathComponent())
+        } catch {
+            errorMessage = "Couldn't create the base: \(error.localizedDescription)"
+            return
+        }
+        reloadTree()
+        let folder = (note.item.path as NSString).deletingLastPathComponent
+        guard let base = tree.item(atPath: folder.isEmpty ? created.lastPathComponent : "\(folder)/\(created.lastPathComponent)") else { return }
+        let link = LinkFormatter(resolver: resolver, settings: VaultConfig(vault: root).app).link(to: base, from: note.item.path, isEmbed: true)
+        NSApp.sendAction(#selector(NSResponder.insertText(_:)), to: nil, from: link)
+    }
+}
