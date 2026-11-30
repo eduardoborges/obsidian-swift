@@ -84,6 +84,55 @@ import Testing
         #expect(linked[0].mentions.map(\.line) == [2, 4])
     }
 
+    @Test func findsTheNameWrittenAsPlainText() throws {
+        let unlinked = try backlinks("Áreas/Saúde/Treino.md").unlinked
+        #expect(unlinked.map(\.source.path) == ["Diário/2026-11-29.md"])
+        let mention = try #require(unlinked.first?.mentions.first)
+        #expect(mention.text == "Treino")
+        #expect(mention.before == "")
+        #expect(mention.after == " de pernas, ver [[Treino#Semana atual]].")
+        #expect(mention.line == 7)
+    }
+
+    @Test func skipsTheNameInsideALink() throws {
+        // "Clean Code" is the label of a Markdown link in Referências, and "treino" the alias of a wikilink in Bem-vindo.
+        #expect(try backlinks("Leituras/Clean Code.md").unlinked.isEmpty)
+        #expect(try backlinks("Áreas/Saúde/Treino.md").unlinked.allSatisfy { $0.source.path != "Bem-vindo.md" })
+    }
+
+    @Test func matchesAliasesAndWholeWordsInAnyCase() async throws {
+        let vault = try copyOfSampleVault()
+        let note = """
+        ---
+        resumo: Treino
+        ---
+        Fui à ACADEMIA, depois treino.
+        Treinos não contam, nem #treino, `Treino` ou [Treino](https://exemplo.com).
+
+        ```
+        Treino
+        ```
+        <div>Treino</div>
+        """
+        try Data(note.utf8).write(to: vault.appending(path: "Outra.md"))
+        let tree = try VaultScanner.scan(vault)
+        let index = VaultIndex()
+        await index.update(files: tree.allFiles)
+
+        let treino = try #require(tree.item(atPath: "Áreas/Saúde/Treino.md"))
+        let unlinked = await index.backlinks(to: treino, resolver: LinkResolver(tree: tree)).unlinked
+        let outra = try #require(unlinked.first { $0.source.path == "Outra.md" })
+        #expect(outra.mentions.map(\.text) == ["ACADEMIA", "treino"])
+        #expect(outra.mentions.map(\.line) == [3, 3])
+        #expect(outra.mentions[1].before == "Fui à ACADEMIA, depois ")
+    }
+
+    @Test func handlesEmojiNamesAndDecomposedText() {
+        let scan = NoteScan(text: "Ver 📸 Evidencias e x📸 Evidencias. Sau\u{301}de ou Saúdes", propertyLinks: [])
+        #expect(scan.plainMentions(of: ["📸 Evidencias"]).map(\.before) == ["Ver ", "Ver 📸 Evidencias e x"])
+        #expect(scan.plainMentions(of: ["Saúde"]).map(\.text) == ["Sau\u{301}de"])
+    }
+
     @Test func cutsALongLineAroundTheMention() {
         let words = String(repeating: "palavra ", count: 30)
         let text = words + "[[Treino]]" + " " + words

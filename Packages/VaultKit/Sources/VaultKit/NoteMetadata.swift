@@ -121,7 +121,8 @@ public struct NoteMetadata: Equatable, Sendable {
 }
 
 /// Walks a note once for its headings and Markdown links, then finds its wikilinks, tags and block ids
-/// outside code. Keeps where each link sits, so backlinks can show a link in its line.
+/// outside code. Keeps where each link and tag sits, so backlinks can show a link in its line and skip
+/// links and code when they look for plain mentions.
 struct BodyScan {
     let note: ParsedNote
     private(set) var headings: [NoteMetadata.Heading] = []
@@ -130,7 +131,9 @@ struct BodyScan {
     private(set) var tags: [String] = []
     private(set) var blockIDs: [String] = []
     /// Code, HTML and the frontmatter.
-    private var excluded: [Range<String.Index>] = []
+    private(set) var excluded: [Range<String.Index>] = []
+    /// Every link, web links included, and every tag: text that isn't a plain mention of a note.
+    private(set) var syntax: [Range<String.Index>] = []
     /// `[[…]]` in the frontmatter, where property links sit.
     private(set) var frontmatterLinks: [(range: Range<String.Index>, link: WikiLink)] = []
 
@@ -151,6 +154,7 @@ struct BodyScan {
                 continue
             }
             guard !isExcluded(match.range) else { continue }
+            syntax.append(match.range)
             switch match.kind {
             case .wikiLink(let link):
                 links.append((match.range, IndexedLink(source: .wikiLink, target: link.target, subpath: link.heading, isEmbed: link.isEmbed)))
@@ -186,7 +190,9 @@ struct BodyScan {
 
     /// Only links into the vault: anything with a scheme, like `https:`, points elsewhere.
     private mutating func add(destination: String?, at range: Range<String.Index>?, isEmbed: Bool) {
-        guard let destination, !destination.isEmpty, let range, URL(string: destination)?.scheme == nil else { return }
+        guard let range else { return }
+        syntax.append(range)
+        guard let destination, !destination.isEmpty, URL(string: destination)?.scheme == nil else { return }
         let (target, subpath) = destination[...].splitOnce("#")
         links.append((range, IndexedLink(source: .markdownLink, target: String(target), subpath: subpath.map(String.init), isEmbed: isEmbed)))
     }

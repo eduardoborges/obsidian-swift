@@ -105,13 +105,15 @@ extension PerformanceTests {
         var slowest = (Duration.zero, "")
         var total = Duration.zero
         var linked = 0
+        var unlinked = 0
         for note in notes.prefix(100) {
             var backlinks = Backlinks.none
             let time = clock.measure { backlinks = Backlinks(to: note, in: entries, resolver: resolver) }
             total += time
             linked += backlinks.linked.map(\.mentions.count).reduce(0, +)
+            unlinked += backlinks.unlinked.map(\.mentions.count).reduce(0, +)
             if time > slowest.0 { slowest = (time, note.path) }
         }
-        print("perf: backlinks of \(min(notes.count, 100)) notes in \(files.count) files, \(linked) linked mentions. Total \(total), slowest \(slowest.0) for \(slowest.1)")
+        print("perf: backlinks of \(min(notes.count, 100)) notes in \(files.count) files, \(linked) linked and \(unlinked) unlinked mentions. Total \(total), slowest \(slowest.0) for \(slowest.1)")
     }
 }

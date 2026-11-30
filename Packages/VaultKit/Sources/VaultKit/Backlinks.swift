@@ -28,11 +28,15 @@ public struct Backlinks: Equatable, Sendable {
     /// file, the same way a click on the link does. Links to its headings and blocks count, and so do links
     /// that show other text, like `[[Bem-vindo|Obsidian]]`.
     public let linked: [MentionGroup]
+    /// For a note: its name or one of its aliases written as plain text, ignoring case, as a whole word.
+    /// Text in links, tags, code, HTML and the frontmatter doesn't count.
+    public let unlinked: [MentionGroup]
 
-    public static let none = Backlinks(linked: [])
+    public static let none = Backlinks(linked: [], unlinked: [])
 
-    init(linked: [MentionGroup]) {
+    init(linked: [MentionGroup], unlinked: [MentionGroup]) {
         self.linked = linked
+        self.unlinked = unlinked
     }
 
     /// Looks through every note in `entries` but `file` itself.
@@ -46,6 +50,27 @@ public struct Backlinks: Equatable, Sendable {
             return mentions.isEmpty ? nil : MentionGroup(source: entry.item, mentions: mentions)
         }
         .sorted(by: MentionGroup.byName)
+
+        guard file.kind == .note else {
+            unlinked = []
+            return
+        }
+        let names = Self.names(of: file, aliases: entries[file.path]?.metadata?.aliases ?? [])
+        unlinked = sources.compactMap { entry in
+            guard let scan = entry.scan else { return nil }
+            let mentions = scan.plainMentions(of: names)
+            return mentions.isEmpty ? nil : MentionGroup(source: entry.item, mentions: mentions)
+        }
+        .sorted(by: MentionGroup.byName)
+    }
+
+    /// The note's name and aliases, longest first, so where an alias holds the name the alias wins.
+    private static func names(of file: VaultItem, aliases: [String]) -> [String] {
+        var seen: Set<String> = []
+        return ([file.name] + aliases)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && seen.insert(LinkResolver.normalized($0)).inserted }
+            .sorted { $0.count > $1.count }
     }
 }
 
@@ -113,6 +138,11 @@ struct NoteScan {
     let text: String
     /// Body and property links, in the order they appear.
     let links: [(range: Range<String.Index>, link: IndexedLink)]
+    /// Code, HTML, the frontmatter, links and tags: where a note's name isn't a plain mention.
+    private let nonProse: [Range<String.Index>]
+    /// The text in lowercase NFC, like `LinkResolver.normalized`, to rule a note out before the slower
+    /// case-insensitive search.
+    private let foldedText: String
     private let lines: SourceMap
 
     init(text: String, propertyLinks: [IndexedLink]) {
@@ -132,7 +162,40 @@ struct NoteScan {
 
         text = scan.note.text
         links = (placedProperties + scan.links).sorted { $0.range.lowerBound < $1.range.lowerBound }
+        nonProse = scan.excluded + scan.syntax
+        foldedText = LinkResolver.normalized(text)
         lines = scan.note.map
+    }
+
+    /// Each place where one of `names` is written as plain text, in the order they appear.
+    func plainMentions(of names: [String]) -> [Mention] {
+        var found: [Range<String.Index>] = []
+        for name in names where Self.bytes(of: foldedText, contain: LinkResolver.normalized(name)) {
+            var searchStart = text.startIndex
+            while let range = text.range(of: name, options: .caseInsensitive, range: searchStart..<text.endIndex) {
+                searchStart = range.upperBound
+                guard isWholeWord(range, name: name),
+                      !nonProse.contains(where: { $0.overlaps(range) }),
+                      !found.contains(where: { $0.overlaps(range) }) else { continue }
+                found.append(range)
+            }
+        }
+        return found.sorted { $0.lowerBound < $1.lowerBound }.map(mention(at:))
+    }
+
+    /// `Treino` in "Treino de pernas", but not in "Treinos". A name that starts or ends with a symbol,
+    /// like an emoji, needs no break on that side.
+    private func isWholeWord(_ range: Range<String.Index>, name: String) -> Bool {
+        // A case-insensitive search can end inside a character, before an accent written as its own scalar.
+        guard range.lowerBound.samePosition(in: text) != nil, range.upperBound.samePosition(in: text) != nil else { return false }
+        if let first = name.first, first.isWordCharacter, range.lowerBound > text.startIndex,
+           text[text.index(before: range.lowerBound)].isWordCharacter {
+            return false
+        }
+        if let last = name.last, last.isWordCharacter, range.upperBound < text.endIndex, text[range.upperBound].isWordCharacter {
+            return false
+        }
+        return true
     }
 
     func mention(at range: Range<String.Index>) -> Mention {
@@ -149,12 +212,30 @@ struct NoteScan {
         )
     }
 
+    /// The case-insensitive search runs at about 30 MB/s, and each note's backlinks search the whole vault.
+    /// A byte comparison first leaves it only the few notes that hold the name.
+    private static func bytes(of haystack: String, contain needle: String) -> Bool {
+        var haystack = haystack
+        var needle = needle
+        return haystack.withUTF8 { haystack in
+            needle.withUTF8 { needle in
+                memmem(haystack.baseAddress, haystack.count, needle.baseAddress, needle.count) != nil
+            }
+        }
+    }
+
     /// A paragraph is a single line in Markdown, so the context around a mention is cut to a few words.
     private static let contextLength = 80
 
     private static func shortened(_ text: Substring, keepingEnd: Bool) -> String {
         guard text.count > contextLength else { return String(text) }
         return keepingEnd ? "…" + text.suffix(contextLength) : text.prefix(contextLength) + "…"
+    }
+}
+
+private extension Character {
+    var isWordCharacter: Bool {
+        isLetter || isNumber || self == "_"
     }
 }
 
