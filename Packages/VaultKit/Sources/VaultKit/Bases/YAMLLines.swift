@@ -566,6 +566,32 @@ extension YAMLLines {
         return Edit(range: start..<start, replacement: newLines.map { $0 + newline }.joined())
     }
 
+    /// Puts `newLines` under a key that holds nothing yet: `key:` alone, or `{}`, `[]`, `null` or `~`
+    /// written on the key's line, like the `summaries: {}` Obsidian writes. A comment after the value
+    /// stays. `nil` when the key holds something.
+    func filling(_ entry: Entry, with newLines: [String]) -> [Edit]? {
+        switch entry.value {
+        case .empty:
+            return [inserting(newLines, after: entry.line)]
+        case .inline(let inline) where inline.line == entry.line && inline.lastLine == entry.line && holdsNothing(inline):
+            return [Edit(range: entry.colonEnd..<inline.range.upperBound, replacement: ""), inserting(newLines, after: entry.line)]
+        case .inline, .mapping, .sequence:
+            return nil
+        }
+    }
+
+    private func holdsNothing(_ inline: Inline) -> Bool {
+        let value = text[inline.range]
+        switch inline.kind {
+        case .flowMapping, .flowSequence:
+            return value.dropFirst().dropLast().allSatisfy { $0 == " " || $0 == "\t" }
+        case .plain:
+            return ["null", "Null", "NULL", "~"].contains(value)
+        case .singleQuoted, .doubleQuoted, .block, .other:
+            return false
+        }
+    }
+
     /// Adds a key with its lines to `mapping`, after the keys that come before it in `order`, the order they
     /// are usually written in. Without one of those, it goes before the first key that comes after it, and
     /// without either, last.

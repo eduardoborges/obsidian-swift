@@ -162,11 +162,13 @@ struct SummaryChange: BaseChange {
             }
             guard let name else { return [] }
             return [yaml.inserting([yaml.entryLine(key.text, name.text, column: mapping.column)], after: mapping.lastLine)]
-        case .empty:
+        case .empty, .inline, .sequence:
             guard let name else { return [] }
-            return [yaml.inserting([yaml.entryLine(key.text, name.text, column: summaries.column + yaml.indentUnit)], after: summaries.line)]
-        case .inline, .sequence:
-            throw YAMLLines.Unsupported(reason: "The view's summaries aren't a block mapping.")
+            let line = yaml.entryLine(key.text, name.text, column: summaries.column + yaml.indentUnit)
+            guard let edits = yaml.filling(summaries, with: [line]) else {
+                throw YAMLLines.Unsupported(reason: "The view's summaries aren't a block mapping.")
+            }
+            return edits
         }
     }
 }
@@ -207,10 +209,11 @@ struct FormulaChange: BaseChange {
                 return [try yaml.replacingValue(of: entry, with: expression.text)]
             }
             return [yaml.inserting([line(mapping.column)], after: mapping.lastLine)]
-        case .empty:
-            return [yaml.inserting([line(formulas.column + yaml.indentUnit)], after: formulas.line)]
-        case .inline, .sequence:
-            throw YAMLLines.Unsupported(reason: "The base's formulas aren't a block mapping.")
+        case .empty, .inline, .sequence:
+            guard let edits = yaml.filling(formulas, with: [line(formulas.column + yaml.indentUnit)]) else {
+                throw YAMLLines.Unsupported(reason: "The base's formulas aren't a block mapping.")
+            }
+            return edits
         }
     }
 }
@@ -265,10 +268,11 @@ struct ColumnChange: BaseChange {
             return [yaml.inserting(lines(dashesAt: sequence.column), after: sequence.lastLine)]
         case .inline(let list) where list.kind == .flowSequence:
             return [try yaml.appending(flowItems.map(\.text), toFlowList: list)]
-        case .empty:
-            return [yaml.inserting(lines(dashesAt: order.column + yaml.listIndent), after: order.line)]
-        case .inline, .mapping:
-            throw YAMLLines.Unsupported(reason: "The view's order isn't a list.")
+        case .empty, .inline, .mapping:
+            guard let edits = yaml.filling(order, with: lines(dashesAt: order.column + yaml.listIndent)) else {
+                throw YAMLLines.Unsupported(reason: "The view's order isn't a list.")
+            }
+            return edits
         }
     }
 }
@@ -433,11 +437,12 @@ struct DisplayNameChange: BaseChange {
         switch properties.value {
         case .mapping(let found):
             mapping = found
-        case .empty:
+        case .empty, .inline, .sequence:
             guard let displayName else { return [] }
-            return [yaml.inserting(lines(at: properties.column + unit, displayName), after: properties.line)]
-        case .inline, .sequence:
-            throw YAMLLines.Unsupported(reason: "The base's properties aren't a block mapping.")
+            guard let edits = yaml.filling(properties, with: lines(at: properties.column + unit, displayName)) else {
+                throw YAMLLines.Unsupported(reason: "The base's properties aren't a block mapping.")
+            }
+            return edits
         }
         guard let entry = mapping[key.string] else {
             guard let displayName else { return [] }
@@ -456,11 +461,13 @@ struct DisplayNameChange: BaseChange {
             // The column's last setting takes its key along, and the last column takes `properties`.
             if settings.entries.count > 1 { return [try yaml.removing(name)] }
             return [try yaml.removing(mapping.entries.count > 1 ? entry : properties)]
-        case .empty:
+        case .empty, .inline, .sequence:
             guard let displayName else { return [] }
-            return [yaml.inserting([yaml.entryLine("displayName", displayName.text, column: entry.column + unit)], after: entry.line)]
-        case .inline, .sequence:
-            throw YAMLLines.Unsupported(reason: "The settings of \(entry.key) aren't a block mapping.")
+            let line = yaml.entryLine("displayName", displayName.text, column: entry.column + unit)
+            guard let edits = yaml.filling(entry, with: [line]) else {
+                throw YAMLLines.Unsupported(reason: "The settings of \(entry.key) aren't a block mapping.")
+            }
+            return edits
         }
     }
 }

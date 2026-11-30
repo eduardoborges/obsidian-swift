@@ -186,6 +186,26 @@ let trickyScalars = [
         #expect(try summary("Sum", "paginas", in: base) == base + "      paginas: Sum\n")
     }
 
+    /// Obsidian writes `summaries: {}` for a view without summaries, and the other values that hold
+    /// nothing take new lines under them the same way.
+    @Test(arguments: ["{}", "{ }", "[]", "null", "~"])
+    func fillsAKeyThatHoldsNothing(_ nothing: String) throws {
+        let view = "# c\nviews:\n  - type: table\n    name: T\n    summaries: \(nothing) # vazio\n    columnSize: {}\n"
+        #expect(try summary("Sum", "paginas", in: view)
+            == "# c\nviews:\n  - type: table\n    name: T\n    summaries: # vazio\n      paginas: Sum\n    columnSize: {}\n")
+
+        #expect(try formula("dobro", "x * 2", in: "# c\nformulas: \(nothing)\nviews: []\n") == "# c\nformulas:\n  dobro: 'x * 2'\nviews: []\n")
+        #expect(try displayName("Autor", "autor", in: "# c\nproperties: \(nothing)\nviews: []\n")
+            == "# c\nproperties:\n  autor:\n    displayName: Autor\nviews: []\n")
+        #expect(try displayName("Autor", "autor", in: "properties:\n  autor: \(nothing)\n") == "properties:\n  autor:\n    displayName: Autor\n")
+
+        // An empty flow list is still a list, and takes its items in place.
+        let order = "views:\n  - type: table\n    order: \(nothing)\n"
+        #expect(try column("autor", in: order) == (nothing == "[]"
+            ? "views:\n  - type: table\n    order: [file.name, autor]\n"
+            : "views:\n  - type: table\n    order:\n      - file.name\n      - autor\n"))
+    }
+
     @Test func leavesMultiLineValuesElsewhereAlone() throws {
         let base = """
             formulas:
