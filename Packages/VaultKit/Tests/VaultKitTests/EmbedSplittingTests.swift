@@ -110,6 +110,17 @@ import Testing
         #expect(ReadingModel.blockIndex(containingLine: 3, in: note) == 2)
     }
 
+    @Test func findsALineInsideASplitParagraph() {
+        let note = "---\ntags: [a]\n---\nAntes\n![[tela.png]]\nDepois\nMais\n\n# H\n"
+        let index = { ReadingModel.blockIndex(containingLine: $0, in: note) }
+        #expect([3, 4, 5, 6, 8].map(index) == [0, 1, 2, 2, 3])
+    }
+
+    @Test func aParagraphThatStartsWithAnEmbedHasNoTextBlockBeforeIt() {
+        let note = "![[tela.png]]\nDepois\n"
+        #expect([0, 1].map { ReadingModel.blockIndex(containingLine: $0, in: note) } == [0, 1])
+    }
+
     @Test func readsEveryCaseInTheFixtureNote() throws {
         let path = "Imagens e anexos.md"
         let blocks = ReadingModel.blocks(for: try NoteStore.load(sampleVault.appending(path: path)).text)

@@ -102,7 +102,7 @@ public enum ReadingModel {
             let count = blocks(from: child).count
             guard count > 0 else { continue }
             if let end = child.range?.upperBound.line, end >= bodyLine {
-                return index
+                return index + blockOffset(ofLine: bodyLine, in: child)
             }
             index += count
         }
@@ -187,7 +187,7 @@ public enum ReadingModel {
 
     // MARK: Inline
 
-    private static func runs(in markup: Markup) -> [InlineRun] {
+    static func runs(in markup: Markup) -> [InlineRun] {
         var builder = InlineBuilder()
         for child in markup.children {
             builder.add(child, style: [])
