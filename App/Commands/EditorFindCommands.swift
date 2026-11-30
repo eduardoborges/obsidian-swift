@@ -31,7 +31,7 @@ struct EditorFindButtons: View {
             editor.performTextFinderAction(sender)
             return
         }
-        guard let editor = MarkdownTextView.lastFocused, let window = editor.window else {
+        guard let editor = MarkdownTextView.lastFocused, let window = editor.window, window === NSApp.keyWindow else {
             NSSound.beep()
             return
         }
