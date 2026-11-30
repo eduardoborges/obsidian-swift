@@ -164,3 +164,49 @@ public enum LinkCompletion {
         return prefix.count { $0 == "`" } % 2 == 1
     }
 }
+
+// MARK: Insertion
+
+extension LinkCompletionContext {
+    /// The edit a pick makes in `text`, the note at `notePath`. `formatter` writes the link as it writes any new
+    /// link, and the caret goes after it. A tag gets a space after it, as in Obsidian, unless one follows already.
+    /// - Parameter blockID: The id a block without one gets. The caller writes it into the block's note as well.
+    public func insertion(of suggestion: LinkSuggestion, in text: String, formatter: LinkFormatter, notePath: String, blockID: String? = nil) -> TextEdit {
+        let replacement: String
+        switch suggestion.kind {
+        case .tag(let tag, _):
+            let nsText = text as NSString
+            let next = NSMaxRange(range) < nsText.length ? nsText.substring(with: NSRange(location: NSMaxRange(range), length: 1)) : ""
+            replacement = "#" + tag + (next == " " || next == "\t" ? "" : " ")
+        case .file(let file):
+            replacement = link(to: file, subpath: nil, alias: nil, formatter: formatter, notePath: notePath)
+        case .alias(let alias, let file):
+            replacement = link(to: file, subpath: nil, alias: alias, formatter: formatter, notePath: notePath)
+        case .heading(let heading, _, let file):
+            replacement = link(to: file, subpath: LinkCompletion.subpath(forHeading: heading), alias: nil, formatter: formatter, notePath: notePath)
+        case .block(let block, let file):
+            replacement = link(to: file, subpath: "^" + (block.id ?? blockID ?? ""), alias: nil, formatter: formatter, notePath: notePath)
+        }
+        return TextEdit(range: range, replacement: replacement, caret: range.location + (replacement as NSString).length)
+    }
+
+    /// The whole link, or, when the link goes on with its own `#heading` or `|alias]]`, only what comes before those.
+    private func link(to file: VaultItem, subpath: String?, alias: String?, formatter: LinkFormatter, notePath: String) -> String {
+        guard ending == .continued else {
+            return formatter.link(to: file, from: notePath, subpath: subpath, alias: alias, isEmbed: isEmbed, inTable: inTable)
+        }
+        let isOwnNote = subpath != nil && LinkResolver.normalized(file.path) == LinkResolver.normalized(notePath)
+        let target = isOwnNote ? "" : formatter.target(for: file, from: notePath)
+        return (isEmbed ? "![[" : "[[") + target + (subpath.map { "#" + $0 } ?? "")
+    }
+}
+
+extension LinkCompletion {
+    /// The subpath a link writes for `heading`. `#`, `|`, `^`, `[` and `]` would end or break the link, so they
+    /// become spaces. Links read punctuation in a heading as a space, so the link still finds it.
+    static func subpath(forHeading heading: String) -> String {
+        heading.map { "#|^[]".contains($0) ? " " : String($0) }.joined()
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+    }
+}
