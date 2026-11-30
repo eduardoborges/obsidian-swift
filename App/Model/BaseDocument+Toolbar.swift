@@ -164,9 +164,9 @@ extension BaseDocument {
         }
     }
 
-    /// Orders the groups by hand, starting from the groups the view shows, whatever the search hides.
+    /// Orders the groups by hand, starting from every group the view has, in its current order.
     func orderGroupsManually() {
-        guard currentView?.groupOrder == nil, let groups = unsearchedGroups else { return }
+        guard currentView?.groupOrder == nil, let groups = allGroups else { return }
         let index = viewIndex
         changeBase("Order Groups Manually", unsaved: "the group order wasn't saved") {
             try BaseFileWriter.settingGroupOrder(groups.map(\.value), inView: index, of: $0)
@@ -205,11 +205,11 @@ extension BaseDocument {
         changeBase("Add Group", unsaved: "the group wasn't added") { try BaseFileWriter.addingGroup(.string(name), inView: index, of: $0) }
     }
 
-    /// The values of every group, listed ones first, in their order, then the others on screen. For the Group
-    /// popover's list.
+    /// The values of every group, listed ones first, in their order, then the ones `groupOrder` hides. For the
+    /// Group popover's list.
     var groupChoices: [String?] {
         var values: [String?] = currentView?.groupOrder ?? []
-        for group in table?.groups ?? [] {
+        for group in allGroups ?? [] {
             let value: String? = group.value.isEmpty ? nil : group.value.text
             if !values.contains(value) { values.append(value) }
         }

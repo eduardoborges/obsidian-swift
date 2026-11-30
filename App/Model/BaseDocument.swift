@@ -211,9 +211,12 @@ final class BaseDocument {
         return (query?.propertyKeys() ?? []) + formulas + Self.fileColumns
     }
 
-    /// The groups of the view on screen, as they'd show without the search.
-    var unsearchedGroups: [BaseTable.Group]? {
-        guard let query, base?.views.indices.contains(viewIndex) == true, let view = base?.views[viewIndex] else { return nil }
+    /// Every group of the view on screen, in `groupBy`'s order: the ones `groupOrder` hides too, and the ones
+    /// the limit or the search leave out.
+    var allGroups: [BaseTable.Group]? {
+        guard let query, base?.views.indices.contains(viewIndex) == true, var view = base?.views[viewIndex] else { return nil }
+        view.groupOrder = nil
+        view.limit = nil
         return query.table(for: view).groups
     }
 
