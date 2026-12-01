@@ -72,14 +72,14 @@ extension EditorDriver {
     }
 
     private static func printTopLine() {
-        guard let textView, let window = textView.window, let layout = textView.layoutManager,
+        guard let textView, textView.window != nil, let layout = textView.layoutManager,
               let container = textView.textContainer, let scrollView = textView.enclosingScrollView else {
             print("drive=top no editor")
             return
         }
         let clip = scrollView.contentView
-        let underToolbar = max(0, clip.convert(clip.bounds, to: nil).maxY - window.contentLayoutRect.maxY)
-        let point = NSPoint(x: 0, y: clip.bounds.minY + underToolbar + 12 - textView.textContainerOrigin.y)
+        let top = clip.convert(NSPoint(x: 0, y: clip.bounds.minY + clip.contentInsets.top + 12), to: textView)
+        let point = NSPoint(x: 0, y: top.y - textView.textContainerOrigin.y)
         let character = layout.characterIndexForGlyph(at: layout.glyphIndex(for: point, in: container))
         let text = textView.string as NSString
         let line = text.substring(with: text.lineRange(for: NSRange(location: min(character, text.length), length: 0)))

@@ -20,10 +20,13 @@ public struct LivePreview: Equatable, Sendable {
         /// The box of a numbered task, `[ ] ` after `1. `. The number shows, so the editor draws the checkbox where
         /// the box is, and the box keeps room for it.
         public let holdsCheckbox: Bool
+        /// The `#` before a heading or block in a wikilink, which the editor draws as `LinkSubpath.separator`, so
+        /// `[[Note#Plan]]` reads `Note › Plan` as in reading view.
+        public let holdsSubpathSeparator: Bool
 
         init(
             range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, revealsAtEnd: Bool = false,
-            foldsLines: Bool = false, holdsCheckbox: Bool = false
+            foldsLines: Bool = false, holdsCheckbox: Bool = false, holdsSubpathSeparator: Bool = false
         ) {
             self.range = range
             self.revealRange = revealRange
@@ -31,6 +34,7 @@ public struct LivePreview: Equatable, Sendable {
             self.revealsAtEnd = revealsAtEnd
             self.foldsLines = foldsLines
             self.holdsCheckbox = holdsCheckbox
+            self.holdsSubpathSeparator = holdsSubpathSeparator
         }
 
         /// False while `selection` is the caret or selection and touches `revealRange`.
@@ -494,7 +498,57 @@ struct Analyzer {
 
         hidden.append(.init(range: NSRange(location: range.location, length: visible.location - range.location), revealRange: range, revealsAtStart: false))
         hidden.append(.init(range: NSRange(location: NSMaxRange(visible), length: NSMaxRange(range) - NSMaxRange(visible)), revealRange: range, revealsAtStart: false))
+        if pipe.location == NSNotFound {
+            addSubpath(in: visible, revealRange: range)
+        }
         links.append(.init(range: visible, target: .wiki(link)))
+    }
+
+    /// Shows `Note#Plan#Week 1` as `WikiLink.displayText` writes it, `Note › Plan › Week 1`. The `#` between two parts
+    /// holds the separator. Empty parts, extra `#` and the spaces around each part hide, as in `[[#Plan]]` or `[[Note#]]`.
+    private mutating func addSubpath(in visible: NSRange, revealRange: NSRange) {
+        guard nsText.range(of: "#", range: visible).location != NSNotFound else { return }
+        var parts: [NSRange] = []
+        var start = visible.location
+        while start <= NSMaxRange(visible) {
+            let hash = nsText.range(of: "#", range: NSRange(location: start, length: NSMaxRange(visible) - start))
+            let end = hash.location == NSNotFound ? NSMaxRange(visible) : hash.location
+            let part = trimmingWhitespace(NSRange(location: start, length: end - start))
+            if part.length > 0 {
+                parts.append(part)
+            }
+            start = end + 1
+        }
+        // `[[#]]` names nothing, so it stays as written.
+        guard !parts.isEmpty else { return }
+
+        func hide(from start: Int, to end: Int) {
+            guard end > start else { return }
+            hidden.append(.init(range: NSRange(location: start, length: end - start), revealRange: revealRange, revealsAtStart: false))
+        }
+        var cursor = visible.location
+        for (index, part) in parts.enumerated() {
+            if index > 0 {
+                let separator = nsText.range(of: "#", range: NSRange(location: cursor, length: part.location - cursor))
+                hide(from: cursor, to: separator.location)
+                hidden.append(.init(range: separator, revealRange: revealRange, revealsAtStart: false, holdsSubpathSeparator: true))
+                cursor = NSMaxRange(separator)
+            }
+            hide(from: cursor, to: part.location)
+            cursor = NSMaxRange(part)
+        }
+        hide(from: cursor, to: NSMaxRange(visible))
+    }
+
+    private func trimmingWhitespace(_ range: NSRange) -> NSRange {
+        func isWhitespace(_ index: Int) -> Bool {
+            Unicode.Scalar(nsText.character(at: index)).map(CharacterSet.whitespaces.contains) ?? false
+        }
+        var start = range.location
+        var end = NSMaxRange(range)
+        while start < end, isWhitespace(start) { start += 1 }
+        while end > start, isWhitespace(end - 1) { end -= 1 }
+        return NSRange(location: start, length: end - start)
     }
 
     // MARK: Helpers

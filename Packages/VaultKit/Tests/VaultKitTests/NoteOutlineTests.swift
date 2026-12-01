@@ -84,10 +84,36 @@ import Testing
     }
 
     @Test func keepsANoteWithoutAFinalLineBreakThatWay() {
-        // The last section moves up and takes a line break along.
         #expect(move(1, before: 0, in: "# A\na\n# B\nb") == "# B\nb\n# A\na")
-        // A section moved to the end gives its line break to the section before it.
         #expect(move(0, before: 2, in: "# A\na\n# B\nb") == "# B\nb\n# A\na")
+    }
+
+    @Test func keepsTheBlankLinesBetweenSectionsAndTheNoteEnding() {
+        let text = "# A\n\na\n\n# B\n\nb\n\n## B1\n\nb1\n\n# C\n\nc\n"
+        #expect(move(3, before: 0, in: text) == "# C\n\nc\n\n# A\n\na\n\n# B\n\nb\n\n## B1\n\nb1\n")
+        #expect(move(1, before: 0, in: text) == "# B\n\nb\n\n## B1\n\nb1\n\n# A\n\na\n\n# C\n\nc\n")
+        #expect(move(0, before: 4, in: text) == "# B\n\nb\n\n## B1\n\nb1\n\n# C\n\nc\n\n# A\n\na\n")
+        #expect(move(2, before: 4, in: text) == "# A\n\na\n\n# B\n\nb\n\n# C\n\nc\n\n## B1\n\nb1\n")
+    }
+
+    @Test func keepsASetextHeadingApartFromTheTextAboveIt() throws {
+        let moved = try #require(move(1, before: 0, in: "A\n===\n\ntexto a\n\nB\n===\n\ntexto b"))
+        #expect(moved == "B\n===\n\ntexto b\n\nA\n===\n\ntexto a")
+        #expect(NoteOutline.headings(in: moved).map(\.text) == ["B", "A"])
+    }
+
+    /// Moving the last section up and back down gives the note back byte for byte.
+    @Test(arguments: [
+        "# A\n\na\n\n# B\n\nb\n",
+        "# A\n\na\n\n# B\n\nb",
+        "# A\n\na\n\n# B\n\nb\n\n",
+        "# A\n\na  \n\n# B\n\nb  \n",
+        "# A\r\n\r\na\r\n\r\n# B\r\n\r\nb\r\n",
+    ])
+    func movesASectionThereAndBack(text: String) throws {
+        let up = try #require(move(1, before: 0, in: text))
+        #expect(NoteOutline.headings(in: up).map(\.text) == ["B", "A"])
+        #expect(move(0, before: 2, in: up) == text)
     }
 
     @Test func keepsWindowsLineBreaks() {
@@ -151,6 +177,7 @@ import Testing
         ("# A\na\n# B\nb\n# C\nc\n", "A", false, "# B\nb\n# C\nc\n# A\na\n"),
         ("# A\na\n# B\nbbbbbbbb\n# C\nc\n", "C", true, "# C\nc\n# A\na\n# B\nbbbbbbbb\n"),
         ("# A\na\n# B\nb\n# C\nc", "A", false, "# B\nb\n# C\nc\n# A\na"),
+        ("# A\n\na\n\n# B\n\nb\n\n# C\n\nc\n", "C", true, "# C\n\nc\n\n# A\n\na\n\n# B\n\nb\n"),
     ])
     func movesTheSameSectionTwice(text: String, heading: String, up: Bool, expected: String) throws {
         var text = text

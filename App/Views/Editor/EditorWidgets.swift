@@ -65,6 +65,9 @@ nonisolated extension LiveLayoutManager {
         if let slot = checkboxSlot(at: charIndex) {
             return slot
         }
+        if let separator = subpathSeparator(at: charIndex) {
+            return NSRect(x: 0, y: 0, width: separator.size().width, height: 1)
+        }
         guard let anchor = widgetAnchor(at: charIndex), anchor.placement == .inline else { return .zero }
         return NSRect(origin: .zero, size: anchor.size)
     }

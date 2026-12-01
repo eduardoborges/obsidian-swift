@@ -41,7 +41,7 @@ public struct WikiLink: Equatable, Hashable, Sendable {
     public var displayText: String {
         if let alias, !alias.isEmpty, size == nil { return alias }
         guard let subpath else { return target }
-        return target.isEmpty ? subpath.displayText : "\(target) › \(subpath.displayText)"
+        return target.isEmpty ? subpath.displayText : target + LinkSubpath.separator + subpath.displayText
     }
 }
 

@@ -25,10 +25,13 @@ public enum LinkSubpath: Hashable, Sendable {
         }
     }
 
+    /// What goes between a link's note and its headings when the link shows, as in `Note › Plan › Week 1`.
+    public static let separator = " › "
+
     /// `Plan › Week 1`, or `^summary`.
     public var displayText: String {
         switch self {
-        case .headings(let headings): headings.joined(separator: " › ")
+        case .headings(let headings): headings.joined(separator: Self.separator)
         case .block(let id): "^" + id
         }
     }

@@ -132,10 +132,12 @@ import Testing
 @Suite struct TemplateSelectionTests {
     private let template = "---\nstatus: novo\n---\nCorpo do modelo\n"
 
-    private func place(_ caret: Int, length: Int = 0, in note: String) -> (text: String, selection: NSRange) {
-        let (merged, body) = Templates.insertion(of: template, into: note)
-        let selection = Templates.bodySelection(NSRange(location: caret, length: length), in: note, merged: merged)
-        return ((merged as NSString).replacingCharacters(in: selection, with: body), selection)
+    private func place(
+        _ caret: Int, length: Int = 0, in note: String, template: String? = nil
+    ) -> (text: String, selection: NSRange) {
+        let (merged, body) = Templates.insertion(of: template ?? self.template, into: note)
+        let placed = Templates.bodyPlacement(of: body, at: NSRange(location: caret, length: length), in: note, merged: merged)
+        return ((merged as NSString).replacingCharacters(in: placed.selection, with: placed.body), placed.selection)
     }
 
     @Test func putsTheBodyUnderPropertiesAddedToAnEmptyNote() {
@@ -165,6 +167,32 @@ import Testing
         let note = "---\nstatus: novo\n---\nTexto"
         let caret = (note as NSString).length
         #expect(place(caret, in: note).selection == NSRange(location: caret, length: 0))
+    }
+
+    @Test func putsTheBodyAboveAHeadingWhenTheCaretStartsItsText() {
+        // Where the editor puts the caret when the note opens: past the hidden `# `.
+        let note = "---\ntitulo: X\n---\n# Duna\n\nTexto\n"
+        let caret = (note as NSString).range(of: "Duna").location
+        #expect(place(caret, in: note).text == "---\ntitulo: X\nstatus: novo\n---\nCorpo do modelo\n# Duna\n\nTexto\n")
+        #expect(place(2, in: "# Duna\n").text == "---\nstatus: novo\n---\nCorpo do modelo\n# Duna\n")
+    }
+
+    @Test func endsABodyThatGoesAboveAHeadingWithALineBreak() {
+        let template = "---\nstatus: novo\n---\nCorpo"
+        let note = "---\ntitulo: X\n---\n## Duna"
+        let merged = "---\ntitulo: X\nstatus: novo\n---\nCorpo\n## Duna"
+        #expect(place((note as NSString).range(of: "Duna").location, in: note, template: template).text == merged)
+        #expect(place(0, in: note, template: template).text == merged)
+        // Above text that isn't a heading, the body goes in as written.
+        #expect(place(0, in: "Texto", template: template).text == "---\nstatus: novo\n---\nCorpoTexto")
+    }
+
+    @Test func leavesACaretInsideAHeadingOrACodeBlock() {
+        let heading = "# Duna\n"
+        #expect(place(4, in: heading).text == "---\nstatus: novo\n---\n# DuCorpo do modelo\nna\n")
+        let code = "```\n# x\n```\n"
+        let caret = (code as NSString).range(of: "x").location
+        #expect(place(caret, in: code).text == "---\nstatus: novo\n---\n```\n# Corpo do modelo\nx\n```\n")
     }
 }
 

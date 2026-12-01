@@ -33,7 +33,7 @@ extension LiveTextView {
         let length = (string as NSString).length
         // The note can be shorter than when the anchor was found.
         guard let found = anchor.range, found.location < length else {
-            scrollToTop(at: 0)
+            scrollToTop(at: 0, margin: 0)
             return
         }
         let range = NSRange(location: found.location, length: min(found.length, length - found.location))
@@ -45,18 +45,18 @@ extension LiveTextView {
         layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
         let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
         let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        scrollToTop(at: line.minY + textContainerOrigin.y)
+        scrollToTop(at: line.minY + textContainerOrigin.y, margin: 8)
         flash(range)
     }
 
-    /// Scrolls so `y`, in the text view's coordinates, sits a little below the top of what shows. The text
-    /// scrolls under the toolbar, so the toolbar's height counts too.
-    private func scrollToTop(at y: CGFloat) {
-        guard let scrollView = enclosingScrollView, let window else { return }
+    /// Scrolls so `y`, in the text view's coordinates, sits `margin` below the top of what shows. The text
+    /// scrolls under the toolbar, which the clip view's top inset covers.
+    private func scrollToTop(at y: CGFloat, margin: CGFloat) {
+        guard let scrollView = enclosingScrollView else { return }
         let clip = scrollView.contentView
-        let clipTop = clip.convert(clip.bounds, to: nil).maxY
-        let underToolbar = max(0, clipTop - window.contentLayoutRect.maxY)
-        let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: y - underToolbar - 8), size: clip.bounds.size)
+        // The text view doesn't start at the clip view's zero.
+        let top = clip.convert(NSPoint(x: 0, y: y), from: self).y - clip.contentInsets.top - margin
+        let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: top), size: clip.bounds.size)
         clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
         scrollView.reflectScrolledClipView(clip)
     }

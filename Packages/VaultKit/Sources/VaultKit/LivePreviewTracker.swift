@@ -358,7 +358,8 @@ public final class LivePreviewTracker {
             func hidden(_ hidden: [LivePreview.HiddenSyntax]) -> [LivePreview.HiddenSyntax] {
                 hidden.map {
                     .init(range: transform($0.range), revealRange: $0.revealRange.map(transform), revealsAtStart: $0.revealsAtStart,
-                          revealsAtEnd: $0.revealsAtEnd, foldsLines: $0.foldsLines, holdsCheckbox: $0.holdsCheckbox)
+                          revealsAtEnd: $0.revealsAtEnd, foldsLines: $0.foldsLines, holdsCheckbox: $0.holdsCheckbox,
+                          holdsSubpathSeparator: $0.holdsSubpathSeparator)
                 }
             }
             func links(_ links: [LivePreview.Link]) -> [LivePreview.Link] {
@@ -848,7 +849,8 @@ private extension SyntaxSpan {
 private extension LivePreview.HiddenSyntax {
     func offset(by delta: Int) -> Self {
         Self(range: range.offset(by: delta), revealRange: revealRange?.offset(by: delta), revealsAtStart: revealsAtStart,
-             revealsAtEnd: revealsAtEnd, foldsLines: foldsLines, holdsCheckbox: holdsCheckbox)
+             revealsAtEnd: revealsAtEnd, foldsLines: foldsLines, holdsCheckbox: holdsCheckbox,
+             holdsSubpathSeparator: holdsSubpathSeparator)
     }
 }
 
