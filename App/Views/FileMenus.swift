@@ -39,7 +39,7 @@ struct FileItemMenu: View {
             Divider()
         }
         Button("Duplicate") { vault.duplicate(item) }
-        Button("Move To…") { vault.movingItem = item }
+        Button("Move To…") { vault.moveRequest = MoveRequest(items: [item]) }
             .disabled(!vault.canMove(item))
         if item.kind == .folder {
             Button("Search in Folder") { vault.searchInFolder(item) }
@@ -65,7 +65,7 @@ struct OpenFileMenu: View {
         Menu {
             if let item = vault.selectedItem, item.kind != .folder {
                 Button("Rename…") { vault.isRenamingTitle = true }
-                Button("Move To…") { vault.movingItem = item }
+                Button("Move To…") { vault.moveRequest = MoveRequest(items: [item]) }
                     .disabled(!vault.canMove(item))
                 Button("Duplicate") { vault.duplicate(item) }
                 Divider()

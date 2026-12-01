@@ -22,7 +22,7 @@ private struct FileDialogs: ViewModifier {
                 presenting: vault.pendingDeletion
             ) { deletion in
                 Button("Delete", role: .destructive) {
-                    vault.delete(deletion.item, stopsAsking: stopsAsking)
+                    vault.delete(deletion.items, stopsAsking: stopsAsking)
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { deletion in
@@ -32,8 +32,8 @@ private struct FileDialogs: ViewModifier {
             .onChange(of: vault.pendingDeletion == nil) {
                 stopsAsking = false
             }
-            .sheet(item: $vault.movingItem) { item in
-                MoveToSheet(item: item, vault: vault)
+            .sheet(item: $vault.moveRequest) { request in
+                MoveToSheet(items: request.items, vault: vault)
             }
             .alert(
                 linkUpdateTitle,
@@ -50,15 +50,24 @@ private struct FileDialogs: ViewModifier {
 
     private var deletionTitle: String {
         guard let deletion = vault.pendingDeletion else { return "" }
+        let named = deletion.items.count == 1 ? "“\(deletion.items[0].name)”" : "\(deletion.items.count) items"
         return switch deletion.trashOption {
-        case .system: "Move “\(deletion.item.name)” to the Trash?"
-        case .local: "Move “\(deletion.item.name)” to the vault’s trash?"
-        case .none: "Delete “\(deletion.item.name)” permanently?"
+        case .system: "Move \(named) to the Trash?"
+        case .local: "Move \(named) to the vault’s trash?"
+        case .none: "Delete \(named) permanently?"
         }
     }
 
     private static func deletionMessage(_ deletion: PendingDeletion) -> String {
-        let isFolder = deletion.item.kind == .folder
+        guard deletion.items.count == 1 else {
+            let hasFolder = deletion.items.contains { $0.kind == .folder }
+            return switch deletion.trashOption {
+            case .system: hasFolder ? "You can put them back from the Trash, folders with everything in them." : "You can put them back from the Trash."
+            case .local: hasFolder ? "They go to the .trash folder in the vault, folders with everything in them." : "They go to the .trash folder in the vault."
+            case .none: "The vault’s settings delete files for good, so you can’t undo this."
+            }
+        }
+        let isFolder = deletion.items[0].kind == .folder
         return switch deletion.trashOption {
         case .system: isFolder ? "You can put the folder and everything in it back from the Trash." : "You can put it back from the Trash."
         case .local: isFolder ? "The folder and everything in it go to the .trash folder in the vault." : "It goes to the .trash folder in the vault."

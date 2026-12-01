@@ -137,8 +137,8 @@ final class VaultModel {
     var renamingPath: String?
     /// Shows the rename popover under the window's title.
     var isRenamingTitle = false
-    /// The file or folder that Move To… picks a folder for.
-    var movingItem: VaultItem?
+    /// The files and folders that Move To… picks a folder for.
+    var moveRequest: MoveRequest?
     /// Waits for the user to confirm a deletion.
     var pendingDeletion: PendingDeletion?
     /// Links a rename or move broke, waiting for the user to say whether to update them.

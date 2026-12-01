@@ -27,7 +27,7 @@ struct FileCommands: Commands {
                 Button("Rename") { vault.renameSelection() }
                     .keyboardShortcut(Self.f2, modifiers: [])
                     .disabled(hasNoSelection)
-                Button("Move To…") { vault.movingItem = vault.selectedItem }
+                Button("Move To…") { vault.moveRequest = vault.selectedItem.map { MoveRequest(items: [$0]) } }
                     .disabled(hasNoSelection || vault.selectedItem.map(vault.canMove) == false)
                 Button("Duplicate") {
                     if let item = vault.selectedItem { vault.duplicate(item) }
