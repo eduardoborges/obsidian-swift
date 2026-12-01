@@ -397,6 +397,19 @@ enum BaseDates {
     /// Built once: a regex literal inside a function is compiled again on every call.
     nonisolated(unsafe) private static let datePattern = /(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})(?:(?:[Tt]|[ \t]+)(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,](?<fraction>[0-9]+))?)?[ \t]*(?<zone>[Zz]|[+-](?:[0-9]{2}(?::?[0-9]{2})?|[0-9]))?)?/
 
+    /// The zone a date and time is written with, like `Z` or `-03:00`, or nil for a date or a time without one.
+    static func zone(of text: String) -> String? {
+        text.trimmingCharacters(in: .whitespaces).wholeMatch(of: datePattern)?.zone.map(String.init)
+    }
+
+    /// `date` as the clock in `zone` shows it, followed by `zone`: `2026-11-01T14:30:00Z`.
+    static func format(_ date: Date, inZone zone: String) -> String? {
+        guard let offset = offset(zone), let timeZone = TimeZone(secondsFromGMT: offset) else { return nil }
+        var calendar = calendar
+        calendar.timeZone = timeZone
+        return MomentFormat.string(from: date, format: "YYYY-MM-DDTHH:mm:ss", calendar: calendar, locale: context.locale) + zone
+    }
+
     /// `Z`, `-03:00`, `+0530` or `-3` in seconds east of UTC.
     private static func offset(_ zone: String) -> Int? {
         guard zone.uppercased() != "Z" else { return 0 }

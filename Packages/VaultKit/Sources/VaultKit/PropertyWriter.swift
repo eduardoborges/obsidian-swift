@@ -37,8 +37,18 @@ public enum PropertyWriter {
             return String(text[..<end]) + added + String(text[end...])
         }
 
-        let replacement = lines(key: found.keyLine.keyText, value: value, comment: found.keyLine.comment).joined(separator: newline)
+        let replacement = zoned(value, replacing: found.keyLine)
+            ?? lines(key: found.keyLine.keyText, value: value, comment: found.keyLine.comment).joined(separator: newline)
         return String(text[..<found.span.lowerBound]) + replacement + String(text[found.span.upperBound...])
+    }
+
+    /// The key's line with `value` in the zone the old value was written in, when both are dates and the old one has a
+    /// zone, like `2026-09-02T14:30:00Z`. Written in local time, the note would name another instant in another zone.
+    private static func zoned(_ value: BaseValue, replacing keyLine: KeyLine) -> String? {
+        guard case .date(let date) = value,
+              let zone = BaseDates.zone(of: keyLine.value.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))),
+              let written = BaseDates.format(date, inZone: zone) else { return nil }
+        return "\(keyLine.keyText): \(written)" + (keyLine.comment.map { " " + $0 } ?? "")
     }
 
     /// Takes the property out, with its value's lines. The fences stay, even around nothing.

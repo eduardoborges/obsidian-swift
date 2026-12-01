@@ -104,6 +104,31 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         try set("serie", to: .link("Duna"), in: note)
         try set("relacionados", to: .list([.link("Duna"), .string("livro solto")]), in: note)
     }
+
+    @Test func keepsTheZoneADateAndTimeWasWrittenIn() throws {
+        try inZone("America/Sao_Paulo") { () throws in
+            let picked = instant("2026-09-03 11:30", in: "America/Sao_Paulo")
+            let utc = PropertyWriter.setting("utc", to: .date(picked), in: "---\nutc: 2026-09-02T14:30:00Z # UTC\n---\n")
+            #expect(utc == "---\nutc: 2026-09-03T14:30:00Z # UTC\n---\n")
+            #expect(try properties(utc)["utc"] == .date(picked))
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T14:30:00+05:30\n---\n")
+                == "---\nt: 2026-09-03T20:00:00+05:30\n---\n")
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: \"2026-09-02T14:30:00Z\"\n---\n")
+                == "---\nt: 2026-09-03T14:30:00Z\n---\n")
+            // Local midnight keeps its time too, since a date alone would drop the zone.
+            let midnight = instant("2026-09-03", in: "America/Sao_Paulo")
+            #expect(PropertyWriter.setting("utc", to: .date(midnight), in: "---\nutc: 2026-09-02T14:30:00Z\n---\n")
+                == "---\nutc: 2026-09-03T03:00:00Z\n---\n")
+            // Without a zone, dates are written in local time.
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T14:30:00\n---\n") == "---\nt: 2026-09-03T11:30:00\n---\n")
+            #expect(PropertyWriter.setting("d", to: .date(midnight), in: "---\nd: 2026-09-02\n---\n") == "---\nd: 2026-09-03\n---\n")
+        }
+        inZone("UTC") {
+            let picked = instant("2026-09-03 14:30", in: "UTC")
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T11:30:00-03:00\n---\n")
+                == "---\nt: 2026-09-03T11:30:00-03:00\n---\n")
+        }
+    }
 }
 
 /// The edits the properties panel makes, one property at a time.
