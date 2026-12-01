@@ -13,6 +13,7 @@ struct BaseKanbanView: View {
     @FocusState private var focusedCard: String?
     /// The column a dragged card or header is over.
     @State private var dropTarget: String?
+    @State private var scrollerStyle = NSScroller.preferredScrollerStyle
 
     /// These mark the dragged text as a card or a column, so a column ignores other text dropped on it.
     static let cardPrefix = "obsidian-swift-kanban-card:"
@@ -35,6 +36,12 @@ struct BaseKanbanView: View {
             // it scrolls.
             lanes
                 .fixedSize(horizontal: false, vertical: true)
+                // A scroll bar made while the system switches between overlay and legacy scroll bars, as it can at
+                // launch, may draw as a dot in the embed's corner. A new scroll view draws a whole one.
+                .id(scrollerStyle)
+                .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+                    scrollerStyle = NSScroller.preferredScrollerStyle
+                }
         } else {
             lanes
         }
