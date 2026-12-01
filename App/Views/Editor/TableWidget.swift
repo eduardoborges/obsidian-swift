@@ -164,6 +164,9 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     private var selectsText = false
     /// Set while the field moves from one cell to another, which ends its editing without leaving the table.
     private var isMovingField = false
+    /// The height the grid keeps for the field's text in the cell being edited. The cell's Markdown can take more
+    /// lines than the cell shows, so its row grows to fit, as in Obsidian, and the field stays clear of the row below.
+    private var fieldRow: TableGridView.FieldRow?
 
     init?(source: String, host: EditorWidgetHost?) {
         guard let table = MarkdownTable.parse(source as NSString, in: NSRange(location: 0, length: (source as NSString).length)) else { return nil }
@@ -254,11 +257,30 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
 
     private func render() {
         let widths = cells.columnWidths(fitting: maxWidth)
+        fieldRow = measuredFieldRow(widths: widths)
         controller.rootView = SizeReporting(
-            content: TableGridView(cells: cells, widths: widths, context: context, frames: frames),
+            content: TableGridView(cells: cells, widths: widths, context: context, frames: frames, fieldRow: fieldRow),
             relay: relay
         )
         measure()
+    }
+
+    private func measuredFieldRow(widths: [CGFloat]) -> TableGridView.FieldRow? {
+        guard let cell = editing, cell.column < widths.count else { return nil }
+        let width = widths[cell.column] - 2 * (TableCells.horizontalPadding - TableCellFieldCell.textPadding)
+        let height = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0
+        return .init(cell: cell, height: ceil(height))
+    }
+
+    /// Lays the grid out again when the field's text gains or loses a line, or the field moves to another cell, and
+    /// tells the editor if the grid's height changed.
+    private func fitRowToField() {
+        guard measuredFieldRow(widths: cells.columnWidths(fitting: maxWidth)) != fieldRow else { return }
+        let old = gridSize
+        render()
+        if gridSize != old {
+            sizeDidChange?()
+        }
     }
 
     private func measure() {
@@ -370,6 +392,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         field.setAccessibilityLabel(cell.row == 0 ? "Header, column \(cell.column + 1)" : "Row \(cell.row), column \(cell.column + 1)")
         needsFocus = true
         selectsText = selectingText
+        fitRowToField()
         placeField()
         publishSelection()
     }
@@ -389,6 +412,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         editing = nil
         needsFocus = false
         field.isHidden = true
+        fitRowToField()
         publishSelection()
     }
 
@@ -417,7 +441,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
 
     private func placeField() {
         guard let cell = editing, let frame = frames.frames[cell] else { return }
-        // The field's text lines up with the cell's, and the field grows down for text that wraps.
+        // The field's text lines up with the cell's. Until the grid lays out the taller row, the field grows down.
         var rect = frame.insetBy(dx: TableCells.horizontalPadding - TableCellFieldCell.textPadding, dy: TableCells.verticalPadding)
         let needed = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: rect.width, height: .greatestFiniteMagnitude)).height ?? rect.height
         rect.size.height = max(rect.height, ceil(needed))
@@ -474,6 +498,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     // MARK: Field
 
     func controlTextDidChange(_ notification: Notification) {
+        fitRowToField()
         placeField()
     }
 
@@ -765,10 +790,17 @@ struct TableCells {
 /// The grid, like reading view's table: a shaded header, a line between rows and a rounded border, with each
 /// column's alignment and the cells' Markdown shown as reading view shows it.
 struct TableGridView: View {
+    /// The cell being edited and the height of the field's text in it.
+    struct FieldRow: Equatable {
+        let cell: MarkdownTable.Position
+        let height: CGFloat
+    }
+
     let cells: TableCells?
     let widths: [CGFloat]
     let context: BlockContext
     let frames: TableCellFrames?
+    var fieldRow: FieldRow?
 
     static let empty = TableGridView(cells: nil, widths: [], context: BlockContext(resolver: LinkResolver(tree: [])), frames: nil)
     private nonisolated static let space = "table"
@@ -804,10 +836,11 @@ struct TableGridView: View {
     private func cell(_ runs: [InlineRun], row: Int, column: Int) -> some View {
         let width = column < widths.count ? widths[column] : 80
         let alignment = cells?.alignments[column] ?? .none
+        let fieldHeight = fieldRow.flatMap { $0.cell == .init(row: row, column: column) ? $0.height : nil } ?? 0
         return InlineText(runs: runs, context: context)
             .environment(\.inlineImageWidthLimit, max(width - 2 * TableCells.horizontalPadding, 16))
             .multilineTextAlignment(textAlignment(alignment))
-            .frame(minHeight: ceil(Typography.bodySize * 1.2), alignment: .top)
+            .frame(minHeight: max(ceil(Typography.bodySize * 1.2), fieldHeight), alignment: .top)
             .padding(.horizontal, TableCells.horizontalPadding)
             .padding(.vertical, TableCells.verticalPadding)
             .frame(width: width, alignment: frameAlignment(alignment))
