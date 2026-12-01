@@ -43,8 +43,8 @@ import VaultKit
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
 /// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
-/// `back` and `forward` move through the history, and `top` prints the editor's top line (see
-/// `driveNavigation`).
+/// `back` and `forward` move through the history, `top` prints the editor's top line, `wheel=DY` scrolls the note,
+/// `place` prints the place the history would keep and `mode=` switches the view (see `driveNavigation`).
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files. `embedsmenu` prints that menu as the menu bar shows it, in the editor
@@ -288,7 +288,7 @@ enum EditorDriver {
                 guard await driveBases(command, argument) else { return }
                 continue
             }
-            if ["follow", "followlink", "back", "forward", "top"].contains(command) {
+            if ["follow", "followlink", "back", "forward", "top", "wheel", "place", "mode"].contains(command) {
                 guard await driveNavigation(command, argument) else { return }
                 continue
             }
