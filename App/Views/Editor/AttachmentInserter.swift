@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import VaultKit
 
 /// Pastes and drops files and pictures into the visual editor, as Obsidian does. A file from outside the vault is
@@ -123,12 +124,14 @@ final class AttachmentInserter {
     /// pasted HTML to Markdown setting.
     static func drop(from pasteboard: NSPasteboard, convertingHTML: Bool) -> AttachmentImporter.Drop {
         let hasFileURLs = pasteboard.canReadObject(forClasses: [NSURL.self], options: fileURLsOnly)
-        let hasPromisedFiles = pasteboard.availableType(from: promiseTypes) != nil
+        let promisedFileTypes = pasteboard.availableType(from: promiseTypes) == nil ? [] : promises(on: pasteboard).flatMap {
+            $0.fileTypes.isEmpty ? [UTType.data.identifier] : $0.fileTypes
+        }
         let hasPicture = pasteboard.availableType(from: droppedPictureTypes) != nil
         // Most drags hold only text, which is then read once, when it's dropped.
-        guard hasFileURLs || hasPromisedFiles || hasPicture else { return .text }
+        guard hasFileURLs || !promisedFileTypes.isEmpty || hasPicture else { return .text }
         return AttachmentImporter.drop(
-            hasFileURLs: hasFileURLs, hasPromisedFiles: hasPromisedFiles, hasPicture: hasPicture,
+            hasFileURLs: hasFileURLs, promisedFileTypes: promisedFileTypes, hasPicture: hasPicture,
             text: pasteboard.string(forType: .string), markdown: pasteboard.string(forType: MarkdownTextView.markdownType),
             html: convertingHTML ? MarkdownTextView.html(on: pasteboard) : nil, url: MarkdownTextView.webAddress(on: pasteboard)
         )
@@ -158,9 +161,8 @@ final class AttachmentInserter {
             start(.files(urls), at: target, actionName: "Drop")
         case .promisedFiles:
             // The promises have to be called in before the drop returns, so the vault is checked first.
-            guard widgets?.context.vault?.root != nil,
-                  let receivers = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver],
-                  !receivers.isEmpty else { return false }
+            let receivers = Self.promises(on: pasteboard)
+            guard widgets?.context.vault?.root != nil, !receivers.isEmpty else { return false }
             start(at: target, actionName: "Drop", Self.receive(receivers))
         case .picture:
             guard let data = pasteboard.availableType(from: Self.droppedPictureTypes).flatMap(pasteboard.data(forType:)) else { return false }
@@ -170,6 +172,10 @@ final class AttachmentInserter {
         }
         textView.window?.makeFirstResponder(textView)
         return true
+    }
+
+    private static func promises(on pasteboard: NSPasteboard) -> [NSFilePromiseReceiver] {
+        pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
     }
 
     #if DEBUG

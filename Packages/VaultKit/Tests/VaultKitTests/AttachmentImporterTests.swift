@@ -247,41 +247,48 @@ import UniformTypeIdentifiers
     // MARK: Dropping
 
     @Test func dropsFilesThenPromisedFilesThenAPicture() {
-        // The Finder drags file URLs with their names, and Safari's image drags can hold a file URL too.
-        #expect(AttachmentImporter.drop(hasFileURLs: true, hasPromisedFiles: true, hasPicture: true, text: "foto.png") == .files)
+        // The Finder drags file URLs with their names.
+        #expect(AttachmentImporter.drop(hasFileURLs: true, promisedFileTypes: ["public.png"], hasPicture: true, text: "foto.png") == .files)
         // Photos and Mail promise their files, and a promised file comes before a picture of it.
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: false, text: nil) == .promisedFiles)
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: nil) == .promisedFiles)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["public.heic"], hasPicture: false, text: nil) == .promisedFiles)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["public.jpeg"], hasPicture: true, text: nil) == .promisedFiles)
         // A file's name doesn't beat the file, as with the Finder's.
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: false, text: "relatorio.pdf") == .promisedFiles)
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: "  ") == .picture)
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: false, text: "texto") == .text)
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: false, text: nil) == .text)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["com.adobe.pdf"], hasPicture: false, text: "relatorio.pdf") == .promisedFiles)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: [], hasPicture: true, text: "  ") == .picture)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: [], hasPicture: false, text: "texto") == .text)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: [], hasPicture: false, text: nil) == .text)
     }
 
     @Test func dropsTheImageABrowserDrags() {
         let address = "https://example.com/images/foto.png"
         let image = #"<meta charset="utf-8"><img src="https://example.com/images/foto.png">"#
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: address, html: image, url: address) == .picture)
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: address, html: image, url: address) == .promisedFiles)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: [], hasPicture: true, text: address, html: image, url: address) == .picture)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["public.png"], hasPicture: true, text: address, html: image, url: address) == .promisedFiles)
+        // An older app names the promised type by its extension.
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["png"], hasPicture: false, text: address, url: address) == .promisedFiles)
         // The address alone, with the setting off so there's no HTML to read.
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: nil, url: address) == .picture)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: [], hasPicture: true, text: nil, url: address) == .picture)
     }
 
     @Test func dropsTextObsidianReadsBeforeFiles() {
         let address = "https://example.com/images/foto.png"
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: "# Nota", markdown: "# Nota") == .text)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["public.png"], hasPicture: true, text: "# Nota", markdown: "# Nota") == .text)
         // A selection of a web page with a picture in it.
         #expect(AttachmentImporter.drop(
-            hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: "Legenda",
+            hasFileURLs: false, promisedFileTypes: ["public.png"], hasPicture: true, text: "Legenda",
             html: #"<p>Legenda</p><img src="https://example.com/images/foto.png">"#
         ) == .text)
         // A link whose text isn't its address.
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: "Foto", url: address) == .text)
-        // Mail drags a message with its address and a promise of its file.
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: false, text: nil, url: "message:%3C1234@example.com%3E") == .text)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: [], hasPicture: true, text: "Foto", url: address) == .text)
+        // A message's address with a promise of its file, as Mail can drag one.
+        let message = "message:%3C1234@example.com%3E"
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["com.apple.mail.email"], hasPicture: false, text: nil, url: message) == .text)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["com.apple.mail.email"], hasPicture: false, text: message, url: message) == .text)
+        // A web page's address that comes with a promised file of another kind, like a `.webloc`.
+        let page = "https://obsidian.md"
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: ["com.apple.web-internet-location"], hasPicture: false, text: page, url: page) == .text)
         // Spreadsheet cells come with a picture of them, as for a paste.
-        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: "a\tb") == .text)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, promisedFileTypes: [], hasPicture: true, text: "a\tb") == .text)
     }
 
     @Test(arguments: [

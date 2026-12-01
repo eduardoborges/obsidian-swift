@@ -216,24 +216,29 @@ public struct AttachmentImporter: Sendable {
         case text
     }
 
-    /// What a drop adds from a drag that can hold file URLs, files another app promised, a picture and text. File URLs
-    /// come first, as for a paste. Promised files and pictures come next, unless the drag holds text Obsidian reads
-    /// before files: Markdown, HTML that's more than a lone `<img>` (`html` is nil while Convert pasted HTML to Markdown
-    /// is off), a link whose text isn't its address, or an address alone that isn't a web page's, like a Mail
-    /// message's. A browser drags a picture with its web address as text, as a link and in an `<img>`, so the picture
-    /// goes in. Plain text that isn't a web address also beats a picture, as for a paste.
+    /// What a drop adds from a drag that can hold file URLs, files another app promised (by their types), a picture
+    /// and text. File URLs come first, as for a paste. Promised files and pictures come next, unless the drag holds
+    /// text Obsidian reads before files: Markdown, HTML that's more than a lone `<img>` (`html` is nil while Convert
+    /// pasted HTML to Markdown is off), a link whose text isn't its address, or an address. A browser drags a picture
+    /// with its web address as text, as a link and in an `<img>`, so a web address next to a picture, or next to
+    /// promised pictures, doesn't count. Any other address goes in, like a Mail message's or a web page's that comes
+    /// with a promised `.webloc`. Plain text that isn't a web address also beats a picture, as for a paste.
     public static func drop(
-        hasFileURLs: Bool, hasPromisedFiles: Bool, hasPicture: Bool,
+        hasFileURLs: Bool, promisedFileTypes: [String], hasPicture: Bool,
         text: String?, markdown: String? = nil, html: String? = nil, url: String? = nil
     ) -> Drop {
         if hasFileURLs {
             return .files
         }
+        let hasPromisedFiles = !promisedFileTypes.isEmpty
         guard hasPromisedFiles || hasPicture else { return .text }
+        let comesWithPicture = hasPicture || promisedFileTypes.allSatisfy(isPicture)
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let readsAsText = markdown?.isEmpty == false
             || html.map { HTMLToMarkdown.pasted($0, plainText: text, hasPicture: true) != nil } == true
-            || url.map { !$0.isEmpty && (trimmed.isEmpty ? !isWebAddress($0) : TextDrop.link(to: $0, text: trimmed) != nil) } == true
+            || url.map { url in
+                !url.isEmpty && (!comesWithPicture || !isWebAddress(url) || !trimmed.isEmpty && TextDrop.link(to: url, text: trimmed) != nil)
+            } == true
         if readsAsText {
             return .text
         }
@@ -241,6 +246,11 @@ public struct AttachmentImporter: Sendable {
             return .promisedFiles
         }
         return trimmed.isEmpty || isWebAddress(trimmed) ? .picture : .text
+    }
+
+    /// Whether a promised file of type `type`, a UTI or an extension as older apps give it, is a picture.
+    private static func isPicture(_ type: String) -> Bool {
+        (UTType(type) ?? UTType(filenameExtension: type))?.conforms(to: .image) == true
     }
 
     private static func isWebAddress(_ text: String) -> Bool {
