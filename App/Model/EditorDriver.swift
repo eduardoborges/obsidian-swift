@@ -34,7 +34,8 @@ import VaultKit
 ///
 /// `quickopen=PATH` picks that file in the open quick switcher, the way Return does, `focus` prints which
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
-/// `return`, `escape`, `delete`) sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
+/// `return`, `escape`, `delete`, `tab`) sends that key to the window, with modifiers held as in `key=shift+up` (`shift`,
+/// `opt`, `ctrl`, `cmd`), `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
 /// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
@@ -168,13 +169,24 @@ enum EditorDriver {
                     "delete": (51, "\u{7f}"),
                     "tab": (48, "\t"),
                 ]
-                guard let key = keys[argument], let window = NSApp.windows.first(where: \.isVisible) else {
+                // `shift+up`, `opt+down` or `cmd+shift+left` hold those modifiers down for the key.
+                let parts = argument.split(separator: "+").map(String.init)
+                let flags: [String: NSEvent.ModifierFlags] = ["shift": .shift, "opt": .option, "ctrl": .control, "cmd": .command]
+                let held = parts.dropLast().map { flags[$0] }
+                guard let name = parts.last, let key = keys[name], !held.contains(nil),
+                      let window = NSApp.windows.first(where: \.isVisible) else {
                     print("drive=error no key: \(argument)")
                     return
                 }
+                var modifiers = NSEvent.ModifierFlags(held.compactMap { $0 })
+                // AppKit sets these flags on arrow keys and the other function keys.
+                if let scalar = key.characters.unicodeScalars.first, (0xF700...0xF8FF).contains(scalar.value) {
+                    modifiers.insert(.function)
+                    if scalar.value <= 0xF703 { modifiers.insert(.numericPad) }
+                }
                 for type in [NSEvent.EventType.keyDown, .keyUp] {
                     if let event = NSEvent.keyEvent(
-                        with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: window.windowNumber, context: nil, characters: key.characters,
                         charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
                     ) {
@@ -196,16 +208,33 @@ enum EditorDriver {
                 let steps: [(NSEvent.EventType, NSPoint)] = [(.leftMouseDown, start)]
                     + (1...10).map { (.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * Double($0) / 10, y: start.y + (end.y - start.y) * Double($0) / 10)) }
                     + [(.leftMouseUp, end)]
-                for (type, point) in steps {
-                    if let event = NSEvent.mouseEvent(
+                var events = steps.compactMap { type, point in
+                    NSEvent.mouseEvent(
                         with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-                    ) {
-                        window.sendEvent(event)
-                    }
-                    try? await Task.sleep(for: .milliseconds(20))
+                    )
                 }
-                try? await Task.sleep(for: .milliseconds(300))
+                // A view that tracks the mouse itself, as a text view does while selecting, reads the rest of the drag
+                // from the event queue, so the rest goes there before the press. Other views get it from the queue once
+                // the press returns.
+                let press = events.removeFirst()
+                for event in events {
+                    NSApp.postEvent(event, atStart: false)
+                }
+                // The window is never key under scripts/snapshot.sh. It would treat the press as the click that activates
+                // it, and a view that doesn't accept that click, like the editor, would never get it. So the press goes
+                // straight to that view, as it would in a key window.
+                let content = window.contentView
+                let hit = content?.hitTest(content?.superview?.convert(start, from: nil) ?? start)
+                if !window.isKeyWindow, let hit, !hit.acceptsFirstMouse(for: press) {
+                    if hit.acceptsFirstResponder {
+                        window.makeFirstResponder(hit)
+                    }
+                    hit.mouseDown(with: press)
+                } else {
+                    window.sendEvent(press)
+                }
+                try? await Task.sleep(for: .milliseconds(500))
                 continue
             }
             if command == "scroll" {
