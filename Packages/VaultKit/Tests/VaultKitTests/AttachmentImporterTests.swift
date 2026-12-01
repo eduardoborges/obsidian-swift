@@ -262,16 +262,16 @@ import UniformTypeIdentifiers
             == "![](../Anexos/grafico.png)")
     }
 
-    @Test func linksACopyTheVaultLeavesOutForItsFormat() throws {
+    @Test func linksAFileTheVaultLeavesOutForItsFormat() throws {
         let root = URL(filePath: "/Vault")
-        #expect(AttachmentImporter.unlistedCopy(atPath: "Anexos/arquivo.zip", in: root, showsUnsupportedFiles: false)
+        #expect(AttachmentImporter.unlistedFile(atPath: "Anexos/arquivo.zip", in: root, showsUnsupportedFiles: false)
             == VaultItem(url: root.appending(path: "Anexos/arquivo.zip"), path: "Anexos/arquivo.zip", kind: .attachment, children: nil))
-        // With that setting on, or for a format Obsidian opens, the vault lists the copy, so one it leaves out is hidden.
-        #expect(AttachmentImporter.unlistedCopy(atPath: "arquivo.zip", in: root, showsUnsupportedFiles: true) == nil)
-        #expect(AttachmentImporter.unlistedCopy(atPath: "foto.png", in: root, showsUnsupportedFiles: false) == nil)
+        // With that setting on, or for a format Obsidian opens, the vault lists the file, so one it leaves out is hidden.
+        #expect(AttachmentImporter.unlistedFile(atPath: "arquivo.zip", in: root, showsUnsupportedFiles: true) == nil)
+        #expect(AttachmentImporter.unlistedFile(atPath: "foto.png", in: root, showsUnsupportedFiles: false) == nil)
         // A name that starts with a period is hidden whatever its format.
-        #expect(AttachmentImporter.unlistedCopy(atPath: ".arquivo.zip", in: root, showsUnsupportedFiles: false) == nil)
-        #expect(AttachmentImporter.unlistedCopy(atPath: ".anexos/arquivo.zip", in: root, showsUnsupportedFiles: false) == nil)
+        #expect(AttachmentImporter.unlistedFile(atPath: ".arquivo.zip", in: root, showsUnsupportedFiles: false) == nil)
+        #expect(AttachmentImporter.unlistedFile(atPath: ".anexos/arquivo.zip", in: root, showsUnsupportedFiles: false) == nil)
     }
 
     @Test func putsLinksUnderATableOnALineOfTheirOwn() throws {
