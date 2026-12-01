@@ -179,6 +179,14 @@ extension ParsedNote {
         let literal = (Comments.codeRanges(in: document, map: map) + math.map(\.range)).sorted { $0.lowerBound < $1.lowerBound }
         return Comments.ranges(in: text, from: start, code: literal)
     }
+
+    /// The comments of a note parsed without `readsMath`. A `%%` inside a formula is text, and only a parse that
+    /// reads formulas knows where the formulas are, so a note that may hold both gets parsed again. That parse
+    /// blanks the formulas out of its tree, so everything else still comes from this one.
+    func commentsOutsideFormulas() -> [Range<String.Index>] {
+        guard text.contains("%%") else { return [] }
+        return text.contains("$") ? ParsedNote(text, readsMath: true).comments() : comments()
+    }
 }
 
 /// Comments in the order they come, which never overlap, so a lookup is a binary search.
