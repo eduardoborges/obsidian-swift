@@ -35,10 +35,13 @@ struct CardEditing {
     /// Follows the board's zoom, keeping the first visible line in place.
     func update(_ scrollView: NSScrollView) {
         guard scrollView.magnification != zoom else { return }
-        let top = scrollView.contentView.bounds.origin
+        let top = NSPoint(x: 0, y: max(scrollView.contentView.bounds.minY, 0))
         scrollView.magnification = zoom
         scrollView.contentView.scroll(to: top)
         scrollView.reflectScrolledClipView(scrollView.contentView)
+        // AppKit decides on the scroller while the editor still has the old zoom's size, so it can stay for text that
+        // fits.
+        DispatchQueue.main.async { [weak scrollView] in scrollView?.tile() }
     }
 
     /// Gives the new editor the keyboard, and puts the caret at `caretPoint` when there is one.
@@ -89,19 +92,22 @@ final class MagnifiedTextScrollView: NSScrollView {
         // scroller lies over the text's right margin for the rest, when the margin is wide enough.
         if scrollerStyle == .legacy, let scroller = verticalScroller, !scroller.isHidden, let textView = documentView as? NSTextView,
            let container = textView.textContainer {
-            let right = textView.bounds.width - textView.textContainerOrigin.x - container.size.width
+            // The container is the text view's width less an inset on each side. Its width lags behind while the zoom
+            // changes, so a margin measured from it would make the clip view's width swing back and forth.
+            let right = 2 * textView.textContainerInset.width - textView.textContainerOrigin.x
             let margin = (right + container.lineFragmentPadding) * magnification
             let room = max(scroller.frame.width * magnification, scroller.frame.width - margin)
             contentView.setFrameSize(NSSize(width: bounds.width - room, height: contentView.frame.height))
         }
+        // The text fills the width that shows, at the clip view's origin. Resizing the clip view moves the text view,
+        // which has no autoresizing.
         let width = contentView.bounds.width
-        if documentView.frame.width != width {
-            documentView.setFrameSize(NSSize(width: width, height: documentView.frame.height))
+        if documentView.frame.origin != .zero || abs(documentView.frame.width - width) > 0.01 {
+            documentView.frame = NSRect(x: 0, y: 0, width: width, height: documentView.frame.height)
         }
-        // The clip view centers a document narrower than itself, and the text view is narrower for a moment
-        // while the zoom changes.
-        if contentView.bounds.minX != 0 {
-            contentView.scroll(to: NSPoint(x: 0, y: contentView.bounds.minY))
+        // The clip view centers a document smaller than itself for a moment while the zoom changes.
+        if contentView.bounds.minX != 0 || contentView.bounds.minY < 0 {
+            contentView.scroll(to: NSPoint(x: 0, y: max(contentView.bounds.minY, 0)))
             reflectScrolledClipView(contentView)
         }
     }
