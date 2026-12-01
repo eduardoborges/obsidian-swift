@@ -870,9 +870,10 @@ enum LiveStyles {
                     .foregroundColor: CalloutAppearance(kind: kind).color,
                     .font: NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold),
                 ], range: titleLine)
-            case .codeBlock:
+            case .codeBlock(let language):
                 setIndent(16, on: block.range, in: storage, trailing: -16)
                 storage.addAttributes([.font: MarkdownStyles.codeFont, .backgroundColor: NSColor.clear], range: block.range)
+                colorCode(of: block, language: language, in: storage)
             case .table:
                 storage.addAttribute(.font, value: MarkdownStyles.codeFont, range: block.range)
             case .heading(let level):
@@ -907,6 +908,16 @@ enum LiveStyles {
             }
         }
         applyLinks(preview.links, resolver: resolver, to: storage)
+    }
+
+    /// Colors the code between a fenced block's fences by its language. A block the editor draws, like ```base, has
+    /// none of its text showing.
+    private static func colorCode(of block: LivePreview.Block, language: String?, in storage: NSTextStorage) {
+        guard block.markerRange.length == 0, let code = block.fencedCode(in: storage.mutableString),
+              let tokens = CodeHighlighter.shared.tokens(for: storage.mutableString.substring(with: code), language: language) else { return }
+        for token in tokens {
+            storage.addAttribute(.foregroundColor, value: token.color, range: NSRange(location: code.location + token.range.location, length: token.range.length))
+        }
     }
 
     /// Links go on last, over the colors of the blocks they sit in.

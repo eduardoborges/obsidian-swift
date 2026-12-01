@@ -646,10 +646,13 @@ private struct CalloutStyle {
     }
 }
 
+/// A code block, colored by its language, with a button that copies the code while the pointer is over it.
 private struct CodeBlockView: View {
     let language: String?
     let code: String
     @Environment(\.rendersStill) private var rendersStill
+    @State private var isHovering = false
+    @State private var copied = false
 
     var body: some View {
         Group {
@@ -663,20 +666,44 @@ private struct CodeBlockView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
         .overlay(alignment: .topTrailing) {
-            if let language {
+            if isHovering, !rendersStill {
+                Button(action: copy) {
+                    Label(copied ? "Copied" : "Copy Code", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .help("Copy Code")
+                .padding(6)
+            } else if let language {
                 Text(language)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .padding(8)
             }
         }
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("Copy Code", systemImage: "doc.on.doc", action: copy)
+        }
+        .accessibilityAction(named: "Copy Code", copy)
     }
 
     private var codeText: some View {
-        Text(code)
+        Text(CodeHighlighter.shared.attributed(code, language: language))
             .font(.system(size: Typography.codeSize, design: .monospaced))
             .lineSpacing(3)
             .padding(14)
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
     }
 }
 
