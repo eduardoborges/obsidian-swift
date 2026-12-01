@@ -9,6 +9,8 @@ struct ReadingView: View {
     @Environment(\.undoManager) private var undoManager
     @State private var propertyWriter: ReadingPropertyWriter?
     @State private var foldsOnScreen = FoldLinesOnScreen()
+    /// Where a click on a footnote reference, or on a footnote's back link, scrolls to.
+    @State private var footnoteJump: FootnoteJump?
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
@@ -35,6 +37,15 @@ struct ReadingView: View {
             }
             .onChange(of: vault.pendingSelection) {
                 scrollToPendingSelection(with: proxy)
+            }
+            .onChange(of: footnoteJump) {
+                guard let jump = footnoteJump else { return }
+                withAnimation {
+                    switch jump.target {
+                    case .footnote(let number): proxy.scrollTo(FootnoteID(number: number), anchor: .top)
+                    case .block(let index): proxy.scrollTo(BlockID(index: index), anchor: .center)
+                    }
+                }
             }
             // A link to the note already open changes only the anchor.
             .onChange(of: vault.pendingAnchor) {
@@ -76,6 +87,10 @@ struct ReadingView: View {
         }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
+            if let link = FootnoteLink(url: url) {
+                footnoteJump = FootnoteJump(link, in: blocks)
+                return .handled
+            }
             guard let destination = NoteLink(url: url) else { return .systemAction }
             vault.follow(destination, from: note.item.path)
             return .handled
@@ -243,6 +258,36 @@ struct BlockID: Hashable {
     let index: Int
 }
 
+/// A footnote in the list at the end of reading view, by its number.
+struct FootnoteID: Hashable {
+    let number: Int
+}
+
+/// A scroll to a footnote, from its reference, or back to the block that refers to it. Each click makes a new one, so
+/// the same footnote can be shown twice in a row.
+struct FootnoteJump: Equatable {
+    enum Target: Equatable {
+        case footnote(Int)
+        case block(Int)
+    }
+
+    let target: Target
+    private let id = UUID()
+
+    /// Reading view's links name the footnote by its number.
+    init?(_ link: FootnoteLink, in blocks: [Block]) {
+        guard let number = Int(link.label) else { return nil }
+        switch link.destination {
+        case .definition:
+            target = .footnote(number)
+        case .reference:
+            guard case .footnotes(let footnotes)? = blocks.last,
+                  let index = footnotes.first(where: { $0.number == number })?.referenceBlock else { return nil }
+            target = .block(index)
+        }
+    }
+}
+
 struct BlockStack: View {
     let blocks: [Block]
     /// The line each block starts on, for the top level of a note, where its headings fold.
@@ -340,6 +385,9 @@ private struct BlockView: View {
         case .math(let tex):
             MathBlockView(tex: tex)
 
+        case .footnotes(let footnotes):
+            FootnotesView(footnotes: footnotes, context: context)
+
         case .anchored(let id, let block):
             // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
             BlockView(block: block, isFirst: isFirst, line: line, context: context)
@@ -400,6 +448,11 @@ struct InlineText: View {
                 piece.foregroundColor = .purple
                 piece.backgroundColor = Color.purple.opacity(0.12)
                 piece.link = NoteLink.tag(name).url
+            case .footnote(let mark):
+                piece.font = .system(size: Typography.bodySize * 0.72, weight: .medium)
+                piece.baselineOffset = Typography.bodySize * 0.4
+                piece.foregroundColor = .accentColor
+                piece.link = FootnoteLink(.definition, label: String(mark.number)).url
             case .embed(let embed):
                 // An embed the line can't show, as in a table cell, reads as a link to its file. A missing one
                 // shows as the note writes it.
@@ -668,6 +721,42 @@ private struct TableView: View {
         case .center: .center
         case .trailing: .trailing
         }
+    }
+}
+
+/// The note's footnotes under a rule, each with a link back to where the note first refers to it.
+private struct FootnotesView: View {
+    let footnotes: [Footnote]
+    let context: BlockContext
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().padding(.vertical, 6)
+            ForEach(footnotes, id: \.number) { footnote in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(footnote.number).")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 18, alignment: .trailing)
+                    BlockStack(blocks: footnote.blocks, context: context, spacing: 6)
+                    if footnote.referenceBlock != nil, let url = FootnoteLink(.reference, label: String(footnote.number)).url {
+                        Button {
+                            openURL(url)
+                        } label: {
+                            Image(systemName: "arrow.uturn.backward")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Back to Reference")
+                        .accessibilityLabel("Back to reference \(footnote.number)")
+                    }
+                }
+                .id(FootnoteID(number: footnote.number))
+            }
+        }
+        .font(.system(size: Typography.bodySize - 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Footnotes")
     }
 }
 

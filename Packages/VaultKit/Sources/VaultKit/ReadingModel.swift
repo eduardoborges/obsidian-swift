@@ -23,6 +23,8 @@ public struct InlineRun: Equatable, Sendable {
         case embed(Embed)
         /// A formula, whose TeX is the run's text. `isDisplay` for `$$…$$` where a block can't go.
         case math(isDisplay: Bool)
+        /// A footnote reference, whose number is the run's text.
+        case footnote(FootnoteMark)
     }
 
     public var text: String
@@ -40,8 +42,15 @@ public struct InlineRun: Equatable, Sendable {
 }
 
 extension [InlineRun] {
+    /// The text as it reads, without footnote numbers.
     public var plainText: String {
-        map { $0.kind == .lineBreak ? " " : $0.text }.joined()
+        map { run in
+            switch run.kind {
+            case .lineBreak: " "
+            case .footnote: ""
+            default: run.text
+            }
+        }.joined()
     }
 }
 
@@ -62,6 +71,8 @@ public indirect enum Block: Equatable, Sendable {
     /// A block that `[[Note#^id]]` points to: a paragraph whose last line ends in ` ^id`, or the block right
     /// before a line that holds only `^id`. The id doesn't show.
     case anchored(id: String, block: Block)
+    /// The note's footnotes, in the order it refers to them, after everything else.
+    case footnotes([Footnote])
 }
 
 public struct ListBlock: Equatable, Sendable {
@@ -115,14 +126,28 @@ public enum ReadingModel {
         let frontmatterLines = Frontmatter.find(in: note)?.lineCount ?? 0
         var found: [Block] = []
         var lines: [Int] = []
-        let (document, source) = parse(note)
+        let (body, definitions) = Footnotes.extract(from: String(Frontmatter.body(of: note)))
+        let (document, source) = parse(body: body)
         $softBreaksAreSpaces.withValue(strictLineBreaks) {
-            $parsedSource.withValue(SourceMap(text: source)) {
-                for child in document.children {
-                    let own = blocks(from: child)
-                    found += own
-                    let line = (child.range?.lowerBound.line ?? 1) - 1 + frontmatterLines
-                    lines += repeatElement(line, count: own.count)
+            $footnoteLabels.withValue(Set(definitions.map(\.label))) {
+                $parsedSource.withValue(SourceMap(text: source)) {
+                    for child in document.children {
+                        let own = blocks(from: child)
+                        found += own
+                        let line = (child.range?.lowerBound.line ?? 1) - 1 + frontmatterLines
+                        lines += repeatElement(line, count: own.count)
+                    }
+                }
+                let numbered = Footnotes.number(found, definitions: definitions) { definition in
+                    $parsedSource.withValue(SourceMap(text: definition.text)) {
+                        Document(parsing: definition.text).children.flatMap(blocks(from:))
+                    }
+                }
+                found = numbered.blocks
+                if !numbered.footnotes.isEmpty {
+                    found.append(.footnotes(numbered.footnotes))
+                    let line = definitions.map(\.line).min().map { $0 + frontmatterLines } ?? lines.last ?? frontmatterLines
+                    lines.append(line)
                 }
             }
         }
@@ -133,7 +158,7 @@ public enum ReadingModel {
     /// the frontmatter, so reading view can scroll to a line found in the note's text. A blank line between
     /// two blocks gives one of them, and a line in the frontmatter the first. `nil` for a note with no blocks.
     public static func blockIndex(containingLine line: Int, in note: String) -> Int? {
-        let document = parse(note).document
+        let document = parse(body: Footnotes.extract(from: String(Frontmatter.body(of: note))).text).document
         // The parser counts lines from 1, after the frontmatter.
         let bodyLine = line - (Frontmatter.find(in: note)?.lineCount ?? 0) + 1
         var index = 0
@@ -150,8 +175,7 @@ public enum ReadingModel {
 
     /// The note's body as Markdown, without its `%%comments%%`, and with its formulas carried past the parse
     /// (see `MathMarkup`), and the text the parser read. Line breaks stay, so lines keep their numbers.
-    private static func parse(_ note: String) -> (document: Document, source: String) {
-        let body = String(Frontmatter.body(of: note))
+    private static func parse(body: String) -> (document: Document, source: String) {
         guard body.contains("%%") || body.contains("$") else { return (Document(parsing: body), body) }
         let parsed = ParsedNote(body, detectsFrontmatter: false, readsMath: true)
         let comments = parsed.comments()
@@ -286,7 +310,8 @@ public enum ReadingModel {
             builder.add(child, style: [])
         }
         builder.flush()
-        return Highlights.apply(to: builder.runs)
+        let runs = Highlights.apply(to: builder.runs)
+        return footnoteLabels.map { Footnotes.mark(runs, labels: $0) } ?? runs
     }
 }
 

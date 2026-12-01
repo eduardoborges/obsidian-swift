@@ -28,6 +28,7 @@ extension ReadingModel {
                 embeds += Self.embeds(in: callout.blocks)
             case .table(let table): (table.header + table.rows.flatMap { $0 }).forEach(add)
             case .anchored(_, let block): embeds += Self.embeds(in: [block])
+            case .footnotes(let footnotes): embeds += footnotes.flatMap { Self.embeds(in: $0.blocks) }
             case .code, .rule, .html, .math: break
             }
         }
