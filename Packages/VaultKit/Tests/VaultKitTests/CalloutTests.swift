@@ -75,7 +75,8 @@ import Testing
         let text = "> > [!tip] Só dentro\n> > corpo\n"
         let blocks = LivePreview.analyze(text).blocks
         #expect(blocks.map(\.kind) == [.quote, .callout(kind: "tip")])
-        #expect(visible(text) == "Só dentro\ncorpo\n")
+        // The caret on the first line shows the outer quote's `>` there. The callout's type never shows.
+        #expect(visible(text) == "> > Só dentro\ncorpo\n")
     }
 
     @Test func aPlainQuoteInsideAnotherNests() {

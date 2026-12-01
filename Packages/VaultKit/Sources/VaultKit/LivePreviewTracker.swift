@@ -291,16 +291,18 @@ public final class LivePreviewTracker {
         return region.hidden.first
     }
 
-    /// Same as `LivePreview.snappedCaret(_:movingBackward:)`.
-    public func snappedCaret(_ location: Int, movingBackward: Bool) -> Int {
+    /// Same as `LivePreview.snappedCaret(_:movingBackward:leaving:)`.
+    public func snappedCaret(
+        _ location: Int, movingBackward: Bool, leaving isHidden: (LivePreview.HiddenSyntax) -> Bool = { _ in false }
+    ) -> Int {
         var caret = location
         var backward = movingBackward
         // Markers can nest (`> - [ ] `), so keep snapping until the caret settles.
         for _ in 0..<8 {
             guard let index = region(containing: caret) else { break }
             let region = regions[index]
-            guard let marker = region.hidden.first(where: { $0.revealRange == nil && $0.range.contains(caret - region.start) })?
-                .range.offset(by: region.start) else { break }
+            guard let marker = region.hidden.lazy.map({ $0.offset(by: region.start) })
+                .first(where: { $0.range.contains(caret) && $0.keepsCaretOut(isHidden) })?.range else { break }
             backward = backward && marker.location > 0
             caret = backward ? marker.location - 1 : NSMaxRange(marker)
         }
@@ -389,11 +391,7 @@ public final class LivePreviewTracker {
                 spans.map { SyntaxSpan(range: transform($0.range), role: $0.role) }
             }
             func hidden(_ hidden: [LivePreview.HiddenSyntax]) -> [LivePreview.HiddenSyntax] {
-                hidden.map {
-                    .init(range: transform($0.range), revealRange: $0.revealRange.map(transform), revealsAtStart: $0.revealsAtStart,
-                          revealsAtEnd: $0.revealsAtEnd, foldsLines: $0.foldsLines, holdsCheckbox: $0.holdsCheckbox,
-                          holdsSubpathSeparator: $0.holdsSubpathSeparator)
-                }
+                hidden.map { $0.mapRanges(transform) }
             }
             func links(_ links: [LivePreview.Link]) -> [LivePreview.Link] {
                 links.map { .init(range: transform($0.range), target: $0.target) }
@@ -887,9 +885,7 @@ private extension SyntaxSpan {
 
 private extension LivePreview.HiddenSyntax {
     func offset(by delta: Int) -> Self {
-        Self(range: range.offset(by: delta), revealRange: revealRange?.offset(by: delta), revealsAtStart: revealsAtStart,
-             revealsAtEnd: revealsAtEnd, foldsLines: foldsLines, holdsCheckbox: holdsCheckbox,
-             holdsSubpathSeparator: holdsSubpathSeparator)
+        mapRanges { $0.offset(by: delta) }
     }
 }
 

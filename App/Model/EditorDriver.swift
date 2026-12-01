@@ -437,12 +437,19 @@ enum EditorDriver {
                 await bench(lines: Int(argument) ?? 5000, in: textView)
             case "walk":
                 let before = textView.string
-                let markers = LivePreview.analyze(before).hidden.filter { $0.revealRange == nil }.map(\.range)
+                let markers = LivePreview.analyze(before).hidden.filter { $0.revealRange == nil || $0.isLineMarker }
                 var stuck = 0
+                // Syntax that never shows can't hold the caret, and a list, heading or quote marker shows once it does.
                 func check() {
                     let caret = textView.selectedRange().location
-                    if markers.contains(where: { $0.location <= caret && caret < NSMaxRange($0) }) { stuck += 1 }
+                    let isStuck = markers.contains { marker in
+                        marker.range.location <= caret && caret < NSMaxRange(marker.range)
+                            && (marker.revealRange == nil || textView.textStorage?.attribute(.liveHidden, at: marker.range.location, effectiveRange: nil) != nil)
+                    }
+                    if isStuck { stuck += 1 }
                 }
+                // As in typing, so the markers show around the caret.
+                textView.window?.makeFirstResponder(textView)
                 for location in 0...(before as NSString).length {
                     textView.setSelectedRange(NSRange(location: location, length: 0))
                     check()

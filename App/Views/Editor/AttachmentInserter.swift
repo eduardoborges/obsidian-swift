@@ -139,7 +139,7 @@ final class AttachmentInserter {
               storage.attribute(.liveHidden, at: index, effectiveRange: &run) != nil {
             index = NSMaxRange(run)
         }
-        return tracker?.snappedCaret(index, movingBackward: false) ?? index
+        return tracker?.snappedCaret(index, movingBackward: false, leaving: { _ in true }) ?? index
     }
 
     // MARK: Adding

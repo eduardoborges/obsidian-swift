@@ -437,12 +437,18 @@ struct VisualEditor: NSViewRepresentable {
             updateHeader()
         }
 
+        /// Where a caret put at `location` lands: past syntax that never shows and past any list, heading or quote
+        /// marker, on the line's text.
+        private func caretOnText(at location: Int) -> Int {
+            tracker.snappedCaret(location, movingBackward: false) { _ in true }
+        }
+
         /// Gives the keyboard to the text, at the start of the note's body.
         private func focusBody() {
             guard let textView else { return }
             textView.window?.makeFirstResponder(textView)
             let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
-            textView.setSelectedRange(NSRange(location: tracker.snappedCaret(start, movingBackward: false), length: 0))
+            textView.setSelectedRange(NSRange(location: caretOnText(at: start), length: 0))
         }
 
         /// Up on the first line of the body goes to the last property you can type in, as in Obsidian. The first
@@ -478,7 +484,7 @@ struct VisualEditor: NSViewRepresentable {
             restyle()
             folds.load()
             let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
-            let caret = folds.snappedCaret(tracker.snappedCaret(start, movingBackward: false), movingBackward: false)
+            let caret = folds.snappedCaret(caretOnText(at: start), movingBackward: false)
             textView.setSelectedRange(NSRange(location: caret, length: 0))
             updateHiddenSyntax()
         }
@@ -630,23 +636,28 @@ struct VisualEditor: NSViewRepresentable {
                 // Undo selects the text it puts back. Inside folded frontmatter, as after a property edit, the selection
                 // stays out of it, so the panel still stands for the block and typing can't replace it unseen.
                 let end = NSMaxRange(frontmatter.range)
-                return old.location >= end ? old : NSRange(location: tracker.snappedCaret(end, movingBackward: false), length: 0)
+                return old.location >= end ? old : NSRange(location: caretOnText(at: end), length: 0)
             }
             if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter, self.textView?.isSelectingAll != true,
                isHidden(frontmatter, for: old, hasKeyboard: appliedKeyboard) || isHidden(frontmatter, for: new, hasKeyboard: hasKeyboard) {
                 // Folded frontmatter doesn't show as selected, so typing would replace it unseen. Only Select All
                 // takes it, along with the whole note.
                 let clamped = EditingRules.selectionOutsideFrontmatter(new, blockEnd: NSMaxRange(frontmatter.range))
-                return clamped.length > 0 ? clamped : NSRange(location: tracker.snappedCaret(clamped.location, movingBackward: false), length: 0)
+                return clamped.length > 0 ? clamped : NSRange(location: caretOnText(at: clamped.location), length: 0)
             }
             guard new.length == 0, !isEditing, pendingEdit == nil else { return new }
-            // Only a step left goes back to the line above. Clicks and up or down arrows land on the content.
-            let isStepBack = old.length == 0 && new.location == old.location - 1
-            var snapped = tracker.snappedCaret(new.location, movingBackward: isStepBack)
+            // A step left or right can go into a list, heading or quote marker, which then shows, as in Obsidian.
+            // Clicks and up or down arrows land on the text past a marker they can't see. Only a step left goes back
+            // to the line above.
+            let isStep = old.length == 0 && self.textView?.isStepping == true
+            let isStepBack = isStep && new.location < old.location
+            var snapped = tracker.snappedCaret(new.location, movingBackward: isStepBack) { [appliedSelection, appliedKeyboard] syntax in
+                !isStep && isHidden(syntax, for: appliedSelection, hasKeyboard: appliedKeyboard)
+            }
             // Typing into folded frontmatter would change properties nobody sees.
             if let frontmatter = tracker.frontmatter, snapped < NSMaxRange(frontmatter.range),
                isHidden(frontmatter, for: old, hasKeyboard: appliedKeyboard) {
-                snapped = tracker.snappedCaret(NSMaxRange(frontmatter.range), movingBackward: false)
+                snapped = caretOnText(at: NSMaxRange(frontmatter.range))
             }
             // Nor can it go into what a fold hides.
             snapped = folds.snappedCaret(snapped, movingBackward: new.location < old.location)
@@ -892,6 +903,10 @@ enum LiveStyles {
                 let container = nesting.containers[index]
                 let indent = listIndent * CGFloat(block.depth + 1) + (container.map { $0.textIndent - listInsetInQuote } ?? 0)
                 setIndent(indent, on: block.range, in: storage, trailing: -(container?.textTrailing ?? 0), spacing: container?.isCallout == true ? 2 : 0)
+                // The marker shows only around the caret, dimmed as Obsidian's list markers are. A number always shows.
+                if block.kind != .ordered {
+                    storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: block.markerRange)
+                }
                 if case .task(isDone: true) = block.kind {
                     let content = NSRange(location: NSMaxRange(block.markerRange), length: NSMaxRange(block.range) - NSMaxRange(block.markerRange))
                     storage.addAttributes([
@@ -1193,12 +1208,12 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
             switch block.kind {
             case .bullet:
-                guard let rect = markerRect(for: block) else { continue }
+                guard drawsMarker(of: block), let rect = markerRect(for: block) else { continue }
                 let dot = NSRect(x: rect.midX - 2.5, y: rect.midY - 2.5, width: 5, height: 5).offsetBy(dx: origin.x, dy: origin.y)
                 NSColor.secondaryLabelColor.setFill()
                 NSBezierPath(ovalIn: dot).fill()
             case .task(let isDone):
-                guard let rect = markerRect(for: block) else { continue }
+                guard drawsMarker(of: block), let rect = markerRect(for: block) else { continue }
                 let symbol = isDone ? "checkmark.square.fill" : "square"
                 let color = isDone ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
                 drawSymbol(symbol, color: color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
@@ -1259,6 +1274,14 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         // Until the restyle after an edit, the analysis can describe a longer text.
         return tracker.blocks(in: characters).filter { NSMaxRange($0.range) <= storage.length }
+    }
+
+    /// Whether a list item's bullet or checkbox draws, which it does only while its marker hides. With the caret on
+    /// the marker, the marker shows as written instead.
+    func drawsMarker(of block: LivePreview.Block) -> Bool {
+        guard let storage = textStorage, block.markerRange.length > 0 else { return false }
+        let last = NSMaxRange(block.markerRange) - 1
+        return last < storage.length && storage.attribute(.liveHidden, at: last, effectiveRange: nil) != nil
     }
 
     /// Where a bullet, checkbox or callout icon goes: a square in the indent, left of the first visible character.
@@ -1338,6 +1361,9 @@ final class LiveTextView: MarkdownTextView {
     var onCompositionWillStart: ((String) -> Void)?
     /// Set while composed text goes in, which the delegate mustn't turn down or replace.
     private(set) var isSettingMarkedText = false
+    /// Set while Left or Right moves the caret one character, the one move that can stop in a hidden list, heading
+    /// or quote marker and show it.
+    private(set) var isStepping = false
     /// Set while Select All runs. It's the one selection the delegate lets take folded frontmatter.
     private(set) var isSelectingAll = false
     /// Whether Select All made the selection, with no other selection or edit since. Only then may typing replace
@@ -1430,6 +1456,17 @@ final class LiveTextView: MarkdownTextView {
     override func unmarkText() {
         super.unmarkText()
         onCompositionEnd?()
+    }
+
+    override func moveLeft(_ sender: Any?) { step { super.moveLeft(sender) } }
+    override func moveRight(_ sender: Any?) { step { super.moveRight(sender) } }
+    override func moveBackward(_ sender: Any?) { step { super.moveBackward(sender) } }
+    override func moveForward(_ sender: Any?) { step { super.moveForward(sender) } }
+
+    private func step(_ move: () -> Void) {
+        isStepping = true
+        defer { isStepping = false }
+        move()
     }
 
     override func selectAll(_ sender: Any?) {
@@ -1556,7 +1593,7 @@ final class LiveTextView: MarkdownTextView {
             let band = NSRect(x: 0, y: inContainer.y - 20, width: container.size.width, height: 40)
             let characters = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), actualGlyphRange: nil)
             for block in tracker.blocks(in: characters) where !layout.isFolded(at: block.range.location) {
-                guard case .task = block.kind, let rect = layout.markerRect(for: block),
+                guard case .task = block.kind, layout.drawsMarker(of: block), let rect = layout.markerRect(for: block),
                       rect.insetBy(dx: -4, dy: -4).contains(inContainer) else { continue }
                 onToggleTask?(block.range.location)
                 return
