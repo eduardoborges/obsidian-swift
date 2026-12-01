@@ -98,6 +98,9 @@ import VaultKit
 ///
 /// `pane=NAME` opens the inspector on a side pane, and the outline, outgoing links, tags and properties panes and the
 /// page preview have steps that print what they show and act on it (see `drivePanes`).
+///
+/// `searchresults=QUERY` prints what the sidebar's search finds, and `searchopen=QUERY>PATH>N` opens one of the lines
+/// it found. `backlinks` prints the open file's linked mentions and `backlinkopen=PATH>N` opens one (see `driveSearch`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     /// The editor's page preview, which the `preview` steps hover.
@@ -346,6 +349,10 @@ enum EditorDriver {
             }
             if paneSteps.contains(command) {
                 guard await drivePanes(command, argument) else { return }
+                continue
+            }
+            if searchSteps.contains(command) {
+                guard await driveSearch(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

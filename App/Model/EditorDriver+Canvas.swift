@@ -188,7 +188,7 @@ extension EditorDriver {
         return (String(text[..<index]), String(text[text.index(after: index)...]))
     }
 
-    private static func printCanvasState() {
+    static func printCanvasState() {
         guard let viewer = canvas else {
             print("drive=canvas none")
             return
