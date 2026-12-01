@@ -34,7 +34,7 @@ struct NoteView: View {
                     selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
                     onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus,
                     session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck,
-                    pairing: EditingRules.Pairing(vault.config.app)
+                    pairing: EditingRules.Pairing(vault.config.app), convertsPastedHTML: vault.config.app.autoConvertHtml
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
                     // Stores the folds' lines, which typing here moved, once rather than on every keystroke.

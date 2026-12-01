@@ -161,17 +161,24 @@ public struct AttachmentImporter: Sendable {
         case files
         /// The picture, saved as `Pasted image ….png`.
         case picture
+        /// HTML, converted to Markdown.
+        case markdown(String)
         /// The text, as any paste does.
         case text
     }
 
-    /// What Paste adds from a pasteboard holding file URLs, text or a picture, or nil for nothing. Files come first,
-    /// because the Finder's Copy also puts a file's name and icon on the pasteboard. Text wins over a picture, since
-    /// copying spreadsheet cells puts both there, unless the text is only a web address, which a browser's Copy Image
-    /// puts next to the picture.
-    public static func paste(hasFileURLs: Bool, text: String?, hasPicture: Bool) -> Paste? {
+    /// What Paste adds from a pasteboard holding file URLs, text, a picture or HTML, or nil for nothing. Files come
+    /// first, because the Finder's Copy also puts a file's name and icon on the pasteboard. `html` is the HTML to
+    /// convert, or nil when Convert pasted HTML to Markdown is off. It goes in as Markdown, as in Obsidian, unless
+    /// it's only the `<img>` a browser puts next to a copied picture (see `HTMLToMarkdown.pasted`). Text wins over a
+    /// picture, since copying spreadsheet cells puts both there, unless the text is only a web address, which a
+    /// browser's Copy Image puts next to the picture.
+    public static func paste(hasFileURLs: Bool, text: String?, hasPicture: Bool, html: String? = nil) -> Paste? {
         if hasFileURLs {
             return .files
+        }
+        if let html, let markdown = HTMLToMarkdown.pasted(html, plainText: text, hasPicture: hasPicture) {
+            return .markdown(markdown)
         }
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if hasPicture, text.isEmpty || isWebAddress(text) {

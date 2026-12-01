@@ -203,6 +203,19 @@ import UniformTypeIdentifiers
         #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: false) == nil)
     }
 
+    @Test func htmlPastesAsMarkdownUnlessFilesCome() {
+        let html = "<table><tr><td>a</td><td>b</td></tr></table>"
+        // Spreadsheet cells come as HTML, text and a picture, and paste as a table.
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: "a\tb", hasPicture: true, html: html)
+            == .markdown("|   |   |\n|---|---|\n|a|b|"))
+        #expect(AttachmentImporter.paste(hasFileURLs: true, text: "a\tb", hasPicture: false, html: html) == .files)
+        // With the setting off there's no HTML to convert.
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: "a\tb", hasPicture: true, html: nil) == .text)
+        // A browser's Copy Image puts an `<img>` next to the picture.
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: true, html: #"<img src="https://example.com/p.png">"#) == .picture)
+        #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: false, html: "<p></p>") == nil)
+    }
+
     @Test(arguments: [
         // Right after typing the opening fence at the end of the note, and further into that block.
         ("Intro\n\n```swift\n‸", true),

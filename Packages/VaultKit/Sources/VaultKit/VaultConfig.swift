@@ -159,6 +159,7 @@ public struct AppSettings: Equatable, Sendable {
     public var spellcheck = true
     public var autoPairBrackets = true
     public var autoPairMarkdown = true
+    public var autoConvertHtml = true
     public var showLineNumber = false
     public var showIndentGuide = true
     /// Help: folding is on by default.
@@ -260,6 +261,7 @@ public struct AppSettings: Equatable, Sendable {
         .bool("spellcheck", \.spellcheck),
         .bool("autoPairBrackets", \.autoPairBrackets),
         .bool("autoPairMarkdown", \.autoPairMarkdown),
+        .bool("autoConvertHtml", \.autoConvertHtml),
         .bool("showLineNumber", \.showLineNumber),
         .bool("showIndentGuide", \.showIndentGuide),
         .bool("foldHeading", \.foldHeading),

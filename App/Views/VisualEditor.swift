@@ -144,6 +144,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.suggester.notePath = notePath
         if let textView = scrollView.documentView as? LiveTextView {
             textView.pairing = vault.map { EditingRules.Pairing($0.config.app) } ?? .off
+            textView.convertsPastedHTML = vault?.config.app.autoConvertHtml ?? false
         }
         coordinator.update(resolver)
         coordinator.updateDisplay()

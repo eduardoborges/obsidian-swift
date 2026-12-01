@@ -53,7 +53,8 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
             "newLinkFormat": .string("shortest"), "useMarkdownLinks": .bool(false), "trashOption": .string("system"),
             "promptDelete": .bool(true), "showUnsupportedFiles": .bool(false), "userIgnoreFilters": .strings([]),
             "readableLineLength": .bool(true), "strictLineBreaks": .bool(false), "spellcheck": .bool(true),
-            "autoPairBrackets": .bool(true), "autoPairMarkdown": .bool(true), "showLineNumber": .bool(false),
+            "autoPairBrackets": .bool(true), "autoPairMarkdown": .bool(true), "autoConvertHtml": .bool(true),
+            "showLineNumber": .bool(false),
             "showIndentGuide": .bool(true), "foldHeading": .bool(true), "foldIndent": .bool(true),
             "propertiesInDocument": .string("visible"), "defaultViewMode": .string("source"), "livePreview": .bool(true),
             "openBehavior": .string(""),
@@ -85,6 +86,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
               "spellcheck": true,
               "autoPairBrackets": false,
               "autoPairMarkdown": false,
+              "autoConvertHtml": false,
               "showLineNumber": true,
               "showIndentGuide": false,
               "foldHeading": false,
@@ -116,6 +118,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(app.spellcheck)
         #expect(!app.autoPairBrackets)
         #expect(!app.autoPairMarkdown)
+        #expect(!app.autoConvertHtml)
         #expect(app.showLineNumber)
         #expect(!app.showIndentGuide)
         #expect(!app.foldHeading)

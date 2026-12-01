@@ -56,7 +56,7 @@ final class AttachmentInserter {
 
     /// Edit › Paste. Returns false to leave the paste to the text view: for text, and for anything inside code.
     func paste(from pasteboard: NSPasteboard) -> Bool {
-        guard let textView, let payload = Self.payload(on: pasteboard) else { return false }
+        guard let textView, let payload = Self.payload(on: pasteboard, convertingHTML: textView.convertsPastedHTML) else { return false }
         let target = textView.selectedRange()
         guard !isInsideCode(target.location) else { return false }
         start(payload, at: target, actionName: "Paste")
@@ -66,25 +66,30 @@ final class AttachmentInserter {
     /// Whether Paste adds what's on the pasteboard as a file, so the menu item is on even with no text to paste.
     func canPaste(from pasteboard: NSPasteboard) -> Bool {
         guard let textView, !isInsideCode(textView.selectedRange().location) else { return false }
-        return Self.paste(from: pasteboard).map { $0 != .text } ?? false
+        switch Self.paste(from: pasteboard, convertingHTML: textView.convertsPastedHTML) {
+        case .files, .picture: return true
+        case .markdown, .text, nil: return false
+        }
     }
 
-    private static func payload(on pasteboard: NSPasteboard) -> Payload? {
-        switch paste(from: pasteboard) {
+    private static func payload(on pasteboard: NSPasteboard, convertingHTML: Bool) -> Payload? {
+        switch paste(from: pasteboard, convertingHTML: convertingHTML) {
         case .files:
             return fileURLs(on: pasteboard).map(Payload.files)
         case .picture:
             return pasteboard.availableType(from: pictureTypes).flatMap(pasteboard.data(forType:)).map(Payload.picture)
-        case .text, nil:
+        case .markdown, .text, nil:
             return nil
         }
     }
 
-    private static func paste(from pasteboard: NSPasteboard) -> AttachmentImporter.Paste? {
+    /// What Paste adds from `pasteboard`. `convertingHTML` is the vault's Convert pasted HTML to Markdown setting.
+    static func paste(from pasteboard: NSPasteboard, convertingHTML: Bool) -> AttachmentImporter.Paste? {
         AttachmentImporter.paste(
             hasFileURLs: pasteboard.canReadObject(forClasses: [NSURL.self], options: fileURLsOnly),
             text: pasteboard.string(forType: .string),
-            hasPicture: pasteboard.availableType(from: pictureTypes) != nil
+            hasPicture: pasteboard.availableType(from: pictureTypes) != nil,
+            html: convertingHTML ? pasteboard.string(forType: .html) : nil
         )
     }
 

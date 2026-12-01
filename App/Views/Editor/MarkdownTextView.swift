@@ -11,6 +11,8 @@ class MarkdownTextView: NSTextView {
     var pairing = EditingRules.Pairing.off
     /// Asked before a typed character pairs or wraps, so the editor's own rule for that keystroke can go first.
     var allowsPairing: (String) -> Bool = { _ in true }
+    /// The vault's Convert pasted HTML to Markdown setting, which Paste follows.
+    var convertsPastedHTML = false
     /// The selection that the composition in progress replaced, so the character it commits can pair with it or wrap
     /// it. Nil when no composition is in progress, or when it replaced some other range.
     private var compositionReplaced: String?
@@ -211,12 +213,30 @@ class MarkdownTextView: NSTextView {
         pasteAsPlainText(from: .general)
     }
 
-    /// Edit › Paste from any pasteboard, so the debug driver can paste without touching the clipboard. It does what
-    /// the text view's own Paste does with the general pasteboard.
+    /// Edit › Paste from any pasteboard, so the debug driver can paste without touching the clipboard. With the
+    /// setting on, HTML goes in as Markdown. Anything else goes in as the text view's own Paste puts it.
     @objc(pasteFromPasteboard:) dynamic func paste(from pasteboard: NSPasteboard) {
-        if readSelection(from: pasteboard) {
+        if case .markdown(let markdown) = AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML) {
+            insertPasted(markdown)
+        } else if readSelection(from: pasteboard) {
             undoManager?.setActionName("Paste")
         }
+    }
+
+    /// Puts `text` in for the selection as one Undo step, with the caret after it.
+    private func insertPasted(_ text: String) {
+        if hasMarkedText() {
+            unmarkText()
+        }
+        let range = selectedRange()
+        breakUndoCoalescing()
+        guard shouldChangeText(in: range, replacementString: text) else { return }
+        textStorage?.replaceCharacters(in: range, with: NSAttributedString(string: text, attributes: typingAttributes))
+        didChangeText()
+        undoManager?.setActionName("Paste")
+        let caret = NSRange(location: range.location + (text as NSString).length, length: 0)
+        setSelectedRange(caret)
+        scrollRangeToVisible(caret)
     }
 
     /// Paste and Match Style from any pasteboard. Like the text view's own, it reads only the text.
@@ -272,11 +292,18 @@ class MarkdownTextView: NSTextView {
 
     /// The text view turns Copy and Cut off without a selection, which would keep the line commands from running.
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        lineCommandIsEnabled(item.action) ?? super.validateUserInterfaceItem(item)
+        lineCommandIsEnabled(item.action) ?? pasteIsEnabled(item.action) ?? super.validateUserInterfaceItem(item)
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        lineCommandIsEnabled(menuItem.action) ?? super.validateMenuItem(menuItem)
+        lineCommandIsEnabled(menuItem.action) ?? pasteIsEnabled(menuItem.action) ?? super.validateMenuItem(menuItem)
+    }
+
+    /// The text view turns Paste off for HTML that comes without plain text, which this editor can convert.
+    private func pasteIsEnabled(_ action: Selector?) -> Bool? {
+        guard action == #selector(paste(_:)), isEditable, convertsPastedHTML,
+              NSPasteboard.general.availableType(from: [.html]) != nil else { return nil }
+        return true
     }
 
     private func lineCommandIsEnabled(_ action: Selector?) -> Bool? {
