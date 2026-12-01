@@ -6,13 +6,13 @@ import UniformTypeIdentifiers
 public enum AttachmentImportError: Error, Equatable, LocalizedError {
     /// The attachment folder setting leads out of the vault, as `../Anexos` would.
     case folderOutsideVault(String)
-    /// The pasted data isn't a picture ImageIO can read.
+    /// The pasted or dropped data isn't a picture ImageIO can read.
     case unreadableImage
 
     public var errorDescription: String? {
         switch self {
         case .folderOutsideVault(let folder): "The attachment folder “\(folder)” isn’t inside the vault."
-        case .unreadableImage: "The pasted picture couldn’t be read."
+        case .unreadableImage: "The picture couldn’t be read."
         }
     }
 }
@@ -110,6 +110,14 @@ public struct AttachmentImporter: Sendable {
         return try write(png, named: Self.pastedImageName(at: date), forNoteAt: notePath)
     }
 
+    /// Saves a picture dropped without a file, as a browser or Photos can drag one, and returns its vault path. Obsidian
+    /// names it like a pasted one and keeps JPEG data as it is, so that goes in as `Pasted image 20261130142305.jpg`.
+    /// Any other format is saved as a pasted picture is.
+    public func writeDroppedImage(_ data: Data, at date: Date, forNoteAt notePath: String) throws -> String {
+        guard Self.imageType(of: data) == .jpeg else { return try writePastedImage(data, at: date, forNoteAt: notePath) }
+        return try write(data, named: Self.pastedImageName(at: date, fileExtension: "jpg"), forNoteAt: notePath)
+    }
+
     private func add(named name: String, forNoteAt notePath: String, _ make: (URL) throws -> Void) throws -> String {
         let setting = folder(forNoteAt: notePath)
         let rootComponents = root.standardizedFileURL.pathComponents
@@ -132,8 +140,14 @@ public struct AttachmentImporter: Sendable {
     // MARK: Pasted pictures
 
     /// The name Obsidian gives a picture pasted at `date`: `Pasted image ` and the local date and time to the second.
-    public static func pastedImageName(at date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        "Pasted image " + MomentFormat.string(from: date, format: "YYYYMMDDHHmmss", timeZone: timeZone) + ".png"
+    public static func pastedImageName(at date: Date, timeZone: TimeZone = .autoupdatingCurrent, fileExtension: String = "png") -> String {
+        "Pasted image " + MomentFormat.string(from: date, format: "YYYYMMDDHHmmss", timeZone: timeZone) + "." + fileExtension
+    }
+
+    private static func imageType(of data: Data) -> UTType? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source) as String? else { return nil }
+        return UTType(type)
     }
 
     /// `data` as PNG: as it is when it's PNG already, or the first image in it converted. Nil when it isn't a picture.
@@ -141,7 +155,7 @@ public struct AttachmentImporter: Sendable {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else {
             return nil
         }
-        if CGImageSourceGetType(source) as String? == UTType.png.identifier {
+        if imageType(of: data) == .png {
             return data
         }
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
@@ -185,6 +199,48 @@ public struct AttachmentImporter: Sendable {
             return .picture
         }
         return text.isEmpty ? nil : .text
+    }
+
+    // MARK: Dropping
+
+    /// What a drop adds from a drag.
+    public enum Drop: Equatable, Sendable {
+        /// The files the drag names, copied in or linked where they are in the vault, as for a paste.
+        case files
+        /// The files another app promised to write, as Photos and Mail drag a photo or an attachment. They're copied in
+        /// once written, under the names that app gives them.
+        case promisedFiles
+        /// The picture, saved as `writeDroppedImage` names it.
+        case picture
+        /// The drag's text, as `TextDrop` reads it, or nothing.
+        case text
+    }
+
+    /// What a drop adds from a drag that can hold file URLs, files another app promised, a picture and text. File URLs
+    /// come first, as for a paste. Promised files and pictures come next, unless the drag holds text Obsidian reads
+    /// before files: Markdown, HTML that's more than a lone `<img>` (`html` is nil while Convert pasted HTML to Markdown
+    /// is off), a link whose text isn't its address, or an address alone that isn't a web page's, like a Mail
+    /// message's. A browser drags a picture with its web address as text, as a link and in an `<img>`, so the picture
+    /// goes in. Plain text that isn't a web address also beats a picture, as for a paste.
+    public static func drop(
+        hasFileURLs: Bool, hasPromisedFiles: Bool, hasPicture: Bool,
+        text: String?, markdown: String? = nil, html: String? = nil, url: String? = nil
+    ) -> Drop {
+        if hasFileURLs {
+            return .files
+        }
+        guard hasPromisedFiles || hasPicture else { return .text }
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let readsAsText = markdown?.isEmpty == false
+            || html.map { HTMLToMarkdown.pasted($0, plainText: text, hasPicture: true) != nil } == true
+            || url.map { !$0.isEmpty && (trimmed.isEmpty ? !isWebAddress($0) : TextDrop.link(to: $0, text: trimmed) != nil) } == true
+        if readsAsText {
+            return .text
+        }
+        if hasPromisedFiles {
+            return .promisedFiles
+        }
+        return trimmed.isEmpty || isWebAddress(trimmed) ? .picture : .text
     }
 
     private static func isWebAddress(_ text: String) -> Bool {

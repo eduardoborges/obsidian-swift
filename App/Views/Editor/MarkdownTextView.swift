@@ -267,7 +267,7 @@ class MarkdownTextView: NSTextView {
         .string, .init("NSStringPboardType"), .URL, .init("Apple URL pasteboard type"), .html, .init("Apple HTML pasteboard type"),
         .rtf, .init("NeXT Rich Text Format v1.0 pasteboard type"), markdownType,
     ]
-    private static let markdownType = NSPasteboard.PasteboardType("net.daringfireball.markdown")
+    static let markdownType = NSPasteboard.PasteboardType("net.daringfireball.markdown")
 
     static func holdsFileURLs(_ pasteboard: NSPasteboard) -> Bool {
         pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
@@ -367,7 +367,7 @@ class MarkdownTextView: NSTextView {
     }
 
     /// The drag's HTML, or else its rich text as HTML. Chromium hands a drop to Obsidian this way on a Mac.
-    private static func html(on pasteboard: NSPasteboard) -> String? {
+    static func html(on pasteboard: NSPasteboard) -> String? {
         if let html = pasteboard.string(forType: .html) {
             return html
         }
@@ -378,7 +378,7 @@ class MarkdownTextView: NSTextView {
     }
 
     /// The web address a browser's link drag carries. A file's address makes it a file drag.
-    private static func webAddress(on pasteboard: NSPasteboard) -> String? {
+    static func webAddress(on pasteboard: NSPasteboard) -> String? {
         guard let address = pasteboard.string(forType: .URL), URL(string: address)?.isFileURL != true else { return nil }
         return address
     }

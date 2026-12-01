@@ -171,6 +171,34 @@ import UniformTypeIdentifiers
         #expect(try FileManager.default.contentsOfDirectory(atPath: sandbox.vault.path(percentEncoded: false)) == ["Projetos"])
     }
 
+    @Test func savesADroppedJPEGAsItIsAndOtherPicturesAsPNG() throws {
+        let sandbox = try Sandbox()
+        let importer = sandbox.importer(attachmentFolder: "Anexos")
+        let date = Date()
+        let name = AttachmentImporter.pastedImageName(at: date)
+        #expect(AttachmentImporter.pastedImageName(at: date, fileExtension: "jpg") == name.dropLast(4) + ".jpg")
+
+        let jpeg = try #require(Self.picture(as: .jpeg))
+        let jpegPath = try importer.writeDroppedImage(jpeg, at: date, forNoteAt: "Nota.md")
+        #expect(jpegPath == "Anexos/\(name.dropLast(4)).jpg")
+        #expect(try Data(contentsOf: sandbox.vault.appending(path: jpegPath)) == jpeg)
+
+        let tiff = try #require(Self.picture(as: .tiff))
+        let tiffPath = try importer.writeDroppedImage(tiff, at: date, forNoteAt: "Nota.md")
+        #expect(tiffPath == "Anexos/\(name)")
+        let saved = try Data(contentsOf: sandbox.vault.appending(path: tiffPath))
+        #expect(AttachmentImporter.pngData(fromImageData: saved) == saved)
+
+        let png = try #require(Self.picture(as: .png))
+        let pngPath = try importer.writeDroppedImage(png, at: date, forNoteAt: "Nota.md")
+        #expect(pngPath == "Anexos/\(name.dropLast(4)) 1.png")
+        #expect(try Data(contentsOf: sandbox.vault.appending(path: pngPath)) == png)
+
+        #expect(throws: AttachmentImportError.unreadableImage) {
+            try importer.writeDroppedImage(Data("not a picture".utf8), at: date, forNoteAt: "Nota.md")
+        }
+    }
+
     /// A 3 by 2 red picture.
     private static func picture(as type: UTType) -> Data? {
         let context = CGContext(
@@ -214,6 +242,46 @@ import UniformTypeIdentifiers
         // A browser's Copy Image puts an `<img>` next to the picture.
         #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: true, html: #"<img src="https://example.com/p.png">"#) == .picture)
         #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: false, html: "<p></p>") == nil)
+    }
+
+    // MARK: Dropping
+
+    @Test func dropsFilesThenPromisedFilesThenAPicture() {
+        // The Finder drags file URLs with their names, and Safari's image drags can hold a file URL too.
+        #expect(AttachmentImporter.drop(hasFileURLs: true, hasPromisedFiles: true, hasPicture: true, text: "foto.png") == .files)
+        // Photos and Mail promise their files, and a promised file comes before a picture of it.
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: false, text: nil) == .promisedFiles)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: nil) == .promisedFiles)
+        // A file's name doesn't beat the file, as with the Finder's.
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: false, text: "relatorio.pdf") == .promisedFiles)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: "  ") == .picture)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: false, text: "texto") == .text)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: false, text: nil) == .text)
+    }
+
+    @Test func dropsTheImageABrowserDrags() {
+        let address = "https://example.com/images/foto.png"
+        let image = #"<meta charset="utf-8"><img src="https://example.com/images/foto.png">"#
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: address, html: image, url: address) == .picture)
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: address, html: image, url: address) == .promisedFiles)
+        // The address alone, with the setting off so there's no HTML to read.
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: nil, url: address) == .picture)
+    }
+
+    @Test func dropsTextObsidianReadsBeforeFiles() {
+        let address = "https://example.com/images/foto.png"
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: "# Nota", markdown: "# Nota") == .text)
+        // A selection of a web page with a picture in it.
+        #expect(AttachmentImporter.drop(
+            hasFileURLs: false, hasPromisedFiles: true, hasPicture: true, text: "Legenda",
+            html: #"<p>Legenda</p><img src="https://example.com/images/foto.png">"#
+        ) == .text)
+        // A link whose text isn't its address.
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: "Foto", url: address) == .text)
+        // Mail drags a message with its address and a promise of its file.
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: true, hasPicture: false, text: nil, url: "message:%3C1234@example.com%3E") == .text)
+        // Spreadsheet cells come with a picture of them, as for a paste.
+        #expect(AttachmentImporter.drop(hasFileURLs: false, hasPromisedFiles: false, hasPicture: true, text: "a\tb") == .text)
     }
 
     @Test(arguments: [

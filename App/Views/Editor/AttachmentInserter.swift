@@ -5,6 +5,8 @@ import VaultKit
 /// copied into the attachment folder and embedded. A file in the vault, as the sidebar drags it, is linked where it
 /// is, or embedded when it's an attachment. A picture on the pasteboard, as a screenshot leaves it, is saved as
 /// `Pasted image ….png` and embedded. Text pastes as it always did, and inside a code block only text goes in.
+/// A drag without file URLs can still hold files another app promised to write, as Photos and Mail drag them, or a
+/// picture, as a browser drags one. Those are copied in or saved the same way.
 ///
 /// Files are copied off the main thread, one paste or drop at a time, so two can't take the same free name. The
 /// links go in once the files are written, as one Undo step, at the place the paste or drop was made. That place
@@ -16,6 +18,11 @@ final class AttachmentInserter {
         case files([URL])
         /// A picture's data, as a screenshot or an app's Copy puts it on the pasteboard.
         case picture(Data)
+        /// A picture's data in a drag, as a browser drags an image.
+        case droppedPicture(Data)
+        /// Files another app wrote into `folder` for a drop, plus what went wrong with the ones it didn't write. They're
+        /// copied in like files from outside the vault, then the folder is removed.
+        case promisedFiles([URL], folder: URL, failures: [String])
     }
 
     /// What a paste or drop added and what it couldn't.
@@ -45,6 +52,11 @@ final class AttachmentInserter {
 
     /// Pictures on the pasteboard, PNG first since it's saved as it is.
     private static let pictureTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
+    /// Pictures in a drag. JPEG comes before TIFF, since a dropped JPEG is saved as it is.
+    private static let droppedPictureTypes: [NSPasteboard.PasteboardType] = [.png, .init("public.jpeg"), .tiff, .init("public.heic")]
+    private static let promiseTypes = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    /// The types of drags that hold promised files or a picture, which the text view registers for.
+    static let promiseAndPictureTypes = promiseTypes + droppedPictureTypes
     private static let fileURLsOnly: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
 
     func attach(_ textView: LiveTextView, widgets: EditorWidgetHost) {
@@ -107,11 +119,26 @@ final class AttachmentInserter {
 
     // MARK: Drop
 
-    /// What a drag over the text would do: copy when it holds files and the point isn't in code. Nil when it can't
-    /// add anything there, as for a drag of folders alone, which the drop would only refuse with an alert.
-    func dragOperation(for info: NSDraggingInfo) -> NSDragOperation? {
-        guard let textView, info.draggingSource as? NSTextView !== textView,
-              Self.fileURLs(on: info.draggingPasteboard)?.contains(where: { !Self.isFolder($0) }) == true,
+    /// What a drop adds from `pasteboard`, as `AttachmentImporter.drop` decides. `convertingHTML` is the vault's Convert
+    /// pasted HTML to Markdown setting.
+    static func drop(from pasteboard: NSPasteboard, convertingHTML: Bool) -> AttachmentImporter.Drop {
+        let hasFileURLs = pasteboard.canReadObject(forClasses: [NSURL.self], options: fileURLsOnly)
+        let hasPromisedFiles = pasteboard.availableType(from: promiseTypes) != nil
+        let hasPicture = pasteboard.availableType(from: droppedPictureTypes) != nil
+        // Most drags hold only text, which is then read once, when it's dropped.
+        guard hasFileURLs || hasPromisedFiles || hasPicture else { return .text }
+        return AttachmentImporter.drop(
+            hasFileURLs: hasFileURLs, hasPromisedFiles: hasPromisedFiles, hasPicture: hasPicture,
+            text: pasteboard.string(forType: .string), markdown: pasteboard.string(forType: MarkdownTextView.markdownType),
+            html: convertingHTML ? MarkdownTextView.html(on: pasteboard) : nil, url: MarkdownTextView.webAddress(on: pasteboard)
+        )
+    }
+
+    /// What dropping a drag that `drop` says holds files or a picture would do: copy, when the point isn't in code. Nil
+    /// when it can't add anything there, as for a drag of folders alone, which the drop would only refuse with an alert.
+    func dragOperation(for info: NSDraggingInfo, adding drop: AttachmentImporter.Drop) -> NSDragOperation? {
+        guard let textView, info.draggingSource as? NSTextView !== textView, drop != .text,
+              drop != .files || Self.fileURLs(on: info.draggingPasteboard)?.contains(where: { !Self.isFolder($0) }) == true,
               let index = textView.dropIndex(at: textView.convert(info.draggingLocation, from: nil)), !isInsideCode(index) else { return nil }
         // A move is fine from the sidebar, but another app could delete its file once told it moved.
         let allowed = info.draggingSourceOperationMask
@@ -119,19 +146,66 @@ final class AttachmentInserter {
         return operations.first { allowed.contains($0) } ?? []
     }
 
-    /// Adds the files of a drag at the point it was dropped. Returns false when it adds nothing.
-    func drop(_ info: NSDraggingInfo) -> Bool {
-        guard let textView, let operation = dragOperation(for: info), !operation.isEmpty,
-              let urls = Self.fileURLs(on: info.draggingPasteboard) else { return false }
-        return drop(urls, at: textView.convert(info.draggingLocation, from: nil))
+    /// Adds what `drop` says the drag holds at the point it was dropped. Returns false when it adds nothing.
+    func drop(_ info: NSDraggingInfo, adding drop: AttachmentImporter.Drop) -> Bool {
+        guard let textView, let operation = dragOperation(for: info, adding: drop), !operation.isEmpty,
+              let index = textView.dropIndex(at: textView.convert(info.draggingLocation, from: nil)) else { return false }
+        let pasteboard = info.draggingPasteboard
+        let target = NSRange(location: index, length: 0)
+        switch drop {
+        case .files:
+            guard let urls = Self.fileURLs(on: pasteboard) else { return false }
+            start(.files(urls), at: target, actionName: "Drop")
+        case .promisedFiles:
+            // The promises have to be called in before the drop returns, so the vault is checked first.
+            guard widgets?.context.vault?.root != nil,
+                  let receivers = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver],
+                  !receivers.isEmpty else { return false }
+            start(at: target, actionName: "Drop", Self.receive(receivers))
+        case .picture:
+            guard let data = pasteboard.availableType(from: Self.droppedPictureTypes).flatMap(pasteboard.data(forType:)) else { return false }
+            start(.droppedPicture(data), at: target, actionName: "Drop")
+        case .text:
+            return false
+        }
+        textView.window?.makeFirstResponder(textView)
+        return true
     }
 
-    /// `point` is in the text view's coordinates.
-    func drop(_ urls: [URL], at point: NSPoint) -> Bool {
-        guard let textView, let index = textView.dropIndex(at: point), !isInsideCode(index) else { return false }
-        textView.window?.makeFirstResponder(textView)
-        start(.files(urls), at: NSRange(location: index, length: 0), actionName: "Drop")
-        return true
+    /// Calls in the files `receivers` promise, into a new folder in the app's temporary folder. The returned closure
+    /// waits until each of them is written or has failed, and gives them in the drag's order.
+    nonisolated private static func receive(_ receivers: [NSFilePromiseReceiver]) -> @Sendable () async -> Payload {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Dropped files \(UUID().uuidString)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (results, continuation) = AsyncStream.makeStream(of: (index: Int, file: Result<URL, any Error>).self)
+        let queue = OperationQueue()
+        queue.qualityOfService = .userInitiated
+        var count = 0
+        for (index, receiver) in receivers.enumerated() {
+            receiver.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: queue) { url, error in
+                continuation.yield((index, error.map { .failure($0) } ?? .success(url)))
+            }
+            // A promise names its files once it's called in. Before that, older ones list a type per kind of file
+            // rather than per file.
+            count += receiver.fileNames.isEmpty ? max(receiver.fileTypes.count, 1) : receiver.fileNames.count
+        }
+        let expected = count
+        return {
+            var received: [(index: Int, file: Result<URL, any Error>)] = []
+            for await result in results.prefix(expected) {
+                received.append(result)
+            }
+            continuation.finish()
+            var urls: [URL] = []
+            var failures: [String] = []
+            for (_, file) in received.sorted(by: { $0.index < $1.index }) {
+                switch file {
+                case .success(let url): urls.append(url)
+                case .failure(let error): failures.append("A file dragged from another app didn’t arrive: \(error.localizedDescription)")
+                }
+            }
+            return .promisedFiles(urls, folder: folder, failures: failures)
+        }
     }
 
     // MARK: Adding
@@ -146,6 +220,12 @@ final class AttachmentInserter {
     }
 
     private func start(_ payload: Payload, at target: NSRange, actionName: String) {
+        start(at: target, actionName: actionName) { payload }
+    }
+
+    /// Adds what `payload` gives at `target`, after the pastes and drops before it. The payload can take a while, as
+    /// files another app promised do.
+    private func start(at target: NSRange, actionName: String, _ payload: @escaping @Sendable () async -> Payload) {
         guard let context = widgets?.context, let vault = context.vault, let root = vault.root else {
             NSSound.beep()
             return
@@ -155,6 +235,7 @@ final class AttachmentInserter {
         targets[id] = target
         let previous = lastOperation
         lastOperation = Task {
+            let payload = await payload()
             await previous?.value
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.add(payload, to: root, forNoteAt: notePath)
@@ -169,40 +250,53 @@ final class AttachmentInserter {
         var outcome = Outcome(settings: importer.settings)
         switch payload {
         case .picture(let data):
-            do {
-                let path = try importer.writePastedImage(data, at: .now, forNoteAt: notePath)
-                outcome.paths.append(path)
-                outcome.copied.insert(path)
-            } catch AttachmentImportError.unreadableImage {
-                outcome.failures.append(AttachmentImportError.unreadableImage.localizedDescription)
-            } catch {
-                outcome.failures.append("The pasted picture couldn’t be saved: \(error.localizedDescription)")
-            }
+            addPicture(to: &outcome) { try importer.writePastedImage(data, at: .now, forNoteAt: notePath) }
+        case .droppedPicture(let data):
+            addPicture(to: &outcome) { try importer.writeDroppedImage(data, at: .now, forNoteAt: notePath) }
         case .files(let urls):
-            let items = importer.sort(urls, isFolder: isFolder)
-            for item in items {
-                switch item {
-                case .vaultFile(let path):
-                    // A file the vault doesn't list can still get a link, so this makes sure it exists.
-                    if FileManager.default.fileExists(atPath: root.appending(path: path).path(percentEncoded: false)) {
-                        outcome.paths.append(path)
-                    } else {
-                        outcome.failures.append("“\(path)” isn’t in the vault anymore.")
-                    }
-                case .outsideFile(let url):
-                    do {
-                        let path = try importer.copy(url, forNoteAt: notePath)
-                        outcome.paths.append(path)
-                        outcome.copied.insert(path)
-                    } catch {
-                        outcome.failures.append("“\(url.lastPathComponent)” couldn’t be copied into the vault: \(error.localizedDescription)")
-                    }
-                case .folder(let name):
-                    outcome.folders.append(name)
-                }
-            }
+            addFiles(urls, to: &outcome, importer: importer, forNoteAt: notePath)
+        case .promisedFiles(let urls, let folder, let failures):
+            outcome.failures += failures
+            addFiles(urls, to: &outcome, importer: importer, forNoteAt: notePath)
+            try? FileManager.default.removeItem(at: folder)
         }
         return outcome
+    }
+
+    nonisolated private static func addPicture(to outcome: inout Outcome, _ write: () throws -> String) {
+        do {
+            let path = try write()
+            outcome.paths.append(path)
+            outcome.copied.insert(path)
+        } catch AttachmentImportError.unreadableImage {
+            outcome.failures.append(AttachmentImportError.unreadableImage.localizedDescription)
+        } catch {
+            outcome.failures.append("The picture couldn’t be saved: \(error.localizedDescription)")
+        }
+    }
+
+    nonisolated private static func addFiles(_ urls: [URL], to outcome: inout Outcome, importer: AttachmentImporter, forNoteAt notePath: String) {
+        for item in importer.sort(urls, isFolder: isFolder) {
+            switch item {
+            case .vaultFile(let path):
+                // A file the vault doesn't list can still get a link, so this makes sure it exists.
+                if FileManager.default.fileExists(atPath: importer.root.appending(path: path).path(percentEncoded: false)) {
+                    outcome.paths.append(path)
+                } else {
+                    outcome.failures.append("“\(path)” isn’t in the vault anymore.")
+                }
+            case .outsideFile(let url):
+                do {
+                    let path = try importer.copy(url, forNoteAt: notePath)
+                    outcome.paths.append(path)
+                    outcome.copied.insert(path)
+                } catch {
+                    outcome.failures.append("“\(url.lastPathComponent)” couldn’t be copied into the vault: \(error.localizedDescription)")
+                }
+            case .folder(let name):
+                outcome.folders.append(name)
+            }
+        }
     }
 
     private func finish(_ outcome: Outcome, id: UUID, vault: VaultModel, notePath: String, actionName: String) {
@@ -346,23 +440,37 @@ extension LiveTextView {
         updateDragTypeRegistration()
     }
 
-    /// Files and the text types a drop reads. The text view picks a drag's type among the types it can read, and
-    /// `.fileURL` isn't one of them, so the list also has the pasteboard's older name for file URLs. No other types,
-    /// so the text view never drops anything itself at the raw drop point, which can fall inside hidden syntax (such
-    /// as an embed's Markdown) and cut it in two.
+    /// Files, promised files, pictures and the text types a drop reads. The text view picks a drag's type among the
+    /// types it can read, and `.fileURL` isn't one of them, so the list also has the pasteboard's older name for file
+    /// URLs. No other types, so the text view never drops anything itself at the raw drop point, which can fall inside
+    /// hidden syntax (such as an embed's Markdown) and cut it in two.
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        [.fileURL, .init("NSFilenamesPboardType")] + Self.textDragTypes
+        [.fileURL, .init("NSFilenamesPboardType")] + AttachmentInserter.promiseAndPictureTypes + Self.textDragTypes
     }
 
-    /// A drag that holds files belongs to the inserter, even where it adds nothing, as in code. Text goes in as
-    /// `MarkdownTextView` drops it.
+    /// A drag goes to `dragOperation(for:type:)` only with a type the text view can read, which leaves out promised
+    /// files and pictures. This picks one of those for a drag that holds nothing else.
+    override func preferredPasteboardType(
+        from availableTypes: [NSPasteboard.PasteboardType], restrictedToTypesFrom allowedTypes: [NSPasteboard.PasteboardType]?
+    ) -> NSPasteboard.PasteboardType? {
+        if let type = super.preferredPasteboardType(from: availableTypes, restrictedToTypesFrom: allowedTypes) {
+            return type
+        }
+        guard let allowedTypes else { return nil }
+        return AttachmentInserter.promiseAndPictureTypes.first { availableTypes.contains($0) && allowedTypes.contains($0) }
+    }
+
+    /// A drag that holds files, or a picture without text of its own, belongs to the inserter, even where it adds
+    /// nothing, as in code. Text goes in as `MarkdownTextView` drops it.
     override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
-        guard Self.holdsFileURLs(dragInfo.draggingPasteboard) else { return super.dragOperation(for: dragInfo, type: type) }
-        return attachments?.dragOperation(for: dragInfo) ?? []
+        let drop = AttachmentInserter.drop(from: dragInfo.draggingPasteboard, convertingHTML: convertsPastedHTML)
+        guard drop != .text else { return super.dragOperation(for: dragInfo, type: type) }
+        return attachments?.dragOperation(for: dragInfo, adding: drop) ?? []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard Self.holdsFileURLs(sender.draggingPasteboard) else { return super.performDragOperation(sender) }
-        return attachments?.drop(sender) == true
+        let drop = AttachmentInserter.drop(from: sender.draggingPasteboard, convertingHTML: convertsPastedHTML)
+        guard drop != .text else { return super.performDragOperation(sender) }
+        return attachments?.drop(sender, adding: drop) == true
     }
 }
