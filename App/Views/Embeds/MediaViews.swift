@@ -105,7 +105,7 @@ struct MediaPane: View {
                         vault.pendingFocus = nil
                     }
                 }
-                .background(.black)
+                .background(.black, ignoresSafeAreaEdges: [])
                 .accessibilityLabel("Video \(item.name)")
             case .audio:
                 VStack(spacing: 16) {
