@@ -182,8 +182,13 @@ enum CanvasValue {
     /// large to place on a board doesn't read.
     static func coordinate(_ value: OrderedJSON?) -> Int? {
         let number = value?.number ?? value?.string.flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        guard let number, number.isFinite, abs(number) < 1e15 else { return nil }
+        guard let number, fitsOnBoard(number) else { return nil }
         return Int((number + 0.5).rounded(.down))
+    }
+
+    /// Whether a number is small enough to place on a board, as a coordinate or size has to be.
+    static func fitsOnBoard(_ number: Double) -> Bool {
+        number.isFinite && abs(number) < 1e15
     }
 
     /// `nil` for an empty string too, which Obsidian takes for no color.

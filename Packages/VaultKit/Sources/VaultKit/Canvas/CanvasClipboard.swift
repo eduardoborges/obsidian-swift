@@ -38,7 +38,7 @@ public struct CanvasClipboard: Equatable, Sendable {
 
     /// Reads what Obsidian or this app copied. `nil` unless the text is a JSON object with a list of nodes and a
     /// list of edges, and Obsidian pastes nothing in that case either. Entries that aren't objects are left out, and
-    /// so is an edge without both ends.
+    /// so is an edge without both ends. A center too far out to place on a board is left out too.
     public init?(parsing text: String) {
         guard let json = try? JSONParser.parse(text).object,
               let nodeItems = json["nodes"]?.array, let edgeItems = json["edges"]?.array else { return nil }
@@ -52,7 +52,8 @@ public struct CanvasClipboard: Equatable, Sendable {
         let nodes = nodeItems.compactMap { $0.object.flatMap { CanvasNode(json: withID($0), problems: &problems) } }
         let edges = edgeItems.compactMap { $0.object.flatMap { CanvasEdge(json: withID($0), problems: &problems) } }
         let center = json["center"]?.object.flatMap { center -> CGPoint? in
-            guard let x = center["x"]?.number, let y = center["y"]?.number, x.isFinite, y.isFinite else { return nil }
+            guard let x = center["x"]?.number, let y = center["y"]?.number,
+                  CanvasValue.fitsOnBoard(x), CanvasValue.fitsOnBoard(y) else { return nil }
             return CGPoint(x: x, y: y)
         }
         self.init(nodes: nodes, edges: edges, center: center)
@@ -84,21 +85,21 @@ public struct CanvasClipboard: Equatable, Sendable {
 extension CanvasFile {
     /// Adds copied nodes on top of the others, moved so that the middle of what was copied lands on `point`, and
     /// the edges between them. Every node and edge gets a new id, and an edge to a node that didn't come along is
-    /// left out, as in Obsidian. Returns the new nodes' ids in the order they were added.
+    /// left out, as in Obsidian. A node the move would take past the coordinates a canvas reads is left out too.
+    /// Returns the new nodes' ids in the order they were added.
     @discardableResult
     public mutating func paste(_ clipboard: CanvasClipboard, centeredAt point: CGPoint) -> [String] {
-        // Rounded half up, the way the app reads a coordinate, and only once, so every card moves by the same whole
-        // number of units.
-        let dx = clipboard.center.map { Int((point.x - $0.x + 0.5).rounded(.down)) } ?? 0
-        let dy = clipboard.center.map { Int((point.y - $0.y + 0.5).rounded(.down)) } ?? 0
+        guard let dx = Self.pasteOffset(from: clipboard.center?.x, to: point.x),
+              let dy = Self.pasteOffset(from: clipboard.center?.y, to: point.y) else { return [] }
         var maker = IDMaker(canvas: self)
         var newIDs: [String: String] = [:]
         var added: [String] = []
         for var node in clipboard.nodes {
+            guard let x = Self.coordinate(node.x, movedBy: dx), let y = Self.coordinate(node.y, movedBy: dy) else { continue }
             let old = node.id
             node.id = maker.make()
-            node.x += dx
-            node.y += dy
+            node.x = x
+            node.y = y
             if !old.isEmpty { newIDs[old] = node.id }
             nodes.append(node)
             added.append(node.id)
@@ -111,5 +112,18 @@ extension CanvasFile {
             edges.append(edge)
         }
         return added
+    }
+
+    /// How far a paste moves the cards along one axis, or nil when that's too far to count in whole units. It's
+    /// rounded half up, the way the app reads a coordinate, and only once, so every card moves by the same amount.
+    private static func pasteOffset(from center: CGFloat?, to target: CGFloat) -> Int? {
+        guard let center else { return 0 }
+        return Int(exactly: (target - center + 0.5).rounded(.down))
+    }
+
+    /// `value` moved by `offset`, or nil when the canvas couldn't read the result back.
+    private static func coordinate(_ value: Int, movedBy offset: Int) -> Int? {
+        let (moved, overflow) = value.addingReportingOverflow(offset)
+        return !overflow && CanvasValue.coordinate(.int(moved)) == moved ? moved : nil
     }
 }

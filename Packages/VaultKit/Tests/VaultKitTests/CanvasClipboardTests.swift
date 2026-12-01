@@ -100,6 +100,61 @@ private let board = tabbed(#"""
         #expect(canvas.nodes[0].content == .text("Sem id"))
     }
 
+    @Test func leavesOutACenterTooFarOutToPlace() throws {
+        let card = #"{"nodes":[{"id":"n","type":"text","text":"N","x":12,"y":-30,"width":250,"height":60}],"edges":[]"#
+        for center in [#"{"x":1e19,"y":0}"#, #"{"x":0,"y":-9.2e18}"#, #"{"x":1e15,"y":0}"#, #"{"x":5e15,"y":5e15}"#] {
+            let clipboard = try #require(CanvasClipboard(parsing: card + #","center":"# + center + "}"))
+            #expect(clipboard.center == nil)
+            var canvas = CanvasFile()
+            canvas.paste(clipboard, centeredAt: CGPoint(x: 400, y: 400))
+            #expect(canvas.nodes.map { [$0.x, $0.y] } == [[12, -30]])
+        }
+        let nearTheEdge = try #require(CanvasClipboard(parsing: card + #","center":{"x":-999999999999999,"y":0.5}}"#))
+        #expect(nearTheEdge.center == CGPoint(x: -999_999_999_999_999, y: 0.5))
+    }
+
+    @Test func pastesNothingWhenTheMoveIsTooFarToCount() {
+        let node = CanvasNode(id: "n", content: .text("N"), x: 0, y: 0, width: 250, height: 60)
+        var canvas = CanvasFile()
+        let added = canvas.paste(CanvasClipboard(nodes: [node], edges: [], center: CGPoint(x: 1e19, y: 0)), centeredAt: .zero)
+        #expect(added.isEmpty)
+        #expect(canvas.nodes.isEmpty)
+    }
+
+    @Test func leavesOutCardsTheMoveTakesOffTheBoard() throws {
+        let cards = [
+            CanvasNode(id: "a", content: .text("A"), x: 0, y: 0, width: 250, height: 60),
+            CanvasNode(id: "b", content: .text("B"), x: 1, y: 0, width: 250, height: 60),
+            CanvasNode(id: "c", content: .text("C"), x: -2, y: 0, width: 250, height: 60),
+        ]
+        let edges = [
+            CanvasEdge(id: "ab", from: .init(node: "a", shape: .none), to: .init(node: "b", shape: .arrow)),
+            CanvasEdge(id: "ca", from: .init(node: "c", shape: .none), to: .init(node: "a", shape: .arrow)),
+        ]
+        // Moved 999,999,999,999,999 to the right: `a` lands on the last coordinate that reads, `b` one past it.
+        var canvas = CanvasFile()
+        let added = canvas.paste(CanvasClipboard(nodes: cards, edges: edges, center: CGPoint(x: -999_999_999_999_999, y: 0)), centeredAt: .zero)
+        #expect(added.count == 2)
+        #expect(canvas.nodes.map(\.content) == [.text("A"), .text("C")])
+        #expect(canvas.nodes.map(\.x) == [999_999_999_999_999, 999_999_999_999_997])
+        #expect(canvas.edges.count == 1)
+        #expect(canvas.edges.first?.from.node == added[1] && canvas.edges.first?.to.node == added[0])
+
+        // What the paste writes reads back as the same board.
+        let reread = try CanvasFile(parsing: canvas.text)
+        #expect(reread.problems.isEmpty)
+        #expect(reread.nodes.map(\.x) == canvas.nodes.map(\.x))
+    }
+
+    @Test func leavesOutCardsTheMoveWouldOverflow() {
+        let node = CanvasNode(id: "n", content: .text("N"), x: 900_000_000_000_000, y: 0, width: 250, height: 60)
+        var canvas = CanvasFile()
+        // A move just short of Int.max, which a card already far to the right can't take.
+        let added = canvas.paste(CanvasClipboard(nodes: [node], edges: [], center: CGPoint(x: -9.2233720368547e18, y: 0)), centeredAt: .zero)
+        #expect(added.isEmpty)
+        #expect(canvas.nodes.isEmpty)
+    }
+
     @Test func pastesNothingWithoutBothLists() {
         #expect(CanvasClipboard(parsing: "") == nil)
         #expect(CanvasClipboard(parsing: "not json") == nil)
