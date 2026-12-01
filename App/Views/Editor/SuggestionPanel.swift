@@ -31,6 +31,8 @@ final class SuggestionListModel {
     /// Shows in place of the rows when there are none.
     var message: String?
     @ObservationIgnored var onPick: (Int) -> Void = { _ in }
+    /// Where the pointer was when the panel last laid out its rows.
+    @ObservationIgnored var restingPointer: NSPoint?
 
     static let rowHeight: CGFloat = 40
     static let footerHeight: CGFloat = 28
@@ -44,8 +46,10 @@ final class SuggestionListModel {
         return rowsHeight + 2 * Self.padding + (hints.isEmpty ? 0 : Self.footerHeight)
     }
 
-    /// The pointer came over row `id`.
-    func hover(over id: Int) {
+    /// The pointer came over row `id`. Rows that slide under a pointer that hasn't moved, as when the panel opens or
+    /// shrinks, leave the selection where the keyboard put it, as in Obsidian.
+    func hover(over id: Int, pointer: NSPoint = NSEvent.mouseLocation) {
+        guard pointer != restingPointer else { return }
         selection = id
     }
 }
@@ -83,6 +87,7 @@ final class SuggestionPanel: NSPanel {
         }
         origin.x = min(max(origin.x, screen.minX), screen.maxX - size.width)
         setFrame(NSRect(origin: origin, size: size), display: true)
+        model.restingPointer = NSEvent.mouseLocation
         if self.parent !== parent {
             self.parent?.removeChildWindow(self)
             parent.addChildWindow(self, ordered: .above)

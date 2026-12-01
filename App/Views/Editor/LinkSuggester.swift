@@ -551,9 +551,14 @@ extension LinkSuggester {
         context == nil || shownContext == context
     }
 
-    /// Development only: does what the pointer coming over row `index` does, for `EditorDriver`.
-    func debugHover(over index: Int) {
-        list.hover(over: index)
+    /// Development only: does what the pointer coming over row `index` does, for `EditorDriver`. `moved` passes a
+    /// point beside the pointer, as if the mouse had just moved there.
+    func debugHover(over index: Int, moved: Bool) {
+        var pointer = NSEvent.mouseLocation
+        if moved {
+            pointer.x += 1
+        }
+        list.hover(over: index, pointer: pointer)
     }
 
     /// Development only: the list as the panel shows it, for `EditorDriver`.
