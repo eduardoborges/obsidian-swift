@@ -155,6 +155,16 @@ private let board = tabbed(#"""
         #expect(canvas.nodes.isEmpty)
     }
 
+    @Test func pastesInTheOrderObsidiansCanvasChecks() {
+        #expect(CanvasClipboard.paste(hasFileURLs: true, hasPicture: true, hasCards: true, hasText: true) == .files)
+        // A picture wins over the address a browser's Copy Image leaves, or the text of copied spreadsheet cells.
+        #expect(CanvasClipboard.paste(hasFileURLs: false, hasPicture: true, hasCards: false, hasText: true) == .picture)
+        #expect(CanvasClipboard.paste(hasFileURLs: false, hasPicture: true, hasCards: true, hasText: false) == .picture)
+        #expect(CanvasClipboard.paste(hasFileURLs: false, hasPicture: false, hasCards: true, hasText: true) == .cards)
+        #expect(CanvasClipboard.paste(hasFileURLs: false, hasPicture: false, hasCards: false, hasText: true) == .text)
+        #expect(CanvasClipboard.paste(hasFileURLs: false, hasPicture: false, hasCards: false, hasText: false) == nil)
+    }
+
     @Test func pastesNothingWithoutBothLists() {
         #expect(CanvasClipboard(parsing: "") == nil)
         #expect(CanvasClipboard(parsing: "not json") == nil)

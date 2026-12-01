@@ -82,6 +82,30 @@ public struct CanvasClipboard: Equatable, Sendable {
     }
 }
 
+extension CanvasClipboard {
+    /// What Paste adds to a canvas.
+    public enum Paste: Equatable, Sendable {
+        /// The files the pasteboard names, as a drop adds them.
+        case files
+        /// The picture, saved as `Pasted image ….png`.
+        case picture
+        /// Cards copied from a canvas.
+        case cards
+        /// The text, as a web page card or a text card.
+        case text
+    }
+
+    /// What Paste adds to a canvas from a pasteboard holding these, or nil for nothing, in the order Obsidian 1.15's
+    /// canvas checks them. A picture wins over text beside it, as a browser's Copy Image or copied spreadsheet cells
+    /// leave both, where a note's paste keeps the cells as text (see `AttachmentImporter.paste`).
+    public static func paste(hasFileURLs: Bool, hasPicture: Bool, hasCards: Bool, hasText: Bool) -> Paste? {
+        if hasFileURLs { return .files }
+        if hasPicture { return .picture }
+        if hasCards { return .cards }
+        return hasText ? .text : nil
+    }
+}
+
 extension CanvasFile {
     /// Adds copied nodes on top of the others, moved so that the middle of what was copied lands on `point`, and
     /// the edges between them. Every node and edge gets a new id, and an edge to a node that didn't come along is

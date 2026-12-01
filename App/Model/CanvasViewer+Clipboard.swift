@@ -36,19 +36,26 @@ extension CanvasViewer {
         }
     }
 
-    /// Pastes in the middle of the view, as Obsidian does. It takes the first of these the pasteboard holds: files,
-    /// which become cards as a drop adds them; cards copied from a canvas, with new ids, which end up selected; a web
-    /// address, as a web page card; other text, as a text card ready to edit; or a picture, saved as
-    /// `Pasted image ….png` where attachments go.
+    /// Pastes in the middle of the view, as Obsidian does. It takes the first of these the pasteboard holds (see
+    /// `CanvasClipboard.paste`): files, which become cards as a drop adds them; a picture, saved as
+    /// `Pasted image ….png` where attachments go, even with text beside it; cards copied from a canvas, with new ids,
+    /// which end up selected; a web address, as a web page card; or other text, as a text card ready to edit.
     func paste(from pasteboard: NSPasteboard) {
         guard canPaste else { return }
         let center = viewCenter
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let pictureType = pasteboard.availableType(from: AttachmentInserter.pictureTypes)
+        let cards = pasteboard.data(forType: Self.customDataType).flatMap(ChromiumCustomData.decode)?[CanvasClipboard.type]
+        let text = Self.pastedText(on: pasteboard)
+        switch CanvasClipboard.paste(hasFileURLs: !urls.isEmpty, hasPicture: pictureType != nil, hasCards: cards != nil, hasText: text != nil) {
+        case .files:
             addCards(for: urls, at: center, actionName: "Paste")
-        } else if let data = pasteboard.data(forType: Self.customDataType),
-                  let json = ChromiumCustomData.decode(data)?[CanvasClipboard.type] {
+        case .picture:
+            guard let pictureType, let data = pasteboard.data(forType: pictureType) else { return }
+            pastePicture(data, at: center)
+        case .cards:
             // As in Obsidian, cards that don't read paste nothing, not the text that came with them.
-            guard let clipboard = CanvasClipboard(parsing: json) else { return }
+            guard let cards, let clipboard = CanvasClipboard(parsing: cards) else { return }
             var added: [String] = []
             edit("Paste") { canvas in
                 added = canvas.paste(clipboard, centeredAt: center)
@@ -56,14 +63,15 @@ extension CanvasViewer {
             guard !added.isEmpty else { return }
             selectedNodes = Set(added)
             selectedEdges = []
-        } else if let text = Self.pastedText(on: pasteboard) {
+        case .text:
+            guard let text else { return }
             if let address = Self.webAddress(in: text) {
                 addWebPage(address, at: center, actionName: "Paste")
             } else {
                 addTextCard(at: center, text: text, actionName: "Paste")
             }
-        } else if let type = pasteboard.availableType(from: AttachmentInserter.pictureTypes), let data = pasteboard.data(forType: type) {
-            pastePicture(data, at: center)
+        case nil:
+            break
         }
     }
 
