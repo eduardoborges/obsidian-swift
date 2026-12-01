@@ -63,7 +63,8 @@ extension CanvasViewer {
         guides = []
         pendingConnection = nil
         refreshScene()
-        undoManager?.removeAllActions(withTarget: self)
+        // Removing only this canvas's actions leaves their empty groups on the stack, and Undo still offers them.
+        undoManager?.removeAllActions()
     }
 
     /// Picks the version on disk after a conflict.
