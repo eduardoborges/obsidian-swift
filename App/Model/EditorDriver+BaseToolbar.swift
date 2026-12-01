@@ -101,7 +101,7 @@ extension EditorDriver {
             document.exportCSV()
             try? await Task.sleep(for: .milliseconds(600))
             let window = NSApp.windows.first { $0.attachedSheet != nil }
-            print("drive=bcsv sheet=\(window.map { "\(type(of: $0)) main=\($0.isMainWindow)" } ?? "none")")
+            print("drive=bcsv sheet=\(window.map { "\(type(of: $0)) title=\($0.title.debugDescription) main=\($0.isMainWindow)" } ?? "none")")
             if let window, let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
             return true
         case "bnew":

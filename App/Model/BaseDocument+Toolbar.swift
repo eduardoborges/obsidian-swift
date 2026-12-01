@@ -325,8 +325,9 @@ extension BaseDocument {
             }
         }
         // The main window, since the key one can be the Results popover, which closes under the sheet. A popover
-        // never becomes the main window.
-        if let window = NSApp.mainWindow ?? NSApp.keyWindow {
+        // never becomes the main window. While the app isn't active there's no main window, so the sheet goes on
+        // the first window that could be main.
+        if let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) {
             panel.beginSheetModal(for: window, completionHandler: save)
         } else {
             save(panel.runModal())
