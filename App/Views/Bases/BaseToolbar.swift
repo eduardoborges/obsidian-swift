@@ -10,12 +10,39 @@ struct BaseToolbar: View {
     @FocusState private var isSearchFocused: Bool
     /// The name typed in the Rename View alert.
     @State private var viewName = ""
+    /// The width of the base's column, which the bar has to fit in.
+    @State private var width: CGFloat = 0
+
+    /// The full bar needs about 575 pt with a short view name. Below this width the buttons show only their icons.
+    private static let compactWidth: CGFloat = 600
+    /// What the bar needs with icons only, which the base's column keeps as its minimum.
+    private static let minimumWidth: CGFloat = 400
+
+    private var isCompact: Bool { width < Self.compactWidth }
 
     var body: some View {
         @Bindable var document = document
+        bar
+            // Takes the column's width, at least what the icon-only bar needs. With the full bar's own minimum, the
+            // window couldn't shrink far enough for the bar to turn compact.
+            .frame(minWidth: Self.minimumWidth, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+            .alert("Rename View", isPresented: $document.isRenamingView) {
+                TextField("Name", text: $viewName)
+                Button("Rename") { document.renameView(to: viewName) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .onChange(of: document.isRenamingView) { _, isRenaming in
+                if isRenaming { viewName = document.shownViewName ?? "" }
+            }
+            .onChange(of: document.searchFocusRequest) { isSearchFocused = true }
+    }
+
+    private var bar: some View {
         HStack(spacing: 6) {
             panelButton(.views) {
                 Label(document.shownViewName ?? "View", systemImage: BaseViewKind.symbol(for: document.currentView?.type ?? "table"))
+                    .labelStyle(.titleAndIcon)
                     .fontWeight(.semibold)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -33,12 +60,15 @@ struct BaseToolbar: View {
             panelButton(.results) {
                 Text(resultCount).monospacedDigit()
             }
+            // Titles keep their width, so none wraps mid-word.
+            .fixedSize(horizontal: true, vertical: false)
             .help("Results: limit, copy and export")
             .popover(isPresented: isOpen(.results), arrowEdge: .bottom) { BaseResultsPanel(document: document) }
 
             // An active setting shows in the symbol's shape as well as its color.
             let sortCount = document.currentView?.sort.count ?? 0
             panelButton(.sort) { Label("Sort", systemImage: sortCount > 0 ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down") }
+                .fixedSize(horizontal: true, vertical: false)
                 .help(sortCount > 0 ? "Sort rows (sorted by \(count(sortCount, "property", "properties")))" : "Sort rows")
                 .tint(sortCount > 0 ? .accentColor : nil)
                 .accessibilityValue(sortCount > 0 ? count(sortCount, "property", "properties") : "None")
@@ -46,6 +76,7 @@ struct BaseToolbar: View {
 
             let groupBy = document.currentView?.groupBy.map { document.base?.title(for: $0.property) ?? $0.property }
             panelButton(.group) { Label("Group", systemImage: groupBy != nil ? "square.stack.3d.up.fill" : "square.stack.3d.up") }
+                .fixedSize(horizontal: true, vertical: false)
                 .help(groupBy.map { "Group rows (grouped by \($0))" } ?? "Group rows")
                 .tint(groupBy != nil ? .accentColor : nil)
                 .accessibilityValue(groupBy.map { "By \($0)" } ?? "None")
@@ -55,12 +86,14 @@ struct BaseToolbar: View {
             panelButton(.filter) {
                 Label("Filter", systemImage: filterCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
             }
+            .fixedSize(horizontal: true, vertical: false)
             .help(filterCount > 0 ? "Filter rows (\(count(filterCount, "filter", "filters")) in use)" : "Filter rows")
             .tint(filterCount > 0 ? .accentColor : nil)
             .accessibilityValue(filterCount > 0 ? count(filterCount, "filter", "filters") : "None")
             .popover(isPresented: isOpen(.filter), arrowEdge: .bottom) { BaseFilterPanel(document: document) }
 
             panelButton(.properties) { Label("Properties", systemImage: "list.bullet.rectangle") }
+                .fixedSize(horizontal: true, vertical: false)
                 .help("Choose the columns and add formulas")
                 .popover(isPresented: isOpen(.properties), arrowEdge: .bottom) { BasePropertiesPanel(document: document) }
 
@@ -68,23 +101,15 @@ struct BaseToolbar: View {
                 .frame(minWidth: 90, maxWidth: 180)
 
             Button("New", systemImage: "plus") { vault.createNote(inViewOf: document) }
-                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
                 .help("New note in this view")
         }
+        .labelStyle(ToolbarLabelStyle(showsTitle: !isCompact))
         .buttonStyle(.borderless)
         .controlSize(.small)
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
         .disabled(!document.canChangeBase || document.table == nil)
-        .alert("Rename View", isPresented: $document.isRenamingView) {
-            TextField("Name", text: $viewName)
-            Button("Rename") { document.renameView(to: viewName) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .onChange(of: document.isRenamingView) { _, isRenaming in
-            if isRenaming { viewName = document.shownViewName ?? "" }
-        }
-        .onChange(of: document.searchFocusRequest) { isSearchFocused = true }
     }
 
     private func count(_ number: Int, _ singular: String, _ plural: String) -> String {
@@ -133,6 +158,20 @@ struct BaseToolbar: View {
                 if !isOpen, document.openPanel == panel { document.openPanel = nil }
             }
         )
+    }
+}
+
+/// Icon and title, or only the icon when the bar is short of room. VoiceOver reads the title either way.
+private struct ToolbarLabelStyle: LabelStyle {
+    let showsTitle: Bool
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        if showsTitle {
+            Label(configuration).labelStyle(.titleAndIcon)
+        } else {
+            Label(configuration).labelStyle(.iconOnly)
+        }
     }
 }
 
