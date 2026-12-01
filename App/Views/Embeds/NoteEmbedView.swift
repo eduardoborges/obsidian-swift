@@ -42,6 +42,10 @@ private struct NoteEmbedContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        // A quote or a done task around the box would grey out or strike through the note in it. With a style
+        // set here, the header's buttons need their own colors.
+        .foregroundStyle(Color.primary)
+        .strikethrough(false)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Embedded note \(title)")
         .task(id: Reload(url: request.file.url, subpath: subpath, strictLineBreaks: strictLineBreaks, generation: vault?.indexGeneration ?? 0)) {
@@ -74,12 +78,14 @@ private struct NoteEmbedContent: View {
                     .fontWeight(.semibold)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .foregroundStyle(Color(nsColor: .linkColor))
             }
             .buttonStyle(.link)
             .help("Open “\(title)”")
             Spacer(minLength: 8)
             Button(action: request.open) {
                 Image(systemName: "arrow.up.forward.square")
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
             .help("Open “\(request.file.name)”")
