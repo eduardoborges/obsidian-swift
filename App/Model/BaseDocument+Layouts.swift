@@ -30,10 +30,10 @@ extension BaseDocument {
     }
 
     /// Writes a setting of view `view`, the one on screen by default, into the base, as Obsidian's Configure view
-    /// menu does.
+    /// menu does. A setting for another view leaves the view on screen where it is.
     func setLayout(_ setting: BaseFile.View.Layout.Setting, inView view: Int? = nil) {
         let index = view ?? viewIndex
-        changeBase(Self.actionName(of: setting), unsaved: "the setting wasn't saved") {
+        changeBase(Self.actionName(of: setting), unsaved: "the setting wasn't saved", showing: index == viewIndex ? nil : viewIndex) {
             try BaseFileWriter.setting(setting, inView: index, of: $0)
         }
     }
