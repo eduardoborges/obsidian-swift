@@ -60,6 +60,19 @@ import Testing
         #expect(visible("> [!tip] Dica\n> corpo", caret: 0) == "Dica\ncorpo")
     }
 
+    /// Backspace removes a whole marker only where it never shows, after a callout's `>` or type. After a list,
+    /// heading or quote marker, which show around the caret, it deletes one character, as in Obsidian.
+    @Test func tellsWhichMarkersNeverShow() {
+        let callout = LivePreview.analyze("> [!tip] Dica\n> corpo")
+        #expect(callout.followsMarkerThatNeverShows(9))
+        #expect(callout.followsMarkerThatNeverShows(16))
+        #expect(!callout.followsMarkerThatNeverShows(10))
+        #expect(LivePreview.analyze("> > [!todo]- Dentro").followsMarkerThatNeverShows(13))
+        for (text, caret) in [("# Título", 2), ("- [ ] tarefa", 6), ("- item", 2), ("1. [ ] item", 7), ("> citação", 2)] {
+            #expect(!LivePreview.analyze(text).followsMarkerThatNeverShows(caret), "\(text)")
+        }
+    }
+
     /// The indentation of a nested item stays hidden, with the paragraph indent in its place.
     @Test func keepsANestedItemsIndentationHidden() {
         let text = "- a\n\t- b"

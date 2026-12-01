@@ -163,6 +163,11 @@ public struct LivePreview: Equatable, Sendable {
         }
     }
 
+    /// Whether syntax that never shows, like a callout's `>` and type, ends at `location`.
+    public func followsMarkerThatNeverShows(_ location: Int) -> Bool {
+        hidden.contains { $0.revealRange == nil && !$0.foldsLines && $0.range.length > 0 && NSMaxRange($0.range) == location }
+    }
+
     static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool, includingEnd: Bool = false) -> Bool {
         let start = selection.location
         let end = NSMaxRange(selection)

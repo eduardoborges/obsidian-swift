@@ -577,7 +577,7 @@ struct VisualEditor: NSViewRepresentable {
 
             let edit: TextEdit? = switch selector {
             case #selector(NSResponder.insertNewline(_:)): EditingRules.newline(in: textView.string, at: caret)
-            case #selector(NSResponder.deleteBackward(_:)): EditingRules.deleteBackward(in: textView.string, at: caret)
+            case #selector(NSResponder.deleteBackward(_:)): markerRemoval(before: caret, in: textView.string)
             case #selector(NSResponder.insertTab(_:)): EditingRules.indent(in: textView.string, at: caret, outdent: false)
             case #selector(NSResponder.insertBacktab(_:)): EditingRules.indent(in: textView.string, at: caret, outdent: true)
             default: nil
@@ -588,6 +588,15 @@ struct VisualEditor: NSViewRepresentable {
             }
             apply(edit)
             return true
+        }
+
+        /// Backspace right after a marker that never shows, like a callout's type, removes the whole marker, since
+        /// deleting characters nobody sees would change nothing on screen. Elsewhere it deletes one character, as in
+        /// Obsidian, where list, heading and quote markers show around the caret.
+        private func markerRemoval(before caret: Int, in text: String) -> TextEdit? {
+            guard pendingEdit == nil, caret > 0,
+                  tracker.preview(touching: [NSRange(location: caret - 1, length: 0)]).followsMarkerThatNeverShows(caret) else { return nil }
+            return EditingRules.deleteBackward(in: text, at: caret)
         }
 
         /// Tab and Shift-Tab over selected list items move them all as one Undo step. Items that can't move swallow
