@@ -8,6 +8,8 @@ import VaultKit
 struct CardEditing {
     /// The board's zoom, which the editor is magnified to.
     var zoom: CGFloat
+    /// Where a double-click on the card landed, in the editor's points from its top left. The caret goes there.
+    var caretPoint: CGPoint?
     /// Called with `true` for Escape, which gives the board the keyboard back, and `false` when the keyboard went
     /// somewhere else.
     var onEnd: (_ returningFocus: Bool) -> Void
@@ -39,10 +41,27 @@ struct CardEditing {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
-    /// Gives the new editor the keyboard, with the caret at the end of the text.
+    /// Gives the new editor the keyboard, and puts the caret at `caretPoint` when there is one.
     func focus(_ textView: NSTextView) {
         textView.takeFocus()
-        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        if let caretPoint {
+            placeCaret(at: caretPoint, in: textView)
+        }
+    }
+
+    /// Waits a moment, as `reveal` does, for the text to be laid out at the card's width.
+    private func placeCaret(at point: CGPoint, in textView: NSTextView, attemptsLeft: Int = 10) {
+        guard textView.window != nil, textView.bounds.width > 0 else {
+            guard attemptsLeft > 0 else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                placeCaret(at: point, in: textView, attemptsLeft: attemptsLeft - 1)
+            }
+            return
+        }
+        // The text view starts scrolled to its top, magnified by the zoom.
+        let index = textView.characterIndexForInsertion(at: NSPoint(x: point.x / zoom, y: point.y / zoom))
+        textView.setSelectedRange(NSRange(location: index, length: 0))
     }
 
     /// The text view gave up the keyboard. A table cell or another view inside the editor can take it without

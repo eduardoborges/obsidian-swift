@@ -402,10 +402,12 @@ extension CanvasViewer {
         if case .card? = editing { true } else { false }
     }
 
-    /// Starts editing a text card, a connection's label or a group's name in place.
-    func beginEditing(_ target: CanvasEditTarget) {
+    /// Starts editing a text card, a connection's label or a group's name in place. A text card's caret goes to
+    /// `point`, where a double-click landed, or else to the start of the text, as in Obsidian.
+    func beginEditing(_ target: CanvasEditTarget, at point: CGPoint? = nil) {
         endEditing()
         guard isEditable, let canvas = document.canvas else { return }
+        caretPoint = point
         switch target {
         case .card(let id):
             guard case .text? = canvas.node(withID: id)?.content else { return }

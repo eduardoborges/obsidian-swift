@@ -69,6 +69,8 @@ final class CanvasViewer {
     var editing: CanvasEditTarget?
     /// The note editor over the text card being edited, which may hold text in a table cell the card doesn't have yet.
     @ObservationIgnored weak var cardEditor: NoteTextEditor?
+    /// Where the double-click that began editing a text card landed, in view points, so the caret goes there.
+    @ObservationIgnored var caretPoint: CGPoint?
     /// The text of a label or group name being edited, which only reaches the canvas when the edit ends.
     var labelDraft = ""
     /// The canvas as it was when an edit in place began, so the whole edit takes one step to undo.

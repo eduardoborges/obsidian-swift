@@ -112,6 +112,7 @@ struct CanvasTextEditor: View {
         let text = Binding(get: { viewer.textOfCard(id) }, set: { viewer.updateEditingText($0) })
         let card = CardEditing(
             zoom: viewer.viewport.zoom,
+            caretPoint: support.caretPoint,
             onEnd: { returningFocus in
                 // An editor going away for another card's says so too, after that edit has begun.
                 if viewer.editing == .card(id) { viewer.endEditing(returningFocus: returningFocus) }
@@ -138,10 +139,11 @@ struct CanvasTextEditor: View {
     }
 
     /// What the note editor needs that a canvas doesn't keep: the properties settings, which decide whether the
-    /// frontmatter folds, and the card's folds.
+    /// frontmatter folds, the card's folds, and where in the editor the double-click that began the edit landed.
     private struct Support {
         let properties: PropertiesPanelModel
         let folding: NoteFolding
+        let caretPoint: CGPoint?
 
         init(card id: String, viewer: CanvasViewer, vault: VaultModel) {
             let settings = PropertySettings(root: vault.root)
@@ -149,6 +151,9 @@ struct CanvasTextEditor: View {
             properties = PropertiesPanelModel(settings: settings, notePath: viewer.item.path, resolver: vault.resolver)
             // Obsidian keeps a card's folds under a link to the card: the canvas's path and the card's id.
             folding = NoteFolding(path: "\(viewer.item.path)#^\(id)", vault: vault)
+            caretPoint = viewer.caretPoint.flatMap { point in
+                viewer.editingFrame.map { CGPoint(x: point.x - $0.minX, y: point.y - $0.minY) }
+            }
         }
     }
 }

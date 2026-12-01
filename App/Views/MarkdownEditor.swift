@@ -82,7 +82,10 @@ struct MarkdownEditor: NSViewRepresentable {
         scrollView.documentView = textView
 
         textView.string = text
-        card?.focus(textView)
+        if let card {
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
+            card.focus(textView)
+        }
         return scrollView
     }
 
