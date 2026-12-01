@@ -93,9 +93,10 @@ extension LivePreview {
 
 extension LivePreview.Block {
     /// The lines between the fences of a fenced code block, which the editor colors by the block's language. `nil` for
-    /// another block, an indented code block, or one in a quote, whose lines start with `>`.
+    /// another block, an indented code block, one in a quote, whose lines start with `>`, or one the editor draws,
+    /// like ```base, which has none of its text showing.
     public func fencedCode(in text: NSString) -> NSRange? {
-        guard case .codeBlock = kind, NSMaxRange(range) <= text.length else { return nil }
+        guard case .codeBlock = kind, markerRange.length == 0, NSMaxRange(range) <= text.length else { return nil }
         let opening = text.lineRange(for: NSRange(location: range.location, length: 0))
         // A block in a list item starts on the item's line.
         let line = text.substring(with: opening)

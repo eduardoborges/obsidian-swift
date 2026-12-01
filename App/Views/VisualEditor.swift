@@ -910,10 +910,9 @@ enum LiveStyles {
         applyLinks(preview.links, resolver: resolver, to: storage)
     }
 
-    /// Colors the code between a fenced block's fences by its language. A block the editor draws, like ```base, has
-    /// none of its text showing.
+    /// Colors the code between a fenced block's fences by its language.
     private static func colorCode(of block: LivePreview.Block, language: String?, in storage: NSTextStorage) {
-        guard block.markerRange.length == 0, let code = block.fencedCode(in: storage.mutableString),
+        guard let code = block.fencedCode(in: storage.mutableString),
               let tokens = CodeHighlighter.shared.tokens(for: storage.mutableString.substring(with: code), language: language) else { return }
         for token in tokens {
             storage.addAttribute(.foregroundColor, value: token.color, range: NSRange(location: code.location + token.range.location, length: token.range.length))

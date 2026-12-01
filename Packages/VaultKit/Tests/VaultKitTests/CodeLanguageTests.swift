@@ -29,5 +29,8 @@ struct CodeLanguageTests {
         #expect(code("```\n```") == nil)
         #expect(code("    indented") == nil)
         #expect(code("> ```\n> quoted\n> ```") == nil)
+        // The editor draws these.
+        #expect(code("```base\nviews: []\n```") == nil)
+        #expect(code("```mermaid\ngraph TD\n```") == nil)
     }
 }
