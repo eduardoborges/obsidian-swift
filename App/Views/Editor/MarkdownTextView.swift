@@ -201,6 +201,31 @@ class MarkdownTextView: NSTextView {
         return applyEdits(edits, to: string, actionName: actionName)
     }
 
+    // MARK: Paste
+
+    override func paste(_ sender: Any?) {
+        paste(from: .general)
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        pasteAsPlainText(from: .general)
+    }
+
+    /// Edit › Paste from any pasteboard, so the debug driver can paste without touching the clipboard. It does what
+    /// the text view's own Paste does with the general pasteboard.
+    @objc(pasteFromPasteboard:) dynamic func paste(from pasteboard: NSPasteboard) {
+        if readSelection(from: pasteboard) {
+            undoManager?.setActionName("Paste")
+        }
+    }
+
+    /// Paste and Match Style from any pasteboard. Like the text view's own, it reads only the text.
+    @objc(pasteAsPlainTextFromPasteboard:) func pasteAsPlainText(from pasteboard: NSPasteboard) {
+        if let type = pasteboard.availableType(from: [.string]), readSelection(from: pasteboard, type: type) {
+            undoManager?.setActionName("Paste")
+        }
+    }
+
     // MARK: Copy and Cut
 
     /// With nothing selected, Copy takes the caret's line, as in Obsidian.

@@ -333,9 +333,9 @@ extension LiveTextView {
         (delegate as? VisualEditor.Coordinator)?.attachments
     }
 
-    override func paste(_ sender: Any?) {
-        if attachments?.paste(from: .general) != true {
-            super.paste(sender)
+    override func paste(from pasteboard: NSPasteboard) {
+        if attachments?.paste(from: pasteboard) != true {
+            super.paste(from: pasteboard)
         }
     }
 
