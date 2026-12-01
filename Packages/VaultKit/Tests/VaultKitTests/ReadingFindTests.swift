@@ -19,6 +19,14 @@ struct ReadingFindTests {
         #expect(ReadingFind.ranges(of: "", in: "texto").isEmpty)
     }
 
+    @Test func matchesOnlyWhatLowercasesToTheQuery() {
+        #expect(ReadingFind.ranges(of: "strasse", in: "Straße, strasse e STRASSE") == [NSRange(location: 8, length: 7), NSRange(location: 18, length: 7)])
+        #expect(ReadingFind.ranges(of: "straße", in: "STRASSE").isEmpty)
+        #expect(ReadingFind.ranges(of: "STRAßE", in: "na straße") == [NSRange(location: 3, length: 6)])
+        // An accent written as its own character isn't the same text.
+        #expect(ReadingFind.ranges(of: "olá", in: "ola\u{301} e olá") == [NSRange(location: 7, length: 3)])
+    }
+
     @Test func findsTheTextTheNoteShowsAcrossFormatting() {
         let (blocks, matches) = marked("Um **ne**gócio e [[Destino|um apelido]].", "negócio")
         #expect(matches.count == 1)

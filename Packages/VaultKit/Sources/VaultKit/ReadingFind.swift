@@ -44,17 +44,24 @@ public enum ReadingFind {
         return (marked, marker.matches)
     }
 
-    /// Where `query` shows in `text`, ignoring case, without overlaps.
+    /// Where `query` shows in `text`, ignoring case, without overlaps. As in Obsidian, which lowercases both and
+    /// compares them as written, `strasse` doesn't find `Straße` and `é` doesn't find an `e` with a combining accent.
     public static func ranges(of query: String, in text: String) -> [NSRange] {
         guard !query.isEmpty else { return [] }
         let text = text as NSString
+        let lowercasedQuery = Array(query.lowercased().utf16)
         var found: [NSRange] = []
         var start = 0
         while start < text.length {
             let range = text.range(of: query, options: .caseInsensitive, range: NSRange(location: start, length: text.length - start))
             guard range.location != NSNotFound, range.length > 0 else { break }
-            found.append(range)
-            start = NSMaxRange(range)
+            // Foundation's case folding also matches `ß` to `ss` and the two ways to write an accent.
+            if text.substring(with: range).lowercased().utf16.elementsEqual(lowercasedQuery) {
+                found.append(range)
+                start = NSMaxRange(range)
+            } else {
+                start = NSMaxRange(text.rangeOfComposedCharacterSequence(at: range.location))
+            }
         }
         return found
     }
