@@ -15,8 +15,8 @@ import VaultKit
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
-/// `backtab`, `undo` do what they say. `undostate` prints the editor's next Undo and the caret, as after a
-/// rename updates links in the open note.
+/// `backtab`, `undo`, `redo` do what they say. `undostate` prints the editor's next Undo, the caret, and the
+/// selection's length when text is selected, as after a rename updates links in the open note.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does,
 /// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
@@ -382,9 +382,12 @@ enum EditorDriver {
             case "tab": textView.doCommand(by: #selector(NSResponder.insertTab(_:)))
             case "backtab": textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
             case "undo": textView.undoManager?.undo()
+            case "redo": textView.undoManager?.redo()
             case "undostate":
                 let undoManager = textView.undoManager
-                print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(textView.selectedRange().location)")
+                let selection = textView.selectedRange()
+                let selected = selection.length > 0 ? " selected=\(selection.length)" : ""
+                print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(selection.location)\(selected)")
             default:
                 print("drive=error unknown step: \(step)")
                 return
