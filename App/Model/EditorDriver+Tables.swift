@@ -26,6 +26,9 @@ extension EditorDriver {
     /// side, as swiping left does, and a negative DY moves down the note. A wheel's scroll lands a turn later, so
     /// `tables` and `scroll` show it on the next step. Scroll views ignore a swipe made in code, so only its routes
     /// count. `tscrollbar` prints the view the window finds over the middle of the table's scroll bar, if it shows.
+    /// `tlinks` prints each link in the table's cells, with its target and frame, and `tlink=R,C` clicks the first link
+    /// in a cell the way `tclick` clicks a cell, or `tlink=R,C,N` its Nth (from 0), with modifiers held as in
+    /// `tlink=cmd+R,C`. `tclick` aims away from the links in a cell, so it always edits.
     static func driveTables(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -104,31 +107,40 @@ extension EditorDriver {
             content.edit(position)
             print("drive=tcell \(argument) \(content.field.stringValue.debugDescription)")
         case "tclick":
-            guard let position = cell(argument), let frame = shownPart(of: position), let window = content.window else {
+            guard let position = cell(argument), let frame = shownPart(of: position),
+                  let point = Self.pointAway(from: content.links(in: position), in: frame) else {
                 print("drive=error no cell on screen: \(argument)")
                 return false
             }
-            let point = content.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
-            let root = window.contentView
-            let hit = root?.hitTest(root?.superview?.convert(point, from: nil) ?? point)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                guard let event = NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-                ) else { continue }
-                // The window is never key here, so it would take the click to become key rather than pass it on.
-                // The click goes straight to the view under it, as `drag` does.
-                if !window.isKeyWindow, let hit, !hit.acceptsFirstMouse(for: event) {
-                    if type == .leftMouseDown {
-                        hit.mouseDown(with: event)
-                    } else {
-                        hit.mouseUp(with: event)
+            guard click(at: point, modifiers: [], in: content) else { return false }
+            print("drive=tclick \(argument) editing=\(content.editing.map { "\($0.row),\($0.column)" } ?? "none")")
+        case "tlinks":
+            for row in 0..<content.table.rowCount {
+                for column in 0..<content.table.columnCount {
+                    for (index, link) in content.links(in: .init(row: row, column: column)).enumerated() {
+                        print("drive=tlinks \(row),\(column),\(index) \(link.url.absoluteString) \(Self.frameText(link.rect))")
                     }
-                } else {
-                    window.sendEvent(event)
                 }
             }
-            print("drive=tclick \(argument) editing=\(content.editing.map { "\($0.row),\($0.column)" } ?? "none")")
+        case "tlink":
+            let (modifiers, place) = heldModifiers(argument)
+            let numbers = place.split(separator: ",").compactMap { Int($0) }
+            let index = numbers.count > 2 ? numbers[2] : 0
+            guard numbers.count >= 2 else {
+                print("drive=error bad cell: \(argument)")
+                return false
+            }
+            let links = content.links(in: .init(row: numbers[0], column: numbers[1]))
+            guard links.indices.contains(index) else {
+                print("drive=error no link \(index) in cell: \(place)")
+                return false
+            }
+            let shown = links[index].rect.intersection(shownTable)
+            guard !shown.isEmpty, click(at: NSPoint(x: shown.midX, y: shown.midY), modifiers: modifiers, in: content) else {
+                print("drive=error link not on screen: \(argument)")
+                return false
+            }
+            print("drive=tlink \(argument) \(links[index].url.absoluteString) editing=\(content.editing.map { "\($0.row),\($0.column)" } ?? "none")")
         case "ttype":
             guard let editor = content.field.currentEditor() as? NSTextView else {
                 print("drive=error no cell being edited")
@@ -211,6 +223,45 @@ extension EditorDriver {
             return false
         }
         return true
+    }
+
+    /// Presses and releases the mouse at `point`, in the table's view, on the view the window finds there.
+    private static func click(at point: NSPoint, modifiers: NSEvent.ModifierFlags, in content: TableWidgetContent) -> Bool {
+        guard let window = content.window else {
+            print("drive=error no window")
+            return false
+        }
+        let location = content.convert(point, to: nil)
+        let root = window.contentView
+        let hit = root?.hitTest(root?.superview?.convert(location, from: nil) ?? location)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = mouseEvent(type, at: location, modifiers: modifiers, in: window) else { continue }
+            // The window is never key here, so it would take the click to become key rather than pass it on.
+            // The click goes straight to the view under it, as `drag` does.
+            if !window.isKeyWindow, let hit, !hit.acceptsFirstMouse(for: event) {
+                if type == .leftMouseDown {
+                    hit.mouseDown(with: event)
+                } else {
+                    hit.mouseUp(with: event)
+                }
+            } else {
+                window.sendEvent(event)
+            }
+        }
+        return true
+    }
+
+    /// The middle of `frame`, or else a point in the cell's padding, off the cell's links.
+    private static func pointAway(from links: [TableCellLink], in frame: CGRect) -> NSPoint? {
+        let inset: CGFloat = 3
+        let candidates = [
+            NSPoint(x: frame.midX, y: frame.midY),
+            NSPoint(x: frame.midX, y: frame.minY + inset),
+            NSPoint(x: frame.midX, y: frame.maxY - inset),
+            NSPoint(x: frame.minX + inset, y: frame.midY),
+            NSPoint(x: frame.maxX - inset, y: frame.midY),
+        ]
+        return candidates.first { point in !links.contains { $0.rect.contains(point) } }
     }
 
     private static func frameText(_ rect: CGRect) -> String {
