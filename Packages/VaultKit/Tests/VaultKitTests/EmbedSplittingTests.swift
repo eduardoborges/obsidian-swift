@@ -168,7 +168,7 @@ import Testing
         }
         for block in blocks {
             switch block {
-            case .embed(let embed): blockEmbeds.append(embed)
+            case .embed(let embed), .foundInEmbed(let embed, _, _): blockEmbeds.append(embed)
             case .paragraph(let runs), .heading(_, let runs): addRuns(runs)
             case .list(let list): list.items.forEach { collectEmbeds(in: $0.blocks, blocks: &blockEmbeds, inline: &inlineEmbeds) }
             case .quote(let children): collectEmbeds(in: children, blocks: &blockEmbeds, inline: &inlineEmbeds)

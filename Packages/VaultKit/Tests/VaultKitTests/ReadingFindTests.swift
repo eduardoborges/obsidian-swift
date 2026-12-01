@@ -166,6 +166,60 @@ struct ReadingFindTests {
         #expect(details.first?.holdsCurrentFindMatch == true)
     }
 
+    /// Embeds of `Outra` and `Terceira`, whose notes are `notes`, as the app reads them from the vault.
+    private func embeddedNotes(_ notes: [String: String]) -> ReadingFind.EmbeddedNotes {
+        { embed, _ in
+            guard case .wiki(let link) = embed.source, let text = notes[link.target] else { return nil }
+            return ReadingFind.EmbeddedNote(path: "\(link.target).md", subpath: nil, title: link.target, blocks: ReadingModel.blocks(for: text))
+        }
+    }
+
+    @Test func searchesTheNotesItEmbedsWhereTheyShow() {
+        let note = "Primeiro alvo fora.\n\n![[Outra]]\n\nÚltimo alvo fora."
+        let embeds = embeddedNotes(["Outra": "Texto embutido com alvo dentro."])
+        let (blocks, _) = ReadingModel.blocksWithLines(for: note)
+        let found = ReadingFind.mark(blocks, query: "alvo", current: 1, notePath: "Nota.md", embeddedNotes: embeds)
+        #expect(found.matches.map(\.block) == [0, 1, 2])
+        guard case .foundInEmbed(_, let title, let inner) = found.blocks[1], case .paragraph(let runs) = inner.first else {
+            Issue.record("no embed with matches: \(found.blocks[1])")
+            return
+        }
+        #expect(title.isEmpty)
+        #expect(pieces(runs) == ["alvo:current"])
+        #expect(found.blocks[1].holdsCurrentFindMatch)
+        // The header names the note.
+        let named = ReadingFind.mark(blocks, query: "outra", current: nil, notePath: "Nota.md", embeddedNotes: embeds)
+        guard case .foundInEmbed(_, let ranges, _) = named.blocks[1] else {
+            Issue.record("the title wasn't searched: \(named.blocks[1])")
+            return
+        }
+        #expect(ranges == [FindRange(range: NSRange(location: 0, length: 5), mark: .match)])
+        // Without matches inside, the embed stays as it was.
+        guard case .embed = ReadingFind.mark(blocks, query: "último", current: nil, notePath: "Nota.md", embeddedNotes: embeds).blocks[1] else {
+            Issue.record("an embed without matches changed")
+            return
+        }
+    }
+
+    @Test func searchesNestedEmbedsButNotOneThatLoops() {
+        let embeds = embeddedNotes(["Outra": "Fora alvo\n\n![[Terceira]]", "Terceira": "Dentro alvo\n\n![[Outra]]"])
+        let (blocks, _) = ReadingModel.blocksWithLines(for: "![[Outra]]")
+        // Outra shows Terceira, whose embed of Outra is a loop that shows nothing.
+        #expect(ReadingFind.mark(blocks, query: "alvo", current: nil, notePath: "Nota.md", embeddedNotes: embeds).matches.count == 2)
+        // A note that embeds itself shows a message instead.
+        let (own, _) = ReadingModel.blocksWithLines(for: "![[Outra]]")
+        #expect(ReadingFind.mark(own, query: "alvo", current: nil, notePath: "Outra.md", embeddedNotes: embeds).matches.isEmpty)
+    }
+
+    @Test func anEmbeddedNoteFoldsOnlyWithTheNoteAroundIt() {
+        let note = "- Item\n  ![[Outra]]"
+        let embeds = embeddedNotes(["Outra": "- Lista alvo\n  - Filho alvo\n\n> [!tip]- Dica\n> alvo"])
+        let (blocks, _) = ReadingModel.blocksWithLines(for: note)
+        let found = ReadingFind.mark(blocks, query: "alvo", current: nil, notePath: "Nota.md", embeddedNotes: embeds)
+        // Each match is under the item on line 0, and nothing in the embedded note folds.
+        #expect(found.matches == Array(repeating: .init(block: 0, folds: [0]), count: 3))
+    }
+
     @Test func embedsAndFormulasHaveNoTextToFind() {
         #expect(marked("![[foto.png]]\n\nTexto $foto$ e ![[foto.png]] aqui", "foto").matches.isEmpty)
         // A match can run across a formula, which shows no text.

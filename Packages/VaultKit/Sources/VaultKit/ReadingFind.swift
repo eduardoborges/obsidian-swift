@@ -20,6 +20,7 @@ public struct FindRange: Equatable, Sendable {
 
 /// Edit › Find in reading view, which searches the text the note shows rather than its Markdown, as Obsidian's
 /// does: `**bold**` is found as `bold`, and a match can run across formatting but not from one block to the next.
+/// Embedded notes are searched too, as they show.
 public enum ReadingFind {
     /// Where a match is, for scrolling to it and opening the folds that hide it.
     public struct Match: Equatable, Sendable {
@@ -29,14 +30,34 @@ public enum ReadingFind {
         public let folds: [Int]
     }
 
+    /// What an embed of a note shows: the title in its header and the blocks of the part it embeds.
+    public struct EmbeddedNote: Sendable {
+        public let path: String
+        public let subpath: LinkSubpath?
+        public let title: String
+        public let blocks: [Block]
+
+        public init(path: String, subpath: LinkSubpath?, title: String, blocks: [Block]) {
+            self.path = path
+            self.subpath = subpath
+            self.title = title
+            self.blocks = blocks
+        }
+    }
+
+    /// The note an embed in the note at `notePath` shows, or nil for an embed of anything else.
+    public typealias EmbeddedNotes = (_ embed: Embed, _ notePath: String) -> EmbeddedNote?
+
     /// `blocks` with every match of `query` marked, the one at `current` as the current match, and the matches in
     /// the order the note shows them. Code blocks in `renderedLanguages` show as something else, like a base's table,
-    /// so their code isn't searched.
+    /// so their code isn't searched. The notes `embeddedNotes` gives for the note at `notePath` are searched where
+    /// they're embedded, except one that already shows around its embed or sits too deep, which doesn't show.
     public static func mark(
-        _ blocks: [Block], query: String, current: Int?, renderedLanguages: Set<String> = []
+        _ blocks: [Block], query: String, current: Int?, renderedLanguages: Set<String> = [],
+        notePath: String = "", embeddedNotes: EmbeddedNotes? = nil
     ) -> (blocks: [Block], matches: [Match]) {
         guard !query.isEmpty else { return (blocks, []) }
-        var marker = Marker(query: query, current: current, renderedLanguages: renderedLanguages)
+        var marker = Marker(query: query, current: current, renderedLanguages: renderedLanguages, notePath: notePath, embeddedNotes: embeddedNotes)
         let marked = blocks.enumerated().map { index, block in
             marker.block = index
             return marker.mark(block)
@@ -104,6 +125,7 @@ extension Block {
         case .footnotes(let footnotes): return footnotes.contains { $0.blocks.holdsCurrentFindMatch }
         case .details(let summary, let blocks, _): return holds(summary) || blocks.holdsCurrentFindMatch
         case .found(_, let ranges): return ranges.contains { $0.mark == .current }
+        case .foundInEmbed(_, let title, let blocks): return title.contains { $0.mark == .current } || blocks.holdsCurrentFindMatch
         case .embed, .code, .rule, .html, .math: return false
         }
     }
@@ -114,15 +136,24 @@ private struct Marker {
     let query: String
     let current: Int?
     let renderedLanguages: Set<String>
+    let embeddedNotes: ReadingFind.EmbeddedNotes?
     var matches: [ReadingFind.Match] = []
     /// The top-level block being marked.
     var block = 0
     private var folds: [Int] = []
+    /// The note whose blocks are being marked, and the notes embedded around them.
+    private var notePath: String
+    private var chain: EmbedChain
+    /// An embedded note's lines aren't the open note's, so nothing in it folds.
+    private var isInEmbed = false
 
-    init(query: String, current: Int?, renderedLanguages: Set<String>) {
+    init(query: String, current: Int?, renderedLanguages: Set<String>, notePath: String, embeddedNotes: ReadingFind.EmbeddedNotes?) {
         self.query = query
         self.current = current
         self.renderedLanguages = renderedLanguages
+        self.notePath = notePath
+        self.embeddedNotes = embeddedNotes
+        chain = EmbedChain(root: notePath)
     }
 
     mutating func mark(_ block: Block) -> Block {
@@ -172,9 +203,26 @@ private struct Marker {
             })
         case .details(let summary, let blocks, let isOpen):
             return .details(summary: mark(summary), blocks: blocks.map { mark($0) }, isOpen: isOpen)
-        case .embed, .rule, .math, .found:
+        case .embed(let embed):
+            return found(in: embed, block)
+        case .rule, .math, .found, .foundInEmbed:
             return block
         }
+    }
+
+    /// The embed with the matches in the note it shows, or as it was when it shows no note or nothing matches there.
+    private mutating func found(in embed: Embed, _ block: Block) -> Block {
+        guard let note = embeddedNotes?(embed, notePath), case .show(let inner) = chain.entering(note.path, subpath: note.subpath) else {
+            return block
+        }
+        let outer = (notePath, chain, isInEmbed)
+        (notePath, chain, isInEmbed) = (note.path, inner, true)
+        defer { (notePath, chain, isInEmbed) = outer }
+        let before = matches.count
+        let title = ReadingFind.ranges(of: query, in: note.title).map { FindRange(range: $0, mark: record()) }
+        let blocks = note.blocks.map { mark($0) }
+        guard matches.count > before else { return block }
+        return .foundInEmbed(embed, title: title, blocks: blocks)
     }
 
     /// The runs, split where a match starts or ends, with each piece of a match marked.
@@ -226,7 +274,7 @@ private struct Marker {
 
     /// Marks what a fold on `line` hides, so a match there knows to open it.
     private mutating func folded<Result>(under line: Int?, _ body: (inout Marker) -> Result) -> Result {
-        guard let line else { return body(&self) }
+        guard let line, !isInEmbed else { return body(&self) }
         folds.append(line)
         defer { folds.removeLast() }
         return body(&self)

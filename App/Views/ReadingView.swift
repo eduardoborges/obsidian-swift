@@ -17,7 +17,7 @@ struct ReadingView: View {
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
-        let shown = ReadingFind.mark(blocks, query: finder.query, current: finder.current, renderedLanguages: ReadingFinder.renderedLanguages).blocks
+        let shown = finder.marked(blocks)
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -82,6 +82,10 @@ struct ReadingView: View {
             properties.properties = NoteProperties.read(note.text)
             propertyWriter?.noteTextDidChange()
             folding.keep(note.text)
+            finder.noteDidChange()
+        }
+        // A file the note embeds changed, in this app or another.
+        .onChange(of: vault.indexGeneration) {
             finder.noteDidChange()
         }
         // The vault's resolver changes with its files, so a link pill dims or lights up as its note goes or comes.
@@ -169,6 +173,11 @@ struct ReadingView: View {
         vault.readingFinder = finder
         finder.blocks = { [note, vault] in
             ReadingModel.blocks(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
+        }
+        finder.notePath = note.item.path
+        let reader = EmbeddedNoteReader()
+        finder.embeddedNotes = { [vault] embed, notePath in
+            reader.note(for: embed, in: notePath, vault: vault)
         }
         finder.reveal = { [note, vault, folding] match in
             Self.reveal(blockAt: match.block, foldedLines: match.folds, note: note, vault: vault, folding: folding)
@@ -457,8 +466,10 @@ private struct BlockView: View {
         case .paragraph(let runs):
             inline(runs)
 
-        case .embed(let embed):
+        case .embed(let embed), .foundInEmbed(let embed, _, _):
+            // One branch for both, so the embed keeps its state as matches come and go.
             EmbedView(embed: embed, context: context)
+                .environment(\.embedFind, EmbedFind(block))
 
         case .list(let list):
             ListView(list: list, context: context)

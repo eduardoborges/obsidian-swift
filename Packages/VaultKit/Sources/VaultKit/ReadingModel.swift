@@ -88,6 +88,9 @@ public indirect enum Block: Equatable, Sendable {
     /// A code block or HTML, which shows its text as written, with the find bar's matches in it. Only
     /// `ReadingFind.mark` makes one.
     case found(Block, ranges: [FindRange])
+    /// An embedded note with the find bar's matches in what it shows: its header's title and its blocks. Only
+    /// `ReadingFind.mark` makes one.
+    case foundInEmbed(Embed, title: [FindRange], blocks: [Block])
 }
 
 public struct ListBlock: Equatable, Sendable {

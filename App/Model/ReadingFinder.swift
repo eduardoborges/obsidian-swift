@@ -6,7 +6,7 @@ import VaultKit
 /// ignoring case. The bar opens with the text selected in the note, if any. Every match is marked, typing goes to the
 /// first one, Find Next and Find Previous wrap around at either end, and closing the bar clears the text. A match
 /// under a folded heading, list item or callout opens the fold when it's reached, and one in a closed `<details>`
-/// opens it.
+/// opens it. Embedded notes are searched where they show.
 @MainActor
 @Observable
 final class ReadingFinder {
@@ -35,8 +35,14 @@ final class ReadingFinder {
     /// where it's laid out is known to be the one chosen last.
     private(set) var choices = 0
 
+    /// Goes up when the note or a file it embeds changes, so reading view marks the matches again.
+    private(set) var revision = 0
+
     /// The note's blocks, as reading view shows them. Set by reading view.
     @ObservationIgnored var blocks: () -> [Block] = { [] }
+    /// The open note, which its embeds resolve from, and what they show. Set by reading view.
+    @ObservationIgnored var notePath = ""
+    @ObservationIgnored var embeddedNotes: ReadingFind.EmbeddedNotes?
     /// Opens the folds that hide a match. Set by reading view.
     @ObservationIgnored var reveal: ((ReadingFind.Match) -> Void)?
     /// Reading view's scroll view, whose selected text the bar opens with. Set by reading view.
@@ -135,11 +141,26 @@ final class ReadingFinder {
         return position + (matches.count == 1 ? "1 match" : "\(matches.count) matches")
     }
 
-    /// Finds the text again in the note's new text, keeping the place reached when it's still there.
+    /// Finds the text again in the note's new text, or in a file it embeds that changed, keeping the place reached
+    /// when it's still there.
     func noteDidChange() {
         if !query.isEmpty {
+            revision += 1
             search(selectingFirst: false)
         }
+    }
+
+    /// `blocks` with the matches marked, the current one apart, as reading view shows them.
+    func marked(_ blocks: [Block]) -> [Block] {
+        _ = revision
+        return mark(blocks, current: current).blocks
+    }
+
+    private func mark(_ blocks: [Block], current: Int?) -> (blocks: [Block], matches: [ReadingFind.Match]) {
+        ReadingFind.mark(
+            blocks, query: query, current: current, renderedLanguages: Self.renderedLanguages,
+            notePath: notePath, embeddedNotes: embeddedNotes
+        )
     }
 
     /// Called once the current match of `choice` is laid out at `rect` in reading view's content. The first time after
@@ -159,7 +180,7 @@ final class ReadingFinder {
     private static let edgeMargin: CGFloat = 40
 
     private func search(selectingFirst: Bool) {
-        matches = ReadingFind.mark(blocks(), query: query, current: nil, renderedLanguages: Self.renderedLanguages).matches
+        matches = mark(blocks(), current: nil).matches
         if matches.isEmpty {
             current = nil
             currentRect = nil
@@ -177,5 +198,37 @@ final class ReadingFinder {
         choices += 1
         unseenChoice = (choices, staysPut ? nil : currentRect)
         reveal?(matches[index])
+    }
+}
+
+/// Reads the notes that embeds show, for the find bar, and keeps each one until its file changes.
+@MainActor
+final class EmbeddedNoteReader {
+    private struct Key: Hashable {
+        let url: URL
+        let subpath: LinkSubpath?
+        let strictLineBreaks: Bool
+    }
+
+    private var read: [Key: (stamp: FileStamp?, phase: NoteEmbedModel.Phase)] = [:]
+
+    /// What an embed in the note at `notePath` shows when it's a note's embed, as `NoteEmbedView` shows it.
+    func note(for embed: Embed, in notePath: String, vault: VaultModel) -> ReadingFind.EmbeddedNote? {
+        guard embed.remoteURL == nil, let file = vault.resolver.resolve(embed, from: notePath), EmbedKind(file: file) == .note else {
+            return nil
+        }
+        let subpath = embed.subpath.flatMap(LinkSubpath.init)
+        let key = Key(url: file.url, subpath: subpath, strictLineBreaks: vault.config.strictLineBreaks)
+        let stamp = FileStamp(file.url)
+        let phase: NoteEmbedModel.Phase
+        if let cached = read[key], cached.stamp == stamp, stamp != nil {
+            phase = cached.phase
+        } else {
+            phase = NoteEmbedModel.read(file.url, subpath: subpath, strictLineBreaks: key.strictLineBreaks)
+            read[key] = (stamp, phase)
+        }
+        // The header shows even when the note can't.
+        let blocks = if case .shown(let blocks) = phase { blocks } else { [Block]() }
+        return ReadingFind.EmbeddedNote(path: file.path, subpath: subpath, title: NoteEmbedView.title(of: file, subpath: subpath), blocks: blocks)
     }
 }
