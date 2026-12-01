@@ -137,9 +137,7 @@ extension EditorWidgetHost {
             makeContent: {
                 EditorCodeBlockWidgets.registered[language]?(code, context)
                     ?? EmbedChipWidget(symbol: "curlybraces", title: language, placement: .block)
-            },
-            // VoiceOver reads a button as one element, so a diagram is a group, where it can reach the buttons on linked nodes.
-            role: language == "mermaid" ? .group : nil
+            }
         )
     }
 }
