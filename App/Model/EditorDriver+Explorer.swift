@@ -6,7 +6,7 @@ extension EditorDriver {
     static let explorerSteps: Set = [
         "explorer", "sort", "filter", "expandall", "collapseall", "reveal", "autoreveal",
         "newnote", "newcanvas", "newbase", "duplicate", "copypath", "searchfolder", "setting", "viewstate",
-        "rows", "cmdclick", "rowpick", "rowmenu", "dragrows",
+        "rows", "cmdclick", "rowpick", "rowmenu", "dragrows", "filemenu",
     ]
 
     /// Steps for the file explorer, its menus and the Settings window, through the same `VaultModel` methods.
@@ -37,7 +37,8 @@ extension EditorDriver {
     /// and `key=shift+up` add the next row and `key=escape` lets go of the picked rows, once a `cmdclick` gave the
     /// list the keyboard. `rowmenu=PATH` prints the menu a right click on the row shows, and `rowmenu=PATH>TITLE`
     /// runs one of its items. `dragrows=PATH>FOLDER` drops on `FOLDER` what dragging the row carries, every picked
-    /// row when it's one of them. Each prints `drive=rows …` afterwards.
+    /// row when it's one of them. Each prints `drive=rows …` afterwards. `filemenu` prints the File menu's items and
+    /// their shortcuts, and `filemenu=TITLE` runs one of them, as choosing it in the menu bar does.
     static func driveExplorer(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -112,6 +113,8 @@ extension EditorDriver {
             return await showRowMenu(path, choosing: rest, in: vault)
         case "dragrows":
             return await dragRows(path, toFolder: rest, in: vault)
+        case "filemenu":
+            return await showFileMenu(choosing: argument, in: vault)
         default:
             return false
         }
@@ -266,6 +269,46 @@ extension EditorDriver {
         menu.update()
         let items = menu.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }
         print("drive=rowmenu \(path) items=\(items)")
+        guard !title.isEmpty else { return true }
+        guard let index = menu.items.firstIndex(where: { $0.title == title && $0.isEnabled }) else {
+            print("drive=error no menu item: \(title)")
+            return false
+        }
+        menu.performActionForItem(at: index)
+        try? await Task.sleep(for: .milliseconds(800))
+        printRows(vault)
+        return true
+    }
+
+    /// Prints the File menu as the menu bar would show it now, with `(off)` after each disabled item. With a `title`,
+    /// runs that item.
+    private static func showFileMenu(choosing title: String, in vault: VaultModel) async -> Bool {
+        refreshMenuBar()
+        guard let menu = NSApp.mainMenu?.item(withTitle: "File")?.submenu else {
+            print("drive=error no File menu")
+            return false
+        }
+        menu.update()
+        func shortcut(of item: NSMenuItem) -> String {
+            guard !item.keyEquivalent.isEmpty else { return "" }
+            let mask = item.keyEquivalentModifierMask
+            let modifiers = [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+                .filter { mask.contains($0.0) }.map(\.1).joined()
+            let scalar = item.keyEquivalent.unicodeScalars.first?.value ?? 0
+            let key = switch scalar {
+            case 0x8, 0x7F: "⌫"
+            case UInt32(NSF1FunctionKey)...UInt32(NSF35FunctionKey): "F\(scalar - UInt32(NSF1FunctionKey) + 1)"
+            default: item.keyEquivalent.uppercased()
+            }
+            return " " + modifiers + key
+        }
+        func describe(_ item: NSMenuItem) -> String {
+            guard !item.isSeparatorItem else { return "-" }
+            let submenu = item.submenu.map { " › " + $0.items.map(describe).joined(separator: ", ") } ?? ""
+            return item.title + shortcut(of: item) + (item.isEnabled ? "" : " (off)") + submenu
+        }
+        let items = menu.items.filter { !$0.isHidden }.map(describe)
+        print("drive=filemenu items=\(items)")
         guard !title.isEmpty else { return true }
         guard let index = menu.items.firstIndex(where: { $0.title == title && $0.isEnabled }) else {
             print("drive=error no menu item: \(title)")
