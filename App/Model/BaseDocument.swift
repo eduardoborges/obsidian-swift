@@ -347,7 +347,8 @@ final class BaseDocument {
             do {
                 let snapshot = try NoteStore.load(note.url)
                 let text = values.filter { $0.cell.path == path }.reduce(snapshot.text) { text, write in
-                    write.value.map { PropertyWriter.setting(write.cell.key, to: $0, in: text) } ?? PropertyWriter.removing(write.cell.key, in: text)
+                    write.value.map { PropertyWriter.setting(write.cell.key, to: $0, in: text, as: propertyType(of: write.cell.key)) }
+                        ?? PropertyWriter.removing(write.cell.key, in: text)
                 }
                 if text != snapshot.text {
                     let written = try NoteStore.save(text, to: note.url, replacing: snapshot)

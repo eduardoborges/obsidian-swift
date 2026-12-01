@@ -115,10 +115,12 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
                 == "---\nt: 2026-09-03T20:00:00+05:30\n---\n")
             #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: \"2026-09-02T14:30:00Z\"\n---\n")
                 == "---\nt: 2026-09-03T14:30:00Z\n---\n")
-            // Local midnight keeps its time too, since a date alone would drop the zone.
+            // In a date and time property, local midnight is a time and keeps the zone. Anywhere else it's a day.
             let midnight = instant("2026-09-03", in: "America/Sao_Paulo")
-            #expect(PropertyWriter.setting("utc", to: .date(midnight), in: "---\nutc: 2026-09-02T14:30:00Z\n---\n")
+            #expect(PropertyWriter.setting("utc", to: .date(midnight), in: "---\nutc: 2026-09-02T14:30:00Z\n---\n", as: .dateTime)
                 == "---\nutc: 2026-09-03T03:00:00Z\n---\n")
+            #expect(PropertyWriter.setting("utc", to: .date(midnight), in: "---\nutc: 2026-09-02T14:30:00Z\n---\n", as: .date)
+                == "---\nutc: 2026-09-03\n---\n")
             // Without a zone, dates are written in local time.
             #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T14:30:00\n---\n") == "---\nt: 2026-09-03T11:30:00\n---\n")
             #expect(PropertyWriter.setting("d", to: .date(midnight), in: "---\nd: 2026-09-02\n---\n") == "---\nd: 2026-09-03\n---\n")
@@ -127,6 +129,19 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
             let picked = instant("2026-09-03 14:30", in: "UTC")
             #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T11:30:00-03:00\n---\n")
                 == "---\nt: 2026-09-03T11:30:00-03:00\n---\n")
+        }
+    }
+
+    @Test func writesADayPickedOverADateAndTimeAsADay() {
+        inZone("Asia/Tokyo") {
+            let day = instant("2026-09-05", in: "Asia/Tokyo")
+            let note = "---\ndue: 2026-09-02T14:30:00Z\n---\n"
+            #expect(PropertyWriter.setting("due", to: .date(day), in: note) == "---\ndue: 2026-09-05\n---\n")
+            #expect(PropertyWriter.setting("due", to: .date(day), in: note, as: .date) == "---\ndue: 2026-09-05\n---\n")
+            #expect(PropertyWriter.setting("due", to: .date(day), in: note, as: .dateTime) == "---\ndue: 2026-09-04T15:00:00Z\n---\n")
+            // A time typed in a date column keeps the zone.
+            let time = instant("2026-09-05 10:00", in: "Asia/Tokyo")
+            #expect(PropertyWriter.setting("due", to: .date(time), in: note, as: .date) == "---\ndue: 2026-09-05T01:00:00Z\n---\n")
         }
     }
 }
