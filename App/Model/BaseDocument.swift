@@ -90,7 +90,7 @@ final class BaseDocument {
     /// The property separator typed in the Views popover and not saved yet, with the view it's for. See
     /// `saveSeparatorDraft`.
     @ObservationIgnored var separatorDraft: (view: Int, text: String)?
-    /// Set once a view is renamed from the embed whose link names it. See `close()`.
+    /// See `VaultModel.keepUndoSteps(of:)`.
     @ObservationIgnored var keepsUndoStepsWhenClosed = false
     @ObservationIgnored private var isClosed = false
     /// Shows the alert that renames the view on screen.
@@ -682,6 +682,10 @@ final class BaseDocument {
         let undoManager = undoManager
         self.undoManager = nil
         closeFormulaEditor()
+        undoManager?.removeAllActions(withTarget: self)
+    }
+
+    func removeUndoSteps() {
         undoManager?.removeAllActions(withTarget: self)
     }
 

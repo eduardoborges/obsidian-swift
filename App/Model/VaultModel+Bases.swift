@@ -101,6 +101,25 @@ extension VaultModel {
         document.showView(named: view)
     }
 
+    /// Lets `document`'s Undo steps outlive its embed while the note stays on screen as it is. A view renamed from
+    /// the embed rewrites the embed's own link, so another embed takes its place, and Undo still has to take back the
+    /// rename with the link. Opening another note or switching modes drops the steps, as it drops the note's own.
+    func keepUndoSteps(of document: BaseDocument) {
+        document.keepsUndoStepsWhenClosed = true
+        if !basesKeepingUndoSteps.contains(where: { $0 === document }) {
+            basesKeepingUndoSteps.append(document)
+        }
+    }
+
+    func dropKeptUndoSteps() {
+        let documents = basesKeepingUndoSteps
+        basesKeepingUndoSteps = []
+        for document in documents {
+            document.keepsUndoStepsWhenClosed = false
+            document.removeUndoSteps()
+        }
+    }
+
     /// Points the links to view `oldName` of `base`, like `![[Guias.base#Pendentes]]`, at `newName`, as Obsidian does
     /// once a view is renamed: in every note, without asking. The open note changes in its editor right away, as a step
     /// for Edit › Undo, so an embed there never shows the old name as missing. The others change on disk. For Undo and

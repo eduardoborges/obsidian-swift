@@ -82,7 +82,7 @@ extension BaseDocument {
         let renamed = changeBase("Rename View", unsaved: "the view wasn't renamed") { try BaseFileWriter.renamingView(index, to: name, in: $0) }
         if renamed != nil, source == .file {
             if isEmbedded, let viewName, ViewLinkRewriter.names(viewName, view: oldName) {
-                keepsUndoStepsWhenClosed = true
+                vault.keepUndoSteps(of: self)
             }
             vault.updateLinks(toView: oldName, of: item, renamedTo: name)
         }
