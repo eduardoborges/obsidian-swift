@@ -139,6 +139,10 @@ struct TableCellSelection: Equatable {
 /// below, with its text selected. Tab past the last cell, or Return in the last row, adds a row, as in Obsidian.
 /// Esc goes back to the text. A cell's change goes into the note when the field moves on or closes, as one step
 /// for Edit › Undo.
+///
+/// As in Obsidian, a column is never narrower than its longest word, so a table too wide for the page scrolls
+/// sideways inside the widget, which stays as wide as the page. The grid and the field sit in a scroll view that
+/// moves only sideways, and a scroll up or down goes on to the note.
 final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate {
     var sizeDidChange: (() -> Void)?
     var handlesClicks: Bool { true }
@@ -152,7 +156,14 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     private let relay = SizeRelay()
     private let frames = TableCellFrames()
     private var maxWidth = Typography.readableWidth
+    private var widths: [CGFloat] = []
     private var gridSize = CGSize.zero
+    private let scrollView = TableScrollView()
+    /// The grid and the field at the grid's full size, which the scroll view moves. Cells' frames are in its
+    /// coordinates.
+    private let document = TableDocumentView()
+    private var latch = ScrollAxisLatch()
+    nonisolated(unsafe) private var scrollerStyleObserver: NSObjectProtocol?
     let field = TableCellField()
     /// The cell the field edits.
     private(set) var editing: MarkdownTable.Position?
@@ -177,14 +188,33 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         controller = NSHostingController(rootView: SizeReporting(content: TableGridView.empty, relay: relay))
         controller.sizingOptions = []
         super.init(frame: .zero)
-        addSubview(controller.view)
+        scrollView.drawsBackground = false
+        scrollView.horizontalScroller = TableScroller()
+        scrollView.hasHorizontalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.verticalScrollElasticity = .none
+        scrollView.documentView = document
+        addSubview(scrollView)
+        document.addSubview(controller.view)
         relay.action = { [weak self] in self?.gridMayHaveResized() }
         frames.onChange = { [weak self] in self?.placeField() }
+        // A mouse plugged in or taken out changes whether the scroller takes room under the grid.
+        scrollerStyleObserver = NotificationCenter.default.addObserver(
+            forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.sizeDidChange?()
+            }
+        }
 
         field.delegate = self
         field.isHidden = true
-        addSubview(field)
+        document.addSubview(field)
         render()
+    }
+
+    deinit {
+        scrollerStyleObserver.map(NotificationCenter.default.removeObserver)
     }
 
     @available(*, unavailable)
@@ -243,12 +273,21 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         cells.rows.flatMap { $0.flatMap { $0.compactMap { if case .embed(let embed) = $0.kind { embed } else { nil } } } }
     }
 
+    /// No wider than `maxWidth`, even when the grid is, since the grid scrolls sideways inside.
     func preferredSize(maxWidth: CGFloat) -> CGSize {
         if maxWidth != self.maxWidth {
             self.maxWidth = maxWidth
             render()
         }
-        return gridSize
+        let width = min(gridSize.width, maxWidth)
+        return CGSize(width: width, height: gridSize.height + scrollerRoom(width: width))
+    }
+
+    /// The room a scroller that always shows takes under a grid wider than the widget. An overlay scroller takes
+    /// none.
+    private func scrollerRoom(width: CGFloat) -> CGFloat {
+        guard gridSize.width > width, NSScroller.preferredScrollerStyle == .legacy else { return 0 }
+        return NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
     }
 
     private var context: BlockContext {
@@ -256,7 +295,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     }
 
     private func render() {
-        let widths = cells.columnWidths(fitting: maxWidth)
+        widths = cells.columnWidths(fitting: maxWidth)
         fieldRow = measuredFieldRow(widths: widths)
         controller.rootView = SizeReporting(
             content: TableGridView(cells: cells, widths: widths, context: context, frames: frames, fieldRow: fieldRow),
@@ -275,7 +314,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     /// Lays the grid out again when the field's text gains or loses a line, or the field moves to another cell, and
     /// tells the editor if the grid's height changed.
     private func fitRowToField() {
-        guard measuredFieldRow(widths: cells.columnWidths(fitting: maxWidth)) != fieldRow else { return }
+        guard measuredFieldRow(widths: widths) != fieldRow else { return }
         let old = gridSize
         render()
         if gridSize != old {
@@ -284,7 +323,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     }
 
     private func measure() {
-        let size = controller.sizeThatFits(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
+        let size = controller.sizeThatFits(in: CGSize(width: widths.reduce(0, +), height: .greatestFiniteMagnitude))
         gridSize = CGSize(width: ceil(size.width), height: ceil(size.height))
         needsLayout = true
     }
@@ -300,23 +339,30 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
 
     override func layout() {
         super.layout()
-        // At the grid's own size, so its cells' frames are this view's coordinates.
-        controller.view.frame = NSRect(origin: .zero, size: gridSize)
+        scrollView.frame = bounds
+        // At the grid's own size, so its cells' frames are the document's coordinates.
+        let grid = NSRect(origin: .zero, size: gridSize)
+        if document.frame != grid {
+            document.frame = grid
+        }
+        controller.view.frame = grid
+        // The scroller showing or hiding changes where the cells end.
+        window?.invalidateCursorRects(for: self)
         placeField()
     }
 
+    /// Over the cells, and not over a scroller that always shows.
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .iBeam)
+        addCursorRect(convert(scrollView.contentView.frame, from: scrollView), cursor: .iBeam)
     }
 
     // MARK: Clicks
 
-    /// Clicks land on the cells, and the field takes its own.
+    /// Clicks land on the cells, and the field and the scroller take their own.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard frame.contains(point) else { return nil }
-        if !field.isHidden, let hit = field.hitTest(convert(point, from: superview)) {
-            return hit
-        }
+        guard let hit = super.hitTest(point) else { return nil }
+        if let scroller = scrollView.horizontalScroller, hit.isDescendant(of: scroller) { return hit }
+        if !field.isHidden, hit.isDescendant(of: field) { return hit }
         return self
     }
 
@@ -325,13 +371,57 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         edit(cell)
     }
 
+    /// The cell at `point`, in this view, where the grid shows.
     func cell(at point: NSPoint) -> MarkdownTable.Position? {
-        frames.cell(at: point)
+        let clip = scrollView.contentView
+        guard clip.bounds.contains(clip.convert(point, from: self)) else { return nil }
+        return frames.cell(at: document.convert(point, from: self))
     }
 
-    /// Where a cell is in this view, once the grid has been laid out.
+    /// Where a cell is in this view, as the grid is scrolled, once the grid has been laid out. Part or all of it is
+    /// out of sight when the grid is scrolled away from it.
     func frame(of cell: MarkdownTable.Position) -> CGRect? {
-        frames.frames[cell]
+        frames.frames[cell].map { convert($0, from: document) }
+    }
+
+    /// How far the grid is scrolled sideways, and how wide it is.
+    var horizontalScroll: (offset: CGFloat, gridWidth: CGFloat) {
+        (scrollView.contentView.bounds.minX, gridSize.width)
+    }
+
+    // MARK: Scrolling
+
+    /// A scroll that's more sideways than up or down moves the grid, when it's wider than the widget, and the rest
+    /// go on to the note. Scroll events over the field reach here through the scroll view.
+    override func scrollWheel(with event: NSEvent) {
+        let step: ScrollAxisLatch.Step = if event.phase.contains(.began) {
+            .gestureStart
+        } else if event.phase.isEmpty && event.momentumPhase.isEmpty {
+            .wheel
+        } else {
+            .gestureContinues
+        }
+        let canScrollSideways = gridSize.width > scrollView.contentView.bounds.width + 0.5
+        let sideways = latch.scrollsSideways(step, deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY, canScrollSideways: canScrollSideways)
+        #if DEBUG
+        scrollRoutes.append(sideways)
+        #endif
+        if sideways {
+            scrollView.scrollSideways(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
+
+    #if DEBUG
+    /// Where each scroll event went, true for the grid, for the debug driver.
+    var scrollRoutes: [Bool] = []
+    #endif
+
+    /// Scrolls the grid sideways and the note up or down so that `rect`, in the grid, shows.
+    private func scrollToShow(_ rect: NSRect) {
+        document.scrollToVisible(rect)
+        scrollToVisible(convert(rect, from: document))
     }
 
     func contextMenu(at point: NSPoint) -> NSMenu? {
@@ -445,11 +535,22 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         var rect = frame.insetBy(dx: TableCells.horizontalPadding - TableCellFieldCell.textPadding, dy: TableCells.verticalPadding)
         let needed = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: rect.width, height: .greatestFiniteMagnitude)).height ?? rect.height
         rect.size.height = max(rect.height, ceil(needed))
-        if field.frame != rect {
+        let moved = field.frame != rect
+        if moved {
             field.frame = rect
         }
         field.isHidden = false
-        guard needsFocus, let window, !isHiddenOrHasHiddenAncestor else { return }
+        // The whole cell sideways, so the first and last columns show the grid's edge, and the field with a margin
+        // up and down.
+        let shown = NSRect(x: frame.minX, y: rect.minY - 8, width: frame.width, height: rect.height + 16)
+        guard needsFocus, let window, !isHiddenOrHasHiddenAncestor else {
+            // The grid laid out anew under the field, as when a column widened to fit the text of the cell left
+            // behind, or the row grew as you typed.
+            if moved, field.currentEditor() != nil {
+                scrollToShow(shown)
+            }
+            return
+        }
         needsFocus = false
         isMovingField = true
         window.makeFirstResponder(field)
@@ -458,7 +559,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
             let length = (editor.string as NSString).length
             editor.selectedRange = selectsText ? NSRange(location: 0, length: length) : NSRange(location: length, length: 0)
         }
-        scrollToVisible(rect.insetBy(dx: -8, dy: -8))
+        scrollToShow(shown)
         // The widget view that had the keyboard published an empty selection as it gave it up.
         publishSelection()
     }
@@ -538,6 +639,32 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
             NSSound.beep()
         }
     }
+}
+
+/// Scrolls a wide table's grid sideways. Scroll events that reach it from the field go to the table's view, which
+/// sends back the ones that move the grid and hands the rest to the note.
+final class TableScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        nextResponder?.scrollWheel(with: event)
+    }
+
+    func scrollSideways(with event: NSEvent) {
+        super.scrollWheel(with: event)
+    }
+}
+
+/// The grid's scroller. Resizing alone doesn't draw a scroller again, so one first drawn while the widget was still
+/// narrow would keep looking like an upright one.
+final class TableScroller: NSScroller {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true
+    }
+}
+
+/// Holds the grid and the cell's field, from the grid's top left.
+final class TableDocumentView: NSView {
+    override var isFlipped: Bool { true }
 }
 
 /// A cell's field: plain text that wraps, on the text's background, with a focus ring.
@@ -698,6 +825,8 @@ struct TableCells {
     /// The narrowest each column can get without breaking a word, and its width with no line wrapping.
     private let narrowest: [CGFloat]
     private let widest: [CGFloat]
+    /// The grid draws code at the size of the text around it.
+    private static let codeFont = NSFont.monospacedSystemFont(ofSize: Typography.bodySize, weight: .regular)
 
     init(_ table: MarkdownTable) {
         alignments = table.alignments
@@ -723,7 +852,7 @@ struct TableCells {
         for (index, row) in rows.enumerated() {
             for (column, runs) in row.enumerated() {
                 let measured = Self.measure(runs, font: index == 0 ? Self.headerFont : Self.bodyFont)
-                narrowest[column] = max(narrowest[column], min(measured.word, 180) + 2 * Self.horizontalPadding)
+                narrowest[column] = max(narrowest[column], measured.word + 2 * Self.horizontalPadding)
                 widest[column] = max(widest[column], measured.line + 2 * Self.horizontalPadding)
             }
         }
@@ -731,51 +860,60 @@ struct TableCells {
         self.widest = widest.indices.map { max(widest[$0], narrowest[$0]) }
     }
 
-    /// Column widths that fit `maxWidth`, the way a browser lays out a table. When every column fits at the width
-    /// of its text, each gets that width. Otherwise each starts at its narrowest width and gets a share of the room
-    /// left in proportion to how much wider it wants to be.
+    /// Column widths for `maxWidth`, the way a browser lays out a table: none narrower than its longest word, so the
+    /// grid can be wider than `maxWidth`.
     func columnWidths(fitting maxWidth: CGFloat) -> [CGFloat] {
-        let widestTotal = widest.reduce(0, +)
-        guard widestTotal > maxWidth else { return widest.map { ceil($0) } }
-        let narrowestTotal = narrowest.reduce(0, +)
-        guard narrowestTotal < maxWidth else {
-            return narrowest.map { floor($0 * maxWidth / narrowestTotal) }
-        }
-        let share = (maxWidth - narrowestTotal) / (widestTotal - narrowestTotal)
-        return narrowest.indices.map { floor(narrowest[$0] + (widest[$0] - narrowest[$0]) * share) }
+        TableLayout.columnWidths(narrowest: narrowest, widest: widest, fitting: maxWidth)
     }
 
-    /// How wide the runs are on one line, and their longest word. Images count at the size their link asks for.
+    /// How wide the runs are on one line, and the widest piece of them that a line can't break. Images count at the
+    /// size their link asks for, and lines can break around them.
     private static func measure(_ runs: [InlineRun], font: NSFont) -> (line: CGFloat, word: CGFloat) {
-        var line: CGFloat = 0
         var widestLine: CGFloat = 0
+        var line: CGFloat = 0
         var word: CGFloat = 0
+        // The text between line breaks and images, as one string, since a word can span runs, as in `re**lendo**`.
+        var stretch = ""
+        var parts: [(range: NSRange, attributes: [NSAttributedString.Key: Any])] = []
+        func endStretch() {
+            let text = stretch as NSString
+            // A little extra for each run, for italics and the code's background, which SwiftUI draws a bit wider.
+            func width(of range: NSRange) -> CGFloat {
+                parts.reduce(0) { total, part in
+                    let overlap = NSIntersectionRange(part.range, range)
+                    guard overlap.length > 0 else { return total }
+                    return total + (text.substring(with: overlap) as NSString).size(withAttributes: part.attributes).width + 2
+                }
+            }
+            line += width(of: NSRange(location: 0, length: text.length))
+            for piece in TableLayout.unbreakablePieces(of: stretch) {
+                word = max(word, width(of: piece))
+            }
+            stretch = ""
+            parts = []
+        }
         for run in runs {
             switch run.kind {
             case .lineBreak:
+                endStretch()
                 widestLine = max(widestLine, line)
                 line = 0
-                continue
             case .embed(let embed) where embed.kind == .image:
+                endStretch()
                 let width = CGFloat(embed.size?.width ?? 120)
                 line += width
                 word = max(word, width)
-                continue
             default:
-                break
-            }
-            // The grid draws code at the size of the text around it.
-            var runFont = run.kind == .code ? NSFont.monospacedSystemFont(ofSize: Typography.bodySize, weight: .regular) : font
-            if run.style.contains(.bold) {
-                runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask)
-            }
-            let attributes: [NSAttributedString.Key: Any] = [.font: runFont]
-            // A little extra for italics and the code's background, which SwiftUI draws a bit wider.
-            line += (run.text as NSString).size(withAttributes: attributes).width + 2
-            for piece in run.text.split(whereSeparator: \.isWhitespace) {
-                word = max(word, (String(piece) as NSString).size(withAttributes: attributes).width + 2)
+                var runFont = run.kind == .code ? codeFont : font
+                if run.style.contains(.bold) {
+                    runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask)
+                }
+                let start = (stretch as NSString).length
+                stretch += run.text
+                parts.append((NSRange(location: start, length: (stretch as NSString).length - start), [.font: runFont]))
             }
         }
+        endStretch()
         return (max(widestLine, line), word)
     }
 
