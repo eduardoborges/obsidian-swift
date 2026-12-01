@@ -194,7 +194,7 @@ import Testing
         let tables = LivePreview.analyze(text).renderedTables.compactMap { $0.table(in: text as NSString) }
         #expect(tables.map(\.columnCount) == [3, 2, 2, 2, 3, 7, 2, 2, 10, 10, 1])
         #expect(tables.map(\.rowCount) == [4, 3, 3, 3, 3, 2, 2, 3, 2, 3, 2])
-        // The tables in callouts, the second in a list item. The ones in a list or a quote alone stay text.
+        // The tables in callouts, the second one in a list item. The tables in a plain list or quote stay text.
         #expect(tables[7].alignments == [.left, .right])
         #expect(tables[7].text(at: .init(row: 2, column: 0)) == "Chá")
         #expect(tables[8].text(at: .init(row: 1, column: 6)) == "Relendo")

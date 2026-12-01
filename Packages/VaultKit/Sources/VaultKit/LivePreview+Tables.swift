@@ -24,7 +24,7 @@ extension LivePreview {
         /// drawing hangs from it, so it gives way to the Markdown once the caret is in the table, even in a callout,
         /// whose marks stay hidden.
         public let anchor: Int
-        /// The depth of the list item that holds the table, in a callout, whose text the drawing lines up with.
+        /// The depth of the list item that holds the table in a callout. The drawing lines up with that item's text.
         public let listDepth: Int?
 
         /// The table as the note writes it now.

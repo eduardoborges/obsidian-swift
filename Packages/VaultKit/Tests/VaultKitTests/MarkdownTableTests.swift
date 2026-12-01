@@ -125,7 +125,7 @@ import Testing
         #expect(inList.markdown == "| a |\n| - |\n| 1 |")
     }
 
-    /// A `>` past the quote's own marks would start a quote inside it, so in a row cmark reads, it's cell text.
+    /// A `>` past the quote's own marks would start a nested quote, so in a row that cmark reads, it's cell text.
     @Test func readsAQuoteMarkPastTheHeadersAsText() throws {
         let table = try table("> a | b\n> -- | --\n> > x | y\n")
         #expect(table.rowCount == 2)
