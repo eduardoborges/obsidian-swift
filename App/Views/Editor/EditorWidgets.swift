@@ -434,11 +434,19 @@ final class EditorWidgetHost {
         let text = storage.mutableString
         // An empty formula draws nothing, so its dollar signs stay in sight rather than an invisible widget.
         let formulas = preview.math.filter { !$0.source.allSatisfy(\.isWhitespace) }
+        // The first lines of the list items, which carry the indent of their text, for the embeds on the lines
+        // under them.
+        let listItems = preview.blocks.filter {
+            switch $0.kind {
+            case .bullet, .ordered, .task: true
+            default: false
+            }
+        }
         let spans = preview.embeds.map(WidgetSpan.embed) + preview.renderedCodeBlocks.map(WidgetSpan.codeBlock)
             + preview.renderedTables.map(WidgetSpan.table) + formulas.map(WidgetSpan.math)
         for span in spans.sorted(by: { $0.range.location < $1.range.location }) {
             let plan = switch span {
-            case .embed(let embed): plan(for: embed, in: storage)
+            case .embed(let embed): plan(for: embed, in: storage, listItems: listItems)
             case .codeBlock(let block): plan(for: block, in: storage)
             case .table(let table): plan(for: table, in: storage)
             case .math(let math): plan(for: math, in: storage)
@@ -825,7 +833,7 @@ extension EditorWidgetHost {
     /// An embed of a vault file shows the file: a block on a line of its own and, in the middle of a line, a view
     /// under the line's text, a thumbnail or a chip. A web image shows the same way, and an embed of a missing file
     /// shows its text, dimmed.
-    private func plan(for span: LivePreview.EmbedSpan, in storage: NSTextStorage) -> EmbedWidgetPlan {
+    private func plan(for span: LivePreview.EmbedSpan, in storage: NSTextStorage, listItems: [LivePreview.Block]) -> EmbedWidgetPlan {
         let embed = span.embed
         if let url = embed.remoteURL {
             let placement: LiveWidgetAnchor.Placement = span.isAlone ? .block : .inline
@@ -833,7 +841,7 @@ extension EditorWidgetHost {
             return EmbedWidgetPlan(
                 identity: EmbedIdentity(embed: embed, target: url.absoluteString, isBlock: span.isAlone),
                 placement: placement,
-                indent: span.isAlone ? indent(for: span, in: storage) : 0,
+                indent: span.isAlone ? indent(for: span, in: storage, listItems: listItems) : 0,
                 label: name,
                 // A `data:` image is in the note itself, so there's nothing to open.
                 help: url.isDataURI ? "Press Return to edit the image's Markdown" : "Double-click to open \(url.host() ?? "the image") in the browser",
@@ -850,7 +858,7 @@ extension EditorWidgetHost {
             return EmbedWidgetPlan(
                 identity: EmbedIdentity(embed: embed, target: nil, isBlock: span.isAlone),
                 placement: span.isAlone ? .block : .inline,
-                indent: span.isAlone ? indent(for: span, in: storage) : 0,
+                indent: span.isAlone ? indent(for: span, in: storage, listItems: listItems) : 0,
                 label: "\(embed.linkText), not in the vault",
                 help: "There's no file named “\(embed.displayText)” in the vault. Double-click to edit the link.",
                 isImage: false,
@@ -877,7 +885,7 @@ extension EditorWidgetHost {
         return EmbedWidgetPlan(
             identity: EmbedIdentity(embed: embed, target: file.path, isBlock: span.isAlone),
             placement: placement,
-            indent: placement == .inline ? 0 : indent(for: span, in: storage, underText: placement == .belowLine),
+            indent: placement == .inline ? 0 : indent(for: span, in: storage, listItems: listItems, underText: placement == .belowLine),
             label: kind == .image ? caption(of: embed) ?? "\(kind.title), \(name)" : "\(kind.title), \(request.title)",
             help: "Double-click to open “\(request.title)”",
             isImage: kind == .image,
@@ -902,15 +910,38 @@ extension EditorWidgetHost {
         return text?.isEmpty == false ? text : nil
     }
 
-    /// A block starts where its line's text would: past a list item's or a quote's indent. A widget under a
-    /// line's text lines up with the text of the paragraph's wrapped lines.
-    private func indent(for span: LivePreview.EmbedSpan, in storage: NSTextStorage, underText: Bool = false) -> CGFloat {
-        let paragraph = span.range.location < storage.length
-            ? storage.attribute(.paragraphStyle, at: span.range.location, effectiveRange: nil) as? NSParagraphStyle
-            : nil
-        let listIndent = span.listDepth.map { LiveStyles.listIndent * CGFloat($0 + 1) } ?? 0
-        let textIndent = underText ? paragraph?.headIndent : paragraph?.firstLineHeadIndent
-        return max(textIndent ?? 0, listIndent)
+    /// A block starts where its line's text would: past a quote's indent, and at the text of the list item that
+    /// holds it. A widget under a line's text lines up with the text of the paragraph's wrapped lines. `listItems`
+    /// are the first lines of the items, in order.
+    private func indent(for span: LivePreview.EmbedSpan, in storage: NSTextStorage, listItems: [LivePreview.Block], underText: Bool = false) -> CGFloat {
+        let paragraph = paragraphStyle(at: span.range.location, in: storage)
+        let textIndent = (underText ? paragraph?.headIndent : paragraph?.firstLineHeadIndent) ?? 0
+        // A line under an item's first has only the indent of the quote around the list, if any, so the item's own
+        // line says where its text starts.
+        let item = span.listDepth.flatMap { itemLine(holding: span.range.location, depth: $0, in: listItems) }
+        let itemIndent = item.flatMap { paragraphStyle(at: $0.location, in: storage)?.firstLineHeadIndent } ?? 0
+        return max(textIndent, itemIndent)
+    }
+
+    private func paragraphStyle(at location: Int, in storage: NSTextStorage) -> NSParagraphStyle? {
+        location < storage.length ? storage.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle : nil
+    }
+
+    /// The first line of the item at `depth` that holds `location`: the last item at that depth to start before it,
+    /// since the items between them are nested in it.
+    private func itemLine(holding location: Int, depth: Int, in items: [LivePreview.Block]) -> NSRange? {
+        // Binary search: a long list restyles whole, with all its embeds, on every keystroke in it.
+        var low = 0
+        var high = items.count
+        while low < high {
+            let middle = (low + high) / 2
+            if items[middle].range.location <= location {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return items[..<low].last { $0.depth == depth }?.range
     }
 }
 
