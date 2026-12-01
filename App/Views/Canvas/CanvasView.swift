@@ -224,7 +224,7 @@ struct CanvasBoard: View {
         if case .group(let label, let background, let style) = group.content {
             CanvasGroupView(
                 node: group,
-                label: label,
+                label: viewer.editing == .groupLabel(group.id) ? nil : label,
                 background: background.flatMap(viewer.file(atPath:)),
                 backgroundStyle: style ?? .cover,
                 zoom: zoom,
