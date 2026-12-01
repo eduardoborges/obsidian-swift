@@ -68,7 +68,9 @@ struct CardEditing {
     /// ending the edit, so this waits to see where it went.
     func textViewDidResign(_ textView: NSTextView) {
         DispatchQueue.main.async { [weak textView] in
-            if let scrollView = textView?.enclosingScrollView, let responder = textView?.window?.firstResponder as? NSView,
+            // An editor already out of the window belonged to an edit that has ended.
+            guard let textView, let window = textView.window else { return }
+            if let scrollView = textView.enclosingScrollView, let responder = window.firstResponder as? NSView,
                responder.isDescendant(of: scrollView) {
                 return
             }
