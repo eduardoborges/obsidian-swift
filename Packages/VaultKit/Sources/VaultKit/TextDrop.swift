@@ -37,7 +37,7 @@ public enum TextDrop {
         return plainText.isEmpty ? nil : .text(plainText)
     }
 
-    /// Obsidian's reading of the drag, nil where it leaves the drop to the plain text.
+    /// How Obsidian reads the drag, or nil where it drops the plain text instead.
     private static func converted(plainText: String, markdown: String?, html: String?, url: String?, convertsHTML: Bool) -> String? {
         if let html, html.contains("<!-- obsidian -->"), !plainText.isEmpty {
             return nil

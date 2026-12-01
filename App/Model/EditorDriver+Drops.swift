@@ -28,8 +28,8 @@ extension EditorDriver {
     /// which skips the step that reads the modifier keys.
     ///
     /// `dragto=TEXT` drags the selection the way the text view's own drag does and drops it at the start of the first
-    /// `TEXT`, and `dragcopyto=TEXT` does the same with Option held. Only the drop runs. The end of the drag, where the
-    /// text view as its source could delete the text too, needs a drag the pointer started.
+    /// `TEXT`, and `dragcopyto=TEXT` does the same with Option held. Only the drop runs: the end of the drag, where the
+    /// text view could also delete the text as the drag's source, needs a drag started by the pointer.
     ///
     /// Each prints `drive=drop` with the operation the editor offered, what went in, the selection afterwards and
     /// Undo's name, then the line the selection ends on.

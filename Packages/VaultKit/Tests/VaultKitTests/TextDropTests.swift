@@ -20,7 +20,7 @@ import Testing
         let html = "<p>Leia <b>isto</b> e <a href=\"https://obsidian.md\">aquilo</a></p>"
         #expect(TextDrop.content(plainText: "Leia isto e aquilo", html: html, convertsHTML: true)
             == .markdown("Leia **isto** e [aquilo](https://obsidian.md)"))
-        // Off, the plain text goes in, and the web address beside the HTML is left alone, as in Obsidian.
+        // With the setting off, the plain text goes in and the web address beside the HTML is ignored, as in Obsidian.
         #expect(TextDrop.content(plainText: "Leia isto e aquilo", html: html, url: "https://obsidian.md", convertsHTML: false)
             == .text("Leia isto e aquilo"))
         // HTML that turns into nothing leaves the plain text.
@@ -38,7 +38,7 @@ import Testing
         // A link to a picture is an embed.
         #expect(TextDrop.content(plainText: "Gráfico", url: "https://example.com/a/grafico.PNG", convertsHTML: true)
             == .markdown("![Gráfico](https://example.com/a/grafico.PNG)"))
-        // Obsidian reads the extension past the query too, so this one isn't.
+        // Obsidian counts the query as part of the extension, so this isn't a picture.
         #expect(TextDrop.content(plainText: "Gráfico", url: "https://example.com/grafico.png?w=2", convertsHTML: true)
             == .markdown("[Gráfico](https://example.com/grafico.png?w=2)"))
         // With no text, the address alone.

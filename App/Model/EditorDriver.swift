@@ -80,7 +80,7 @@ import VaultKit
 /// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do (see `driveAttachments`).
 /// `pastehtml=PATH` and `pasteplain=PATH` paste a web page's HTML with Edit › Paste and with Paste as Plain Text, and
 /// `editmenu` prints the Edit menu's shortcuts (see `drivePaste`). `droptext=TEXT`, `dropurl=URL`, `drophtml=PATH` and
-/// the other drop steps drop text from another app, and `dragto=TEXT` drags the selection there (see `driveDrops`).
+/// the other drop steps drop text from another app, and `dragto=TEXT` drags the selection to the first `TEXT` (see `driveDrops`).
 ///
 /// After typing `[[` or `#`, `suggest` prints the link or tag suggestions, `suggestpick=N` picks one and
 /// `suggesthover=N` hovers over one (see `driveSuggestions`). `key=tab` sends Tab too.
