@@ -96,6 +96,26 @@ extension EditingRules {
         return insertion(typed + String(closer), at: caret, caretOffset: 1)
     }
 
+    /// What committing a composition does with Auto pair on, as when a dead key's quote or backtick goes in: the
+    /// character pairs or wraps as if it were typed onto the text and selection from before the composition. `marked`
+    /// is the composition's text in `text`, and `replaced` is the selection it took the place of. The change is one
+    /// edit covering the marked text, or nil for the text view to commit it as usual.
+    public static func committing(_ typed: String, over marked: NSRange, replacing replaced: String, in text: String, pairing: Pairing) -> TextChange? {
+        let nsText = text as NSString
+        guard NSMaxRange(marked) <= nsText.length else { return nil }
+        let before = nsText.replacingCharacters(in: marked, with: replaced)
+        let selection = NSRange(location: marked.location, length: (replaced as NSString).length)
+        guard let change = typing(typed, in: before, selection: selection, pairing: pairing) else { return nil }
+        // Spans every edit and the selection, counted in `before`.
+        let start = change.edits.map(\.range.location).reduce(selection.location, min)
+        let end = change.edits.map { NSMaxRange($0.range) }.reduce(NSMaxRange(selection), max)
+        let after = TextEdit.applying(change.edits, to: before) as NSString
+        let growth = after.length - (before as NSString).length
+        let replacement = after.substring(with: NSRange(location: start, length: end - start + growth))
+        let range = NSRange(location: start, length: end - start + marked.length - selection.length)
+        return TextChange(edits: [TextEdit(range: range, replacement: replacement)], selection: change.selection)
+    }
+
     /// Backspace between an opener and its closer, as right after typing the opener, deletes both.
     public static func deletePair(in text: String, at caret: Int, pairing: Pairing) -> TextChange? {
         let nsText = text as NSString

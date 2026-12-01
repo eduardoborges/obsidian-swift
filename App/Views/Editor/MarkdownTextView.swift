@@ -11,6 +11,9 @@ class MarkdownTextView: NSTextView {
     var pairing = EditingRules.Pairing.off
     /// Asked before a typed character pairs or wraps, so the editor's own rule for that keystroke can go first.
     var allowsPairing: (String) -> Bool = { _ in true }
+    /// The selection that the composition in progress replaced, so the character it commits can pair with it or wrap
+    /// it. Nil when no composition is in progress, or when it replaced some other range.
+    private var compositionReplaced: String?
     /// The editor that had the keyboard last, which Edit › Find reaches from the sidebar too.
     static weak var lastFocused: MarkdownTextView?
 
@@ -24,16 +27,59 @@ class MarkdownTextView: NSTextView {
 
     // MARK: Typing
 
-    /// Handles typing. A paste arrives another way, and a composed accent arrives with marked text.
+    /// Handles typing. A paste arrives another way. A dead key's character or a composed accent arrives as marked
+    /// text first.
     override func insertText(_ string: Any, replacementRange: NSRange) {
-        if replacementRange.location == NSNotFound, !hasMarkedText(),
-           let typed = (string as? String) ?? (string as? NSAttributedString)?.string, typed.count == 1,
-           allowsPairing(typed),
-           let change = EditingRules.typing(typed, in: self.string, selection: selectedRange(), pairing: pairing) {
+        let typed = (string as? String) ?? (string as? NSAttributedString)?.string ?? ""
+        if hasMarkedText() {
+            let replaced = compositionReplaced
+            compositionReplaced = nil
+            if let replaced, commitPaired(typed, replacing: replaced, replacementRange: replacementRange) {
+                return
+            }
+        } else if replacementRange.location == NSNotFound, typed.count == 1, allowsPairing(typed),
+                  let change = EditingRules.typing(typed, in: self.string, selection: selectedRange(), pairing: pairing) {
             applyTyping(change)
             return
         }
         super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if !hasMarkedText() {
+            let selection = self.selectedRange()
+            compositionReplaced = replacementRange.location == NSNotFound ? (self.string as NSString).substring(with: selection) : nil
+        }
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        if !hasMarkedText() {
+            compositionReplaced = nil
+        }
+    }
+
+    override func unmarkText() {
+        super.unmarkText()
+        compositionReplaced = nil
+    }
+
+    /// Commits a dead key's quote or backtick the way typing it would pair or wrap, measured against the text and
+    /// selection from before the composition. A dead key followed by a key it doesn't combine with commits both
+    /// characters at once, as in `"t`, and they go in as if typed one after the other.
+    private func commitPaired(_ typed: String, replacing replaced: String, replacementRange: NSRange) -> Bool {
+        let marked = markedRange()
+        guard replacementRange.location == NSNotFound || replacementRange == marked else { return false }
+        let markedText = (string as NSString).substring(with: marked)
+        let includesNextKey = typed.count == 2 && markedText.count == 1 && typed.first == markedText.first
+        guard typed.count == 1 || includesNextKey, let key = typed.first.map(String.init), allowsPairing(key),
+              let change = EditingRules.committing(key, over: marked, replacing: replaced, in: string, pairing: pairing) else {
+            return false
+        }
+        // Ends the composition first, so the editor treats the edit as typing and not as marked text.
+        unmarkText()
+        applyTyping(change)
+        if includesNextKey {
+            insertText(String(typed.dropFirst()), replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        return true
     }
 
     override func deleteBackward(_ sender: Any?) {
