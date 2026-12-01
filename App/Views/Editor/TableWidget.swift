@@ -578,6 +578,13 @@ final class TableCellFieldCell: NSTextFieldCell {
         editor
     }
 
+    override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
+        let text = super.setUpFieldEditorAttributes(textObj)
+        // AppKit pads centered text 4 pt on each side instead of 2, so text that sets its column's width would wrap.
+        (text as? NSTextView)?.textContainer?.lineFragmentPadding = Self.textPadding
+        return text
+    }
+
     override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, start selStart: Int, length selLength: Int) {
         super.select(withFrame: rect, in: controlView, editor: textObj, delegate: delegate, start: selStart, length: selLength)
         spaceLines(in: textObj)
