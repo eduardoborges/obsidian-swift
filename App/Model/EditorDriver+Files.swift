@@ -10,9 +10,10 @@ extension EditorDriver {
     /// Don't ask again first. `links=update` or `links=skip` answers Update links in N files?, which a vault
     /// that always updates links only asks when the app runs with `OS_ASK_LINKS=1`. `renamerow=PATH` starts
     /// renaming a sidebar row in place, `renametitle` opens the rename popover under the title and
-    /// `moveto=PATH` opens Move To…, or for the picked rows with no `PATH`. `drop=PATH>FOLDER` drops the file's URL
-    /// on a folder row, as a drag from the sidebar does, `drop=PATH,PATH>FOLDER` drops several, and
-    /// `drop=/ABSOLUTE/PATH>FOLDER` drops a file from anywhere, which a folder outside the vault can't give.
+    /// `moveto=PATH` opens Move To… for a file, and `moveto=` with no path opens it for the picked rows.
+    /// `drop=PATH>FOLDER` drops the file's URL on a folder row, as a drag from the sidebar does,
+    /// `drop=PATH,PATH>FOLDER` drops several, and `drop=/ABSOLUTE/PATH>FOLDER` drops a file from anywhere, which a
+    /// folder outside the vault can't give.
     /// For the rows picked in the sidebar, `deletepicked` runs File › Delete (⌘⌫), `movepicked=FOLDER` moves them as
     /// Move To… does, and `groupselection` runs New Folder with Selection. Each prints `drive=files …` with what the
     /// window shows and what it asks.
