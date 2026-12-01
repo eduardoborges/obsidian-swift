@@ -5,11 +5,25 @@ import Markdown
 /// Under a longer paragraph, `---` is a rule and `===` is text, where CommonMark makes the whole paragraph a heading.
 /// A footnote definition's line isn't a title either: the `---` under it is a rule.
 enum SetextHeadings {
-    /// `text`, which `document` was parsed from, with each underline that cmark read where Obsidian wouldn't changed so
-    /// that a new parse reads it as Obsidian does. `nil` when there's none. Three dashes or more become `***`, a rule
-    /// that can't underline anything. Fewer dashes, and `=`, get a backslash: in place of their first mark when
-    /// `keepsLength`, for the editor, whose ranges have to stay put, or before it for reading view, which shows it.
-    static func rereading(_ text: String, document: Document, keepsLength: Bool) -> String? {
+    /// `text` parsed by `parse`, and parsed again with each underline that cmark read where Obsidian wouldn't changed,
+    /// until none is left, with the text the last parse read. Three dashes or more become `***`, a rule that can't
+    /// underline anything. Fewer dashes, and `=`, get a backslash: in place of their first mark when `keepsLength`,
+    /// for the editor, whose ranges have to stay put, or before it for reading view, which shows it.
+    static func parse(_ text: String, keepsLength: Bool, parse: (String) -> Document) -> (document: Document, text: String) {
+        var text = text
+        var document = parse(text)
+        // An underline that stops being one can make the line under it one, as in `a\nb\n===\n---`. Each pass
+        // changes at least one underline for good, so this ends.
+        while let reread = rereading(text, document: document, keepsLength: keepsLength) {
+            text = reread
+            document = parse(text)
+        }
+        return (document, text)
+    }
+
+    /// `text`, which `document` was parsed from, with the underlines cmark read where Obsidian wouldn't changed, or
+    /// `nil` when there's none.
+    private static func rereading(_ text: String, document: Document, keepsLength: Bool) -> String? {
         let headings = setextHeadings(in: document)
         guard !headings.isEmpty else { return nil }
         let map = SourceMap(text: text)

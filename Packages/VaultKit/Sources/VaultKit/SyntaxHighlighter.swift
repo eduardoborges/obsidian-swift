@@ -73,9 +73,7 @@ struct ParsedNote {
                 text = String(repeating: "\n", count: frontmatter.lineCount) + source[body...]
             }
             // Footnote definitions stay paragraphs, so `[^1]: https://…` can't define a link (see `Footnotes`).
-            let document = Document(parsing: Footnotes.neutralizingDefinitions(in: text))
-            guard let reread = SetextHeadings.rereading(text, document: document, keepsLength: true) else { return document }
-            return Document(parsing: Footnotes.neutralizingDefinitions(in: reread))
+            return SetextHeadings.parse(text, keepsLength: true) { Document(parsing: Footnotes.neutralizingDefinitions(in: $0)) }.document
         }
         var document = parse(text)
         let bodyStart = frontmatter?.blockRange.upperBound ?? text.startIndex

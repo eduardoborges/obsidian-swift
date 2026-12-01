@@ -54,6 +54,12 @@ struct SetextHeadingTests {
         ])])
     }
 
+    @Test func readsAnUnderlineAgainOnceTheOneAboveIsText() {
+        let text = "a\nb\n===\n---\n"
+        #expect(LivePreview.analyze(text).blocks.map(\.kind) == [.rule])
+        #expect(ReadingModel.blocks(for: text).last == .rule)
+    }
+
     @Test func readsTheDashesUnderAFootnoteDefinitionAsARule() {
         let text = "Body[^1]\n\n[^1]: https://example.com\n---\nAfter rule\n"
         #expect(NoteOutline.headings(in: text).isEmpty)

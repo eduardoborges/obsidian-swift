@@ -197,9 +197,8 @@ public enum ReadingModel {
             let parsed = ParsedNote(body, detectsFrontmatter: false, readsMath: true)
             source = MathMarkup.readingText(body, math: parsed.math, comments: parsed.comments())
         }
-        let document = Document(parsing: source)
-        guard let reread = SetextHeadings.rereading(source, document: document, keepsLength: false) else { return (document, source) }
-        return (Document(parsing: reread), reread)
+        let (document, text) = SetextHeadings.parse(source, keepsLength: false) { Document(parsing: $0) }
+        return (document, text)
     }
 
     private static func blocks(from markup: Markup) -> [Block] {
