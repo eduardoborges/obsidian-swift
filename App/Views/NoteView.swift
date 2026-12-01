@@ -187,12 +187,13 @@ struct AttachmentView: View {
     @ViewBuilder
     private var image: some View {
         if let image = NSImage(contentsOf: item.url) {
-            ScrollView([.horizontal, .vertical]) {
+            ScrollView {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: image.size.width)
                     .padding(32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollsWithKeyboard(takingFocusFor: item.path, in: vault)
         } else {
