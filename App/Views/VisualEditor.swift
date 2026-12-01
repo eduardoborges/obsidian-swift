@@ -597,6 +597,13 @@ struct VisualEditor: NSViewRepresentable {
         // MARK: Selection
 
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
+            if textView.undoManager?.isUndoing == true, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter,
+               isHidden(frontmatter, for: old), new.location < NSMaxRange(frontmatter.range), NSMaxRange(new) <= NSMaxRange(frontmatter.range) {
+                // Undo selects the text it puts back. Inside folded frontmatter, as after a property edit, the selection
+                // stays out of it, so the panel still stands for the block and typing can't replace it unseen.
+                let end = NSMaxRange(frontmatter.range)
+                return old.location >= end ? old : NSRange(location: tracker.snappedCaret(end, movingBackward: false), length: 0)
+            }
             if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter {
                 // A selection from the body that reaches into folded frontmatter would let typing break its fence
                 // unseen. One that starts at the very top, like Select All, takes the whole note.
