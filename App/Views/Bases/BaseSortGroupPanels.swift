@@ -166,8 +166,9 @@ struct BaseGroupPanel: View {
             }
             if !hidden.isEmpty {
                 Section("Hidden") {
-                    ForEach(Array(hidden.enumerated()), id: \.offset) { _, value in
-                        groupToggle(value, isShown: false)
+                    // The List matches rows by id across sections, so these can't reuse the Shown rows' positions.
+                    ForEach(hidden.map { (id: "hidden " + BaseQuery.groupKey($0), value: $0) }, id: \.id) { group in
+                        groupToggle(group.value, isShown: false)
                     }
                 }
             }
