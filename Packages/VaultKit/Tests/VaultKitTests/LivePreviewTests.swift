@@ -244,6 +244,13 @@ import Testing
         #expect(LivePreview.analyze(text).styles.filter { $0.role == .strong }.map(\.range) == [(text as NSString).range(of: "**2**")])
     }
 
+    @Test func hidesTheIndentOfAListNestedInAQuote() {
+        let text = "> - um\n>   - dois\n>   1. três\n> > - a\n> >   - b\n"
+        #expect(visible(text, caret: 0) == "um\ndois\n1. três\na\nb\n")
+        let depths = LivePreview.analyze(text).blocks.filter { $0.kind == .bullet || $0.kind == .ordered }.map(\.depth)
+        #expect(depths == [0, 1, 1, 0, 1])
+    }
+
     @Test func keepsOrderedNumbersVisible() {
         #expect(visible("1. um\n2. dois", caret: 0) == "1. um\n2. dois")
     }
@@ -259,6 +266,26 @@ import Testing
     @Test func snapsThroughNestedMarkers() {
         let preview = LivePreview.analyze("> - item")
         #expect(preview.snappedCaret(0, movingBackward: false) == 4)
+    }
+
+    @Test func snapsForwardFromNestedMarkersOnTheFirstLine() {
+        #expect(LivePreview.analyze("> - a\n").snappedCaret(3, movingBackward: true) == 4)
+        #expect(LivePreview.analyze("> - a\n").snappedCaret(1, movingBackward: true) == 4)
+        #expect(LivePreview.analyze(">   - b\n").snappedCaret(5, movingBackward: true) == 6)
+        #expect(LivePreview.analyze("x\n> - a\n>   - b\n").snappedCaret(13, movingBackward: true) == 7)
+
+        for text in ["> - a\n", ">   - b\n", "> - [ ] a\n", "> > - a\n>   - b\n", "> > > > - a\n", "> > > - [ ] a\n", "x\n> - a\n>   - b\n"] {
+            let preview = LivePreview.analyze(text)
+            let tracker = LivePreviewTracker(NSMutableString(string: text))
+            let markers = preview.hidden.filter { $0.revealRange == nil }.map(\.range)
+            for location in 0...(text as NSString).length {
+                for backward in [false, true] {
+                    let caret = preview.snappedCaret(location, movingBackward: backward)
+                    #expect(!markers.contains { $0.contains(caret) }, "\(text.debugDescription) \(location) backward \(backward) -> \(caret)")
+                    #expect(tracker.snappedCaret(location, movingBackward: backward) == caret, "\(text.debugDescription) \(location)")
+                }
+            }
+        }
     }
 
     @Test(arguments: ["Bem-vindo.md", "Ideias soltas.md", "Projetos/Roteiro do app.md", "Áreas/Saúde/Treino.md", "Diário/2026-11-29.md", "Rascunho vazio.md", "Imagens e anexos.md"])

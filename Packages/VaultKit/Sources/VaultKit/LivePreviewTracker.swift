@@ -294,13 +294,15 @@ public final class LivePreviewTracker {
     /// Same as `LivePreview.snappedCaret(_:movingBackward:)`.
     public func snappedCaret(_ location: Int, movingBackward: Bool) -> Int {
         var caret = location
+        var backward = movingBackward
         // Markers can nest (`> - [ ] `), so keep snapping until the caret settles.
         for _ in 0..<8 {
             guard let index = region(containing: caret) else { break }
             let region = regions[index]
             guard let marker = region.hidden.first(where: { $0.revealRange == nil && $0.range.contains(caret - region.start) })?
                 .range.offset(by: region.start) else { break }
-            caret = movingBackward && marker.location > 0 ? marker.location - 1 : NSMaxRange(marker)
+            backward = backward && marker.location > 0
+            caret = backward ? marker.location - 1 : NSMaxRange(marker)
         }
         return caret
     }

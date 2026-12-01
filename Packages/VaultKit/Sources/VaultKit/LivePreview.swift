@@ -116,13 +116,18 @@ public struct LivePreview: Equatable, Sendable {
     }
 
     /// Moves a caret out of syntax that never shows, so typing can't land inside a hidden `- [ ] `.
-    /// Going backward it jumps to the end of the previous line; going forward, past the marker.
+    /// Going backward it jumps to the end of the previous line; going forward, past the marker. On the note's first
+    /// line there is no line above, so it goes forward instead.
     public func snappedCaret(_ location: Int, movingBackward: Bool) -> Int {
         var caret = location
+        var backward = movingBackward
         // Markers can nest (`> - [ ] `), so keep snapping until the caret settles.
         for _ in 0..<8 {
             guard let marker = hidden.first(where: { $0.revealRange == nil && $0.range.contains(caret) }) else { break }
-            caret = movingBackward && marker.range.location > 0 ? marker.range.location - 1 : NSMaxRange(marker.range)
+            // A marker at the start of the note has no line above, so from there on the caret goes forward. Turning
+            // back would put it in the marker it just left, as with `> - ` on the first line.
+            backward = backward && marker.range.location > 0
+            caret = backward ? marker.range.location - 1 : NSMaxRange(marker.range)
         }
         return caret
     }
@@ -405,10 +410,12 @@ struct Analyzer {
         guard let found = match(pattern, at: range.location, limit: NSMaxRange(line)) else { return }
         let marker = found.range
 
-        // Indentation is shown through the paragraph indent instead, so it hides with the marker.
-        // Inside a quote the line starts with `>`, which the quote already hides.
-        let before = NSRange(location: line.location, length: range.location - line.location)
-        let indentStart = nsText.substring(with: before).allSatisfy { $0 == " " || $0 == "\t" } ? line.location : range.location
+        // Indentation is shown through the paragraph indent instead, so it hides with the marker. Inside a quote it
+        // starts after the `>` marks, which the quote already hides.
+        let quote = match(Patterns.quoteMarker, at: line.location, limit: range.location)?.range
+        let afterQuote = quote.map(NSMaxRange) ?? line.location
+        let before = NSRange(location: afterQuote, length: range.location - afterQuote)
+        let indentStart = nsText.substring(with: before).allSatisfy { $0 == " " || $0 == "\t" } ? afterQuote : range.location
 
         // cmark knows only ` `, `x` and `X` in a task's box, and Obsidian takes any character, as in `[/]`.
         let status = found.range(at: 1)
