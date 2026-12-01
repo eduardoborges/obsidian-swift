@@ -136,18 +136,22 @@ struct BaseURLValue: View {
         Button {
             vault.openLink(address, from: source)
         } label: {
-            switch display {
-            case .icon(let name)?:
-                BaseIconValue(name: name)
-            case .text(let text)? where !text.isEmpty:
-                Text(text)
-            default:
-                Text(address)
-            }
+            label
+                .lineLimit(1)
         }
         .buttonStyle(.link)
-        .lineLimit(1)
         .help(address)
+    }
+
+    @ViewBuilder private var label: some View {
+        switch display {
+        case .icon(let name)?:
+            BaseIconValue(name: name)
+        case .text(let text)? where !text.isEmpty:
+            Text(text)
+        default:
+            Text(address)
+        }
     }
 }
 
