@@ -77,6 +77,7 @@ private struct SortRow: View {
             // The label replaces the menu's title, so the property goes in the value for VoiceOver to read.
             .accessibilityLabel("Sort by")
             .accessibilityValue(title)
+            Spacer(minLength: 0)
             Picker("Direction", selection: Binding(
                 get: { order.ascending },
                 set: { document.setSortDirection(ascending: $0, at: position) }
@@ -86,7 +87,6 @@ private struct SortRow: View {
             }
             .labelsHidden()
             .fixedSize()
-            Spacer(minLength: 0)
             Button("Remove Sort", systemImage: "xmark") { document.removeSort(at: position) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
