@@ -6,6 +6,7 @@ extension EditorDriver {
     static let explorerSteps: Set = [
         "explorer", "sort", "filter", "expandall", "collapseall", "reveal", "autoreveal",
         "newnote", "newcanvas", "newbase", "duplicate", "copypath", "searchfolder", "setting", "viewstate",
+        "rows", "cmdclick", "rowpick", "rowmenu", "dragrows",
     ]
 
     /// Steps for the file explorer, its menus and the Settings window, through the same `VaultModel` methods.
@@ -29,6 +30,14 @@ extension EditorDriver {
     /// or `folder`, `newFileFolderPath` a folder, and `propertiesInDocument` takes `visible`, `hidden` or `source`.
     /// `viewstate` prints how the open note shows: its mode, source or not, whether the editor checks spelling and
     /// how wide its side inset is.
+    ///
+    /// `rows` prints the open file, the rows picked together and the rows the list shows selected. `cmdclick=PATH`
+    /// ⌘-clicks a row, the only click that reaches the list under scripts/snapshot.sh. `rowpick=PATH` picks a row
+    /// through the list, as a plain click ends up doing, and `rowpick=PATH>opt` as a ⌥-click does. `key=shift+down`
+    /// and `key=shift+up` add the next row and `key=escape` lets go of the picked rows, once a `cmdclick` gave the
+    /// list the keyboard. `rowmenu=PATH` prints the menu a right click on the row shows, and `rowmenu=PATH>TITLE`
+    /// runs one of its items. `dragrows=PATH>FOLDER` drops on `FOLDER` what dragging the row carries, every picked
+    /// row when it's one of them. Each prints `drive=rows …` afterwards.
     static func driveExplorer(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -88,6 +97,21 @@ extension EditorDriver {
         case "viewstate":
             printViewState(vault)
             return true
+        case "rows":
+            printRows(vault)
+            return true
+        case "cmdclick":
+            guard await commandClickRow(argument, in: vault) else { return false }
+            printRows(vault)
+            return true
+        case "rowpick":
+            guard await pickRow(path, holdingOption: rest == "opt", in: vault) else { return false }
+            printRows(vault)
+            return true
+        case "rowmenu":
+            return await showRowMenu(path, choosing: rest, in: vault)
+        case "dragrows":
+            return await dragRows(path, toFolder: rest, in: vault)
         default:
             return false
         }
@@ -151,6 +175,139 @@ extension EditorDriver {
         let tree = vault.explorerFilter.isEmpty ? vault.explorerTree : FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter)
         let reveal = vault.sidebarReveal.map { "\($0.path)#\($0.serial)\($0.centersRow ? "@center" : "")" } ?? "none"
         print("drive=explorer sort=\(vault.sortOrder.rawValue) filter=\(vault.explorerFilter) autoreveal=\(vault.autoRevealsActiveFile) reveal=\(reveal) cancollapse=\(vault.canCollapseFolders) rows=\(rows(tree, depth: 0))")
+    }
+
+    /// The sidebar's list: the outline view furthest left in the window.
+    private static func sidebarOutline() -> NSOutlineView? {
+        func outlines(in view: NSView) -> [NSOutlineView] {
+            ((view as? NSOutlineView).map { [$0] } ?? []) + view.subviews.flatMap(outlines)
+        }
+        let window = NSApp.windows.first(where: \.isVisible)
+        return (window?.contentView).map(outlines)?.min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+    }
+
+    /// The paths of the rows the sidebar shows, in order. The list's first row is the vault's name above them.
+    private static func shownPaths(_ vault: VaultModel) -> [String] {
+        func rows(_ items: [VaultItem]) -> [String] {
+            items.flatMap { item in
+                [item.path] + (item.kind == .folder && vault.showsFolderOpen(item.path) ? rows(item.children ?? []) : [])
+            }
+        }
+        return rows(vault.isFilteringExplorer ? FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter) : vault.explorerTree)
+    }
+
+    /// ⌘-clicks the row of `path` through the event queue. The window is never key under scripts/snapshot.sh, and
+    /// AppKit takes any other click there as the one that activates the window, so only a ⌘-click reaches the list.
+    private static func commandClickRow(_ path: String, in vault: VaultModel) async -> Bool {
+        guard let outline = sidebarOutline(), let window = outline.window,
+              let location = await rowLocation(path, in: outline, vault: vault) else {
+            print("drive=error no row: \(path)")
+            return false
+        }
+        // The list takes the keyboard, as after a click, for `key=` steps.
+        window.makeFirstResponder(outline)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) {
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        return true
+    }
+
+    /// The location in the window of the row of `path`, scrolled into view.
+    private static func rowLocation(_ path: String, in outline: NSOutlineView, vault: VaultModel) async -> NSPoint? {
+        guard let index = shownPaths(vault).firstIndex(of: path) else { return nil }
+        outline.scrollRowToVisible(index + 1)
+        try? await Task.sleep(for: .milliseconds(200))
+        let rect = outline.rect(ofRow: index + 1)
+        return outline.convert(NSPoint(x: rect.minX + 60, y: rect.midY), to: nil)
+    }
+
+    /// Picks the row of `path` the way the list does at the end of a plain click, through the list's own selection,
+    /// since a posted plain click doesn't reach it (see `commandClickRow`). `holdingOption` first makes a ⌥-click's
+    /// release the current event, as it is when the list picks the row.
+    private static func pickRow(_ path: String, holdingOption: Bool, in vault: VaultModel) async -> Bool {
+        guard let outline = sidebarOutline(), let window = outline.window,
+              let location = await rowLocation(path, in: outline, vault: vault),
+              let index = shownPaths(vault).firstIndex(of: path) else {
+            print("drive=error no row: \(path)")
+            return false
+        }
+        if holdingOption, let release = NSEvent.mouseEvent(
+            with: .leftMouseUp, location: location, modifierFlags: .option, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ) {
+            NSApp.postEvent(release, atStart: true)
+            _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+        }
+        outline.selectRowIndexes([index + 1], byExtendingSelection: false)
+        try? await Task.sleep(for: .milliseconds(500))
+        return true
+    }
+
+    /// Builds the menu a right click on the row of `path` shows, without showing it, and prints its items. With a
+    /// `title`, runs that item as a click on it does.
+    private static func showRowMenu(_ path: String, choosing title: String, in vault: VaultModel) async -> Bool {
+        guard let outline = sidebarOutline(), let window = outline.window,
+              let location = await rowLocation(path, in: outline, vault: vault),
+              let event = NSEvent.mouseEvent(
+                  with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+              ),
+              let menu = outline.menu(for: event) else {
+            print("drive=error no menu for row: \(path)")
+            return false
+        }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.update()
+        let items = menu.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }
+        print("drive=rowmenu \(path) items=\(items)")
+        guard !title.isEmpty else { return true }
+        guard let index = menu.items.firstIndex(where: { $0.title == title && $0.isEnabled }) else {
+            print("drive=error no menu item: \(title)")
+            return false
+        }
+        menu.performActionForItem(at: index)
+        try? await Task.sleep(for: .milliseconds(800))
+        printRows(vault)
+        return true
+    }
+
+    /// Drops on `folder` what a drag of the row of `path` carries: the list hands AppKit one pasteboard item per row,
+    /// for every picked row when the dragged row is one of them, as AppKit's tables drag them. The items go through
+    /// the driver's own pasteboard, and the drop takes the file URLs they hold, as a folder row does.
+    private static func dragRows(_ path: String, toFolder folder: String, in vault: VaultModel) async -> Bool {
+        guard let outline = sidebarOutline(), let root = vault.root, let index = shownPaths(vault).firstIndex(of: path) else {
+            print("drive=error no row: \(path)")
+            return false
+        }
+        let row = index + 1
+        let rows = outline.isRowSelected(row) ? outline.selectedRowIndexes : [row]
+        let writers = rows.compactMap(outline.item(atRow:)).compactMap { outline.dataSource?.outlineView?(outline, pasteboardWriterForItem: $0) }
+        let pasteboard = NSPasteboard(name: .init("obsidian-swift-test-drag"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.writeObjects(writers)
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let texts = pasteboard.pasteboardItems?.compactMap { $0.string(forType: .string) } ?? []
+        print("drive=dragrows rows=\(rows.count) files=\(urls.compactMap { FileOperations.vaultPath(of: $0, inVault: root) }) texts=\(texts)")
+        print("drive=drop accepted=\(vault.moveDropped(urls, toFolder: folder))")
+        try? await Task.sleep(for: .milliseconds(800))
+        printRows(vault)
+        return true
+    }
+
+    /// The open file, the rows picked together, and the rows the list shows selected.
+    private static func printRows(_ vault: VaultModel) {
+        let shown = shownPaths(vault)
+        let listed = sidebarOutline().map { outline in
+            outline.selectedRowIndexes.map { $0 == 0 ? "header" : (shown.indices.contains($0 - 1) ? shown[$0 - 1] : "row \($0)") }
+        } ?? []
+        print("drive=rows selection=\(vault.selection ?? "none") open=\(vault.openNote?.item.path ?? "none") picked=\(vault.pickedItems.map(\.path)) listed=\(listed)")
     }
 
     private static func printViewState(_ vault: VaultModel) {

@@ -61,7 +61,8 @@ import VaultKit
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
 ///
 /// `rename=PATH>NAME`, `move=PATH>FOLDER`, `delete=PATH` and `newfolder` change files the way the File menu does,
-/// and further steps answer the questions they ask (see `driveFiles`).
+/// `deletepicked`, `movepicked=FOLDER` and `groupselection` do it for the rows picked in the sidebar, and further
+/// steps answer the questions they ask (see `driveFiles`).
 ///
 /// On a note's properties panel, in either view, `props`, `prop=KEY/TEXT`, `propadd=KEY` and the other `prop…` steps
 /// read and edit properties, and `menukey=;` prints the menu items ⌘; reaches (see `driveProperties`).
@@ -81,7 +82,8 @@ import VaultKit
 /// `suggesthover=N` hovers over one (see `driveSuggestions`). `key=tab` sends Tab too.
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
-/// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
+/// other explorer steps work the sidebar's file explorer, its menus and the Settings window, and `cmdclick=PATH`,
+/// `rowpick=PATH`, `rowmenu=PATH` and `dragrows=PATH>FOLDER` pick its rows and act on them (see `driveExplorer`).
 ///
 /// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
 /// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command,
@@ -305,7 +307,7 @@ enum EditorDriver {
                 guard await driveCanvas(argument) else { return }
                 continue
             }
-            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop"].contains(command) {
+            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop", "deletepicked", "movepicked", "groupselection"].contains(command) {
                 guard await driveFiles(command, argument) else { return }
                 continue
             }
