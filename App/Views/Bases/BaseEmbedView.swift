@@ -15,7 +15,8 @@ struct BaseEmbedView: View {
     private let request: EmbedRequest?
     /// A code block's code as the note holds it now. `nil` for the embed of a file.
     private let code: String?
-    /// Writes a code block's changes into the note. Reading view only has one after it appears.
+    /// Writes a code block's changes into the note. Reading view only has one after it appears, and hands over a new one
+    /// when the block moves to another line.
     private let writer: CodeBlockWriter?
 
     init(request: EmbedRequest, vault: VaultModel) {
@@ -90,7 +91,7 @@ struct BaseEmbedView: View {
         .onChange(of: code) { _, code in
             if let code { document.codeDidChange(code) }
         }
-        .onChange(of: writer != nil) {
+        .onChange(of: writer) {
             document.codeBlockWriter = writer
         }
         .onChange(of: document.editError) { _, message in

@@ -162,7 +162,7 @@ extension EditorWidgetHost {
     /// which keeps track of where its block is as the note changes.
     private func showBase(_ code: String, in content: HostedWidgetContent<AnyView>) {
         var context = context
-        context.codeBlockWriter = { [weak self, weak content] old, new, actionName in
+        context.codeBlockWriter = CodeBlockWriter(id: ObjectIdentifier(content)) { [weak self, weak content] old, new, actionName in
             guard let self, let content else { return false }
             return replaceCode(drawnBy: content, from: old, to: new, actionName: actionName)
         }

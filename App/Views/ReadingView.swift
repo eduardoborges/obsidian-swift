@@ -147,7 +147,9 @@ struct ReadingView: View {
             context.toggleTask = { line in propertyWriter.toggleTask(atLine: line) }
             context.setCalloutType = { type, line in propertyWriter.setCalloutType(type, onLine: line) }
             context.replaceCodeBlock = { language, line in
-                { old, new, actionName in propertyWriter.replaceCode(ofBlock: language, nearLine: line, from: old, to: new, actionName: actionName) }
+                CodeBlockWriter(id: [ObjectIdentifier(propertyWriter), language, line] as [AnyHashable]) { old, new, actionName in
+                    propertyWriter.replaceCode(ofBlock: language, nearLine: line, from: old, to: new, actionName: actionName)
+                }
             }
         }
         return context
@@ -266,7 +268,20 @@ struct BlockContext {
 
 /// Puts `new` in place of a code block's code in the note, if the block still holds `old`, as one Edit › Undo step named
 /// `actionName`. Returns false when the block isn't there anymore.
-typealias CodeBlockWriter = (_ old: String, _ new: String, _ actionName: String) -> Bool
+struct CodeBlockWriter: Equatable {
+    /// Tells two writers apart, so a view handed a new one takes it. Reading view's writer finds its block by the line it
+    /// starts on, which changes when lines go in above it.
+    let id: AnyHashable
+    let write: (_ old: String, _ new: String, _ actionName: String) -> Bool
+
+    func callAsFunction(_ old: String, _ new: String, _ actionName: String) -> Bool {
+        write(old, new, actionName)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
+}
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
 struct HeadingID: Hashable {
