@@ -7,6 +7,9 @@
 # OS_QUICK_OPEN=1 shows the quick switcher, OS_BACKLINKS=1 or 0 shows or hides the backlinks inspector,
 # OS_SEARCH types a query in the sidebar search, OS_SORT sorts the file explorer (byModifiedTime, ...),
 # OS_FILTER types in its filter, and OS_SETTINGS=editor or files captures the Settings window on that tab.
+# To capture from several worktrees at once, build each one with its own bundle identifier
+# (xcodebuild ... PRODUCT_BUNDLE_IDENTIFIER=dev.obsidianswift.app.t1). Each build then has its own container and
+# defaults, so two runs never share the vault copy or the window state.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -17,7 +20,10 @@ mode="${3:-editing}"
 appearance="${4:-light}"
 
 app="$PWD/build/DerivedData/Build/Products/Debug/ObsidianSwift.app"
-container="$HOME/Library/Containers/dev.obsidianswift.app/Data"
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"
+container="$HOME/Library/Containers/$bundle_id/Data"
+# Each run labels its yabai rule, so one run's cleanup leaves the rule another run still needs.
+rule="obsidian-swift-snapshot-$$"
 log="$(mktemp)"
 
 app_pid() { pgrep -n -f "$app/Contents/MacOS/ObsidianSwift" || true; }
@@ -27,7 +33,7 @@ cleanup() {
   pid="$(app_pid)"
   [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
   if command -v yabai >/dev/null; then
-    yabai -m rule --remove obsidian-swift-snapshot >/dev/null 2>&1 || true
+    yabai -m rule --remove "$rule" >/dev/null 2>&1 || true
   fi
   rm -f "$log"
 }
@@ -35,7 +41,7 @@ trap cleanup EXIT
 
 # A temporary yabai rule keeps the window floating, since tiling would change its size.
 if command -v yabai >/dev/null; then
-  yabai -m rule --add label=obsidian-swift-snapshot app="^Obsidian ?Swift$" manage=off >/dev/null 2>&1 || true
+  yabai -m rule --add label="$rule" app="^Obsidian ?Swift$" manage=off >/dev/null 2>&1 || true
 fi
 
 # The sandbox only lets the app read inside its container. The first launch creates it.
@@ -48,7 +54,7 @@ fi
 rsync -a --delete Fixtures/SampleVault/ "$container/SampleVault/"
 
 # Start from the default layout instead of whatever the last run left behind.
-prefs="$container/Library/Preferences/dev.obsidianswift.app"
+prefs="$container/Library/Preferences/$bundle_id"
 defaults delete "$prefs" "NSSplitView Subview Frames main, SidebarNavigationSplitView" >/dev/null 2>&1 || true
 defaults delete "$prefs" "NSWindow Frame main" >/dev/null 2>&1 || true
 
