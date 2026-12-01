@@ -172,6 +172,16 @@ final class AttachmentInserter {
         return true
     }
 
+    #if DEBUG
+    /// Adds `urls` as a drop of promised files does once the other app has written them into `folder`. AppKit calls in
+    /// a promise only during a drag the pointer makes, so the debug driver starts here. `point` is in the text view's
+    /// coordinates.
+    func dropWrittenPromises(_ urls: [URL], in folder: URL, at point: NSPoint) {
+        guard let textView, let index = textView.dropIndex(at: point) else { return }
+        start(at: NSRange(location: index, length: 0), actionName: "Drop") { .promisedFiles(urls, folder: folder, failures: []) }
+    }
+    #endif
+
     /// Calls in the files `receivers` promise, into a new folder in the app's temporary folder. The returned closure
     /// waits until each of them is written or has failed, and gives them in the drag's order.
     nonisolated private static func receive(_ receivers: [NSFilePromiseReceiver]) -> @Sendable () async -> Payload {

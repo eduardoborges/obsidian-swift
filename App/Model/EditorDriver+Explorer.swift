@@ -26,8 +26,8 @@ extension EditorDriver {
     /// `setting=KEY>VALUE` changes an `app.json` setting the way the Settings window does, in the vault's own
     /// file: `readableLineLength`, `strictLineBreaks`, `spellcheck`, `livePreview`, `showUnsupportedFiles` and
     /// `autoConvertHtml` take `true` or `false`, `defaultViewMode` takes `source` or `preview`, `newFileLocation`
-    /// takes `root`, `current` or `folder`, `newFileFolderPath` a folder, and `propertiesInDocument` takes `visible`,
-    /// `hidden` or `source`.
+    /// takes `root`, `current` or `folder`, `newFileFolderPath` and `attachmentFolderPath` a folder, and
+    /// `propertiesInDocument` takes `visible`, `hidden` or `source`.
     /// `viewstate` prints how the open note shows: its mode, source or not, whether the editor checks spelling and
     /// how wide its side inset is.
     static func driveExplorer(_ command: String, _ argument: String) async -> Bool {
@@ -128,6 +128,8 @@ extension EditorDriver {
             vault.changeSettings { $0.newFileLocation = location }
         } else if key == "newFileFolderPath" {
             vault.changeSettings { $0.newFileFolderPath = value }
+        } else if key == "attachmentFolderPath" {
+            vault.changeSettings { $0.attachmentFolderPath = value }
         } else if key == "propertiesInDocument", let display = AppSettings.PropertiesInDocument(rawValue: value) {
             vault.changeSettings { $0.propertiesInDocument = display }
             // The open note reads it again only on the index's next pass, which a change to app.json doesn't start,

@@ -77,7 +77,8 @@ import VaultKit
 /// `driveTemplates`).
 ///
 /// `paste=PATH`, `pasteimage=PATH` and `dropin=PATH` paste or drop a file into the note at the caret, as the
-/// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do (see `driveAttachments`).
+/// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do, and `dropimage=PATH`, `dropwebimage=PATH`
+/// and `droppromise=PATH` drop a picture or another app's promised file (see `driveAttachments`).
 /// `pastehtml=PATH` and `pasteplain=PATH` paste a web page's HTML with Edit › Paste and with Paste as Plain Text, and
 /// `editmenu` prints the Edit menu's shortcuts (see `drivePaste`). `droptext=TEXT`, `dropurl=URL`, `drophtml=PATH` and
 /// the other drop steps drop text from another app, and `dragto=TEXT` drags the selection to the first `TEXT` (see `driveDrops`).
@@ -348,7 +349,7 @@ enum EditorDriver {
                 guard await driveSuggestions(command, argument) else { return }
                 continue
             }
-            if ["paste", "pasteimage", "dropin"].contains(command) {
+            if attachmentSteps.contains(command) {
                 guard await driveAttachments(command, argument) else { return }
                 continue
             }
