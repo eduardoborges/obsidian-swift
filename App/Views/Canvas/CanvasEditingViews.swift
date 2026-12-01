@@ -110,13 +110,17 @@ struct CanvasTextEditor: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.delegate = context.coordinator
-        textView.string = text
         textView.setAccessibilityLabel("Card text")
         // Set at the card's own size and spacing, and the scroll view magnifies it to the board's zoom. A font
         // sized by the zoom would be set wider at small sizes and break lines before the card does.
         let font = NSFont.systemFont(ofSize: Typography.bodySize)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = Typography.lineSpacing
         textView.font = font
         textView.typingAttributes[.font] = font
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes[.paragraphStyle] = paragraph
+        textView.string = text
         // With the line's own padding, the text starts where the card's text does when it isn't edited.
         textView.textContainer?.lineFragmentPadding = 5
         textView.textContainerInset = NSSize(width: 15, height: 16)
