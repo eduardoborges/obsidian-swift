@@ -74,7 +74,9 @@ public enum PropertyType: String, Sendable {
             default: throw .evaluation("“\(text)” isn't true or false.")
             }
         case .date, .dateTime:
-            guard let date = BaseDates.parse(text) else { throw .evaluation("“\(text)” isn't a date. Type it as YYYY-MM-DD.") }
+            guard let date = BaseDates.parse(text, rollingOver: false) else {
+                throw .evaluation("“\(text)” isn't a date. Type it as YYYY-MM-DD.")
+            }
             return .date(date)
         }
     }

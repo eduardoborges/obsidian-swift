@@ -77,6 +77,7 @@ private struct SortRow: View {
             // The label replaces the menu's title, so the property goes in the value for VoiceOver to read.
             .accessibilityLabel("Sort by")
             .accessibilityValue(title)
+            Spacer(minLength: 0)
             Picker("Direction", selection: Binding(
                 get: { order.ascending },
                 set: { document.setSortDirection(ascending: $0, at: position) }
@@ -86,7 +87,6 @@ private struct SortRow: View {
             }
             .labelsHidden()
             .fixedSize()
-            Spacer(minLength: 0)
             Button("Remove Sort", systemImage: "xmark") { document.removeSort(at: position) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -166,13 +166,15 @@ struct BaseGroupPanel: View {
             }
             if !hidden.isEmpty {
                 Section("Hidden") {
-                    ForEach(Array(hidden.enumerated()), id: \.offset) { _, value in
-                        groupToggle(value, isShown: false)
+                    // The List matches rows by id across sections, so these can't reuse the Shown rows' positions.
+                    ForEach(hidden.map { (id: "hidden " + BaseQuery.groupKey($0), value: $0) }, id: \.id) { group in
+                        groupToggle(group.value, isShown: false)
                     }
                 }
             }
         }
-        .frame(height: min(CGFloat(shown.count + hidden.count) * 26 + 70, 300))
+        // Rows are 25 pt tall, and each section header takes about 48 pt with the list's insets.
+        .frame(height: min(CGFloat(shown.count + hidden.count) * 25 + (hidden.isEmpty ? 1 : 2) * 48 + 8, 300))
         HStack {
             TextField("New group", text: $newGroup, prompt: Text("New group"))
                 .onSubmit(addGroup)

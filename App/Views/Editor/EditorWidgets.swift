@@ -647,8 +647,10 @@ final class EditorWidgetHost {
         let size = widget.anchor.size
         switch widget.placement {
         case .block:
-            // After whatever shows before it on the line, like an ordered list's number.
-            let x = max(container.lineFragmentPadding + widget.indent, layout.location(forGlyphAt: glyph).x)
+            // After whatever shows before it on the line, like an ordered list's number. A code block's widget hides
+            // all of its lines, so it starts at its own indent, even one left of the code's.
+            let indent = container.lineFragmentPadding + widget.indent
+            let x = if case .codeBlock = widget.span { indent } else { max(indent, layout.location(forGlyphAt: glyph).x) }
             return NSRect(x: origin.x + line.minX + x, y: origin.y + line.minY + LiveLayoutManager.blockPadding, width: size.width, height: size.height)
         case .inline:
             let point = layout.location(forGlyphAt: glyph)

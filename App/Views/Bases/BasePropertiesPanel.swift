@@ -88,8 +88,13 @@ private struct PropertyRow: View {
                 .lineLimit(1)
         }
         .onAppear {
-            name = document.base?.title(for: key) ?? key
+            name = title
             savedName = name
+        }
+        // Renames made elsewhere, like Undo, show here too, unless the field holds a name not yet saved.
+        .onChange(of: title) { _, title in
+            if name == savedName { name = title }
+            savedName = title
         }
     }
 

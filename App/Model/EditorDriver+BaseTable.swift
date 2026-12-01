@@ -76,7 +76,7 @@ extension EditorDriver {
             }
         case "bcopy":
             NSPasteboard.general.clearContents()
-            let sent = NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+            let sent = sendToFirstResponder(#selector(NSText.copy(_:)))
             let text = NSPasteboard.general.string(forType: .string) ?? "none"
             let types = NSPasteboard.general.types?.map(\.rawValue) ?? []
             print("drive=bcopy sent=\(sent) text=\(text.replacingOccurrences(of: "\t", with: "\\t").replacingOccurrences(of: "\n", with: "\\n")) types=\(types)")
@@ -88,7 +88,7 @@ extension EditorDriver {
                 )
             }
             let action = command == "bpaste" ? #selector(NSText.paste(_:)) : #selector(NSText.delete(_:))
-            let sent = NSApp.sendAction(action, to: nil, from: nil)
+            let sent = sendToFirstResponder(action)
             try? await Task.sleep(for: .milliseconds(300))
             print("drive=\(command) sent=\(sent) \(selectionSummary(of: document))")
         case "bsuggest":
@@ -126,7 +126,7 @@ extension EditorDriver {
 
     /// The active cell, the block selected, the cell being edited and the view that has the keyboard.
     private static func selectionSummary(of document: BaseDocument) -> String {
-        let keyboard = NSApp.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        let keyboard = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
         guard let selection = document.selection else { return "selection=none editing=\(document.editing?.key ?? "none") keyboard=\(keyboard)" }
         let active = selection.active
         let cell = document.activeCell.map { "\($0.path)#\($0.key)" } ?? "?"
@@ -135,7 +135,37 @@ extension EditorDriver {
             + " say=\(document.selectionAnnouncement ?? "none")"
     }
 
-    /// Presses a key in the key window, with its modifiers, as the keyboard would.
+    /// The app's window. snapshot.sh opens the app in the background, where no window is key.
+    private static var window: NSWindow? {
+        NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible)
+    }
+
+    /// Runs `action` from the window's first responder up the responder chain, as a menu item does. A nil-target
+    /// `sendAction` starts from the key window, so it finds nothing while the app is in the background.
+    private static func sendToFirstResponder(_ action: Selector) -> Bool {
+        window?.firstResponder?.tryToPerform(action, with: nil) ?? false
+    }
+
+    /// Runs the menu bar item `event` is the key equivalent of. In the background no item validates, so its
+    /// action goes to the first responder instead.
+    private static func performMenuKey(_ event: NSEvent) -> Bool {
+        guard NSApp.keyWindow == nil else { return NSApp.mainMenu?.performKeyEquivalent(with: event) == true }
+        return menuAction(for: event).map(sendToFirstResponder) ?? false
+    }
+
+    /// The action of the menu bar item `event` is the key equivalent of.
+    private static func menuAction(for event: NSEvent) -> Selector? {
+        func find(in menu: NSMenu) -> Selector? {
+            menu.items.lazy.compactMap { item in
+                if let submenu = item.submenu { return find(in: submenu) }
+                let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                return item.keyEquivalent == event.charactersIgnoringModifiers && item.keyEquivalentModifierMask == modifiers ? item.action : nil
+            }.first
+        }
+        return NSApp.mainMenu.flatMap(find)
+    }
+
+    /// Presses a key in the window, with its modifiers, as the keyboard would.
     private static func sendTableKey(_ name: String) -> Bool {
         var parts = name.split(separator: "-").map(String.init)
         let keyName = parts.removeLast()
@@ -168,11 +198,11 @@ extension EditorDriver {
             "c": (8, "c"),
             "v": (9, "v"),
         ]
-        guard let key = keys[keyName], let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible) else { return false }
+        guard let key = keys[keyName], let window else { return false }
         if [123, 124, 125, 126, 115, 116, 119, 121].contains(key.code) { flags.formUnion([.function, .numericPad]) }
         let down = keyEvent(.keyDown, key, flags, in: window)
         // Command keys go to the menus first, as they do from the keyboard.
-        if !(flags.contains(.command) && NSApp.mainMenu?.performKeyEquivalent(with: down) == true) {
+        if !(flags.contains(.command) && performMenuKey(down)) {
             window.sendEvent(down)
         }
         window.sendEvent(keyEvent(.keyUp, key, flags, in: window))

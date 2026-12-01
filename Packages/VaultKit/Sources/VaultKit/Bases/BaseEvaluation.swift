@@ -78,7 +78,9 @@ final class RowEvaluation {
         case .literal(let value):
             return value
         case .list(let items):
-            return .list(items.map { evaluate($0, locals: locals) })
+            // In Obsidian a failed item fails the whole formula, so a total over the list can't skip it.
+            let values = items.map { evaluate($0, locals: locals) }
+            return values.first(where: \.isError) ?? .list(values)
         case .object(let entries):
             return .object(entries.mapValues { evaluate($0, locals: locals) })
         case .identifier(let name):

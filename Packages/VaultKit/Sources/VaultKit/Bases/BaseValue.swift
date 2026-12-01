@@ -344,11 +344,14 @@ enum BaseDates {
     /// seconds, milliseconds and a zone (`Z`, `-03:00`) when it has them, and the bare digits `20261101` and
     /// `202611011430`. A time without a zone is local, as Obsidian reads it. YAML timestamps fit too, so
     /// frontmatter dates come through here.
-    static func parse(_ text: String) -> Date? {
+    ///
+    /// With `rollingOver` off it takes only what a date picker could pick: a day the month has and a time before
+    /// 24:00. Cells read typed dates this way, so 30 February typed there is a typo, not 2 March.
+    static func parse(_ text: String, rollingOver: Bool = true) -> Date? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Most text a formula or a property hands over isn't a date, and the pattern costs far more than this.
         guard let first = text.utf8.first, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(first) else { return nil }
-        if let date = parseDigits(text) { return date }
+        if let fields = digitFields(text) { return date(from: fields, in: calendar, rollingOver: rollingOver) }
         guard let match = text.wholeMatch(of: datePattern),
               let year = Int(match.year), let month = Int(match.month), let day = Int(match.day) else { return nil }
         let hour = match.hour.flatMap { Int($0) } ?? 0
@@ -366,7 +369,19 @@ enum BaseDates {
             calendar.timeZone = timeZone
         }
         let components = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
-        return calendar.date(from: components)?.addingTimeInterval(fraction)
+        return date(from: components, in: calendar, rollingOver: rollingOver)?.addingTimeInterval(fraction)
+    }
+
+    /// The date `fields` name. A field past its range rolls over into the next, as in JavaScript's `Date`.
+    /// Without `rollingOver`, a field out of range or a day the month lacks gives nil. The time itself isn't
+    /// compared, because one that daylight saving skips moves forward and isn't a typo.
+    private static func date(from fields: DateComponents, in calendar: Calendar, rollingOver: Bool) -> Date? {
+        guard let date = calendar.date(from: fields) else { return nil }
+        guard !rollingOver else { return date }
+        let isInRange = (0...23).contains(fields.hour ?? 0) && (0...59).contains(fields.minute ?? 0)
+            && (0...59).contains(fields.second ?? 0)
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        return isInRange && day == DateComponents(year: fields.year, month: fields.month, day: fields.day) ? date : nil
     }
 
     /// Text in the two shapes Obsidian turns into a date when a property holds it: `2026-11-01`, and a date
@@ -381,21 +396,33 @@ enum BaseDates {
     nonisolated(unsafe) private static let dateTextPattern = /[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,9})?)?(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?)?)?/
 
     /// Obsidian's `date()` also reads eight digits as a date and twelve as a date and time, with JavaScript's
-    /// `new Date(year, month, day, hour, minute)`, which rolls any field over.
-    private static func parseDigits(_ text: String) -> Date? {
+    /// `new Date(year, month, day, hour, minute)`.
+    private static func digitFields(_ text: String) -> DateComponents? {
         guard text.count == 8 || text.count == 12, text.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
         else { return nil }
         let digits = Array(text)
         func number(_ range: Range<Int>) -> Int { Int(String(digits[range]))! }
-        let components = DateComponents(
+        return DateComponents(
             year: number(0..<4), month: number(4..<6), day: number(6..<8),
             hour: text.count == 12 ? number(8..<10) : 0, minute: text.count == 12 ? number(10..<12) : 0
         )
-        return calendar.date(from: components)
     }
 
     /// Built once: a regex literal inside a function is compiled again on every call.
     nonisolated(unsafe) private static let datePattern = /(?<year>[0-9]{4})-(?<month>[0-9]{1,2})-(?<day>[0-9]{1,2})(?:(?:[Tt]|[ \t]+)(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,](?<fraction>[0-9]+))?)?[ \t]*(?<zone>[Zz]|[+-](?:[0-9]{2}(?::?[0-9]{2})?|[0-9]))?)?/
+
+    /// The zone a date and time is written with, like `Z` or `-03:00`, or nil for a date or a time without one.
+    static func zone(of text: String) -> String? {
+        text.trimmingCharacters(in: .whitespaces).wholeMatch(of: datePattern)?.zone.map(String.init)
+    }
+
+    /// `date` as the clock in `zone` shows it, followed by `zone`: `2026-11-01T14:30:00Z`.
+    static func format(_ date: Date, inZone zone: String) -> String? {
+        guard let offset = offset(zone), let timeZone = TimeZone(secondsFromGMT: offset) else { return nil }
+        var calendar = calendar
+        calendar.timeZone = timeZone
+        return MomentFormat.string(from: date, format: "YYYY-MM-DDTHH:mm:ss", calendar: calendar, locale: context.locale) + zone
+    }
 
     /// `Z`, `-03:00`, `+0530` or `-3` in seconds east of UTC.
     private static func offset(_ zone: String) -> Int? {

@@ -20,8 +20,9 @@ public enum PropertyEdit: Equatable, Sendable {
 /// and quoting elsewhere stay as they were, and Obsidian reads the rest of the note exactly as before. A
 /// frontmatter written as JSON is the exception: like Obsidian, the first change writes it as YAML.
 public enum PropertyWriter {
-    /// `.null` keeps the key with no value, which is how Obsidian leaves a property you clear.
-    public static func setting(_ key: String, to value: BaseValue, in text: String) -> String {
+    /// `.null` keeps the key with no value, which is how Obsidian leaves a property you clear. `type` is the
+    /// property's type, if the caller knows it. It tells a day from a time at local midnight.
+    public static func setting(_ key: String, to value: BaseValue, in text: String, as type: PropertyType? = nil) -> String {
         let text = writingJSONAsYAML(text)
         let newline = text.contains("\r\n") ? "\r\n" : "\n"
 
@@ -37,8 +38,20 @@ public enum PropertyWriter {
             return String(text[..<end]) + added + String(text[end...])
         }
 
-        let replacement = lines(key: found.keyLine.keyText, value: value, comment: found.keyLine.comment).joined(separator: newline)
+        let replacement = zoned(value, replacing: found.keyLine, as: type)
+            ?? lines(key: found.keyLine.keyText, value: value, comment: found.keyLine.comment).joined(separator: newline)
         return String(text[..<found.span.lowerBound]) + replacement + String(text[found.span.upperBound...])
+    }
+
+    /// The key's line with `value` in the zone the old value was written in, when both are dates and the old one has a
+    /// zone, like `2026-09-02T14:30:00Z`. Written in local time, the note would name another instant in another zone.
+    /// Local midnight is a day unless `type` is `.dateTime`, and a day has no zone to keep. Written as a time in the
+    /// old zone, it could fall on the day before or after when read in another zone.
+    private static func zoned(_ value: BaseValue, replacing keyLine: KeyLine, as type: PropertyType?) -> String? {
+        guard case .date(let date) = value, type == .dateTime || !BaseDates.isMidnight(date),
+              let zone = BaseDates.zone(of: keyLine.value.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))),
+              let written = BaseDates.format(date, inZone: zone) else { return nil }
+        return "\(keyLine.keyText): \(written)" + (keyLine.comment.map { " " + $0 } ?? "")
     }
 
     /// Takes the property out, with its value's lines. The fences stay, even around nothing.

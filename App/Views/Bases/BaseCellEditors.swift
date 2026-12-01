@@ -55,33 +55,41 @@ struct BaseDateField: View {
     var focus: FocusState<BaseTableFocus?>.Binding
 
     var body: some View {
-        HStack(spacing: 4) {
-            DatePicker(
-                title,
-                selection: Binding(
-                    get: { type.date(fromEditingText: document.draft) ?? .now },
-                    set: { document.pickDate($0) }
-                ),
-                displayedComponents: type == .dateTime ? [.date, .hourAndMinute] : [.date]
-            )
-            .labelsHidden()
-            .datePickerStyle(.compact)
-            .focused(focus, equals: .cell(cell))
-            .onKeyPress(.return) {
-                if document.commitEdit(), !document.isEmbedded { focus.wrappedValue = .table }
-                return .handled
+        // A line of text sets the cell's height, so the row keeps its own. The picker is a little taller and spills
+        // into the cell's padding.
+        Text(verbatim: " ")
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 4) {
+                    DatePicker(
+                        title,
+                        selection: Binding(
+                            get: { type.date(fromEditingText: document.draft) ?? .now },
+                            set: { document.pickDate($0) }
+                        ),
+                        displayedComponents: type == .dateTime ? [.date, .hourAndMinute] : [.date]
+                    )
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                    .focused(focus, equals: .cell(cell))
+                    .onKeyPress(.return) {
+                        if document.commitEdit(), !document.isEmbedded { focus.wrappedValue = .table }
+                        return .handled
+                    }
+                    .cellEditingKeys(document: document, focus: focus)
+                    Button {
+                        document.draft = ""
+                        if document.commitEdit(), !document.isEmbedded { focus.wrappedValue = .table }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.tertiary)
+                    .help(type == .dateTime ? "Clear the date and time" : "Clear the date")
+                    .accessibilityLabel("Clear \(title)")
+                }
+                .fixedSize()
             }
-            .cellEditingKeys(document: document, focus: focus)
-            Button {
-                document.draft = ""
-                if document.commitEdit(), !document.isEmbedded { focus.wrappedValue = .table }
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.tertiary)
-            .help(type == .dateTime ? "Clear the date and time" : "Clear the date")
-            .accessibilityLabel("Clear \(title)")
-        }
     }
 }

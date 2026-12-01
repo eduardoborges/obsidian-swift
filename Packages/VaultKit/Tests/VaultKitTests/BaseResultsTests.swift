@@ -68,6 +68,32 @@ import Testing
         #expect(!row.matches(["md"], keys: keys, locale: english))
     }
 
+    /// A search that finds nothing leaves the number columns on the right, formulas included. When the filters let
+    /// no note in, a property goes by the type most notes give it.
+    @Test func keepsNumberColumnsAlignedWithoutRows() throws {
+        let base = try BaseFile.parse("""
+            filters: 'file.inFolder("Leituras") && tipo == "livro"'
+            formulas:
+              restantes: 'if(lido, 0, paginas)'
+            views:
+              - type: table
+                name: T
+                order: [file.name, autor, paginas, formula.restantes]
+              - type: table
+                name: Empty
+                filters: 'paginas > 10000'
+                order: [file.name, autor, paginas, formula.restantes]
+            """)
+        let query = BaseQuery(base: base, basePath: "T.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        #expect(query.table(for: base.views[0]).numericColumns == ["paginas", "formula.restantes"])
+        let found = query.table(for: base.views[0], search: "zzz")
+        #expect(found.rows.isEmpty)
+        #expect(found.numericColumns == ["paginas", "formula.restantes"])
+        let filtered = query.table(for: base.views[1])
+        #expect(filtered.rows.isEmpty)
+        #expect(filtered.numericColumns == ["paginas"])
+    }
+
     @Test func totalsOnlyTheRowsFound() throws {
         let found = try table(search: "herbert")
         #expect(found.summaries[2]?.value == .number(680))

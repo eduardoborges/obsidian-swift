@@ -14,9 +14,9 @@ import VaultKit
 /// - `bcol=show:KEY`, `hide:KEY`, `move:FROM>TO`, `name:KEY:NAME`
 /// - `blimit=N`, or `blimit=` for no limit
 /// - `bsearch=TEXT` types in the search field
-/// - `bcopy` runs Copy and prints both of its pasteboard types, `bcsv` prints what Export CSV writes, and
-///   `bcsv=sheet` runs Export CSV… as the Results popover does, prints the window its save sheet hangs off and
-///   cancels it
+/// - `bcopyresults` runs the Results popover's Copy and prints both of its pasteboard types, `bcsv` prints what
+///   Export CSV writes, and `bcsv=sheet` runs Export CSV… as the Results popover does, prints the window its save
+///   sheet hangs off and cancels it
 /// - `bnew` runs New and prints the note it opened, with its text
 /// - `bpanel=NAME` opens a toolbar popover (`views`, `results`, `sort`, `group`, `filter`, `properties`), and
 ///   `bpanel=` closes it
@@ -24,7 +24,7 @@ import VaultKit
 ///   the table. `bsource=append:TEXT` types TEXT at the end of the source, which `bsource=off` saves at once
 /// - `bfile` prints the `.base` file, `bstate` the view on screen
 extension EditorDriver {
-    static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopy", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
+    static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopyresults", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
 
     static func driveBaseToolbar(_ command: String, _ argument: String) async -> Bool {
         guard let document = vault?.openBase else {
@@ -85,11 +85,11 @@ extension EditorDriver {
             document.setLimit(Int(argument))
         case "bsearch":
             document.searchText = argument
-        case "bcopy":
+        case "bcopyresults":
             document.copyResults()
             let pasteboard = NSPasteboard.general
-            print("drive=bcopy string=\((pasteboard.string(forType: .string) ?? "none").debugDescription)")
-            print("drive=bcopy tabular=\((pasteboard.string(forType: .tabularText) ?? "none").debugDescription)")
+            print("drive=bcopyresults string=\((pasteboard.string(forType: .string) ?? "none").debugDescription)")
+            print("drive=bcopyresults tabular=\((pasteboard.string(forType: .tabularText) ?? "none").debugDescription)")
         case "bcsv":
             guard argument == "sheet" else {
                 print("drive=bcsv \((document.table?.csv ?? "none").debugDescription)")

@@ -162,8 +162,6 @@ struct BaseTableView: View {
     let vault: VaultModel
     private let alignments: [String: Alignment]
     @FocusState private var focus: BaseTableFocus?
-    /// How tall the rows are, which an embed takes as its height.
-    @State private var contentHeight: CGFloat = 0
     /// The width of a column while its header's edge is being dragged.
     @State private var liveWidths: [String: CGFloat] = [:]
     /// The header a dragged header is over.
@@ -173,20 +171,17 @@ struct BaseTableView: View {
         self.table = table
         self.document = document
         self.vault = vault
-        // Numbers line up on the right, like in a spreadsheet.
-        alignments = Dictionary(uniqueKeysWithValues: table.columns.enumerated().map { index, column in
-            let values = table.rows.map { $0.cells[index] }.filter { !$0.isEmpty }
-            let isNumeric = !values.isEmpty && values.allSatisfy { if case .number = $0 { true } else { false } }
-            return (column.key, isNumeric ? Alignment.trailing : .leading)
+        alignments = Dictionary(uniqueKeysWithValues: table.columns.map { column in
+            (column.key, table.numericColumns.contains(column.key) ? Alignment.trailing : .leading)
         })
     }
 
     var body: some View {
         if document.isEmbedded {
-            // An embed is as tall as its rows, as in Obsidian, so the note around it does the vertical scrolling,
-            // keyboard included.
+            // An embed is as tall as its rows, as in Obsidian, plus the scroll bar when the columns overflow. The note
+            // around it does the vertical scrolling, keyboard included.
             scrollingGrid
-                .frame(height: contentHeight)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             scrollingGrid
                 .baseTableKeyboard(document: document, vault: vault, focus: $focus)
@@ -261,7 +256,6 @@ struct BaseTableView: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, document.isEmbedded ? 4 : 20)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         // The text field shows up in the same update that starts the edit, so focus moves on the next one.
         .onChange(of: document.editing) { _, cell in
@@ -483,6 +477,7 @@ struct BaseValueView: View {
                 })
         case .error(let message):
             Label("Error", systemImage: "exclamationmark.triangle.fill")
+                .lineLimit(1)
                 .foregroundStyle(.red)
                 .help(message)
         default:
@@ -600,8 +595,9 @@ private struct SummaryCell: View {
 
     var body: some View {
         if document.isEmbedded {
-            // An embed can't change its base, so its summaries only show.
-            if summary != nil { label }
+            // An embed can't change its base, so its summaries only show. A column without one still takes a cell,
+            // or the summaries after it would shift left.
+            if summary != nil { label } else { Text("") }
         } else {
             Menu {
                 SummaryMenuItems(column: column, document: document)

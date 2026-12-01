@@ -104,6 +104,46 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         try set("serie", to: .link("Duna"), in: note)
         try set("relacionados", to: .list([.link("Duna"), .string("livro solto")]), in: note)
     }
+
+    @Test func keepsTheZoneADateAndTimeWasWrittenIn() throws {
+        try inZone("America/Sao_Paulo") { () throws in
+            let picked = instant("2026-09-03 11:30", in: "America/Sao_Paulo")
+            let utc = PropertyWriter.setting("utc", to: .date(picked), in: "---\nutc: 2026-09-02T14:30:00Z # UTC\n---\n")
+            #expect(utc == "---\nutc: 2026-09-03T14:30:00Z # UTC\n---\n")
+            #expect(try properties(utc)["utc"] == .date(picked))
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T14:30:00+05:30\n---\n")
+                == "---\nt: 2026-09-03T20:00:00+05:30\n---\n")
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: \"2026-09-02T14:30:00Z\"\n---\n")
+                == "---\nt: 2026-09-03T14:30:00Z\n---\n")
+            // In a date and time property, local midnight is a time and keeps the zone. Anywhere else it's a day.
+            let midnight = instant("2026-09-03", in: "America/Sao_Paulo")
+            #expect(PropertyWriter.setting("utc", to: .date(midnight), in: "---\nutc: 2026-09-02T14:30:00Z\n---\n", as: .dateTime)
+                == "---\nutc: 2026-09-03T03:00:00Z\n---\n")
+            #expect(PropertyWriter.setting("utc", to: .date(midnight), in: "---\nutc: 2026-09-02T14:30:00Z\n---\n", as: .date)
+                == "---\nutc: 2026-09-03\n---\n")
+            // Without a zone, dates are written in local time.
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T14:30:00\n---\n") == "---\nt: 2026-09-03T11:30:00\n---\n")
+            #expect(PropertyWriter.setting("d", to: .date(midnight), in: "---\nd: 2026-09-02\n---\n") == "---\nd: 2026-09-03\n---\n")
+        }
+        inZone("UTC") {
+            let picked = instant("2026-09-03 14:30", in: "UTC")
+            #expect(PropertyWriter.setting("t", to: .date(picked), in: "---\nt: 2026-09-02T11:30:00-03:00\n---\n")
+                == "---\nt: 2026-09-03T11:30:00-03:00\n---\n")
+        }
+    }
+
+    @Test func writesADayPickedOverADateAndTimeAsADay() {
+        inZone("Asia/Tokyo") {
+            let day = instant("2026-09-05", in: "Asia/Tokyo")
+            let note = "---\ndue: 2026-09-02T14:30:00Z\n---\n"
+            #expect(PropertyWriter.setting("due", to: .date(day), in: note) == "---\ndue: 2026-09-05\n---\n")
+            #expect(PropertyWriter.setting("due", to: .date(day), in: note, as: .date) == "---\ndue: 2026-09-05\n---\n")
+            #expect(PropertyWriter.setting("due", to: .date(day), in: note, as: .dateTime) == "---\ndue: 2026-09-04T15:00:00Z\n---\n")
+            // A time typed in a date column keeps the zone.
+            let time = instant("2026-09-05 10:00", in: "Asia/Tokyo")
+            #expect(PropertyWriter.setting("due", to: .date(time), in: note, as: .date) == "---\ndue: 2026-09-05T01:00:00Z\n---\n")
+        }
+    }
 }
 
 /// The edits the properties panel makes, one property at a time.
@@ -259,6 +299,25 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         #expect(throws: BaseError.self) { try PropertyType.number.value(from: "inf") }
         #expect(throws: BaseError.self) { try PropertyType.date.value(from: "amanhã") }
         #expect(throws: BaseError.self) { try PropertyType.checkbox.value(from: "talvez") }
+    }
+
+    /// A date typed in a cell has to exist, as one picked in Obsidian's date field does. `date()` still rolls
+    /// 30 February over to 2 March, as JavaScript does.
+    @Test(arguments: testZones) func refusesTypedDatesThatRollOver(zone: String) {
+        inZone(zone) {
+            for text in ["2026-02-30", "2026-04-31", "2025-12-31 24:00", "2026-11-01T24:00:00", "20260230", "202611012400"] {
+                #expect(throws: BaseError.self, "\(text)") { try PropertyType.date.value(from: text) }
+                #expect(throws: BaseError.self, "\(text)") { try PropertyType.dateTime.value(from: text) }
+            }
+            for text in ["2028-02-29", "2026-11-01T23:30-03:00", "2026-11-01 23:59:59Z", "20261101"] {
+                #expect((try? PropertyType.dateTime.value(from: text)) == .date(BaseDates.parse(text)!), "\(text)")
+            }
+            #expect(evaluate(#"date("2026-02-30") == date("2026-03-02")"#) == .bool(true))
+        }
+        // Daylight saving skips 02:30 that day. The time moves forward instead of being refused.
+        inZone("America/New_York") {
+            #expect((try? PropertyType.dateTime.value(from: "2026-03-08 02:30")) == .date(BaseDates.parse("2026-03-08 02:30")!))
+        }
     }
 
     @Test func editingTextReadsBackToTheSameValue() throws {
