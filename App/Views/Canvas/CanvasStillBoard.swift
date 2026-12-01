@@ -179,7 +179,9 @@ private struct CanvasStillCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // Without the minimums, a note taller than its card would grow this frame and the chrome would
+                // center it, cutting off its top. This way it runs off the bottom, as on the board.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         case .image(let image):
             Image(nsImage: image)
                 .resizable()
