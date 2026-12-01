@@ -87,6 +87,9 @@ final class BaseDocument {
     private(set) var columnChoices: [String] = []
     /// A setting whose slider is being dragged, which the layout shows before it's saved. See `shownLayout`.
     var layoutPreview: BaseFile.View.Layout.Setting?
+    /// The property separator typed in the Views popover and not saved yet, with the view it's for. See
+    /// `saveSeparatorDraft`.
+    @ObservationIgnored var separatorDraft: (view: Int, text: String)?
     /// Shows the alert that renames the view on screen.
     var isRenamingView = false
     /// Goes up each time Base › Search Rows asks the toolbar's search field for the keyboard.
@@ -679,6 +682,8 @@ final class BaseDocument {
     @discardableResult
     func changeBase(_ actionName: String, unsaved: String, showing view: Int? = nil, _ change: (String) throws -> String) -> BaseFile? {
         guard query != nil, canWriteBase else { return nil }
+        // The separator typed in the Views popover goes in first, before this change can move or delete its view.
+        saveSeparatorDraft()
         if case .codeBlock(let code) = source {
             return changeCodeBlock(code, actionName, unsaved: unsaved, showing: view, change)
         }

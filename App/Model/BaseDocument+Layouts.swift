@@ -38,6 +38,16 @@ extension BaseDocument {
         }
     }
 
+    /// Writes the separator typed in the Views popover into the view it was typed for. The field saves it on Return,
+    /// when it lets go of the keyboard and when it closes, and `changeBase` saves it before any other change, while
+    /// that view is still where the draft says.
+    func saveSeparatorDraft() {
+        guard let draft = separatorDraft else { return }
+        separatorDraft = nil
+        guard let views = base?.views, views.indices.contains(draft.view), views[draft.view].layout.listSeparator != draft.text else { return }
+        setLayout(.separator(draft.text), inView: draft.view)
+    }
+
     private static func actionName(of setting: BaseFile.View.Layout.Setting) -> String {
         switch setting {
         case .cardSize: "Change Card Size"

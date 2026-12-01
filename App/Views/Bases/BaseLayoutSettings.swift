@@ -69,7 +69,8 @@ struct BaseLayoutSettings: View {
         // As in Obsidian, the separator has nothing to separate while the properties are indented.
         if !layout.indentsProperties {
             SeparatorField(document: document, view: document.viewIndex, separator: layout.listSeparator)
-                .id(document.viewIndex)
+                // A new field for each view, so what was typed for one never shows over another, as after Delete View.
+                .id(ShownView(index: document.viewIndex, name: document.shownViewName))
         }
     }
 }
@@ -128,10 +129,10 @@ private struct SettingSlider: View {
     }
 }
 
-/// The text between a list line's values. It saves on Return, when it loses the keyboard and when the popover closes.
+/// The text between a list line's values. What's typed waits in `BaseDocument.separatorDraft` until it's saved.
 private struct SeparatorField: View {
     let document: BaseDocument
-    /// The view it was opened for. Picking another view closes the popover, and the text typed still goes here.
+    /// The view it shows the separator of.
     let view: Int
     /// What the list uses now: the view's separator, or the comma.
     let separator: String
@@ -139,17 +140,20 @@ private struct SeparatorField: View {
     @FocusState private var isEditing: Bool
 
     var body: some View {
-        TextField("Property separator", text: $text)
-            .focused($isEditing)
-            .onSubmit(save)
-            .onChange(of: isEditing) { _, editing in if !editing { save() } }
-            .onAppear { text = separator }
-            .onChange(of: separator) { _, separator in if !isEditing { text = separator } }
-            .onDisappear(perform: save)
+        TextField("Property separator", text: Binding(get: { text }, set: { typed in
+            text = typed
+            document.separatorDraft = (view, typed)
+        }))
+        .focused($isEditing)
+        .onSubmit(document.saveSeparatorDraft)
+        .onChange(of: isEditing) { _, editing in if !editing { document.saveSeparatorDraft() } }
+        .onAppear { text = separator }
+        .onChange(of: separator) { _, separator in if !isEditing { text = separator } }
+        .onDisappear(perform: document.saveSeparatorDraft)
     }
+}
 
-    private func save() {
-        guard text != separator else { return }
-        document.setLayout(.separator(text), inView: view)
-    }
+private struct ShownView: Hashable {
+    let index: Int
+    let name: String?
 }
