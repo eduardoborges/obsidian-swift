@@ -68,14 +68,9 @@ public enum InlineScanner {
             )
         }
 
-        let tags = text.matches(of: tagPattern).compactMap { match -> InlineMatch? in
-            let range = match.range
-            let isAtWordStart = range.lowerBound == text.startIndex
-                || text[text.index(before: range.lowerBound)].isWhitespace
-            let isInsideLink = links.contains { $0.range.overlaps(range) }
-            guard isAtWordStart, !isInsideLink else { return nil }
-
-            let name = String(match.output.name)
+        let tags = tagRanges(in: text).compactMap { range -> InlineMatch? in
+            guard !links.contains(where: { $0.range.overlaps(range) }) else { return nil }
+            let name = String(text[text.index(after: range.lowerBound)..<range.upperBound])
             // A tag needs at least one non-digit: `#2026` is not a tag.
             guard name.contains(where: { !$0.isNumber }) else { return nil }
             return InlineMatch(range: range, kind: .tag(name))
@@ -111,8 +106,36 @@ public enum InlineScanner {
         return pieces
     }
 
+    /// Whether a tag can hold `character`. Obsidian documents letters, numbers, `_`, `-`, `/` and "commonly accepted
+    /// Unicode characters, including emojis and other symbols". Punctuation, as in `#tag.` or `#tag’s`, ends a tag.
+    public static func isTagCharacter(_ character: Character) -> Bool {
+        if character.isASCII {
+            return character.isLetter || character.isNumber || character == "_" || character == "/" || character == "-"
+        }
+        guard !character.isWhitespace, !character.isPunctuation else { return false }
+        return character.isLetter || character.isNumber || character.isSymbol
+            || character.unicodeScalars.contains { $0.properties.isEmojiPresentation }
+    }
+
+    /// Each `#` at the start of a word with the tag characters after it.
+    private static func tagRanges(in text: String) -> [Range<String.Index>] {
+        var ranges: [Range<String.Index>] = []
+        let utf8 = text.utf8
+        var hash = utf8.firstIndex(of: UInt8(ascii: "#"))
+        while let index = hash {
+            // A `#` that starts a longer character, as the keycap #️⃣ does, isn't a tag's.
+            let isAtWordStart = text[index] == "#" && (index == text.startIndex || text[text.index(before: index)].isWhitespace)
+            let nameStart = text.index(after: index)
+            let nameEnd = text[nameStart...].firstIndex { !isTagCharacter($0) } ?? text.endIndex
+            if isAtWordStart, nameEnd > nameStart {
+                ranges.append(index..<nameEnd)
+            }
+            hash = utf8[(nameEnd > nameStart ? nameEnd : nameStart)...].firstIndex(of: UInt8(ascii: "#"))
+        }
+        return ranges
+    }
+
     nonisolated(unsafe) private static let wikiLinkPattern = /(?<bang>!)?\[\[(?<inner>[^\[\]\n]+?)\]\]/
-    nonisolated(unsafe) private static let tagPattern = /#(?<name>[\p{L}\p{N}_\/-]+)/
 }
 
 extension Substring {

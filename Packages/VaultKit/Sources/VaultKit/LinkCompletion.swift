@@ -170,7 +170,7 @@ public enum LinkCompletion {
 
     /// The characters `InlineScanner` reads as part of a tag.
     static func isTagCharacter(_ character: Character) -> Bool {
-        character.isLetter || character.isNumber || character == "_" || character == "/" || character == "-"
+        InlineScanner.isTagCharacter(character)
     }
 
     /// An odd number of backticks before `offset` on the line leaves it inside inline code.
