@@ -38,9 +38,12 @@ nonisolated extension LiveLayoutManager {
         guard glyph < numberOfGlyphs else { return nil }
         let bounds = boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
         let fragment = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        // The line's spacing sits under its text.
-        let textHeight = max(fragment.height - Typography.lineSpacing, 0)
-        return NSRect(x: last >= line.location ? bounds.maxX : bounds.minX, y: fragment.minY, width: 0, height: textHeight)
+        // A heading's spacing before it, or an inline widget, sits above its text, and the line's spacing under it.
+        let font = storage.attribute(.font, at: max(last, line.location), effectiveRange: nil) as? NSFont
+            ?? NSFont.systemFont(ofSize: Typography.bodySize)
+        let above = widgetGrowth(atGlyph: glyph, font: font)
+        let textHeight = max(fragment.height - above - Typography.lineSpacing, 0)
+        return NSRect(x: last >= line.location ? bounds.maxX : bounds.minX, y: fragment.minY + above, width: 0, height: textHeight)
     }
 
     /// The first glyph of `line` that isn't hidden syntax.
