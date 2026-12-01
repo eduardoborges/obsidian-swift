@@ -19,6 +19,15 @@ import Testing
         ])])
     }
 
+    @Test func keepsPunctuationAsTyped() {
+        let blocks = ReadingModel.blocks(for: "Ver [[Treino \"novo\"]]. Ela disse \"oi\" -- e... 'x' --- fim")
+        #expect(blocks == [.paragraph([
+            InlineRun(text: "Ver "),
+            InlineRun(text: "Treino \"novo\"", kind: .wikiLink(WikiLink(target: "Treino \"novo\""))),
+            InlineRun(text: ". Ela disse \"oi\" -- e... 'x' --- fim"),
+        ])])
+    }
+
     @Test func flattensNestedStyles() {
         let blocks = ReadingModel.blocks(for: "Use **Cmd+O *já*** e ~~isso~~")
         #expect(blocks == [.paragraph([

@@ -197,7 +197,7 @@ public enum ReadingModel {
             let parsed = ParsedNote(body, detectsFrontmatter: false, readsMath: true)
             source = MathMarkup.readingText(body, math: parsed.math, comments: parsed.comments())
         }
-        let (document, text) = SetextHeadings.parse(source, keepsLength: false) { Document(parsing: $0) }
+        let (document, text) = SetextHeadings.parse(source, keepsLength: false) { Document(parsing: $0, options: .disableSmartOpts) }
         return (document, text)
     }
 
