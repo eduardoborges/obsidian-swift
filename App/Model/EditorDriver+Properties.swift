@@ -118,6 +118,7 @@ extension EditorDriver {
     }
 
     private static func printMenuItems(withKey key: String) {
+        refreshMenuBar()
         func visit(_ menu: NSMenu, path: [String]) {
             for item in menu.items {
                 let here = path + [item.title]
