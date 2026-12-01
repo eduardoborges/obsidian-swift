@@ -29,7 +29,7 @@ extension LiveTextView {
             }
             return
         }
-        guard let layoutManager else { return }
+        guard layoutManager != nil else { return }
         let length = (string as NSString).length
         // The note can be shorter than when the anchor was found.
         guard let found = anchor.range, found.location < length else {
@@ -42,11 +42,33 @@ extension LiveTextView {
             window?.makeFirstResponder(self)
         }
         setSelectedRange(NSRange(location: range.location, length: 0))
+        scrollToTop(at: lineTop(of: range), margin: 8)
+        flash(range)
+        holdAtTop(range)
+    }
+
+    /// Where the first line of `range` starts, in the text view's coordinates.
+    private func lineTop(of range: NSRange) -> CGFloat {
+        guard let layoutManager else { return 0 }
         layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
         let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
-        let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        scrollToTop(at: line.minY + textContainerOrigin.y, margin: 8)
-        flash(range)
+        return layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + textContainerOrigin.y
+    }
+
+    /// Embeds above the line get their height a moment after the note opens and push the line down. For a second
+    /// and a half, this scrolls the line back to the top whenever that happens, and stops once the view scrolls some
+    /// other way or the text changes.
+    private func holdAtTop(_ range: NSRange) {
+        guard let clip = enclosingScrollView?.contentView, let length = textStorage?.length else { return }
+        Task { [weak self, weak clip] in
+            var origin = clip?.bounds.origin
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, let clip, clip.bounds.origin == origin, self.textStorage?.length == length else { return }
+                self.scrollToTop(at: self.lineTop(of: range), margin: 8)
+                origin = clip.bounds.origin
+            }
+        }
     }
 
     /// Scrolls so `y`, in the text view's coordinates, sits `margin` below the top of what shows. The text

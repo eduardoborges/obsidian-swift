@@ -132,11 +132,15 @@ import Testing
 @Suite struct TemplateSelectionTests {
     private let template = "---\nstatus: novo\n---\nCorpo do modelo\n"
 
+    /// Placed as the visual editor places it, or as the source editor does when `hidesMarkers` is false.
     private func place(
-        _ caret: Int, length: Int = 0, in note: String, template: String? = nil
+        _ caret: Int, length: Int = 0, in note: String, template: String? = nil, hidesMarkers: Bool = true
     ) -> (text: String, selection: NSRange) {
         let (merged, body) = Templates.insertion(of: template ?? self.template, into: note)
-        let placed = Templates.bodyPlacement(of: body, at: NSRange(location: caret, length: length), in: note, merged: merged)
+        let placed = Templates.bodyPlacement(
+            of: body, at: NSRange(location: caret, length: length), in: note, merged: merged,
+            hidesHeadingMarkers: hidesMarkers
+        )
         return ((merged as NSString).replacingCharacters(in: placed.selection, with: placed.body), placed.selection)
     }
 
@@ -185,6 +189,20 @@ import Testing
         #expect(place(0, in: note, template: template).text == merged)
         // Above text that isn't a heading, the body goes in as written.
         #expect(place(0, in: "Texto", template: template).text == "---\nstatus: novo\n---\nCorpoTexto")
+    }
+
+    @Test func putsTheBodyInAHeadingWhoseMarkerTheEditorShows() {
+        #expect(place(3, in: "## Title\n", template: "Daily ", hidesMarkers: false).text == "## Daily Title\n")
+        #expect(place(0, in: "## Title\n", template: "Daily ", hidesMarkers: false).text == "Daily \n## Title\n")
+    }
+
+    @Test func fillsAnEmptyHeading() {
+        #expect(place(9, in: "Antes\n## ", template: "Daily ").text == "Antes\n## Daily ")
+        #expect(place(9, in: "Antes\n## \nDepois", template: "Daily ").text == "Antes\n## Daily \nDepois")
+    }
+
+    @Test func endsABodyAboveAHeadingWithTheNotesLineBreak() {
+        #expect(place(2, in: "# Q\r\nTexto\r\n", template: "T").text == "T\r\n# Q\r\nTexto\r\n")
     }
 
     @Test func leavesACaretInsideAHeadingOrACodeBlock() {

@@ -69,7 +69,8 @@ import VaultKit
 ///
 /// `uri=LINK`, `incoming=LINK` and `route=LINK` run `obsidian://` links, and `daily` and `unique` make today's daily
 /// note and a unique note (see `driveURI`). `templates`, `template=NAME`, `insertdate` and `inserttime` work the
-/// Templates plugin's commands at the caret (see `driveTemplates`).
+/// Templates plugin's commands at the caret, which `caretafter=TEXT` can also place in the source editor (see
+/// `driveTemplates`).
 ///
 /// `paste=PATH`, `pasteimage=PATH` and `dropin=PATH` paste or drop a file into the note at the caret, as the
 /// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do (see `driveAttachments`).
@@ -303,7 +304,7 @@ enum EditorDriver {
                 guard await driveFiles(command, argument) else { return }
                 continue
             }
-            if ["templates", "template", "insertdate", "inserttime"].contains(command) {
+            if ["templates", "template", "insertdate", "inserttime", "caretafter"].contains(command) {
                 guard await driveTemplates(command, argument) else { return }
                 continue
             }

@@ -86,25 +86,34 @@ public enum Templates {
     /// Where the template's body goes once its properties are in `merged`, and the body to insert there. The
     /// selection is the user's selection in `note`, moved with the text, in UTF-16 units. A selection in or before
     /// the properties moves to just after them, so the body never lands above a block the merge put at the top, or
-    /// inside the YAML. A caret at the start of a heading's text (the editor keeps it past the hidden `#`) moves to
-    /// the start of the line, so the body goes above the heading instead of into it.
+    /// inside the YAML. When the editor hides heading markers, a caret at the start of a heading's text (where the
+    /// editor keeps it, past the hidden `#`) moves to the start of the line, so the body goes above the heading
+    /// instead of into it. In an empty heading the caret stays, so the body fills the heading in. A body that goes
+    /// in right above a heading ends with the note's line break, so the heading keeps its own line.
     public static func bodyPlacement(
-        of body: String, at selection: NSRange, in note: String, merged: String
+        of body: String, at selection: NSRange, in note: String, merged: String, hidesHeadingMarkers: Bool
     ) -> (body: String, selection: NSRange) {
         var placed = movedSelection(selection, in: note, merged: merged)
         guard placed.length == 0 else { return (body, placed) }
         let headings = LivePreview.analyze(merged).blocks.filter {
             if case .heading = $0.kind { true } else { false }
         }
-        if let heading = headings.first(where: { $0.markerRange.length > 0 && NSMaxRange($0.markerRange) == placed.location }) {
+        if hidesHeadingMarkers,
+           let heading = headings.first(where: { $0.markerRange.length > 0 && NSMaxRange($0.markerRange) == placed.location }),
+           hasText(heading, in: merged) {
             placed.location = heading.range.location
         }
-        // The heading after the body keeps its own line.
         let endsLine = body.isEmpty || body.last?.isNewline == true
         if !endsLine, headings.contains(where: { $0.range.location == placed.location }) {
-            return (body + "\n", placed)
+            return (body + (note.contains("\r\n") ? "\r\n" : "\n"), placed)
         }
         return (body, placed)
+    }
+
+    /// False for a heading with nothing after its `#`, as right after typing `## `.
+    private static func hasText(_ heading: LivePreview.Block, in text: String) -> Bool {
+        let afterMarker = NSRange(NSMaxRange(heading.markerRange)..<NSMaxRange(heading.range))
+        return !(text as NSString).substring(with: afterMarker).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private static func movedSelection(_ selection: NSRange, in note: String, merged: String) -> NSRange {
