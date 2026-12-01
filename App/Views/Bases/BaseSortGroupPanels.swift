@@ -173,7 +173,8 @@ struct BaseGroupPanel: View {
                 }
             }
         }
-        .frame(height: min(CGFloat(shown.count + hidden.count) * 26 + 70, 300))
+        // Rows are 25 pt tall, and each section header takes about 48 pt with the list's insets.
+        .frame(height: min(CGFloat(shown.count + hidden.count) * 25 + (hidden.isEmpty ? 1 : 2) * 48 + 8, 300))
         HStack {
             TextField("New group", text: $newGroup, prompt: Text("New group"))
                 .onSubmit(addGroup)
