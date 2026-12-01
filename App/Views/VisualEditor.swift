@@ -1227,8 +1227,10 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     }
 
     private func drawSymbol(_ name: String, color: NSColor, in rect: NSRect) {
+        // Monochrome leaves the check in checkmark.square.fill cut out. A one-color palette paints it the square's color.
         let configuration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
             .applying(.init(paletteColors: [color]))
+            .applying(.preferringMonochrome())
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return }
         let size = image.size
