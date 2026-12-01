@@ -60,9 +60,12 @@ public struct InlineMatch: Equatable, Sendable {
 
 /// Finds Obsidian syntax that CommonMark doesn't know: wikilinks, embeds, tags and bare URLs.
 public enum InlineScanner {
-    public static func matches(in text: String) -> [InlineMatch] {
-        let links = text.matches(of: wikiLinkPattern).map { match in
-            InlineMatch(
+    /// With `readsEscapes`, a backslash right before `[[` makes the brackets text, as `\[[Note]]` is in the source.
+    /// Reading view's text has lost those backslashes, so it says where they were instead (see `pieces`).
+    public static func matches(in text: String, readsEscapes: Bool = true) -> [InlineMatch] {
+        let links = text.matches(of: wikiLinkPattern).compactMap { match -> InlineMatch? in
+            if readsEscapes, isEscaped(match.range.lowerBound, in: text) { return nil }
+            return InlineMatch(
                 range: match.range,
                 kind: .wikiLink(WikiLink(inner: match.output.inner, isEmbed: match.output.bang != nil))
             )
@@ -88,12 +91,14 @@ public enum InlineScanner {
         case match(InlineMatch.Kind)
     }
 
-    /// The text split into plain runs and matches, in order. A URL inside `html`, as in an attribute, stays text.
-    public static func pieces(of text: String, html: [Range<String.Index>] = []) -> [Piece] {
+    /// The text split into plain runs and matches, in order. A URL inside `html`, as in an attribute, stays text, and
+    /// so does a tag or wikilink whose `#` or first `[` is at one of the `escaped` places: a backslash was before it.
+    public static func pieces(of text: String, html: [Range<String.Index>] = [], escaped: [String.Index] = []) -> [Piece] {
         var pieces: [Piece] = []
         var cursor = text.startIndex
-        for match in matches(in: text) {
+        for match in matches(in: text, readsEscapes: false) {
             if case .url = match.kind, html.contains(where: { $0.overlaps(match.range) }) { continue }
+            if escaped.contains(match.range.lowerBound) { continue }
             if cursor < match.range.lowerBound {
                 pieces.append(.text(String(text[cursor..<match.range.lowerBound])))
             }
@@ -104,6 +109,12 @@ public enum InlineScanner {
             pieces.append(.text(String(text[cursor...])))
         }
         return pieces
+    }
+
+    /// Whether an odd number of backslashes comes right before `index`.
+    private static func isEscaped(_ index: String.Index, in text: String) -> Bool {
+        let before = text.unicodeScalars[..<index].reversed().prefix { $0 == "\\" }
+        return before.count % 2 == 1
     }
 
     /// Whether a tag can hold `character`. Obsidian documents letters, numbers, `_`, `-`, `/` and "commonly accepted

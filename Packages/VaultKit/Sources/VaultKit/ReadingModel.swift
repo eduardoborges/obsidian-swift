@@ -112,12 +112,15 @@ public enum ReadingModel {
         let frontmatterLines = Frontmatter.find(in: note)?.lineCount ?? 0
         var found: [Block] = []
         var lines: [Int] = []
+        let (document, source) = parse(note)
         $softBreaksAreSpaces.withValue(strictLineBreaks) {
-            for child in document(for: note).children {
-                let own = blocks(from: child)
-                found += own
-                let line = (child.range?.lowerBound.line ?? 1) - 1 + frontmatterLines
-                lines += repeatElement(line, count: own.count)
+            $parsedSource.withValue(SourceMap(text: source)) {
+                for child in document.children {
+                    let own = blocks(from: child)
+                    found += own
+                    let line = (child.range?.lowerBound.line ?? 1) - 1 + frontmatterLines
+                    lines += repeatElement(line, count: own.count)
+                }
             }
         }
         return (frontmatterLines == 0 ? found : found.map { $0.movingLines(by: frontmatterLines) }, lines)
@@ -127,7 +130,7 @@ public enum ReadingModel {
     /// the frontmatter, so reading view can scroll to a line found in the note's text. A blank line between
     /// two blocks gives one of them, and a line in the frontmatter the first. `nil` for a note with no blocks.
     public static func blockIndex(containingLine line: Int, in note: String) -> Int? {
-        let document = document(for: note)
+        let document = parse(note).document
         // The parser counts lines from 1, after the frontmatter.
         let bodyLine = line - (Frontmatter.find(in: note)?.lineCount ?? 0) + 1
         var index = 0
@@ -143,14 +146,15 @@ public enum ReadingModel {
     }
 
     /// The note's body as Markdown, without its `%%comments%%`, and with its formulas carried past the parse
-    /// (see `MathMarkup`). Line breaks stay, so lines keep their numbers.
-    private static func document(for note: String) -> Document {
+    /// (see `MathMarkup`), and the text the parser read. Line breaks stay, so lines keep their numbers.
+    private static func parse(_ note: String) -> (document: Document, source: String) {
         let body = String(Frontmatter.body(of: note))
-        guard body.contains("%%") || body.contains("$") else { return Document(parsing: body) }
+        guard body.contains("%%") || body.contains("$") else { return (Document(parsing: body), body) }
         let parsed = ParsedNote(body, detectsFrontmatter: false, readsMath: true)
         let comments = parsed.comments()
-        guard !comments.isEmpty || !parsed.math.isEmpty else { return parsed.document }
-        return Document(parsing: MathMarkup.readingText(body, math: parsed.math, comments: comments))
+        guard !comments.isEmpty || !parsed.math.isEmpty else { return (parsed.document, body) }
+        let source = MathMarkup.readingText(body, math: parsed.math, comments: comments)
+        return (Document(parsing: source), source)
     }
 
     private static func blocks(from markup: Markup) -> [Block] {
@@ -291,11 +295,16 @@ private struct InlineBuilder {
     private var pendingStyle: InlineStyle = []
     /// Where inline HTML sits in `pendingText`, by UTF-8 offset.
     private var pendingHTML: [Range<Int>] = []
+    /// Where a character a backslash escaped sits in `pendingText`, by UTF-8 offset. cmark drops the backslash.
+    private var pendingEscapes: [Int] = []
 
     mutating func add(_ markup: Markup, style: InlineStyle) {
         switch markup {
         case let text as Markdown.Text:
+            let escapes = ReadingModel.escapedOffsets(in: text)
             appendText(text.string, style: style)
+            let start = pendingText.utf8.count - text.string.utf8.count
+            pendingEscapes += escapes.map { start + $0 }
         case is SoftBreak, is LineBreak:
             // A formula over two lines stays one.
             if MathMarkup.isOpen(pendingText) {
@@ -339,21 +348,24 @@ private struct InlineBuilder {
             case .math(let source, let isDisplay):
                 runs.append(InlineRun(text: source, kind: .math(isDisplay: isDisplay), style: pendingStyle))
             case .text(let range):
-                // The HTML inside the piece, by its own UTF-8 offsets.
+                // The HTML and escapes inside the piece, by its own UTF-8 offsets.
                 let start = utf8.distance(from: utf8.startIndex, to: range.lowerBound)
                 let end = utf8.distance(from: utf8.startIndex, to: range.upperBound)
                 let html = pendingHTML.filter { $0.lowerBound >= start && $0.upperBound <= end }.map { ($0.lowerBound - start)..<($0.upperBound - start) }
-                appendPieces(of: String(pendingText[range]), html: html)
+                let escapes = pendingEscapes.filter { $0 >= start && $0 < end }.map { $0 - start }
+                appendPieces(of: String(pendingText[range]), html: html, escapes: escapes)
             }
         }
         pendingText = ""
         pendingHTML = []
+        pendingEscapes = []
     }
 
-    private mutating func appendPieces(of text: String, html offsets: [Range<Int>]) {
+    private mutating func appendPieces(of text: String, html offsets: [Range<Int>], escapes: [Int]) {
         let utf8 = text.utf8
         let html = offsets.map { utf8.index(utf8.startIndex, offsetBy: $0.lowerBound)..<utf8.index(utf8.startIndex, offsetBy: $0.upperBound) }
-        for piece in InlineScanner.pieces(of: text, html: html) {
+        let escaped = escapes.map { utf8.index(utf8.startIndex, offsetBy: $0) }
+        for piece in InlineScanner.pieces(of: text, html: html, escaped: escaped) {
             switch piece {
             case .text(let text):
                 runs.append(InlineRun(text: text, style: pendingStyle))
