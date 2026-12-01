@@ -17,39 +17,44 @@ public struct NoteBlock: Equatable, Sendable {
     public let text: String
     /// Without `^`. Nil when the block has none yet.
     public let id: String?
-    /// The block's lines in the note, in UTF-16 units, without the id when it sits on a line of its own.
+    /// The block's lines in the note, in UTF-16 units, without the id when it sits on a line of its own, and without
+    /// a block comment right under a paragraph.
     public let range: NSRange
     public let placement: Placement
 }
 
 /// Lists a note's blocks and adds an id to one, the way Obsidian does when a link to a block without an id is picked.
 public enum NoteBlocks {
-    /// The note's blocks, in order. Headings are left out, since links name them by their text, and so is the
-    /// frontmatter.
+    /// The note's blocks, in order. As in Obsidian, headings are left out (links name them by their text), and so
+    /// are the frontmatter, comments and blocks with no text outside a comment.
     public static func blocks(in text: String) -> [NoteBlock] {
         let note = ParsedNote(text)
         var blocks: [NoteBlock] = []
-        collect(note.document.children, in: note, into: &blocks)
-        return blocks
+        collect(note.document.children, in: note, comments: CommentRanges(ranges: note.commentsOutsideFormulas()), into: &blocks)
+        return blocks.filter { !$0.text.isEmpty }
     }
 
     /// - Parameter inListItem: Only paragraphs and nested lists count inside a list item. A quote, code block or
     ///   table there belongs to the item, and the `^id` line it would need has to be indented to stay in the list.
-    private static func collect(_ children: some Sequence<Markup>, in note: ParsedNote, inListItem: Bool = false, into blocks: inout [NoteBlock]) {
+    private static func collect(
+        _ children: some Sequence<Markup>, in note: ParsedNote, comments: CommentRanges<String.Index>, inListItem: Bool = false,
+        into blocks: inout [NoteBlock]
+    ) {
         for child in children {
             guard let range = child.range.flatMap(note.map.range(of:)) else { continue }
             switch child {
             case is Paragraph:
                 // `^id` alone on a line names the block above it.
-                guard ReadingModel.loneBlockID(in: child) == nil else { continue }
-                blocks.append(endOfLineBlock(child, source: note.text[range], range: range, in: note.text))
+                guard ReadingModel.loneBlockID(in: child) == nil,
+                      let visible = visibleLines(of: range, in: note.text, comments: comments) else { continue }
+                blocks.append(endOfLineBlock(child, source: note.text[visible], in: note, comments: comments, endsBeforeComment: visible != range))
             case let list as ListItemContainer:
                 for item in list.listItems {
-                    collect(item.children, in: note, inListItem: true, into: &blocks)
+                    collect(item.children, in: note, comments: comments, inListItem: true, into: &blocks)
                 }
             case is BlockQuote, is Table, is CodeBlock:
                 guard !inListItem else { continue }
-                blocks.append(ownLineBlock(child, source: note.text[range], in: note.text))
+                blocks.append(ownLineBlock(child, source: note.text[range], in: note, comments: comments))
             default:
                 continue
             }
@@ -57,7 +62,10 @@ public enum NoteBlocks {
     }
 
     /// A paragraph or a list item's text, with the ` ^id` that ends it or the `^id` alone on a line after it.
-    private static func endOfLineBlock(_ paragraph: Markup, source: Substring, range: Range<String.Index>, in text: String) -> NoteBlock {
+    /// When a block comment ends the paragraph, an `^id` line after it names the comment instead.
+    private static func endOfLineBlock(
+        _ paragraph: Markup, source: Substring, in note: ParsedNote, comments: CommentRanges<String.Index>, endsBeforeComment: Bool
+    ) -> NoteBlock {
         let lastLine = source.split(whereSeparator: \.isNewline).last ?? source
         let match = lastLine.firstMatch(of: BodyScan.blockIDPattern)
         var shown = source
@@ -65,16 +73,36 @@ public enum NoteBlocks {
             shown = source[..<match.range.lowerBound]
         }
         return NoteBlock(
-            text: collapsed(shown),
-            id: match.map { String($0.output.id) } ?? idOnItsOwnLine(after: paragraph),
-            range: NSRange(range, in: text),
+            text: collapsed(withoutComments(shown, comments)),
+            id: match.map { String($0.output.id) } ?? (endsBeforeComment ? nil : idOnItsOwnLine(after: paragraph, in: note, comments: comments)),
+            range: NSRange(source.startIndex..<source.endIndex, in: note.text),
             placement: .endOfLine
         )
     }
 
+    /// `range` up to the end of its last line with text outside comments. The parser carries a paragraph on into a
+    /// block comment on the lines under it, but Obsidian ends the paragraph there, so a new ` ^id` goes before the
+    /// comment. Nil when comments cover all of it.
+    private static func visibleLines(of range: Range<String.Index>, in text: String, comments: CommentRanges<String.Index>) -> Range<String.Index>? {
+        guard !comments.ranges.isEmpty else { return range }
+        guard let last = text[range].indices.last(where: { !text[$0].isWhitespace && !comments.holds($0) }) else { return nil }
+        return range.lowerBound..<(text[last..<range.upperBound].firstIndex(where: \.isNewline) ?? range.upperBound)
+    }
+
+    /// `source` without its comments, which Obsidian leaves out of a block's text.
+    private static func withoutComments(_ source: Substring, _ comments: CommentRanges<String.Index>) -> String {
+        var kept = ""
+        var cursor = source.startIndex
+        for comment in comments.ranges where comment.overlaps(source.startIndex..<source.endIndex) {
+            kept += source[cursor..<max(cursor, comment.lowerBound)]
+            cursor = min(max(cursor, comment.upperBound), source.endIndex)
+        }
+        return kept + source[cursor...]
+    }
+
     /// A quote, callout, table or code block, with the `^id` alone on a line after it. Without a blank line before
     /// it, that line becomes the quote's last line or the table's last row, and the id still counts.
-    private static func ownLineBlock(_ block: Markup, source: Substring, in text: String) -> NoteBlock {
+    private static func ownLineBlock(_ block: Markup, source: Substring, in note: ParsedNote, comments: CommentRanges<String.Index>) -> NoteBlock {
         // An indented code block's range runs on to the start of the next line, where a new id would join the
         // paragraph below.
         var source = source
@@ -82,16 +110,21 @@ public enum NoteBlocks {
             source.removeLast()
         }
         var shown = source
-        var id = idOnItsOwnLine(after: block)
-        if id == nil, let last = idOnLastLine(of: block, source: source) {
+        var id = idOnItsOwnLine(after: block, in: note, comments: comments)
+        if id == nil, let last = idOnLastLine(of: block, source: source), !comments.holds(last.start) {
             id = last.id
             shown = source[..<last.start]
         }
-        return NoteBlock(text: displayText(of: shown, kind: block), id: id, range: NSRange(source.startIndex..<source.endIndex, in: text), placement: .ownLine)
+        return NoteBlock(
+            text: displayText(of: withoutComments(shown, comments), kind: block), id: id,
+            range: NSRange(source.startIndex..<source.endIndex, in: note.text), placement: .ownLine
+        )
     }
 
-    private static func idOnItsOwnLine(after block: Markup) -> String? {
-        ReadingModel.nextSibling(of: block).flatMap(ReadingModel.loneBlockID(in:))
+    private static func idOnItsOwnLine(after block: Markup, in note: ParsedNote, comments: CommentRanges<String.Index>) -> String? {
+        guard let next = ReadingModel.nextSibling(of: block), let id = ReadingModel.loneBlockID(in: next),
+              let range = next.range.flatMap(note.map.range(of:)), !comments.holds(range.lowerBound) else { return nil }
+        return id
     }
 
     /// The id that ends a quote's last line, as in `> text ^id`, or a table's last row when it holds only `^id`, as
@@ -124,7 +157,7 @@ public enum NoteBlocks {
         return last
     }
 
-    private static func displayText(of source: Substring, kind: Markup) -> String {
+    private static func displayText(of source: String, kind: Markup) -> String {
         var lines = source.split(whereSeparator: \.isNewline).map(String.init)
         switch kind {
         case is BlockQuote:
