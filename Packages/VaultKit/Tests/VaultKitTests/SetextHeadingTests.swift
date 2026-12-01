@@ -24,13 +24,41 @@ struct SetextHeadingTests {
     }
 
     @Test func stylesTheTitleAndDimsTheUnderline() {
-        let text = "Two\nlines\n---\nlast\n==="
+        let text = "Title\n---\nlast\n==="
         let nsText = text as NSString
         let spans = SyntaxHighlighter.spans(in: text)
-        #expect(spans.filter { $0.role == .heading(level: 2) }.map { nsText.substring(with: $0.range) } == ["Two\nlines\n---\n"])
+        #expect(spans.filter { $0.role == .heading(level: 2) }.map { nsText.substring(with: $0.range) } == ["Title\n---\n"])
         #expect(spans.filter { $0.role == .marker }.map { nsText.substring(with: $0.range) } == ["---", "==="])
-        #expect(visible(text, caret: 0) == "Two\nlines\n---\nlast\n")
+        #expect(visible(text, caret: 0) == "Title\n---\nlast\n")
         #expect(LivePreview.analyze(text).blocks.map(\.kind) == [.heading(level: 2), .heading(level: 1)])
+    }
+
+    /// Obsidian takes an underline only right under a paragraph's first line.
+    @Test func readsAnUnderlineUnderALongerParagraphAsARuleOrText() {
+        let text = "Nome: X\nData: Y\n---\n\nOne\nTwo\n===\n"
+        let preview = LivePreview.analyze(text)
+        #expect(preview.blocks.map(\.kind) == [.rule])
+        #expect(!SyntaxHighlighter.spans(in: text).contains { if case .heading = $0.role { true } else { false } })
+        #expect(NoteOutline.headings(in: text).isEmpty)
+        #expect(ReadingModel.blocks(for: text) == [
+            .paragraph([InlineRun(text: "Nome: X"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "Data: Y")]),
+            .rule,
+            .paragraph([
+                InlineRun(text: "One"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "Two"),
+                InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "==="),
+            ]),
+        ])
+        #expect(ReadingModel.blocks(for: "a\nb\n--") == [.paragraph([
+            InlineRun(text: "a"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "b"),
+            InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "--"),
+        ])])
+    }
+
+    @Test func readsTheDashesUnderAFootnoteDefinitionAsARule() {
+        let text = "Body[^1]\n\n[^1]: https://example.com\n---\nAfter rule\n"
+        #expect(NoteOutline.headings(in: text).isEmpty)
+        #expect(NoteMetadata(text: text).headings.isEmpty)
+        #expect(LivePreview.analyze(text).blocks.map(\.kind) == [.rule])
     }
 
     @Test func leavesAtxHeadingsAndRulesAlone() {

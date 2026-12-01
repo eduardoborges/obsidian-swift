@@ -66,11 +66,16 @@ struct ParsedNote {
         // The body starts at the same UTF-8 offset in the text with its formulas blanked out.
         let bodyOffset = frontmatter.map { text.utf8.distance(from: text.startIndex, to: $0.blockRange.upperBound) } ?? 0
         func parse(_ source: String) -> Document {
+            var text = source
+            if let frontmatter {
+                // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
+                let body = source.utf8.index(source.startIndex, offsetBy: bodyOffset)
+                text = String(repeating: "\n", count: frontmatter.lineCount) + source[body...]
+            }
             // Footnote definitions stay paragraphs, so `[^1]: https://…` can't define a link (see `Footnotes`).
-            guard let frontmatter else { return Document(parsing: Footnotes.neutralizingDefinitions(in: source)) }
-            // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
-            let body = source.utf8.index(source.startIndex, offsetBy: bodyOffset)
-            return Document(parsing: Footnotes.neutralizingDefinitions(in: String(repeating: "\n", count: frontmatter.lineCount) + source[body...]))
+            let document = Document(parsing: Footnotes.neutralizingDefinitions(in: text))
+            guard let reread = SetextHeadings.rereading(text, document: document, keepsLength: true) else { return document }
+            return Document(parsing: Footnotes.neutralizingDefinitions(in: reread))
         }
         var document = parse(text)
         let bodyStart = frontmatter?.blockRange.upperBound ?? text.startIndex

@@ -187,15 +187,18 @@ public enum ReadingModel {
         return index > 0 ? index - 1 : nil
     }
 
-    /// The note's body as Markdown, without its `%%comments%%`, and with its formulas carried past the parse
-    /// (see `MathMarkup`), and the text the parser read. Line breaks stay, so lines keep their numbers.
+    /// The note's body as Markdown, without its `%%comments%%`, with its formulas carried past the parse (see
+    /// `MathMarkup`) and its setext underlines read as Obsidian reads them (see `SetextHeadings`), and the text the
+    /// parser read. Line breaks stay, so lines keep their numbers.
     private static func parse(body: String) -> (document: Document, source: String) {
-        guard body.contains("%%") || body.contains("$") else { return (Document(parsing: body), body) }
-        let parsed = ParsedNote(body, detectsFrontmatter: false, readsMath: true)
-        let comments = parsed.comments()
-        guard !comments.isEmpty || !parsed.math.isEmpty else { return (parsed.document, body) }
-        let source = MathMarkup.readingText(body, math: parsed.math, comments: comments)
-        return (Document(parsing: source), source)
+        var source = body
+        if body.contains("%%") || body.contains("$") {
+            let parsed = ParsedNote(body, detectsFrontmatter: false, readsMath: true)
+            source = MathMarkup.readingText(body, math: parsed.math, comments: parsed.comments())
+        }
+        let document = Document(parsing: source)
+        guard let reread = SetextHeadings.rereading(source, document: document, keepsLength: false) else { return (document, source) }
+        return (Document(parsing: reread), reread)
     }
 
     private static func blocks(from markup: Markup) -> [Block] {
