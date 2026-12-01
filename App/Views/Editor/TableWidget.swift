@@ -423,6 +423,8 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     #if DEBUG
     /// Where each scroll event went, true for the grid, for the debug driver.
     var scrollRoutes: [Bool] = []
+
+    var horizontalScroller: NSScroller? { scrollView.horizontalScroller }
     #endif
 
     /// Scrolls the grid sideways and the note up or down so that `rect`, in the grid, shows.

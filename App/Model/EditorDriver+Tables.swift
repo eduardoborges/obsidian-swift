@@ -25,7 +25,7 @@ extension EditorDriver {
     /// scroll would, and print where each event went: `grid` or `note`. A negative DX shows more of the table's right
     /// side, as swiping left does, and a negative DY moves down the note. A wheel's scroll lands a turn later, so
     /// `tables` and `scroll` show it on the next step. Scroll views ignore a swipe made in code, so only its routes
-    /// count.
+    /// count. `tscrollbar` prints the view the window finds over the middle of the table's scroll bar, if it shows.
     static func driveTables(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -198,6 +198,15 @@ extension EditorDriver {
             }
             let routes = content.scrollRoutes.map { $0 ? "grid" : "note" }.joined(separator: ",")
             print("drive=\(command) hit=\(type(of: hit)) routes=\(routes)")
+        case "tscrollbar":
+            guard let scroller = content.horizontalScroller, !scroller.isHidden, let root = content.window?.contentView else {
+                print("drive=tscrollbar none")
+                return true
+            }
+            let frame = content.convert(scroller.frame, from: scroller.superview).intersection(shownTable)
+            let point = content.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
+            let hit = root.hitTest(root.superview?.convert(point, from: nil) ?? point)
+            print("drive=tscrollbar hit=\(hit.map { String(describing: type(of: $0)) } ?? "none") frame=\(Self.frameText(frame))")
         default:
             return false
         }
