@@ -49,6 +49,10 @@ struct QueryBlockView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        // A quote or a done task around the block would grey out or strike through the results. With a style set
+        // here, the buttons need their own colors.
+        .foregroundStyle(Color.primary)
+        .strikethrough(false)
         // Reading view makes its text selectable, which would take the clicks on the rows.
         .textSelection(.disabled)
         .accessibilityElement(children: .contain)
@@ -82,6 +86,7 @@ struct QueryBlockView: View {
             } label: {
                 // Like an embed's Open button. The sidebar glyph is the one that shows and hides the sidebar.
                 Image(systemName: "arrow.up.forward.square")
+                    .foregroundStyle(model.isEmptyQuery ? .tertiary : .secondary)
             }
             .buttonStyle(.borderless)
             .help("Show in Search")
@@ -108,8 +113,11 @@ struct QueryBlockView: View {
                     }
                     if results.count > Self.maxFiles {
                         let more = results.count - Self.maxFiles
-                        Button(more == 1 ? "1 more file…" : "\(more) more files…") {
+                        Button {
                             vault.searchRequest = oneLineQuery
+                        } label: {
+                            Text(more == 1 ? "1 more file…" : "\(more) more files…")
+                                .foregroundStyle(Color(nsColor: .linkColor))
                         }
                         .buttonStyle(.link)
                         .font(.callout)
