@@ -38,6 +38,9 @@ extension EditorDriver {
     /// an absolute one.
     /// `export:whole,2` or `export:visible,1,private` writes the picture Export as Image would save (see
     /// `exportImage`), and `exportsheet` opens Export as Image's sheet.
+    /// `narrow:ID,SUBPATH` points a note card at `#Heading` or `#^id`, as Narrow to Heading or Block… does, or at
+    /// the whole note when SUBPATH is empty. `card:ID` prints what a note card shows: its top-level blocks, or the
+    /// message for a heading or block the note doesn't have.
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
     /// in a card, `KeyViewProxy` for the board).
@@ -54,6 +57,9 @@ extension EditorDriver {
         }
         if action == "export" {
             return await exportImage(viewer, value)
+        }
+        if action == "card" {
+            return await printNoteCard(viewer, id: value)
         }
         if let handled = driveCanvasEditing(viewer, action: action, value: value) {
             guard handled else { return fail(argument) }
@@ -131,6 +137,29 @@ extension EditorDriver {
         }
         print("drive=export \(url.path(percentEncoded: false)) \(Int(picture.pixelSize.width))x\(Int(picture.pixelSize.height)) \(picture.png.count) bytes reduced=\(export.isReduced)")
         return true
+    }
+
+    private static func printNoteCard(_ viewer: CanvasViewer, id: String) async -> Bool {
+        guard case .file(let path, let subpath)? = viewer.scene?.node(withID: id)?.content, let file = viewer.file(atPath: path),
+              let text = await viewer.text(of: file) else { return fail("card:\(id)") }
+        let shown = switch viewer.noteCard(path, subpath: subpath, text: text) {
+        case .blocks(let blocks): "blocks=" + blocks.map(summary).joined(separator: ", ")
+        case .missing(let part): "missing=\(part.missingMessage)"
+        }
+        print("drive=canvas-card \(id) subpath=\(subpath ?? "none") \(shown)")
+        return true
+    }
+
+    /// A top-level block in a few words, as `h2 "Fase 1"` or `list(3)`.
+    private static func summary(_ block: Block) -> String {
+        switch block {
+        case .heading(let level, let runs): "h\(level) \"\(runs.plainText)\""
+        case .paragraph(let runs): "p \"\(runs.plainText.prefix(40))\""
+        case .list(let list): "list(\(list.items.count))"
+        case .quote(let blocks): "quote(\(blocks.map(summary).joined(separator: ", ")))"
+        case .anchored(_, let inner): summary(inner)
+        default: String(String(describing: block).prefix { $0.isLetter })
+        }
     }
 
     private static func fail(_ argument: String) -> Bool {
@@ -305,6 +334,9 @@ extension EditorDriver {
         case "connect":
             guard parts.count == 2 else { return false }
             viewer.connect(from: parts[0], to: parts[1])
+        case "narrow":
+            let subpath = parts.dropFirst().joined(separator: ",")
+            viewer.narrow(parts[0], to: subpath.isEmpty ? nil : subpath)
         case "resize":
             let numbers = parts.compactMap { Int($0) }
             guard numbers.count == 2 else { return false }
