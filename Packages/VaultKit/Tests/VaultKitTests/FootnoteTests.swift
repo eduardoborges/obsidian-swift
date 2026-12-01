@@ -115,6 +115,37 @@ struct FootnoteTests {
         #expect(blocks == [.paragraph([InlineRun(text: "Text[^1]")])])
     }
 
+    private func tasks(in blocks: [Block]) -> [ListBlock.Item] {
+        blocks.flatMap { block -> [ListBlock.Item] in
+            guard case .list(let list) = block else { return [] }
+            return list.items.filter { $0.isDone != nil }
+        }
+    }
+
+    @Test func givesATaskInAFootnoteItsLineInTheNote() throws {
+        let note = "---\na: 1\n---\n- [ ] Pay rent\nSee[^1]\n\n[^1]: Steps\n    - [ ] Check receipt\n"
+        let footnote = try #require(footnotes(ReadingModel.blocks(for: note)).first)
+        let task = try #require(tasks(in: footnote.blocks).first)
+        #expect(task.line == 7)
+        let edit = try #require(EditingRules.toggleTask(in: note, line: 7))
+        #expect((note as NSString).replacingCharacters(in: edit.range, with: edit.replacement).contains("- [x] Check receipt"))
+    }
+
+    @Test func leavesATaskOnTheLabelsLineWithoutALine() {
+        let blocks = ReadingModel.blocks(for: "- [ ] Pay rent\nSee[^1]\n\n[^1]: - [ ] Check receipt\n")
+        #expect(tasks(in: footnotes(blocks).first?.blocks ?? []).map(\.line) == [nil])
+    }
+
+    @Test func readsFormulasAndCommentsInADefinition() {
+        let blocks = ReadingModel.blocks(for: "x[^1]\n\n[^1]: $a_1 * b_2 * c$ and %%hidden%%")
+        #expect(footnotes(blocks).first?.blocks == ReadingModel.blocks(for: "$a_1 * b_2 * c$ and %%hidden%%"))
+        guard case .paragraph(let runs)? = footnotes(blocks).first?.blocks.first else {
+            Issue.record("no paragraph")
+            return
+        }
+        #expect(runs.first == InlineRun(text: "a_1 * b_2 * c", kind: .math(isDisplay: false)))
+    }
+
     @Test func extractsDefinitionsLineByLine() {
         let (text, definitions) = Footnotes.extract(from: "a\r\n[^x]: one\r\n  two\r\n- [^y]: nested\nb")
         #expect(text == "a\r\n\r\n\r\n- \\[^y]: nested\nb")

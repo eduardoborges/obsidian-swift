@@ -149,9 +149,13 @@ public enum ReadingModel {
                     }
                 }
                 let numbered = Footnotes.number(found, definitions: definitions) { definition in
-                    $parsedSource.withValue(SourceMap(text: definition.text)) {
-                        Document(parsing: definition.text).children.flatMap(blocks(from:))
+                    let (document, source) = parse(body: definition.text)
+                    let parsed = $parsedSource.withValue(SourceMap(text: source)) {
+                        document.children.flatMap(blocks(from:))
                     }
+                    // Its lines are the note's from the one it starts on. A task or callout can't be found on that
+                    // first line, after the label, so nothing there toggles.
+                    return parsed.map { $0.mappingLines { $0 == 0 ? nil : $0 + definition.line } }
                 }
                 found = numbered.blocks
                 if !numbered.footnotes.isEmpty {
@@ -490,26 +494,36 @@ private struct InlineBuilder {
 }
 
 extension Block {
-    /// The block with its list items' lines moved down by `offset`.
+    /// The block with its list items' and callouts' lines moved down by `offset`.
     func movingLines(by offset: Int) -> Block {
+        mappingLines { $0 + offset }
+    }
+
+    /// The block with each list item's and callout's line changed by `transform`, which can take it away.
+    func mappingLines(_ transform: (Int) -> Int?) -> Block {
         switch self {
         case .list(let list):
             let items = list.items.map { item in
                 ListBlock.Item(
-                    isDone: item.isDone, blocks: item.blocks.map { $0.movingLines(by: offset) },
-                    blockID: item.blockID, line: item.line.map { $0 + offset }
+                    isDone: item.isDone, blocks: item.blocks.map { $0.mappingLines(transform) },
+                    blockID: item.blockID, line: item.line.flatMap(transform)
                 )
             }
             return .list(ListBlock(isOrdered: list.isOrdered, start: list.start, items: items))
         case .quote(let blocks):
-            return .quote(blocks.map { $0.movingLines(by: offset) })
+            return .quote(blocks.map { $0.mappingLines(transform) })
         case .callout(let callout):
             var moved = callout
-            moved.blocks = callout.blocks.map { $0.movingLines(by: offset) }
-            moved.line = callout.line.map { $0 + offset }
+            moved.blocks = callout.blocks.map { $0.mappingLines(transform) }
+            moved.line = callout.line.flatMap(transform)
             return .callout(moved)
         case .anchored(let id, let block):
-            return .anchored(id: id, block: block.movingLines(by: offset))
+            return .anchored(id: id, block: block.mappingLines(transform))
+        case .footnotes(let footnotes):
+            return .footnotes(footnotes.map { footnote in
+                Footnote(number: footnote.number, label: footnote.label, blocks: footnote.blocks.map { $0.mappingLines(transform) },
+                         referenceBlock: footnote.referenceBlock)
+            })
         default:
             return self
         }
