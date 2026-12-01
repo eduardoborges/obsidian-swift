@@ -83,6 +83,27 @@ public enum LinkCompletion {
         return context(in: text, caret: caret, isInCode: preview.isInsideCode)
     }
 
+    /// What a text or list property's field asks for, as in Obsidian's properties panel: a value that starts with
+    /// `[[` looks for what the link can point to, up to the caret or the `]]` that closes it, whichever comes first.
+    /// The context takes in the whole value, which a pick replaces with the link.
+    public static func propertyLinkContext(in text: String, caret: Int) -> LinkCompletionContext? {
+        guard text.hasPrefix("[[") else { return nil }
+        let nsText = text as NSString
+        let close = nsText.range(of: "]]", range: NSRange(location: 2, length: nsText.length - 2)).location
+        let end = max(2, min(close == NSNotFound ? nsText.length : close, caret))
+        let inner = nsText.substring(with: NSRange(location: 2, length: end - 2))
+        guard !inner.contains(where: { $0 == "[" || $0 == "]" || $0 == "|" }) else { return nil }
+        return LinkCompletionContext(kind: kind(of: inner[...]), range: NSRange(location: 0, length: nsText.length))
+    }
+
+    /// What the tags property's field asks for: the tag typed so far, with or without its `#`. The context takes in
+    /// the whole field.
+    public static func propertyTagContext(in text: String) -> LinkCompletionContext? {
+        let query = text.hasPrefix("#") ? String(text.dropFirst()) : text
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return LinkCompletionContext(kind: .tag(query: query), range: NSRange(location: 0, length: (text as NSString).length))
+    }
+
     /// `[[`, then the query up to the caret with no `]`, `[` or `|` in it.
     private static func linkContext(before: String, after: String, lineStart: Int, inTable: Bool) -> LinkCompletionContext? {
         guard let open = before.range(of: "[[", options: .backwards) else { return nil }
@@ -216,7 +237,25 @@ extension LinkCompletionContext {
     }
 }
 
+extension LinkCompletionContext {
+    /// What a property's field holds once `suggestion` is picked there: the whole link, or the tag without its `#`.
+    /// Obsidian writes a wikilink in a property whatever the Files and links settings say, so `formatter` should
+    /// too.
+    public func propertyValue(of suggestion: LinkSuggestion, in text: String, formatter: LinkFormatter, notePath: String, blockID: String? = nil) -> String {
+        if case .tag(let tag, _) = suggestion.kind {
+            return tag
+        }
+        return insertion(of: suggestion, in: text, formatter: formatter, notePath: notePath, blockID: blockID).replacement
+    }
+}
+
 extension LinkCompletion {
+    /// A property's value with a link still open, as `[[New idea`, closed the way Obsidian closes it when Return
+    /// finds nothing to pick.
+    public static func closingPropertyLink(_ text: String) -> String {
+        text.hasPrefix("[[") && !text.hasSuffix("]]") ? text + "]]" : text
+    }
+
     /// The subpath a link writes for a heading, from the heading as the note writes it. `#`, `|`, `^`, `[`, `]` and
     /// `\` would end or break the link, so they become spaces. Links read punctuation in a heading as a space, so
     /// the link still finds it.

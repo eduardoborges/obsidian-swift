@@ -17,7 +17,8 @@ struct PropertyValue: View {
         case .text(let text):
             LinkTextField(text: text, model: model, key: key, focus: focus) { model.set(key, text: $0, as: .text) }
         case .list(let items):
-            PillList(key: key, items: items, isTags: false, model: model, focus: focus)
+            // Obsidian's aliases field suggests nothing.
+            PillList(key: key, items: items, isTags: false, model: model, focus: focus, suggests: key != "aliases")
         case .tags(let tags):
             PillList(key: key, items: tags.map(BaseValue.string), isTags: true, model: model, focus: focus)
         case .number(let number):
@@ -72,6 +73,8 @@ struct DraftTextField: View {
     var focusValue: PropertyFocus?
     /// Draws the text in this style, as when a link shows over the field.
     var textStyle: AnyShapeStyle = AnyShapeStyle(.primary)
+    /// Link suggestions once the text starts with `[[`, for a text property.
+    var suggestions: PropertySuggestionField.Kind?
     let commit: (String) -> Void
     @State private var draft = FieldDraft("")
 
@@ -82,6 +85,10 @@ struct DraftTextField: View {
             .textFieldStyle(.plain)
             .foregroundStyle(textStyle)
             .focused(focus, equals: target)
+            .propertySuggestions(suggestions, key: key, text: draft.text, isFocused: focus.wrappedValue == target, model: model) { value in
+                draft.edit(value)
+                save()
+            }
             .onAppear { draft = FieldDraft(text) }
             .onChange(of: text) { draft.valueChanged(to: text) }
             .onSubmit(save)
@@ -89,8 +96,13 @@ struct DraftTextField: View {
             .onChange(of: focus.wrappedValue) { old, new in
                 if old == target, new != target { save() }
             }
-            .onKeyPress(.upArrow) { move(below: false) }
+            .onKeyPress(.upArrow) {
+                model.suggester?.handle(.up, inFieldOf: key) == true ? .handled : move(below: false)
+            }
             .onKeyPress(.downArrow, phases: .down) { press in
+                if model.suggester?.handle(.down, inFieldOf: key) == true {
+                    return .handled
+                }
                 if press.modifiers.contains(.option), let leave = model.leave {
                     save()
                     leave()
@@ -129,7 +141,7 @@ private struct LinkTextField: View {
         let showsLink = (link != nil || address != nil) && focus.wrappedValue != .value(key)
         DraftTextField(
             text: text, prompt: "Empty", key: key, model: model, focus: focus,
-            textStyle: showsLink ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary), commit: commit
+            textStyle: showsLink ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary), suggestions: .links, commit: commit
         )
         .overlay(alignment: .leading) {
             if showsLink {
@@ -192,6 +204,8 @@ private struct PillList: View {
     let isTags: Bool
     let model: PropertiesPanelModel
     var focus: FocusState<PropertyFocus?>.Binding
+    /// Suggests tags for the tags property, and links once an item starts with `[[` for a list.
+    var suggests = true
     @State private var draft = ""
 
     var body: some View {
@@ -203,10 +217,22 @@ private struct PillList: View {
                 .textFieldStyle(.plain)
                 .frame(minWidth: 70)
                 .focused(focus, equals: .newItem(key))
+                .propertySuggestions(
+                    suggests ? (isTags ? .tags : .links) : nil, key: key, text: draft, isFocused: focus.wrappedValue == .newItem(key),
+                    items: isTags ? items.map(\.editingText) : [], model: model
+                ) { value in
+                    draft = ""
+                    model.addItem(value, to: key)
+                }
                 .onSubmit(add)
                 .onExitCommand { draft = "" }
-                .onKeyPress(.upArrow) { move(below: false) }
+                .onKeyPress(.upArrow) {
+                    model.suggester?.handle(.up, inFieldOf: key) == true ? .handled : move(below: false)
+                }
                 .onKeyPress(.downArrow, phases: .down) { press in
+                    if model.suggester?.handle(.down, inFieldOf: key) == true {
+                        return .handled
+                    }
                     if press.modifiers.contains(.option), let leave = model.leave {
                         leave()
                         return .handled

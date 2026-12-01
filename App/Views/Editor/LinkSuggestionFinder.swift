@@ -10,6 +10,9 @@ final class LinkSuggestionFinder {
     var notePath = ""
     /// Runs once a catalog for a newer index is ready, since rows found with the one before could be out of date.
     var onCatalogUpdate: () -> Void = {}
+    /// Whether this note's own uses of a tag count. The editor leaves them out, so a tag typed halfway and saved doesn't
+    /// come back as a suggestion. A property's tags field lists the vault's tags as they are.
+    var countsNoteTags = false
 
     /// The vault's files, aliases, headings and tags, built again after the index changes.
     private var source: Source?
@@ -40,8 +43,9 @@ final class LinkSuggestionFinder {
 
     /// The rows for `context`, or nil while there's no vault to look in. `noteText` is the note's text as it is
     /// now, which can be ahead of the index. `caret` is where the link is typed in that text, so a block link leaves
-    /// out the block it sits in, or nil when the link is typed elsewhere, as in a property.
-    func suggestions(for context: LinkCompletionContext, noteText: String, caret: Int?) async -> [LinkSuggestion]? {
+    /// out the block it sits in, or nil when the link is typed elsewhere, as in a property. `taken` holds tags, in
+    /// lowercase and without `#`, to leave out, like the ones a tags property holds already.
+    func suggestions(for context: LinkCompletionContext, noteText: String, caret: Int?, leavingOut taken: Set<String> = []) async -> [LinkSuggestion]? {
         guard let vault, let source = await currentSource() else { return nil }
         let limit = Self.limit
         switch context.kind {
@@ -49,7 +53,12 @@ final class LinkSuggestionFinder {
             let recent = vault.recentFiles.paths
             return await Task.detached { source.catalog.files(matching: query, recent: recent, limit: limit) }.value
         case .tag(let query):
-            return source.catalog.tags(matching: query, excludingNote: notePath, limit: limit)
+            let found = source.catalog.tags(matching: query, excludingNote: countsNoteTags ? nil : notePath, limit: limit + taken.count)
+            let rows = found.filter { suggestion in
+                guard case .tag(let tag, _) = suggestion.kind else { return true }
+                return !taken.contains(tag.lowercased())
+            }
+            return Array(rows.prefix(limit))
         case .vaultHeading(let query):
             return await Task.detached { source.catalog.headings(matching: query, limit: limit) }.value
         case .vaultBlock(let query):

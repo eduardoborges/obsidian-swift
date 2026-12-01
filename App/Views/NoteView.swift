@@ -20,7 +20,10 @@ struct NoteView: View {
         self.vault = vault
         let settings = PropertySettings(root: vault.root)
         _propertySettings = State(initialValue: settings)
-        _properties = State(initialValue: PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver))
+        let properties = PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver)
+        properties.suggester = PropertySuggester(vault: vault, notePath: note.item.path)
+        properties.suggester?.note = note
+        _properties = State(initialValue: properties)
         _folding = State(initialValue: NoteFolding(path: note.item.path, vault: vault))
     }
 

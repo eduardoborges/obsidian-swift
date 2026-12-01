@@ -54,6 +54,8 @@ final class PropertiesPanelModel {
     @ObservationIgnored var leave: (() -> Void)?
     /// Runs when the row for a new property opens or closes, which can show or hide the editor's header.
     @ObservationIgnored var onRowsChange: () -> Void = {}
+    /// The link and tag suggestions of the fields.
+    @ObservationIgnored var suggester: PropertySuggester?
 
     init(settings: PropertySettings, notePath: String, resolver: LinkResolver) {
         self.settings = settings
