@@ -600,7 +600,8 @@ struct TableCells {
     init(_ table: MarkdownTable) {
         alignments = table.alignments
         let columns = table.columnCount
-        let parsed: TableBlock? = ReadingModel.blocks(for: table.markdown).lazy.compactMap { block in
+        // Inline footnotes are reading view's alone, so a cell shows `^[…]` as written.
+        let parsed: TableBlock? = ReadingModel.blocks(for: table.markdown, readsFootnotes: false).lazy.compactMap { block in
             switch block {
             case .table(let found): found
             case .anchored(_, .table(let found)): found

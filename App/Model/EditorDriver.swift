@@ -88,6 +88,9 @@ import VaultKit
 /// `renders` waits for formulas and Mermaid diagrams to render and prints them, `diagramlinks` prints the nodes that
 /// link to notes and `diagramfollow=TARGET` opens one (see `driveRendering`).
 ///
+/// `codecolors=TEXT` prints the colors of a line of code in the editor, and `footnote=TEXT` clicks a footnote label
+/// and prints what it selected (see `driveSyntax`).
+///
 /// `pane=NAME` opens the inspector on a side pane, and the outline, outgoing links, tags and properties panes and the
 /// page preview have steps that print what they show and act on it (see `drivePanes`).
 enum EditorDriver {
@@ -260,6 +263,10 @@ enum EditorDriver {
             }
             if ["paste", "pasteimage", "dropin"].contains(command) {
                 guard await driveAttachments(command, argument) else { return }
+                continue
+            }
+            if syntaxSteps.contains(command) {
+                guard await driveSyntax(command, argument) else { return }
                 continue
             }
             if ["renders", "diagramlinks", "diagramfollow"].contains(command) {

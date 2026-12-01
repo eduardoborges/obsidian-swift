@@ -17,12 +17,14 @@ public enum ReadingFolding {
             .map(\.line)
     }
 
-    /// Each top-level heading's line and the blocks of its section, in the order of the note.
+    /// Each top-level heading's line and the blocks of its section, in the order of the note. The footnotes at the
+    /// end belong to the whole note, so the last section stops before them.
     private static func sections(of blocks: [Block], lines: [Int]) -> [(line: Int, body: Range<Int>)] {
         let headings = blocks.indices.compactMap { index in level(of: blocks[index]).map { (index, $0) } }
+        let noteEnd = if case .footnotes? = blocks.last { blocks.count - 1 } else { blocks.count }
         return headings.enumerated().compactMap { position, heading in
             guard heading.0 < lines.count else { return nil }
-            let end = headings[(position + 1)...].first { $0.1 <= heading.1 }?.0 ?? blocks.count
+            let end = headings[(position + 1)...].first { $0.1 <= heading.1 }?.0 ?? noteEnd
             return (lines[heading.0], (heading.0 + 1)..<end)
         }
     }

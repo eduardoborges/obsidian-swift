@@ -340,7 +340,7 @@ public struct MarkdownTable: Equatable, Sendable {
 
     /// The text each row under the header shows in `column`, as reading view renders its Markdown.
     private func shownText(ofColumn column: Int) -> [String] {
-        let rendered = ReadingModel.blocks(for: markdown).lazy.compactMap { block -> TableBlock? in
+        let rendered = ReadingModel.blocks(for: markdown, readsFootnotes: false).lazy.compactMap { block -> TableBlock? in
             switch block {
             case .table(let table), .anchored(_, .table(let table)): table
             default: nil

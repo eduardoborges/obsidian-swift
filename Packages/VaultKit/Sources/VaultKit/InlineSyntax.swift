@@ -60,22 +60,20 @@ public struct InlineMatch: Equatable, Sendable {
 
 /// Finds Obsidian syntax that CommonMark doesn't know: wikilinks, embeds, tags and bare URLs.
 public enum InlineScanner {
-    public static func matches(in text: String) -> [InlineMatch] {
-        let links = text.matches(of: wikiLinkPattern).map { match in
-            InlineMatch(
+    /// With `readsEscapes`, a backslash right before `[[` makes the brackets text, as `\[[Note]]` is in the source.
+    /// Reading view's text has lost those backslashes, so it says where they were instead (see `pieces`).
+    public static func matches(in text: String, readsEscapes: Bool = true) -> [InlineMatch] {
+        let links = text.matches(of: wikiLinkPattern).compactMap { match -> InlineMatch? in
+            if readsEscapes, isEscaped(match.range.lowerBound, in: text) { return nil }
+            return InlineMatch(
                 range: match.range,
                 kind: .wikiLink(WikiLink(inner: match.output.inner, isEmbed: match.output.bang != nil))
             )
         }
 
-        let tags = text.matches(of: tagPattern).compactMap { match -> InlineMatch? in
-            let range = match.range
-            let isAtWordStart = range.lowerBound == text.startIndex
-                || text[text.index(before: range.lowerBound)].isWhitespace
-            let isInsideLink = links.contains { $0.range.overlaps(range) }
-            guard isAtWordStart, !isInsideLink else { return nil }
-
-            let name = String(match.output.name)
+        let tags = tagRanges(in: text).compactMap { range -> InlineMatch? in
+            guard !links.contains(where: { $0.range.overlaps(range) }) else { return nil }
+            let name = String(text[text.index(after: range.lowerBound)..<range.upperBound])
             // A tag needs at least one non-digit: `#2026` is not a tag.
             guard name.contains(where: { !$0.isNumber }) else { return nil }
             return InlineMatch(range: range, kind: .tag(name))
@@ -93,26 +91,74 @@ public enum InlineScanner {
         case match(InlineMatch.Kind)
     }
 
-    /// The text split into plain runs and matches, in order. A URL inside `html`, as in an attribute, stays text.
-    public static func pieces(of text: String, html: [Range<String.Index>] = []) -> [Piece] {
-        var pieces: [Piece] = []
+    /// The text split into plain runs and matches, in order. A URL or tag inside `html`, as in an attribute like
+    /// `style="color: #f00"`, stays text, and so does a tag or wikilink whose `#` or first `[` is at one of the
+    /// `escaped` places: a backslash was before it.
+    public static func pieces(of text: String, html: [Range<String.Index>] = [], escaped: [String.Index] = []) -> [Piece] {
+        rangedPieces(of: text, html: html, escaped: escaped).map(\.piece)
+    }
+
+    /// `pieces(of:html:escaped:)`, with where each one is in `text`.
+    static func rangedPieces(of text: String, html: [Range<String.Index>] = [], escaped: [String.Index] = [])
+        -> [(range: Range<String.Index>, piece: Piece)] {
+        var pieces: [(range: Range<String.Index>, piece: Piece)] = []
         var cursor = text.startIndex
-        for match in matches(in: text) {
-            if case .url = match.kind, html.contains(where: { $0.overlaps(match.range) }) { continue }
-            if cursor < match.range.lowerBound {
-                pieces.append(.text(String(text[cursor..<match.range.lowerBound])))
+        for match in matches(in: text, readsEscapes: false) {
+            switch match.kind {
+            case .url, .tag:
+                if html.contains(where: { $0.overlaps(match.range) }) { continue }
+            case .wikiLink:
+                break
             }
-            pieces.append(.match(match.kind))
+            if escaped.contains(match.range.lowerBound) { continue }
+            if cursor < match.range.lowerBound {
+                pieces.append((cursor..<match.range.lowerBound, .text(String(text[cursor..<match.range.lowerBound]))))
+            }
+            pieces.append((match.range, .match(match.kind)))
             cursor = match.range.upperBound
         }
         if cursor < text.endIndex {
-            pieces.append(.text(String(text[cursor...])))
+            pieces.append((cursor..<text.endIndex, .text(String(text[cursor...]))))
         }
         return pieces
     }
 
+    /// Whether an odd number of backslashes comes right before `index`.
+    static func isEscaped(_ index: String.Index, in text: String) -> Bool {
+        let before = text.unicodeScalars[..<index].reversed().prefix { $0 == "\\" }
+        return before.count % 2 == 1
+    }
+
+    /// Whether a tag can hold `character`. Obsidian documents letters, numbers, `_`, `-`, `/` and "commonly accepted
+    /// Unicode characters, including emojis and other symbols". Punctuation, as in `#tag.` or `#tag’s`, ends a tag.
+    public static func isTagCharacter(_ character: Character) -> Bool {
+        if character.isASCII {
+            return character.isLetter || character.isNumber || character == "_" || character == "/" || character == "-"
+        }
+        guard !character.isWhitespace, !character.isPunctuation else { return false }
+        return character.isLetter || character.isNumber || character.isSymbol
+            || character.unicodeScalars.contains { $0.properties.isEmojiPresentation }
+    }
+
+    /// Each `#` at the start of a word with the tag characters after it.
+    private static func tagRanges(in text: String) -> [Range<String.Index>] {
+        var ranges: [Range<String.Index>] = []
+        let utf8 = text.utf8
+        var hash = utf8.firstIndex(of: UInt8(ascii: "#"))
+        while let index = hash {
+            // A `#` that starts a longer character, as the keycap #️⃣ does, isn't a tag's.
+            let isAtWordStart = text[index] == "#" && (index == text.startIndex || text[text.index(before: index)].isWhitespace)
+            let nameStart = text.index(after: index)
+            let nameEnd = text[nameStart...].firstIndex { !isTagCharacter($0) } ?? text.endIndex
+            if isAtWordStart, nameEnd > nameStart {
+                ranges.append(index..<nameEnd)
+            }
+            hash = utf8[(nameEnd > nameStart ? nameEnd : nameStart)...].firstIndex(of: UInt8(ascii: "#"))
+        }
+        return ranges
+    }
+
     nonisolated(unsafe) private static let wikiLinkPattern = /(?<bang>!)?\[\[(?<inner>[^\[\]\n]+?)\]\]/
-    nonisolated(unsafe) private static let tagPattern = /#(?<name>[\p{L}\p{N}_\/-]+)/
 }
 
 extension Substring {

@@ -15,6 +15,10 @@ settings:
 packages:
   VaultKit:
     path: Packages/VaultKit
+  # highlight.js with Swift around it, bundled, so code blocks get their colors offline.
+  Highlighter:
+    url: https://github.com/smittytone/HighlighterSwift
+    from: 4.0.0
 
 targets:
   ObsidianSwift:
@@ -30,6 +34,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: VaultKit
+      - package: Highlighter
     entitlements:
       path: App/ObsidianSwift.entitlements
       properties:

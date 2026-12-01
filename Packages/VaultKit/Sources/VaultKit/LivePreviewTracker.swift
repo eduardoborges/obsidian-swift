@@ -682,6 +682,7 @@ public final class LivePreviewTracker {
             let found = text.range(of: "]:", options: .literal, range: searchRange)
             guard found.location != NSNotFound else { break }
             if let opening = labelOpening(in: text, closingAt: found.location, lowerBound: range.location),
+               !isFootnoteLabel(text.substring(with: NSRange(location: opening + 1, length: found.location - opening - 1))),
                !excluded.contains(where: { NSLocationInRange(opening, $0) && NSMaxRange(text.lineRange(for: NSRange(location: opening, length: 0))) < NSMaxRange($0) }),
                hasDestination(in: text, from: NSMaxRange(found)) {
                 labels.append(labelKey(text.substring(with: NSRange(location: opening + 1, length: found.location - opening - 1))))
@@ -705,7 +706,10 @@ public final class LivePreviewTracker {
                 opening = index
             case Code.closingBracket:
                 if let start = opening, index - start <= 1000 {
-                    labels.insert(labelKey(text.substring(with: NSRange(location: start + 1, length: index - start - 1))))
+                    let label = text.substring(with: NSRange(location: start + 1, length: index - start - 1))
+                    if !isFootnoteLabel(label) {
+                        labels.insert(labelKey(label))
+                    }
                 }
                 opening = nil
             default:
@@ -714,6 +718,12 @@ public final class LivePreviewTracker {
             index += 1
         }
         return labels
+    }
+
+    /// A footnote's label, `^` and no spaces. The parse never reads `[^label]:` as a definition when it opens a line
+    /// (see `Footnotes.neutralizingDefinitions`), so a reference to one needs no definition from elsewhere.
+    private static func isFootnoteLabel(_ label: String) -> Bool {
+        label.count > 1 && label.hasPrefix("^") && !label.contains(where: \.isWhitespace)
     }
 
     /// A key at least as loose as CommonMark's label matching (case folding, any run of whitespace as one

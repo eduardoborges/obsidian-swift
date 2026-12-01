@@ -9,6 +9,8 @@ struct ReadingView: View {
     @Environment(\.undoManager) private var undoManager
     @State private var propertyWriter: ReadingPropertyWriter?
     @State private var foldsOnScreen = FoldLinesOnScreen()
+    /// Where a click on a footnote reference, or on a footnote's back link, scrolls to.
+    @State private var footnoteJump: FootnoteJump?
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
@@ -35,6 +37,11 @@ struct ReadingView: View {
             }
             .onChange(of: vault.pendingSelection) {
                 scrollToPendingSelection(with: proxy)
+            }
+            .onChange(of: footnoteJump) {
+                if let footnoteJump {
+                    scroll(to: footnoteJump, with: proxy)
+                }
             }
             // A link to the note already open changes only the anchor.
             .onChange(of: vault.pendingAnchor) {
@@ -76,6 +83,10 @@ struct ReadingView: View {
         }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
+            if let link = FootnoteLink(url: url) {
+                footnoteJump = FootnoteJump(link, in: blocks)
+                return .handled
+            }
             guard let destination = NoteLink(url: url) else { return .systemAction }
             vault.follow(destination, from: note.item.path)
             return .handled
@@ -131,6 +142,7 @@ struct ReadingView: View {
 
     private var context: BlockContext {
         var context = BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
+        context.linksFootnotes = true
         if let propertyWriter {
             context.toggleTask = { line in propertyWriter.toggleTask(atLine: line) }
             context.setCalloutType = { type, line in propertyWriter.setCalloutType(type, onLine: line) }
@@ -189,6 +201,24 @@ struct ReadingView: View {
         AccessibilityNotification.Announcement("Scrolled to \(line)").post()
     }
 
+    /// Scrolls to a footnote, or back to the block that refers to it, which a folded heading may hide. VoiceOver
+    /// hears where it went, since its cursor stays on the link.
+    private func scroll(to jump: FootnoteJump, with proxy: ScrollViewProxy) {
+        let revealed = if case .block(let index) = jump.target { reveal(blockAt: index) } else { false }
+        Task {
+            if revealed {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            withAnimation {
+                switch jump.target {
+                case .footnote(let number): proxy.scrollTo(FootnoteID(number: number), anchor: .top)
+                case .block(let index): proxy.scrollTo(BlockID(index: index), anchor: .center)
+                }
+            }
+        }
+        AccessibilityNotification.Announcement(jump.announcement).post()
+    }
+
     private func scrollToPendingSelection(with proxy: ScrollViewProxy) {
         guard let selection = vault.pendingSelection, selection.path == note.item.path else { return }
         vault.pendingSelection = nil
@@ -220,6 +250,9 @@ struct BlockContext {
     /// Makes the callout on a zero-based line of that note one of a type, for its Callout Type menu. Set where
     /// `toggleTask` is.
     var setCalloutType: ((String, Int) -> Void)?
+    /// Whether a footnote's number links to the footnote, and the footnote back to it. Only reading view scrolls to
+    /// them, so in an embed, a page preview or a canvas card the numbers only show.
+    var linksFootnotes = false
 }
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
@@ -241,6 +274,43 @@ struct BlockAnchorID: Hashable {
 /// A top-level block in reading view, by its index in `ReadingModel.blocks(for:)`.
 struct BlockID: Hashable {
     let index: Int
+}
+
+/// A footnote in the list at the end of reading view, by its number.
+struct FootnoteID: Hashable {
+    let number: Int
+}
+
+/// A scroll to a footnote, from its reference, or back to the block that refers to it. Each click makes a new one, so
+/// the same footnote can be shown twice in a row.
+struct FootnoteJump: Equatable {
+    enum Target: Equatable {
+        case footnote(Int)
+        case block(Int)
+    }
+
+    let target: Target
+    /// What VoiceOver says once it's there.
+    let announcement: String
+    private let id = UUID()
+
+    /// Reading view's links name the footnote by its number.
+    init?(_ link: FootnoteLink, in blocks: [Block]) {
+        guard let number = Int(link.label), case .footnotes(let footnotes)? = blocks.last,
+              let footnote = footnotes.first(where: { $0.number == number }) else { return nil }
+        switch link.destination {
+        case .definition:
+            target = .footnote(number)
+            let text = footnote.blocks.compactMap { block in
+                if case .paragraph(let runs) = block { runs.plainText } else { nil }
+            }.joined(separator: " ")
+            announcement = text.isEmpty ? "Footnote \(number)" : "Footnote \(number): \(text)"
+        case .reference:
+            guard let index = footnote.referenceBlock else { return nil }
+            target = .block(index)
+            announcement = "Back to reference \(number)"
+        }
+    }
 }
 
 struct BlockStack: View {
@@ -340,6 +410,12 @@ private struct BlockView: View {
         case .math(let tex):
             MathBlockView(tex: tex)
 
+        case .footnotes(let footnotes):
+            FootnotesView(footnotes: footnotes, context: context)
+
+        case .details(let summary, let blocks, let isOpen):
+            DetailsBlockView(summary: summary, blocks: blocks, isOpen: isOpen, context: context)
+
         case .anchored(let id, let block):
             // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
             BlockView(block: block, isFirst: isFirst, line: line, context: context)
@@ -400,6 +476,13 @@ struct InlineText: View {
                 piece.foregroundColor = .purple
                 piece.backgroundColor = Color.purple.opacity(0.12)
                 piece.link = NoteLink.tag(name).url
+            case .footnote(let mark):
+                piece.font = .system(size: Typography.bodySize * 0.72, weight: .medium)
+                piece.baselineOffset = Typography.bodySize * 0.4
+                piece.foregroundColor = .accentColor
+                if context.linksFootnotes {
+                    piece.link = FootnoteLink(.definition, label: String(mark.number)).url
+                }
             case .embed(let embed):
                 // An embed the line can't show, as in a table cell, reads as a link to its file. A missing one
                 // shows as the note writes it.
@@ -410,8 +493,24 @@ struct InlineText: View {
                 piece.link = context.linkURL(for: embed)
             }
 
+            // The styles HTML tags give.
+            if run.style.contains(.underline) { piece.underlineStyle = .single }
+            if run.style.contains(.keyboard) {
+                intent.insert(.code)
+                piece.backgroundColor = Color.secondary.opacity(0.14)
+            }
+            if run.style.contains(.superscript) || run.style.contains(.subscript) {
+                piece.font = .system(size: Typography.bodySize * 0.75)
+                piece.baselineOffset = Typography.bodySize * (run.style.contains(.superscript) ? 0.35 : -0.2)
+            }
+            if let color = run.color { piece.foregroundColor = Color(color) }
+            if let background = run.background { piece.backgroundColor = Color(background) }
+
             if !intent.isEmpty {
                 piece.inlinePresentationIntent = intent
+            }
+            if let highlight = run.highlight, let color = MarkdownStyles.highlightColors[highlight] {
+                piece.backgroundColor = Color(nsColor: color)
             }
             result += piece
         }
@@ -590,10 +689,13 @@ private struct CalloutStyle {
     }
 }
 
+/// A code block, colored by its language, with a button that copies the code while the pointer is over it.
 private struct CodeBlockView: View {
     let language: String?
     let code: String
     @Environment(\.rendersStill) private var rendersStill
+    @State private var isHovering = false
+    @State private var copied = false
 
     var body: some View {
         Group {
@@ -607,20 +709,46 @@ private struct CodeBlockView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
         .overlay(alignment: .topTrailing) {
-            if let language {
+            if isHovering, !rendersStill {
+                Button(action: copy) {
+                    Label(copied ? "Copied" : "Copy Code", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .help("Copy Code")
+                .padding(6)
+            } else if let language {
                 Text(language)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .padding(8)
             }
         }
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("Copy Code", systemImage: "doc.on.doc", action: copy)
+        }
+        .accessibilityAction(named: "Copy Code", copy)
     }
 
     private var codeText: some View {
-        Text(code)
+        Text(CodeHighlighter.shared.attributed(code, language: language))
             .font(.system(size: Typography.codeSize, design: .monospaced))
             .lineSpacing(3)
             .padding(14)
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(code, forType: .string)
+        // The button that shows it isn't there for VoiceOver's action or the context menu.
+        AccessibilityNotification.Announcement("Code copied").post()
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
     }
 }
 
@@ -665,6 +793,50 @@ private struct TableView: View {
         case .center: .center
         case .trailing: .trailing
         }
+    }
+}
+
+/// The note's footnotes under a rule, each with a link back to where the note first refers to it.
+private struct FootnotesView: View {
+    let footnotes: [Footnote]
+    let context: BlockContext
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().padding(.vertical, 6)
+            ForEach(footnotes, id: \.number) { footnote in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(footnote.number).")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 18, alignment: .trailing)
+                    BlockStack(blocks: footnote.blocks, context: context, spacing: 6)
+                    if context.linksFootnotes, footnote.referenceBlock != nil,
+                       let url = FootnoteLink(.reference, label: String(footnote.number)).url {
+                        Button {
+                            openURL(url)
+                        } label: {
+                            // At least the 20-point square the HIG asks of a control.
+                            Image(systemName: "arrow.uturn.backward")
+                                .frame(minWidth: 20, minHeight: 20)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Back to Reference")
+                        .accessibilityLabel("Back to reference \(footnote.number)")
+                    }
+                }
+                .background {
+                    if context.linksFootnotes {
+                        Color.clear.id(FootnoteID(number: footnote.number))
+                    }
+                }
+            }
+        }
+        .font(.system(size: Typography.bodySize - 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Footnotes")
     }
 }
 

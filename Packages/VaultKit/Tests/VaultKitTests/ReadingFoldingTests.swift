@@ -68,6 +68,15 @@ struct ReadingFoldingTests {
         #expect(nested.first?.fold == .open)
     }
 
+    @Test func keepsTheFootnotesOutOfTheLastSection() {
+        let (blocks, lines) = ReadingModel.blocksWithLines(for: "# A\n\nText[^1] here.\n\n# B\n\nMore.\n\n[^1]: The note.\n")
+        #expect(lines == [0, 2, 4, 6, 8])
+        #expect(ReadingFolding.hiddenBlocks(blocks, lines: lines, folded: [4]) == IndexSet(integer: 3))
+        #expect(ReadingFolding.headings(hiding: 4, in: blocks, lines: lines, folded: [0, 4]).isEmpty)
+        // A reference under a folded heading tells reading view which fold to open.
+        #expect(ReadingFolding.headings(hiding: 1, in: blocks, lines: lines, folded: [0]) == [0])
+    }
+
     @Test func foldLinesMatchTheEditors() {
         let text = note as NSString
         let ranges = FoldRanges(note)

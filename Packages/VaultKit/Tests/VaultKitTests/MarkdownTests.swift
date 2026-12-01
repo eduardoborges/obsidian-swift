@@ -106,14 +106,15 @@ import Testing
     }
 
     @Test func leavesURLsInCodeLinksAndHTMLAlone() {
-        let blocks = ReadingModel.blocks(for: "`https://a.com` [PR](https://b.com) <https://c.com> <a href=\"https://d.com\">")
+        let blocks = ReadingModel.blocks(for: "`https://a.com` [PR](https://b.com) <https://c.com> <a href=\"https://d.com\">d</a>")
         #expect(blocks == [.paragraph([
             InlineRun(text: "https://a.com", kind: .code),
             InlineRun(text: " "),
             InlineRun(text: "PR", kind: .link(destination: "https://b.com")),
             InlineRun(text: " "),
             InlineRun(text: "https://c.com", kind: .link(destination: "https://c.com")),
-            InlineRun(text: " <a href=\"https://d.com\">"),
+            InlineRun(text: " "),
+            InlineRun(text: "d", kind: .link(destination: "https://d.com")),
         ])])
         #expect(ReadingModel.blocks(for: "```\nhttps://e.com\n```") == [.code(language: nil, code: "https://e.com")])
     }
@@ -124,7 +125,9 @@ import Testing
             InlineRun(text: " depois"),
         ])])
         // Right after a tag's `>`, as in the editor, neither is at the start of a word.
-        #expect(ReadingModel.blocks(for: "<mark>#tag</mark> x<br>www.x.com") == [.paragraph([InlineRun(text: "<mark>#tag</mark> x<br>www.x.com")])])
+        #expect(ReadingModel.blocks(for: "<mark>#tag</mark> x<br>www.x.com") == [.paragraph([
+            InlineRun(text: "#tag", highlight: .plain), InlineRun(text: " x"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "www.x.com"),
+        ])])
     }
 
     @Test func dropsInlineCommentsWithTheLinksInThem() {

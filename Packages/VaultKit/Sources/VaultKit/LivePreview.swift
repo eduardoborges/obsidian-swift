@@ -69,6 +69,8 @@ public struct LivePreview: Equatable, Sendable {
         public enum Target: Equatable, Sendable {
             case wiki(WikiLink)
             case markdown(String)
+            /// A footnote reference, which goes to its definition, or a definition's label, which goes back.
+            case footnote(FootnoteLink)
         }
 
         /// The visible text: the alias, the note name, the Markdown label or the URL.
@@ -200,7 +202,10 @@ struct Analyzer {
             defer { dropWhatStartsInComments(since: before) }
             switch markup {
             case let heading as Heading:
+                addHighlightsAndFootnotes(in: markup, range: range)
                 addHeading(level: heading.level, nsRange)
+            case is Paragraph, is Markdown.Table.Cell:
+                addHighlightsAndFootnotes(in: markup, range: range)
             case is Strong:
                 hideDelimiters(of: nsRange, length: 2)
             case is Emphasis:
@@ -270,7 +275,24 @@ struct Analyzer {
         blocks.append(.init(kind: .heading(level: level), range: line, markerRange: marker ?? NSRange(location: range.location, length: 0), depth: 0))
         if let marker {
             hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
+        } else if let underline = Self.setextUnderline(of: range, in: nsText) {
+            // The `===` or `---` line under a setext heading folds away until the caret goes into the heading.
+            let heading = NSRange(location: line.location, length: NSMaxRange(underline) - line.location)
+            hidden.append(.init(range: underline, revealRange: heading, revealsAtStart: true, foldsLines: true))
         }
+    }
+
+    /// The line of `===` or `---` that ends a setext heading, with its line break: the first line after the title's
+    /// first that holds only one of them. cmark's range for the heading can reach into the line after it.
+    static func setextUnderline(of heading: NSRange, in text: NSString) -> NSRange? {
+        var line = text.lineRange(for: NSRange(location: heading.location, length: 0))
+        while NSMaxRange(line) < NSMaxRange(heading) {
+            line = text.lineRange(for: NSRange(location: NSMaxRange(line), length: 0))
+            if Patterns.setextUnderline.firstMatch(in: text as String, options: [.anchored], range: line) != nil {
+                return line
+            }
+        }
+        return nil
     }
 
     private mutating func addCodeBlock(language: String?, _ range: NSRange, isTopLevel: Bool) {
@@ -383,6 +405,23 @@ struct Analyzer {
 
     // MARK: Inline
 
+    /// A highlight's marks hide, with its color's emoji, while the caret is outside it. A footnote label stays as
+    /// written and links to where its footnote's other end is.
+    private mutating func addHighlightsAndFootnotes(in container: Markup, range: Range<String.Index>) {
+        let isExcluded = { [comments, formulas, text] (index: String.Index) in
+            let location = text.utf16.distance(from: text.startIndex, to: index)
+            return comments.holds(location) || formulas.holds(location)
+        }
+        for pair in Highlights.pairs(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
+            let whole = NSRange(pair.whole, in: text)
+            hidden.append(.init(range: NSRange(pair.opening, in: text), revealRange: whole, revealsAtStart: false))
+            hidden.append(.init(range: NSRange(pair.closing, in: text), revealRange: whole, revealsAtStart: false))
+        }
+        for label in Footnotes.labels(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
+            links.append(.init(range: NSRange(label.range, in: text), target: .footnote(label.link)))
+        }
+    }
+
     private mutating func hideDelimiters(of range: NSRange, length: Int) {
         guard length > 0, range.length >= 2 * length else { return }
         hidden.append(.init(range: NSRange(location: range.location, length: length), revealRange: range, revealsAtStart: false))
@@ -493,6 +532,8 @@ private enum Patterns {
     static let orderedMarker = regex("\\d{1,9}[.)][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
     static let bulletMarker = regex("[-*+][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
     static let fence = regex("[ \t]{0,3}(?:`{3,}|~{3,})")
+    /// After any quote marks and indentation.
+    static let setextUnderline = regex("[ \t>]*(?:=+|-+)[ \t]*(?:\r\n|\r|\n)?$")
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
         // The patterns are constants, so a failure here is a typo caught by the first test run.

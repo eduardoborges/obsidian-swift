@@ -313,6 +313,17 @@ struct VisualEditor: NSViewRepresentable {
             textView?.show(anchor)
         }
 
+        /// Selects the label of a footnote's definition, from a reference to it, or the first reference, from the
+        /// definition's label.
+        private func show(_ footnote: FootnoteLink) {
+            guard let textView, let range = Footnotes.target(of: footnote, in: textView.string) else {
+                NSSound.beep()
+                return
+            }
+            folds.reveal(range)
+            textView.reveal(range)
+        }
+
         /// Hands the View menu's fold commands to this editor.
         func takeFoldCommands(from folding: NoteFolding?) {
             folds.folding = folding
@@ -647,7 +658,9 @@ struct VisualEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             guard let url = link as? URL else { return false }
-            if let noteLink = NoteLink(url: url) {
+            if let footnote = FootnoteLink(url: url) {
+                show(footnote)
+            } else if let noteLink = NoteLink(url: url) {
                 onFollow(noteLink)
             } else {
                 NSWorkspace.shared.open(url)
@@ -857,9 +870,10 @@ enum LiveStyles {
                     .foregroundColor: CalloutAppearance(kind: kind).color,
                     .font: NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold),
                 ], range: titleLine)
-            case .codeBlock:
+            case .codeBlock(let language):
                 setIndent(16, on: block.range, in: storage, trailing: -16)
                 storage.addAttributes([.font: MarkdownStyles.codeFont, .backgroundColor: NSColor.clear], range: block.range)
+                colorCode(of: block, language: language, in: storage)
             case .table:
                 storage.addAttribute(.font, value: MarkdownStyles.codeFont, range: block.range)
             case .heading(let level):
@@ -896,14 +910,25 @@ enum LiveStyles {
         applyLinks(preview.links, resolver: resolver, to: storage)
     }
 
+    /// Colors the code between a fenced block's fences by its language.
+    private static func colorCode(of block: LivePreview.Block, language: String?, in storage: NSTextStorage) {
+        guard let code = block.fencedCode(in: storage.mutableString),
+              let tokens = CodeHighlighter.shared.tokens(for: storage.mutableString.substring(with: code), language: language) else { return }
+        for token in tokens {
+            storage.addAttribute(.foregroundColor, value: token.color, range: NSRange(location: code.location + token.range.location, length: token.range.length))
+        }
+    }
+
     /// Links go on last, over the colors of the blocks they sit in.
     static func applyLinks(_ links: [LivePreview.Link], resolver: LinkResolver, to storage: NSTextStorage) {
         for link in links {
             let url: URL? = switch link.target {
             case .wiki(let wikiLink): NoteLink.wiki(wikiLink).url
             case .markdown(let destination): NoteLink.url(forMarkdownDestination: destination)
+            case .footnote(let footnote): footnote.url
             }
-            var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.linkColor]
+            let color: NSColor = if case .footnote = link.target { .controlAccentColor } else { .linkColor }
+            var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color]
             if let url { attributes[.link] = url }
             // `[[#Heading]]` points into this note, which is there.
             if case .wiki(let wikiLink) = link.target, !wikiLink.target.isEmpty, resolver.resolve(wikiLink) == nil {

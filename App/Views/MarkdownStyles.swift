@@ -56,9 +56,26 @@ enum MarkdownStyles {
                 storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: span.range)
             case .comment:
                 storage.addAttribute(.foregroundColor, value: commentColor, range: span.range)
+            case .highlight(let color):
+                storage.addAttribute(.backgroundColor, value: highlightColors[color] ?? .clear, range: span.range)
+            case .footnote:
+                storage.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: span.range)
             }
         }
     }
+
+    /// A `==highlight==`'s background, by the color its emoji picks. Without one it's yellow, like Obsidian's default.
+    static let highlightColors: [HighlightColor: NSColor] = Dictionary(uniqueKeysWithValues: HighlightColor.allCases.map { color in
+        let base: NSColor = switch color {
+        case .plain, .yellow: .systemYellow
+        case .red: .systemRed
+        case .orange: .systemOrange
+        case .green: .systemGreen
+        case .blue: .systemBlue
+        case .purple: .systemPurple
+        }
+        return (color, base.withAlphaComponent(0.3))
+    })
 
     static func addTrait(_ trait: NSFontTraitMask, to storage: NSTextStorage, in range: NSRange) {
         storage.enumerateAttribute(.font, in: range) { value, subrange, _ in
