@@ -91,7 +91,7 @@ private struct BaseTableKeyboard: ViewModifier {
     /// Return saves a date cell and Escape lets it go, in case its picker never took the keyboard from the
     /// table. Every other key, and every key while a text cell is edited, belongs to the cell.
     private func closeDateCell(_ cell: BaseDocument.Cell, on press: KeyPress) -> KeyPress.Result {
-        guard press.modifiers.isEmpty, document.columnTypes[cell.key] == .date || document.columnTypes[cell.key] == .dateTime else {
+        guard press.modifiers.isEmpty, [.date, .dateTime].contains(document.editingType(of: cell)) else {
             return .ignored
         }
         switch press.key {
@@ -166,7 +166,8 @@ private struct BaseTableKeyboard: ViewModifier {
 
 extension View {
     /// A cell of the table that shows whether it's selected. A click makes it the active cell, a Shift-click
-    /// selects as far as it, and a click on a cell that can be edited starts editing it.
+    /// selects as far as it, and a click on a cell that can be edited starts editing it. A double-click on a formula's
+    /// cell edits the property the formula shows, when it shows only one.
     func selectableCell(at position: BaseCellSelection.Position, cell: BaseDocument.Cell, document: BaseDocument,
                         focus: FocusState<BaseTableFocus?>.Binding) -> some View {
         modifier(SelectableCell(position: position, cell: cell, document: document, focus: focus))
@@ -199,10 +200,17 @@ private struct SelectableCell: ViewModifier {
             }
             .contentShape(Rectangle())
             .onTapGesture {
-                if !document.click(cell, at: position, extending: NSEvent.modifierFlags.contains(.shift)), !document.isEmbedded {
+                // The second click of a double-click can arrive after the double-click has opened the cell's field.
+                if !document.click(cell, at: position, extending: NSEvent.modifierFlags.contains(.shift)), !document.isEmbedded,
+                   document.editing != cell {
                     focus.returnToTable()
                 }
             }
+            // Alongside the single click, so selecting a cell doesn't wait to see if a second click follows.
+            .simultaneousGesture(
+                TapGesture(count: 2).onEnded { document.editSource(of: cell) },
+                including: cell.key.hasPrefix("formula.") ? .all : .subviews
+            )
             .accessibilityAddTraits(isInBlock || isActive ? .isSelected : [])
     }
 }

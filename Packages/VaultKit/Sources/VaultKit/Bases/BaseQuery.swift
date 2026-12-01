@@ -404,6 +404,11 @@ public final class BaseQuery {
         return number
     }
 
+    /// Property `key` of the file at `path`, as a property column shows it. `.null` when the file has none.
+    public func property(_ key: String, ofFile path: String) -> BaseValue {
+        recordsByPath[path]?.properties[key] ?? .null
+    }
+
     /// Swaps in a fresh copy of a file the app just changed, so the table updates without reading the
     /// whole vault again.
     public func replace(_ record: BaseRecord) {

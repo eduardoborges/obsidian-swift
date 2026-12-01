@@ -38,9 +38,17 @@ final class BaseDocument {
     /// Why the embed shows another view than the one it names.
     private(set) var viewProblem: String?
     private(set) var base: BaseFile? {
-        // A formula draft catches up with the file, so the editor shows what's there now.
-        didSet { if let base { for target in formulaDrafts.keys { formulaDrafts[target]?.rebase(on: base) } } }
+        didSet {
+            // A formula draft catches up with the file, so the editor shows what's there now.
+            if let base { for target in formulaDrafts.keys { formulaDrafts[target]?.rebase(on: base) } }
+            formulaSources = base.map { base in
+                base.formulas.keys.reduce(into: [:]) { sources, key in sources[key] = base.sourceProperty(ofFormula: key) }
+            } ?? [:]
+        }
     }
+    /// The property each formula is worked out from, for the formulas that read only one. A double-click on such a
+    /// formula's cell edits that property. See `BaseDocument+FormulaSources`.
+    private(set) var formulaSources: [String: String] = [:]
     private(set) var table: BaseTable?
     /// The board a kanban view shows, worked out with the table. See `BaseDocument+Layouts`.
     private(set) var kanban: BaseKanban?
@@ -270,7 +278,12 @@ final class BaseDocument {
     /// Whether a paste or a clear can replace a cell's whole value. Unlike editing the cell's text, that doesn't
     /// need the value to read back the same.
     func canWrite(_ row: BaseTable.Row, _ column: BaseTable.Column) -> Bool {
-        column.isProperty && row.item.kind == .note && !row.readOnlyKeys.contains(column.key)
+        column.isProperty && canWrite(row, property: column.key)
+    }
+
+    /// Whether the app can write property `key` into the row's note.
+    func canWrite(_ row: BaseTable.Row, property key: String) -> Bool {
+        row.item.kind == .note && !row.readOnlyKeys.contains(key)
             // The note open in the window, as around an embed, has unsaved typing that a write would run into.
             && row.item.path != vault.openNote?.item.path
     }
@@ -281,10 +294,16 @@ final class BaseDocument {
     }
 
     func beginEditing(_ cell: Cell) {
-        guard isEditable(cell), editing != cell else { return }
+        guard isEditable(cell) else { return }
+        startEditing(cell)
+    }
+
+    /// Opens the cell's field on the text of the value it edits, which for a formula is its property's.
+    func startEditing(_ cell: Cell) {
+        guard editing != cell else { return }
         leaveEditedCell()
         editing = cell
-        draft = value(of: cell)?.editingText ?? ""
+        draft = editedValue(of: cell)?.editingText ?? ""
     }
 
     /// Saves the typed text. When it doesn't fit the column's type, the cell stays open and the error says
@@ -292,14 +311,19 @@ final class BaseDocument {
     @discardableResult
     func commitEdit() -> Bool {
         guard let cell = editing else { return true }
-        guard draft != value(of: cell)?.editingText ?? "" else {
+        guard draft != editedValue(of: cell)?.editingText ?? "" else {
             editing = nil
             return true
         }
-        do {
-            let value = try (columnTypes[cell.key] ?? .text).value(from: draft)
+        guard let key = editedProperty(of: cell) else {
             editing = nil
-            write([(cell, value)], actionName: "Edit Cell")
+            editError = "The formula no longer reads a single property, so the edit wasn't saved."
+            return true
+        }
+        do {
+            let value = try (editingType(of: cell) ?? .text).value(from: draft)
+            editing = nil
+            write([(Cell(path: cell.path, key: key), value)], actionName: "Edit Cell")
             return true
         } catch {
             editError = error.message
@@ -323,7 +347,7 @@ final class BaseDocument {
     /// A date picked in the cell being edited. It waits in the draft like typed text, so Escape lets it go and
     /// saving it is one step for Undo, however many dates were tried.
     func pickDate(_ date: Date) {
-        guard let editing, let type = columnTypes[editing.key] else { return }
+        guard let editing, let type = editingType(of: editing) else { return }
         draft = type.editingText(for: date)
     }
 
@@ -748,13 +772,13 @@ final class BaseDocument {
         }
     }
 
-    private func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {
+    func locate(_ cell: Cell) -> (BaseTable.Row, BaseTable.Column)? {
         guard let table, let row = table.rows.first(where: { $0.item.path == cell.path }),
               let column = table.columns.first(where: { $0.key == cell.key }) else { return nil }
         return (row, column)
     }
 
-    private func value(of cell: Cell) -> BaseValue? {
+    func value(of cell: Cell) -> BaseValue? {
         guard let table, let row = table.rows.first(where: { $0.item.path == cell.path }),
               let index = table.columns.firstIndex(where: { $0.key == cell.key }) else { return nil }
         return row.cells[index]

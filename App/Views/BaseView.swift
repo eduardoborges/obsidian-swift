@@ -356,6 +356,15 @@ private struct BaseCell: View {
             }
             .buttonStyle(.plain)
             .help("Open \(row.item.name)")
+        } else if document.editing == cell, document.editingType(of: cell) != .checkbox {
+            editor
+        } else if let source = document.sourceProperty(of: row, column: column) {
+            BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
+                .help("Double-click to edit \(source), the property this formula shows.")
+                .accessibilityAction(named: "Edit \(source)") {
+                    document.select(position)
+                    document.editSource(of: cell)
+                }
         } else if !document.isEditable(value, column: column, row: row) {
             BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
                 .help(readOnlyHelp)
@@ -372,9 +381,23 @@ private struct BaseCell: View {
             .buttonStyle(.plain)
             .accessibilityLabel(column.title)
             .accessibilityValue(isOn ? "On" : "Off")
-        } else if document.editing == cell, let type = document.columnTypes[column.key], type == .date || type == .dateTime {
+        } else {
+            BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
+                .frame(maxWidth: .infinity, minHeight: 16, alignment: alignment)
+                .contentShape(Rectangle())
+                .onTapGesture { click() }
+                .background(RoundedRectangle(cornerRadius: 4).fill(isHovered ? Color.primary.opacity(0.06) : .clear).padding(-4))
+                .onHover { isHovered = $0 }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Edits \(column.title)")
+        }
+    }
+
+    /// The field of the cell being edited, which for a formula edits the property it shows.
+    @ViewBuilder private var editor: some View {
+        if let type = document.editingType(of: cell), type == .date || type == .dateTime {
             BaseDateField(cell: cell, title: column.title, type: type, document: document, focus: focus)
-        } else if document.editing == cell {
+        } else {
             @Bindable var document = document
             TextField(column.title, text: $document.draft, prompt: Text(prompt))
                 .labelsHidden()
@@ -389,15 +412,6 @@ private struct BaseCell: View {
                 .cellSuggestions(for: cell, document: document)
                 .padding(.horizontal, 4)
                 .background(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 1.5))
-        } else {
-            BaseValueView(value: value, vault: vault, source: row.item.path, isTags: isTags)
-                .frame(maxWidth: .infinity, minHeight: 16, alignment: alignment)
-                .contentShape(Rectangle())
-                .onTapGesture { click() }
-                .background(RoundedRectangle(cornerRadius: 4).fill(isHovered ? Color.primary.opacity(0.06) : .clear).padding(-4))
-                .onHover { isHovered = $0 }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Edits \(column.title)")
         }
     }
 
@@ -423,7 +437,7 @@ private struct BaseCell: View {
     }
 
     private var prompt: String {
-        switch document.columnTypes[column.key] {
+        switch document.editingType(of: cell) {
         case .date: "YYYY-MM-DD"
         case .dateTime: "YYYY-MM-DD HH:mm"
         case .list, .tags: "a, b, c"
