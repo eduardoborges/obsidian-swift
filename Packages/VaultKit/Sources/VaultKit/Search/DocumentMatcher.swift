@@ -522,12 +522,16 @@ private extension Character {
 
 private extension NSRegularExpression {
     /// Whether the pattern matches at least one character of `text`. `/a*/` also matches the empty text
-    /// between other letters, and an empty match has nothing to show, so the search ignores it.
+    /// between other letters, and an empty match has nothing to show, so the search ignores it. Like the match
+    /// listing, a slow pattern stops partway when the search is cancelled.
     func findsText(in text: String) -> Bool {
         var found = false
-        enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) { match, _, stop in
+        enumerateMatches(in: text, options: .reportProgress, range: NSRange(text.startIndex..., in: text)) { match, _, stop in
             if let match, match.range.length > 0 {
                 found = true
+                stop.pointee = true
+            }
+            if Task.isCancelled {
                 stop.pointee = true
             }
         }
