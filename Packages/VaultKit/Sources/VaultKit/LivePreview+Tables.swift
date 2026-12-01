@@ -78,7 +78,8 @@ extension LivePreview {
         ///
         /// In a callout, the blank line under the table holds only the callout's marks. Obsidian reads any text
         /// there as a row, as cmark does, whatever pipes the table has. Esc in a cell leaves the caret on that line,
-        /// so text typed there gets the same blank lines, each with the callout's marks.
+        /// so text typed there gets the same blank lines, each with the callout's marks. Text that goes before the
+        /// marks is outside the callout and stays as it is.
         public func separation(forTyping typed: String, at location: Int, in text: NSString) -> (before: String, after: String)? {
             let end = NSMaxRange(range)
             guard location >= end, location <= text.length, end > 0, end <= text.length, Self.isLineBreak(text.character(at: end - 1)),
@@ -91,7 +92,7 @@ extension LivePreview {
             var contentsEnd = 0
             text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
             let line = Self.quoteLine(from: lineStart, to: contentsEnd, quoteDepth: depth, in: text)
-            guard lineStart == end, line.depth == depth, line.isBlank else { return nil }
+            guard lineStart == end, line.depth == depth, line.isBlank, location >= lineStart + (line.marks as NSString).length else { return nil }
 
             var breakStart = 0
             text.getLineStart(nil, end: nil, contentsEnd: &breakStart, for: NSRange(location: end - 1, length: 0))

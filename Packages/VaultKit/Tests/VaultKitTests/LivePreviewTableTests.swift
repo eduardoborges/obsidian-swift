@@ -166,6 +166,14 @@ import Testing
         let quotedSpan = try #require(LivePreview.analyze(quoted).renderedTables.first)
         #expect(quotedSpan.separation(forTyping: "| 2 |", at: NSMaxRange(quotedSpan.range) + 1, in: quoted as NSString) == nil)
         #expect(quotedSpan.separation(forTyping: "x", at: NSMaxRange(quotedSpan.range) + 1, in: quoted as NSString) != nil)
+        // Before the marks, as with the row a cell's edit adds under the table.
+        #expect(quotedSpan.separation(forTyping: "x", at: NSMaxRange(quotedSpan.range), in: quoted as NSString) == nil)
+        #expect(quotedSpan.separation(forTyping: "> |   |\n", at: NSMaxRange(quotedSpan.range), in: quoted as NSString) == nil)
+        let spaced = "> [!note]\n> | a |\n> | - |\n> | 1 |\n> \n> Depois\n"
+        let spacedSpan = try #require(LivePreview.analyze(spaced).renderedTables.first)
+        #expect(spacedSpan.separation(forTyping: "x", at: NSMaxRange(spacedSpan.range), in: spaced as NSString) == nil)
+        #expect(spacedSpan.separation(forTyping: "x", at: NSMaxRange(spacedSpan.range) + 1, in: spaced as NSString) != nil)
+        #expect(spacedSpan.separation(forTyping: "x", at: NSMaxRange(spacedSpan.range) + 2, in: spaced as NSString) != nil)
     }
 
     @Test func placesTheCaretAroundTheTable() throws {
