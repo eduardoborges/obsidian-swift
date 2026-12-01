@@ -284,7 +284,10 @@ enum CanvasPictureRenderer {
     ) -> CanvasPicture? {
         let zoom = area == .visibleArea ? viewport.zoom : 1
         let region = export.region
-        let size = CGSize(width: region.width * zoom, height: region.height * zoom)
+        let scale = export.pixelsPerUnit / zoom
+        // The board covers the picture's whole pixels. SwiftUI rounds its edges to the nearest pixel, so a leftover
+        // fraction would leave a row unpainted.
+        let size = CGSize(width: export.pixelSize.width / scale, height: export.pixelSize.height / scale)
         let board = CanvasStillBoard(
             scene: scene,
             content: content,
@@ -296,14 +299,17 @@ enum CanvasPictureRenderer {
         .environment(\.colorScheme, colorScheme)
         let renderer = ImageRenderer(content: board)
         renderer.proposedSize = ProposedViewSize(size)
-        renderer.scale = export.pixelsPerUnit / zoom
+        renderer.scale = scale
         renderer.isOpaque = true
         var image: CGImage?
         // Colors that come from AppKit, like the board's, take the appearance that's current while they draw.
         NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
             image = renderer.cgImage
         }
-        guard let image, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
+        // ImageRenderer rounds the image's size up, so a size a hair over a whole pixel gets an extra row that
+        // nothing draws on and an opaque image fills with black.
+        guard let image = image?.cropping(to: CGRect(origin: .zero, size: export.pixelSize)),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
         return CanvasPicture(image: image, png: png, export: export)
     }
 }
