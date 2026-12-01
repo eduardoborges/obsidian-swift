@@ -966,7 +966,8 @@ struct TableCells {
     }
 
     /// How wide the runs are on one line, and the widest piece of them that a line can't break. Images count at the
-    /// size their link asks for, and lines can break around them.
+    /// size their link asks for, and lines can break around them. An image shrinks to fit a narrow column, as in
+    /// Obsidian, so it never counts as that piece.
     private static func measure(_ runs: [InlineRun], font: NSFont) -> (line: CGFloat, word: CGFloat) {
         var widestLine: CGFloat = 0
         var line: CGFloat = 0
@@ -999,9 +1000,7 @@ struct TableCells {
                 line = 0
             case .embed(let embed) where embed.kind == .image:
                 endStretch()
-                let width = CGFloat(embed.size?.width ?? 120)
-                line += width
-                word = max(word, width)
+                line += CGFloat(embed.size?.width ?? 120)
             default:
                 var runFont = run.kind == .code ? codeFont : font
                 if run.style.contains(.bold) {
