@@ -12,26 +12,31 @@ struct ObsidianSwiftApp: App {
         }
         .defaultSize(width: 1240, height: 800)
         .commands {
-            VaultCommands(vault: vault)
-            PaneCommands(vault: vault)
-            OutlineCommands()
-            GoCommands(vault: vault)
-            FileCommands(vault: vault)
-            ExplorerCommands(vault: vault)
-            CoreNoteCommands(vault: vault)
-            TemplateCommands(vault: vault)
-            BaseCommands(vault: vault)
-            BacklinksCommands()
-            SearchCommands(vault: vault)
-            EmbedCommands()
-            CanvasCommands()
-            PropertyCommands()
-            FoldCommands()
-            PDFCommands()
-            AttachmentCommands(vault: vault)
-            URICommands(vault: vault, links: ObsidianLinks.shared)
-            FormatCommands(vault: vault)
-            TableCommands(vault: vault)
+            // SDKs before macOS 27 take at most ten commands per block, so the list is split in two.
+            Group {
+                VaultCommands(vault: vault)
+                PaneCommands(vault: vault)
+                OutlineCommands()
+                GoCommands(vault: vault)
+                FileCommands(vault: vault)
+                ExplorerCommands(vault: vault)
+                CoreNoteCommands(vault: vault)
+                TemplateCommands(vault: vault)
+                BaseCommands(vault: vault)
+                BacklinksCommands()
+            }
+            Group {
+                SearchCommands(vault: vault)
+                EmbedCommands()
+                CanvasCommands()
+                PropertyCommands()
+                FoldCommands()
+                PDFCommands()
+                AttachmentCommands(vault: vault)
+                URICommands(vault: vault, links: ObsidianLinks.shared)
+                FormatCommands(vault: vault)
+                TableCommands(vault: vault)
+            }
         }
 
         Settings {
