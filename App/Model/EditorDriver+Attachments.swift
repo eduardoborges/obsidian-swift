@@ -19,7 +19,8 @@ extension EditorDriver {
     /// an `<img>`, the way a browser drags an image. `droppromise=PATH` drags another app's promise of the file, as
     /// Photos and Mail drag a photo or an attachment. AppKit calls in a promise only during a drag the pointer makes,
     /// so after the editor accepts the drag, the step writes PATH into a folder of its own, as that app would, and
-    /// adds it from there. It also prints whether that folder was removed afterwards.
+    /// adds it from there. It also prints whether that folder was removed afterwards. `droppromise=PATH>URL` adds a web
+    /// address to the drag, as its link and its text, which goes in as text unless PATH is a picture.
     /// Each step waits for the copy and prints `drive=attachment` lines: what went into the note, the files it named
     /// and what wasn't added, then the line the caret is on.
     static func driveAttachments(_ command: String, _ argument: String) async -> Bool {
@@ -28,7 +29,10 @@ extension EditorDriver {
             print("drive=error no editor")
             return false
         }
-        let url = argument.hasPrefix("/") ? URL(filePath: argument) : root.appending(path: argument)
+        // `droppromise=PATH>URL` drags a web address with the promise.
+        let parts = argument.split(separator: ">", maxSplits: 1).map(String.init)
+        let path = parts.first ?? ""
+        let url = path.hasPrefix("/") ? URL(filePath: path) : root.appending(path: path)
         textView.window?.makeFirstResponder(textView)
         let before = inserter.lastOperation
         let pasteboard = NSPasteboard(name: .init("obsidian-swift-test-attachment-\(ProcessInfo.processInfo.processIdentifier)"))
@@ -70,6 +74,10 @@ extension EditorDriver {
                 let promise = StandInPromise(source: url)
                 pendingPromise = promise
                 pasteboard.writeObjects([NSFilePromiseProvider(fileType: promise.fileType, delegate: promise)])
+                if parts.count > 1 {
+                    pasteboard.setString(parts[1], forType: .URL)
+                    pasteboard.setString(parts[1], forType: .string)
+                }
             default:
                 guard let (data, type) = picture(at: url) else {
                     print("drive=error can't read a picture: \(argument)")
@@ -91,7 +99,8 @@ extension EditorDriver {
             // Entering, as AppKit does, picks the drag's type among the registered ones.
             let operation = textView.draggingEntered(drag)
             print("drive=attachment operation=\(operation.rawValue)")
-            if command == "droppromise", !operation.isEmpty {
+            let drop = AttachmentInserter.drop(from: pasteboard, convertingHTML: textView.convertsPastedHTML)
+            if drop == .promisedFiles, !operation.isEmpty {
                 textView.draggingExited(drag)
                 guard let folder = writePromise(of: url) else { return false }
                 inserter.dropWrittenPromises([folder.appending(path: url.lastPathComponent)], in: folder, at: textView.convert(point, from: nil))
@@ -108,12 +117,12 @@ extension EditorDriver {
             return false
         }
 
-        guard let operation = inserter.lastOperation, operation != before else {
+        if let operation = inserter.lastOperation, operation != before {
+            await operation.value
+            print("drive=attachment \(inserter.lastReport)")
+        } else {
             print("drive=attachment nothing started")
-            return true
         }
-        await operation.value
-        print("drive=attachment \(inserter.lastReport)")
         let text = textView.string as NSString
         let line = text.lineRange(for: NSRange(location: min(textView.selectedRange().location, text.length), length: 0))
         print("drive=attachment line=\(text.substring(with: line).debugDescription)")
