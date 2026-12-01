@@ -245,6 +245,22 @@ import Testing
         #expect(try table(single).deletingColumn(0) == nil)
     }
 
+    @Test func emptiesARowThatLosesItsOnlyCell() throws {
+        let text = "| A | B | C |\n| - | - | - |\n| 1 |\n| 1 | 2 | 3 | 4 |\n"
+        let deleted = try applying(table(text).deletingColumn(0), to: text)
+        #expect(deleted == "| B | C |\n| - | - |\n|   |\n| 2 | 3 | 4 |\n")
+        let edited = try table(deleted)
+        #expect(edited.rowCount == 3)
+        #expect(edited.text(at: at(1, 0)).isEmpty && edited.text(at: at(1, 1)).isEmpty)
+        #expect(edited.text(at: at(2, 0)) == "2")
+
+        let bare = "a | b | c\n-- | -- | --\n1\n2 | 3 | 4\n"
+        let bareDeleted = try applying(table(bare).deletingColumn(0), to: bare)
+        #expect(bareDeleted == "b | c\n-- | --\n|    |\n3 | 4\n")
+        #expect(try table(bareDeleted).rowCount == 3)
+        #expect(try table(bareDeleted).text(at: at(1, 0)).isEmpty)
+    }
+
     @Test func movesColumnsWithTheirAlignment() throws {
         let text = "a | b\n:- | --:\n1 | 2\n"
         let moved = try applying(table(text).movingColumn(0, to: 1), to: text)

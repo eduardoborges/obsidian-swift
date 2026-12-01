@@ -300,6 +300,10 @@ public struct MarkdownTable: Equatable, Sendable {
             guard column < line.cells.count else { return line.text }
             var cells = line.cells.map(\.text)
             cells.remove(at: column)
+            if cells.isEmpty {
+                // A blank line would end the table, so the row keeps an empty cell.
+                cells = [emptyCell(forColumn: column + 1)]
+            }
             return rebuilt(line, cells: cells)
         }
         return finished(replacingLines(0...(lines.count - 1), with: texts))
