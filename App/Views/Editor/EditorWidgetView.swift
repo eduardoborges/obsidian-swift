@@ -103,7 +103,7 @@ final class EditorWidgetView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        if let menu = content.contextMenu(at: content.convert(event.locationInWindow, from: nil)) {
+        if let menu = content.contextMenu(for: event) {
             return menu
         }
         window?.makeFirstResponder(self)

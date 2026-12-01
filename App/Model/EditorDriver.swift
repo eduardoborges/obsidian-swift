@@ -366,7 +366,7 @@ enum EditorDriver {
                 guard driveTables(command, argument) else { return }
                 continue
             }
-            if ["widgets", "pick", "pickopen", "wtype", "target", "axwidgets"].contains(command) {
+            if ["widgets", "pick", "pickopen", "wtype", "wmenu", "target", "axwidgets"].contains(command) {
                 // Widgets move once layout is done, a turn after an edit or a caret move.
                 try? await Task.sleep(for: .milliseconds(150))
                 guard driveWidgets(command, argument) else { return }

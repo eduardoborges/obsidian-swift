@@ -212,8 +212,8 @@ protocol EditorWidgetContent: NSView {
     /// Why the view can't show its file, as for an image that doesn't decode. The widget's help says so, and a
     /// double-click opens the file in its default app instead.
     var failure: String? { get }
-    /// The view's own context menu for a point in it, as for a table's cell, in place of the widget's menu.
-    func contextMenu(at point: NSPoint) -> NSMenu?
+    /// The view's own context menu for a right-click in it, as on a table's cell, shown instead of the widget's menu.
+    func contextMenu(for event: NSEvent) -> NSMenu?
     /// Files the view shows inside it, as a table does in its cells, for File › Embedded Files.
     var embeds: [Embed] { get }
     /// VoiceOver's press, in place of opening the widget's file, as a table edits its first cell. Returns false when
@@ -228,7 +228,7 @@ extension EditorWidgetContent {
     var handlesClicks: Bool { false }
     func reload() {}
     var failure: String? { nil }
-    func contextMenu(at point: NSPoint) -> NSMenu? { nil }
+    func contextMenu(for event: NSEvent) -> NSMenu? { nil }
     var embeds: [Embed] { [] }
     func activate() -> Bool { false }
     func textDidChangeElsewhere() {}
@@ -244,8 +244,12 @@ final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
     var handlesClicks: Bool { true }
     private let controller: NSHostingController<SizeReporting<Content>>
     private let relay = SizeRelay()
+    /// Whether a right-click opens the SwiftUI view's own context menus, like those on a base's column headers, cards
+    /// and view menu. Where the view has none, the widget's menu opens.
+    private let hasContextMenus: Bool
 
-    init(rootView: Content) {
+    init(rootView: Content, hasContextMenus: Bool = false) {
+        self.hasContextMenus = hasContextMenus
         controller = NSHostingController(rootView: SizeReporting(content: rootView, relay: relay))
         // The host sets the frame, so the view shouldn't push constraints of its own.
         controller.sizingOptions = []
@@ -263,6 +267,18 @@ final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
     func preferredSize(maxWidth: CGFloat) -> CGSize {
         let size = controller.sizeThatFits(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
         return CGSize(width: min(ceil(size.width), maxWidth), height: ceil(size.height))
+    }
+
+    func contextMenu(for event: NSEvent) -> NSMenu? {
+        guard hasContextMenus, let hostingView = controller.view.superview else { return nil }
+        var view = controller.view.hitTest(hostingView.convert(event.locationInWindow, from: nil))
+        while let current = view, current !== self {
+            if let menu = current.menu(for: event) {
+                return menu
+            }
+            view = current.superview
+        }
+        return nil
     }
 
     /// Shows `rootView` in place of the current one. SwiftUI keeps the state of any view it finds in the same place.
@@ -299,7 +315,7 @@ struct SizeReporting<Content: View>: View {
 enum EditorEmbedWidgets {
     static let registered: [EmbedKind: (EmbedRequest) -> any EditorWidgetContent] = [
         .image: { EmbedImageWidget(location: .file($0.file.url), embed: $0.embed, placement: .block) },
-        .base: { HostedWidgetContent(rootView: BaseEmbedView.view(for: $0)) },
+        .base: { HostedWidgetContent(rootView: BaseEmbedView.view(for: $0), hasContextMenus: true) },
         .pdf: { HostedWidgetContent(rootView: PDFEmbedView(request: $0)) },
         .video: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
         .audio: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },

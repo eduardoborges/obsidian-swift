@@ -145,7 +145,7 @@ extension EditorWidgetHost {
             menu: menu,
             makeContent: { [weak self] in
                 if isBase, let self {
-                    let content = HostedWidgetContent(rootView: AnyView(EmptyView()))
+                    let content = HostedWidgetContent(rootView: AnyView(EmptyView()), hasContextMenus: true)
                     showBase(code, in: content)
                     return content
                 }
