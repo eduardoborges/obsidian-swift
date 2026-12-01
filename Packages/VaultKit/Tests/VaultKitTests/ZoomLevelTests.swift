@@ -3,7 +3,7 @@ import Testing
 @testable import VaultKit
 
 @Suite struct ZoomLevelTests {
-    /// Empty defaults of the test's own.
+    /// Empty defaults for this test alone.
     private static func defaults() throws -> UserDefaults {
         // A suite named by a path keeps its plist at that path in the temporary folder, not in ~/Library/Preferences.
         let suite = FileManager.default.temporaryDirectory.appending(path: "ZoomLevelTests-\(UUID().uuidString).plist")

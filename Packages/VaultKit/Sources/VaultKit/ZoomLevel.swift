@@ -1,8 +1,8 @@
 import Foundation
 
 /// Obsidian's window zoom, which View › Zoom In (⌘=), Zoom Out (⌘-) and Actual Size (⌘0) change without touching
-/// Appearance › Font size. Each step is half a level, from -2.5 to 3, and each whole level scales by 1.2, as in
-/// Chromium.
+/// Appearance › Font size. Each step is half a level, from -2.5 to 3, and each whole level scales by 1.2, as Obsidian's
+/// Zoom level setting shows it.
 public enum ZoomLevel {
     public static let range: ClosedRange<Double> = -2.5...3
     public static let step = 0.5
