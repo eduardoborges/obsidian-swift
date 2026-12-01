@@ -69,6 +69,9 @@ struct MarkdownEditor: NSViewRepresentable {
         scrollView.drawsBackground = false
 
         textView.string = text
+        #if DEBUG
+        EditorDriver.sourceTextView = textView
+        #endif
         return scrollView
     }
 
