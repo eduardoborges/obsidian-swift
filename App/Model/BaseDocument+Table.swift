@@ -77,7 +77,7 @@ extension BaseDocument {
 
     /// The width the view gives column `key`, or `nil` for the table's own.
     func columnWidth(of key: String) -> Int? {
-        isEmbedded ? embeddedColumnWidths[viewIndex]?[key] : currentView?.columnWidth(of: key)
+        currentView?.columnWidth(of: key)
     }
 
     /// The width column `key` has while nothing drags it: the view's, or else the table's own.
@@ -85,14 +85,10 @@ extension BaseDocument {
         columnWidth(of: key) ?? (key == "file.name" ? 180 : 110)
     }
 
-    /// Gives column `key` a width, or its own width back for `nil`. A base on its own keeps it in the view's
-    /// `columnSize`, where Obsidian keeps it, as one step for Undo. An embed keeps it until it goes away.
+    /// Gives column `key` a width, or its own width back for `nil`, in the view's `columnSize`, where Obsidian keeps
+    /// it, as one step for Undo.
     func setColumnWidth(_ width: Int?, forColumn key: String) {
         let width = width.map { max($0, Self.minimumColumnWidth) }
-        guard !isEmbedded else {
-            embeddedColumnWidths[viewIndex, default: [:]][key] = width
-            return
-        }
         guard width != currentView?.columnSize[key] else { return }
         let index = viewIndex
         changeBase(width == nil ? "Reset Column Size" : "Resize Column", unsaved: "the column's width wasn't saved") {

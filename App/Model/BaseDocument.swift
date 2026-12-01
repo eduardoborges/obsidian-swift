@@ -6,8 +6,8 @@ import VaultKit
 /// the note's frontmatter, where Obsidian keeps properties, so Obsidian sees the same change.
 ///
 /// A base can also show inside a note, embedded as `![[Guias.base#Pendentes]]` or written out in a ```base
-/// block. There its cells still edit their notes, but the base itself can't change: an embed's undo would mix
-/// with the note's typing, and a code block has no file of its own to write.
+/// block. As in Obsidian, the embed of a file changes the `.base` file the way the base's own window does. A code
+/// block has no file of its own to write.
 @Observable
 final class BaseDocument {
     struct Cell: Hashable {
@@ -170,8 +170,8 @@ final class BaseDocument {
             return
         }
 
-        // An embed never writes its base, so it can show the table Obsidian shows for a base without views. On its
-        // own, a base needs a view in its file before a summary or a formula has somewhere to go.
+        // An embed shows a base without views as the table Obsidian shows for it, and its first change writes that
+        // view. A base open on its own shows Add View instead.
         if isEmbedded {
             base = base.withDefaultView()
         }
@@ -500,14 +500,6 @@ final class BaseDocument {
     /// `BaseDocument+Table`.
     var summaryEditor: String?
     var summaryDrafts: [String: SummaryDraft] = [:]
-    /// Widths given to an embed's columns, by view and column. An embed can't write its base, so they last until it
-    /// goes away.
-    var embeddedColumnWidths: [Int: [String: Int]] = [:]
-    /// The order an embed's kanban columns were dragged into, by view, as column ids. It lasts until the embed goes
-    /// away, like its column widths.
-    var embeddedBoardOrder: [Int: [String]] = [:] {
-        didSet { updateTable() }
-    }
     /// The kanban card with the keyboard, by path, which Base › Move Card to Column moves.
     var focusedCard: String?
     /// The column whose Resize Column… alert is up.
@@ -515,7 +507,7 @@ final class BaseDocument {
     /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
     private var formulaPropertyKeys: [String] = []
 
-    var canEditFormulas: Bool { !isEmbedded && base?.views.isEmpty == false && table != nil }
+    var canEditFormulas: Bool { canChangeBase && base?.views.isEmpty == false && table != nil }
 
     func openFormulaEditor(_ target: FormulaTarget) {
         guard let base, let query, canEditFormulas, formulaEditor != target else { return }
@@ -673,11 +665,11 @@ final class BaseDocument {
     @discardableResult
     func changeBase(_ actionName: String, unsaved: String, showing view: Int? = nil, _ change: (String) throws -> String) -> BaseFile? {
         // For a code block, `item` is the note around it, which this must never write.
-        guard query != nil, !isEmbedded else { return nil }
+        guard query != nil, source == .file else { return nil }
         let shownBefore = viewIndex
         do {
             let snapshot = try NoteStore.load(item.url)
-            let text = try change(snapshot.text)
+            let text = try change(try withShownViews(snapshot.text))
             if text != snapshot.text {
                 let written = try NoteStore.save(text, to: item.url, replacing: snapshot)
                 vault.didWriteFile()
@@ -697,6 +689,11 @@ final class BaseDocument {
             editError = "Couldn't save the base: \(error.localizedDescription)"
         }
         return nil
+    }
+
+    /// An embed shows a base without views as one table, so a change to it writes that view first.
+    private func withShownViews(_ text: String) throws -> String {
+        isEmbedded ? try BaseFileWriter.addingDefaultView(to: text) : text
     }
 
     /// For a change that picks the view on screen, like adding, moving or deleting a view: Undo shows the view
@@ -753,6 +750,8 @@ final class BaseDocument {
     /// Shows the base as the app just wrote it, in `view` when given. A formula it no longer has loses its
     /// draft and its editor, so closing the editor later doesn't try to save into a formula that's gone.
     private func show(_ base: BaseFile, in view: Int?) {
+        // Undo can take an embed's base back to having no views.
+        let base = isEmbedded ? base.withDefaultView() : base
         for target in formulaDrafts.keys where target.key.map({ base.formulas[$0] == nil }) == true {
             formulaDrafts[target] = nil
         }

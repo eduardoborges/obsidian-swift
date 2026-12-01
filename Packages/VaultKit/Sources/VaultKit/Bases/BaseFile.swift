@@ -108,8 +108,14 @@ public struct BaseFile: Equatable, Sendable {
     /// A ```base block in a note. Obsidian's editor indents with tabs, which YAML doesn't allow, so each tab that
     /// starts a line reads as four spaces first, as Obsidian reads the block.
     public static func parse(codeBlock code: String) throws(BaseError) -> BaseFile {
+        try parse(yaml(ofCodeBlock: code))
+    }
+
+    /// A ```base block's code as YAML, with each tab that starts a line as four spaces. Changes to the block start
+    /// from this text, as in Obsidian, which writes the block back with spaces.
+    public static func yaml(ofCodeBlock code: String) -> String {
         let indents = /^\t+/.anchorsMatchLineEndings()
-        return try parse(code.replacing(indents) { String(repeating: " ", count: 4 * $0.output.count) })
+        return code.replacing(indents) { String(repeating: " ", count: 4 * $0.output.count) }
     }
 
     /// `note.autor` and `autor` name the same column.
@@ -168,9 +174,12 @@ public struct BaseFile: Equatable, Sendable {
     public func withDefaultView() -> BaseFile {
         guard views.isEmpty else { return self }
         var base = self
-        base.views = [View(type: "table", name: "View", filters: nil, order: [], limit: nil, summaries: [:])]
+        base.views = [View(type: Self.defaultView.type, name: Self.defaultView.name, filters: nil, order: [], limit: nil, summaries: [:])]
         return base
     }
+
+    /// The view a base without views shows as.
+    static let defaultView = (type: "table", name: "View")
 
     /// The view `![[Base.base#Name]]` asks for, by its exact `name`, as Obsidian finds it. `nil` when no view has the
     /// name.

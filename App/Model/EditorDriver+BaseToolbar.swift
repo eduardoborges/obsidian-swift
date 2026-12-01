@@ -3,7 +3,8 @@ import AppKit
 import VaultKit
 
 /// Steps for the base toolbar, which go through the same `BaseDocument` methods as its popovers and the Base
-/// menu. Each prints the base's state afterwards (`drive=bstate`), and an error line when a change failed.
+/// menu. They work on the open base, or on the embed `bembed=` picked. Each prints the base's state afterwards
+/// (`drive=bstate`), and an error line when a change failed.
 ///
 /// - `bview=add:TYPE`, `dup`, `rename:NAME`, `type:TYPE`, `delete`, `move:FROM>TO`, `show:INDEX`
 /// - `bsort=add:KEY`, `dir:POSITION:asc|desc`, `prop:POSITION:KEY`, `remove:POSITION`, `move:FROM>TO`
@@ -27,7 +28,7 @@ extension EditorDriver {
     static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopyresults", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
 
     static func driveBaseToolbar(_ command: String, _ argument: String) async -> Bool {
-        guard let document = vault?.openBase else {
+        guard let document = baseTarget ?? vault?.openBase else {
             print("drive=error no base")
             return false
         }

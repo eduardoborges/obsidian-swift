@@ -11,12 +11,9 @@ extension BaseDocument {
         currentView.flatMap { BaseViewKind(rawValue: $0.type) } ?? .table
     }
 
-    /// The board for `view`. While a search narrows the cards, its columns stay where they were, as in Obsidian, and
-    /// an embed keeps the order its columns were dragged into.
+    /// The board for `view`. While a search narrows the cards, its columns stay where they were, as in Obsidian.
     func board(for view: BaseFile.View, table: BaseTable, query: BaseQuery) -> BaseKanban {
-        let board = BaseKanban(table: table, view: view, unsearched: searchText.isEmpty ? nil : query.table(for: view))
-        guard isEmbedded, let order = embeddedBoardOrder[viewIndex] else { return board }
-        return board.ordered(by: order)
+        BaseKanban(table: table, view: view, unsearched: searchText.isEmpty ? nil : query.table(for: view))
     }
 
     /// A column's name, as its header shows it. Obsidian calls the column of files without a value None.
@@ -69,13 +66,12 @@ extension BaseDocument {
 
     // MARK: Columns
 
-    /// Whether the board's columns can be dragged into another order, which writes `groupOrder`. An embed can't write
-    /// its base, so its columns keep the new order for as long as it shows.
+    /// Whether the board's columns can be dragged into another order, which writes `groupOrder`.
     var canMoveBoardColumns: Bool {
-        kanban?.canEdit == true && (canChangeBase || isEmbedded)
+        kanban?.canEdit == true && canChangeBase
     }
 
-    /// Whether Hide Column can take a column out of `groupOrder`, which only the base open on its own can write.
+    /// Whether Hide Column can take a column out of `groupOrder`.
     var canHideBoardColumns: Bool {
         kanban?.canEdit == true && canChangeBase
     }
@@ -88,12 +84,6 @@ extension BaseDocument {
     /// Moves the column at `source` to `destination`, its index after the move.
     func moveBoardColumn(from source: Int, to destination: Int) {
         guard canMoveBoardColumns, let kanban, let order = kanban.groupOrder(moving: source, to: destination) else { return }
-        guard !isEmbedded else {
-            var ids = kanban.columns.map(\.id)
-            ids.insert(ids.remove(at: source), at: destination)
-            embeddedBoardOrder[viewIndex] = ids
-            return
-        }
         let index = viewIndex
         changeBase("Move Column", unsaved: "the column order wasn't saved") {
             try BaseFileWriter.settingGroupOrder(order, inView: index, of: $0)

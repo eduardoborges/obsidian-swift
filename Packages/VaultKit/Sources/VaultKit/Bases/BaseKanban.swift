@@ -47,11 +47,6 @@ public struct BaseKanban: Sendable {
         self.columns = columns
     }
 
-    private init(columns: [Column], grouping: Grouping) {
-        self.columns = columns
-        self.grouping = grouping
-    }
-
     static func grouping(of property: String) -> Grouping {
         if property == "file.folder" { return .folder }
         return BaseTable.Column(key: property, title: property).isProperty ? .property(property) : .readOnly
@@ -116,14 +111,6 @@ public struct BaseKanban: Sendable {
         var values = columns.map(\.value)
         values.remove(at: index)
         return values
-    }
-
-    /// The board with the columns `ids` names in that order, and any others after them as they were. An embed keeps
-    /// the order its columns were dragged into this way, since it doesn't write its base.
-    public func ordered(by ids: [String]) -> BaseKanban {
-        let place = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
-        let listed = columns.filter { place[$0.id] != nil }.sorted { place[$0.id]! < place[$1.id]! }
-        return BaseKanban(columns: listed + columns.filter { place[$0.id] == nil }, grouping: grouping)
     }
 }
 

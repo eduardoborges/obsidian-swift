@@ -59,6 +59,17 @@ import Yams
         #expect(try BaseFileWriter.addingView(type: "list", name: "Lista", to: "views: []\n") == "views:\n  - type: list\n    name: Lista\n")
     }
 
+    /// An embed shows a base without views as a table named View, so its first change writes that view.
+    @Test func writesTheDefaultViewOfABaseWithoutViews() throws {
+        #expect(try BaseFileWriter.addingDefaultView(to: "") == "views:\n  - type: table\n    name: View\n")
+        let filtersOnly = "# Só filtros\nfilters: 'tipo == \"livro\"'\n"
+        let written = try BaseFileWriter.addingDefaultView(to: filtersOnly)
+        #expect(written == filtersOnly + "views:\n  - type: table\n    name: View\n")
+        #expect(try BaseFile.parse(written).views.map(\.name) == BaseFile.parse(filtersOnly).withDefaultView().views.map(\.name))
+        #expect(try BaseFileWriter.addingSort("autor", ascending: true, toView: 0, of: written).contains("property: autor"))
+        #expect(try BaseFileWriter.addingDefaultView(to: source) == source)
+    }
+
     /// The copy's lines are the view's own, comments and all, under its new name.
     @Test func duplicatesAView() throws {
         let duplicated = try BaseFileWriter.duplicatingView(0, as: "Abertas 2", in: source)

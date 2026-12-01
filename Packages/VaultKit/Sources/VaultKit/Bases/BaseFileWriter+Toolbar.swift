@@ -13,6 +13,13 @@ extension BaseFileWriter {
         }.text
     }
 
+    /// Writes the table view that a base without views shows as (see `BaseFile.withDefaultView()`), so a change to
+    /// that view has somewhere to go. Obsidian writes it with the first change too. A base with views stays as it is.
+    public static func addingDefaultView(to original: String) throws(BaseError) -> String {
+        guard try BaseFile.parse(original).views.isEmpty else { return original }
+        return try addingView(type: BaseFile.defaultView.type, name: BaseFile.defaultView.name, to: original)
+    }
+
     /// Puts a copy of view `index` right after it, with all its settings, named `name`.
     public static func duplicatingView(_ index: Int, as name: String, in original: String) throws(BaseError) -> String {
         try write(original) { root throws(BaseError) in
