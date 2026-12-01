@@ -28,7 +28,8 @@ public final class CanvasDocument {
     /// The file's date and size at the last load or save. The index reports every change in the vault, and the
     /// canvas is read and parsed again only when its own file changed.
     @ObservationIgnored private var loadedStamp: FileStamp?
-    @ObservationIgnored private var autosave: Task<Void, Never>?
+    /// The save due after the pause. Tests wait on it, because when it runs depends on how busy the machine is.
+    @ObservationIgnored private(set) var autosave: Task<Void, Never>?
     /// The canvas last kept in a conflicted copy, so closing twice writes one copy.
     @ObservationIgnored private var copiedCanvas: CanvasFile?
     /// How long after the last change the canvas saves, as a note does.

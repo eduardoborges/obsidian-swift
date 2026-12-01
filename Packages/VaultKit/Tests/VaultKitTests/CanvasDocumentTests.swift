@@ -30,8 +30,9 @@ import Testing
         document.update(edited)
         #expect(try disk() != edited.text)
 
-        #expect(try await eventually { !document.isDirty })
+        await document.autosave?.value
         #expect(try disk() == edited.text)
+        #expect(!document.isDirty)
     }
 
     @Test func aDragThatEndsWhereItBeganStillSavesTheChangeBeforeIt() async throws {
@@ -42,8 +43,9 @@ import Testing
         document.update(moved(edited, by: 7), saving: false)
         document.update(edited, saving: false)
 
-        #expect(try await eventually { !document.isDirty })
+        await document.autosave?.value
         #expect(try disk() == edited.text)
+        #expect(!document.isDirty)
     }
 
     @Test func aDragDoesNotSaveBeforeItEnds() async throws {

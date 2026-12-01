@@ -57,7 +57,8 @@ public final class NoteSession {
 
     @ObservationIgnored private var reloadsAfterComposing = false
     @ObservationIgnored private let autosaveDelay: Duration
-    @ObservationIgnored private var autosave: Task<Void, Never>?
+    /// The save due after the pause. Tests wait on it, because when it runs depends on how busy the machine is.
+    @ObservationIgnored private(set) var autosave: Task<Void, Never>?
 
     public init(item: VaultItem, autosaveDelay: Duration = .seconds(1)) throws {
         let snapshot = try NoteStore.load(item.url)

@@ -15,19 +15,6 @@ func copyOfSampleVault() throws -> URL {
     return copy
 }
 
-/// Whether `condition` holds within `limit`, checked every few milliseconds. On an idle machine an autosave runs
-/// just after its delay; on a busy one it can run seconds later.
-@MainActor
-func eventually(within limit: Duration = .seconds(10), _ condition: () throws -> Bool) async throws -> Bool {
-    let clock = ContinuousClock()
-    let deadline = clock.now + limit
-    while try !condition() {
-        guard clock.now < deadline else { return false }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    return true
-}
-
 @Suite struct ScannerTests {
     @Test func listsFoldersFirstAndSkipsHiddenEntries() throws {
         let tree = try VaultScanner.scan(sampleVault)

@@ -71,7 +71,8 @@ import Testing
         session.text += "\nLinha nova"
         #expect(try disk() != session.text)
 
-        #expect(try await eventually { try disk() == session.text })
+        await session.autosave?.value
+        #expect(try disk() == session.text)
         #expect(!session.isDirty)
     }
 
@@ -100,7 +101,8 @@ import Testing
         session.editor = editor
         session.text += " digitado"
         editor.pending = " na célula"
-        #expect(try await eventually { try disk().hasSuffix(" digitado") })
+        await session.autosave?.value
+        #expect(try disk().hasSuffix(" digitado"))
         #expect(editor.pending == " na célula")
     }
 
