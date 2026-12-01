@@ -30,6 +30,15 @@ final class PropertiesHeaderHost: NSHostingView<PropertiesHeaderContent> {
         super.invalidateIntrinsicContentSize()
         onResize?()
     }
+
+    /// Rows added or removed in place get a new layout pass but no intrinsic size invalidation. Without this check
+    /// the editor keeps the old height and the rows spill over the text.
+    override func layout() {
+        super.layout()
+        if abs(fittingSize.height - frame.height) > 0.5 {
+            onResize?()
+        }
+    }
 }
 
 /// The panel at the width the editor gives it, so its height accounts for wrapping.
