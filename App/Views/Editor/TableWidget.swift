@@ -604,13 +604,15 @@ final class TableCellFieldCell: NSTextFieldCell {
         storage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: storage.length))
     }
 
+    /// The height comes from the text as the field editor lays it out. AppKit's own measure pads centered text 4 pt
+    /// on each side, so it wraps text that the editor fits on one line.
     override func cellSize(forBounds rect: NSRect) -> NSSize {
         let size = super.cellSize(forBounds: rect)
         guard let font else { return size }
         let text = NSAttributedString(string: stringValue.isEmpty ? " " : stringValue, attributes: [.font: font, .paragraphStyle: paragraphStyle])
         let width = rect.width - 2 * Self.textPadding
         let height = text.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin).height
-        return NSSize(width: size.width, height: max(size.height, ceil(height)))
+        return NSSize(width: size.width, height: ceil(height))
     }
 }
 
