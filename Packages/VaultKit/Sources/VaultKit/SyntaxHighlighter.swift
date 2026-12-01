@@ -32,11 +32,13 @@ public struct SyntaxSpan: Equatable, Sendable {
 public enum SyntaxHighlighter {
     public static func spans(in text: String) -> [SyntaxSpan] {
         let note = ParsedNote(text, readsMath: true)
-        return spans(in: note, inline: InlineScanner.matches(in: text), comments: note.comments())
+        let comments = note.comments()
+        let footnotes = Set(Footnotes.definedKeys(in: [note.document], of: note, comments: comments))
+        return spans(in: note, inline: InlineScanner.matches(in: text), comments: comments, footnotes: footnotes)
     }
 
-    static func spans(in note: ParsedNote, inline: [InlineMatch], comments: [Range<String.Index>]) -> [SyntaxSpan] {
-        var collector = SpanCollector(text: note.text, map: note.map, comments: comments, math: note.math)
+    static func spans(in note: ParsedNote, inline: [InlineMatch], comments: [Range<String.Index>], footnotes: Set<String>) -> [SyntaxSpan] {
+        var collector = SpanCollector(text: note.text, map: note.map, comments: comments, math: note.math, footnotes: footnotes)
         if let frontmatter = note.frontmatter {
             collector.addFrontmatter(frontmatter)
         }
@@ -97,10 +99,13 @@ struct SpanCollector {
     let comments: CommentRanges<String.Index>
     /// So is Markdown inside a formula.
     let formulas: CommentRanges<String.Index>
+    /// The footnote labels the note defines, by `Footnotes.key(of:)`. A reference to another one stays text.
+    let footnotes: Set<String>
 
-    init(text: String, map: SourceMap, comments: [Range<String.Index>], math: [MathSpan] = []) {
+    init(text: String, map: SourceMap, comments: [Range<String.Index>], math: [MathSpan] = [], footnotes: Set<String>) {
         self.text = text
         self.map = map
+        self.footnotes = footnotes
         self.comments = CommentRanges(ranges: comments)
         formulas = CommentRanges(ranges: math.map(\.range))
         excluded = comments + math.map(\.range)
@@ -188,7 +193,7 @@ struct SpanCollector {
             addMarker(pair.opening)
             addMarker(pair.closing)
         }
-        for label in Footnotes.labels(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
+        for label in Footnotes.labels(in: container, range: range, text: text, map: map, defined: footnotes, isExcluded: isExcluded) {
             add(label.range, .footnote)
         }
     }

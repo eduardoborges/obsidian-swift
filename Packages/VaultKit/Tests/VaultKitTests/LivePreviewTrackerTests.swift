@@ -357,6 +357,35 @@ import Testing
         #expect(tracker.preview == LivePreview.analyze(text as String))
     }
 
+    /// A footnote's definition makes the references to it links, however far away they are, and deleting it turns
+    /// them back into text. Typing in its text keeps the label defined, so that edit stays local.
+    @Test func definingAFootnoteReachesItsReferences() {
+        let text = NSMutableString(string: "See [^x].\n\n" + (1...300).map { "Paragraph \($0)\n\n" }.joined())
+        let tracker = LivePreviewTracker(text)
+        #expect(tracker.preview.links.isEmpty)
+
+        let location = text.length
+        let definition = "[^x]: Defined.\n"
+        let length = (definition as NSString).length
+        text.append(definition)
+        var updated = tracker.update(text, after: .init(range: NSRange(location: location, length: length), changeInLength: length))
+        #expect(updated.location == 0)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.preview.links.map(\.target) == [.footnote(FootnoteLink(.definition, label: "x")), .footnote(FootnoteLink(.reference, label: "x"))])
+
+        let inside = text.range(of: "Defined").location
+        text.insert("y", at: inside)
+        updated = tracker.update(text, after: .init(range: NSRange(location: inside, length: 1), changeInLength: 1))
+        #expect(updated.length < 200)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+
+        text.deleteCharacters(in: NSRange(location: location, length: length + 1))
+        updated = tracker.update(text, after: .init(range: NSRange(location: location, length: 0), changeInLength: -(length + 1)))
+        #expect(updated.location == 0)
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.preview.links.isEmpty)
+    }
+
     @Test func mergesEditsAndMapsRanges() {
         // "abcdef": replace "cd" with "XYZ", then insert "!" at 0.
         let first = LivePreviewTracker.Edit(range: NSRange(location: 2, length: 3), changeInLength: 1)

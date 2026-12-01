@@ -89,10 +89,11 @@ public struct LivePreview: Equatable, Sendable {
         let note = ParsedNote(text, readsMath: true)
         let inline = InlineScanner.matches(in: text)
         let comments = note.comments()
-        var analyzer = Analyzer(note: note, comments: comments.map { NSRange($0, in: text) })
+        let footnotes = Set(Footnotes.definedKeys(in: [note.document], of: note, comments: comments))
+        var analyzer = Analyzer(note: note, comments: comments.map { NSRange($0, in: text) }, footnotes: footnotes)
         analyzer.run(note, inline: inline)
         return LivePreview(
-            styles: SyntaxHighlighter.spans(in: note, inline: inline, comments: comments),
+            styles: SyntaxHighlighter.spans(in: note, inline: inline, comments: comments, footnotes: footnotes),
             hidden: analyzer.hidden + analyzer.mathHidden,
             blocks: analyzer.blocks,
             links: analyzer.links,
@@ -166,11 +167,14 @@ struct Analyzer {
     let formulas: CommentRanges<Int>
     var math: [LivePreview.MathSpan] = []
     var mathHidden: [LivePreview.HiddenSyntax] = []
+    /// The footnote labels the note defines, by `Footnotes.key(of:)`. A reference to another one stays text.
+    let footnotes: Set<String>
 
-    init(note: ParsedNote, comments: [NSRange]) {
+    init(note: ParsedNote, comments: [NSRange], footnotes: Set<String>) {
         text = note.text
         nsText = text as NSString
         map = note.map
+        self.footnotes = footnotes
         self.comments = CommentRanges(ranges: comments.map { $0.location..<NSMaxRange($0) })
         let formulas = note.math.map { NSRange($0.range, in: note.text) }
         self.formulas = CommentRanges(ranges: formulas.map { $0.location..<NSMaxRange($0) })
@@ -447,7 +451,7 @@ struct Analyzer {
             hidden.append(.init(range: NSRange(pair.opening, in: text), revealRange: whole, revealsAtStart: false))
             hidden.append(.init(range: NSRange(pair.closing, in: text), revealRange: whole, revealsAtStart: false))
         }
-        for label in Footnotes.labels(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
+        for label in Footnotes.labels(in: container, range: range, text: text, map: map, defined: footnotes, isExcluded: isExcluded) {
             links.append(.init(range: NSRange(label.range, in: text), target: .footnote(label.link)))
         }
     }
