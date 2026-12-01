@@ -61,7 +61,7 @@ extension Mention {
 /// The mentions found in one note.
 public struct MentionGroup: Equatable, Sendable, Identifiable {
     public let source: VaultItem
-    /// In the order they appear, in a canvas card by card. Empty for a canvas that points to the file only
+    /// In the order they appear, and for a canvas card by card. Empty for a canvas that points to the file only
     /// through a file card or a group's background, which have no text to show.
     public let mentions: [Mention]
 
@@ -262,7 +262,7 @@ struct NoteScan {
         return text[start..<end].contains("://")
     }
 
-    /// `card` is the canvas text card the scan is of.
+    /// `card` is the id of the canvas text card this scan reads, if any.
     func mention(at range: Range<String.Index>, card: String? = nil) -> Mention {
         let line = lines.line(of: range.lowerBound)
         let lineStart = lines.contentRange(ofLine: line).lowerBound

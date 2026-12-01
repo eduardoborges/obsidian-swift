@@ -10,8 +10,8 @@ struct SearchDocument {
     let properties: [String: BaseValue]
     /// As written, without `#`.
     let tags: [String]
-    /// The id of the canvas text card this document holds, whose words look only at its text and not at the
-    /// canvas's name.
+    /// The id of the canvas text card this document holds. A plain word in the query looks only at the card's
+    /// text, not at the canvas's name.
     let card: String?
     /// A canvas's text cards, in the order their matches show.
     let cards: [SearchDocument]

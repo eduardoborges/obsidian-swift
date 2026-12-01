@@ -18,7 +18,7 @@ public struct SearchResults: Equatable, Sendable {
 /// A file the query matches, with the lines of its text where it matched.
 public struct SearchResult: Identifiable, Hashable, Sendable {
     public let item: VaultItem
-    /// In order, a canvas's card by card. Only the first few are kept when many lines match.
+    /// In order, and for a canvas card by card. Only the first few are kept when many lines match.
     public let lines: [SearchLine]
     /// Every line that matched, including the ones `lines` leaves out.
     public let lineCount: Int
