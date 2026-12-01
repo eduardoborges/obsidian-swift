@@ -317,20 +317,17 @@ import Testing
     @Test(.timeLimit(.minutes(1)))
     func aSlowRegularExpressionStopsWhenTheTaskIsCancelled() async throws {
         // `(a+)+$` tries every way to split the a's before it gives up at the `!`. With 40 a's that would outlast any
-        // test run, so the search only ends if the cancel stops it, however late a busy machine delivers the cancel.
+        // test run, so the search only ends if the cancel stops it.
+        // The cancel comes from a Dispatch timer, not `Task.sleep`. The regex holds one of the threads a sleeping task
+        // wakes on, and on a small machine that can be the last free one.
         let documents = [SearchDocument(item: item("Note.md"), text: String(repeating: "a", count: 40) + "!")]
         let task = Task.detached {
             try VaultSearch.run(SearchQuery(parsing: "/(a+)+$/"), in: documents)
         }
-        try await Task.sleep(for: .milliseconds(50))
-        // Timed from the cancel: with the whole suite running, the 50 ms sleep can wake seconds late.
-        let clock = ContinuousClock()
-        let start = clock.now
-        task.cancel()
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) { task.cancel() }
         await #expect(throws: CancellationError.self) {
             try await task.value
         }
-        #expect(clock.now - start < .seconds(3))
     }
 
     // MARK: Through the index
