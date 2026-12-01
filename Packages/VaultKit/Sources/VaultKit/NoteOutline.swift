@@ -45,6 +45,19 @@ public struct SectionMove: Equatable, Sendable {
             .reduce(0) { $0 + ($1.replacement as NSString).length - $1.range.length }
         return location + shift
     }
+
+    /// Which of `headings`, by location before the move, are missing from `moved` where the move put them, because
+    /// the text above swallowed them.
+    func lostHeadings(_ headings: [OutlineHeading], in moved: String) -> Set<Int> {
+        let after = Dictionary(
+            NoteOutline.headings(in: moved).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let lost = headings.filter { heading in
+            guard let found = after[location(after: heading.id)] else { return true }
+            return found.level != heading.level || found.text != heading.text
+        }
+        return Set(lost.map(\.id))
+    }
 }
 
 /// A note's headings, for the Outline pane: what it lists, which one the caret is under, and how dragging one
@@ -88,7 +101,8 @@ public enum NoteOutline {
     /// when `destination` is `headings.count`, as dragging a heading in the outline does.
     ///
     /// Only the sections' text moves. The line breaks and blank lines between sections stay put, so sections stay
-    /// apart and the note keeps its ending.
+    /// apart and the note keeps its ending. If that leaves a heading under a paragraph that would swallow it, as a
+    /// paragraph swallows the first line of a setext heading, that heading gets a blank line above it.
     ///
     /// Nil when nothing would move: the destination is inside the section or right at either end of it.
     public static func moveSection(_ index: Int, before destination: Int, in headings: [OutlineHeading], text: String) -> SectionMove? {
@@ -98,33 +112,61 @@ public enum NoteOutline {
         let target = destination < headings.count ? headings[destination].section.location : nsText.length
         guard target < section.location || target > NSMaxRange(section) else { return nil }
 
-        let content = withoutTrailingBlankLines(section, in: nsText)
-        let moved = nsText.substring(with: content)
+        let move = sectionMove(section, to: target, in: nsText, blankLineAbove: [])
+        let lost = move.lostHeadings(headings, in: TextEdit.applying(move.edits, to: text))
+        guard !lost.isEmpty else { return move }
+        return sectionMove(section, to: target, in: nsText, blankLineAbove: lost)
+    }
+
+    /// Moves `section` to `target` and leaves the separators between sections where they are. Each heading in
+    /// `blankLineAbove`, by its location before the move, also gets a line break above it when it has no blank
+    /// line there.
+    private static func sectionMove(_ section: NSRange, to target: Int, in text: NSString, blankLineAbove: Set<Int>) -> SectionMove {
+        let lineBreak = text.range(of: "\r\n").location != NSNotFound ? "\r\n" : "\n"
+        // A line break when the heading at `heading` lands under `gap` without a blank line and needs one.
+        func padding(_ gap: NSRange, above heading: Int) -> String {
+            let lineBreaks = text.substring(with: gap).count { $0 == "\n" || $0 == "\r\n" }
+            return blankLineAbove.contains(heading) && lineBreaks < 2 ? lineBreak : ""
+        }
+        let content = withoutTrailingBlankLines(section, in: text)
+        let moved = text.substring(with: content)
+        let movedGap = NSRange(NSMaxRange(content)..<NSMaxRange(section))
 
         if target < section.location {
             // The section takes the separator that was before it and leaves its own behind, after the text it passes.
-            let passed = withoutTrailingBlankLines(NSRange(target..<section.location), in: nsText)
-            let separatorBefore = NSRange(NSMaxRange(passed)..<section.location)
+            let before = withoutTrailingBlankLines(NSRange(0..<target), in: text)
+            let passed = withoutTrailingBlankLines(NSRange(target..<section.location), in: text)
+            let passedGap = NSRange(NSMaxRange(passed)..<section.location)
+            let aboveSection = padding(NSRange(NSMaxRange(before)..<target), above: section.location)
+            let abovePassed = padding(passedGap, above: target)
+            let aboveNext = padding(movedGap, above: NSMaxRange(section))
             return SectionMove(
                 edits: [
-                    TextEdit(range: NSRange(location: target, length: 0), replacement: moved + nsText.substring(with: separatorBefore)),
-                    TextEdit(range: NSRange(separatorBefore.location..<NSMaxRange(content)), replacement: ""),
+                    TextEdit(
+                        range: NSRange(location: target, length: 0),
+                        replacement: aboveSection + moved + text.substring(with: passedGap) + abovePassed
+                    ),
+                    TextEdit(range: NSRange(passedGap.location..<NSMaxRange(content)), replacement: aboveNext),
                 ],
                 section: section,
-                newLocation: target
+                newLocation: target + (aboveSection as NSString).length
             )
         }
 
         // The section goes in just before the separator that ends the text it passes, with its own separator in front.
-        let passed = withoutTrailingBlankLines(NSRange(NSMaxRange(section)..<target), in: nsText)
-        let separatorAfter = nsText.substring(with: NSRange(NSMaxRange(content)..<NSMaxRange(section)))
+        let before = withoutTrailingBlankLines(NSRange(0..<section.location), in: text)
+        let passed = withoutTrailingBlankLines(NSRange(NSMaxRange(section)..<target), in: text)
+        let abovePassed = padding(NSRange(NSMaxRange(before)..<section.location), above: NSMaxRange(section))
+        let aboveSection = padding(movedGap, above: section.location)
+        let aboveNext = padding(NSRange(NSMaxRange(passed)..<target), above: target)
+        let inFront = text.substring(with: movedGap) + aboveSection
         return SectionMove(
             edits: [
-                TextEdit(range: section, replacement: ""),
-                TextEdit(range: NSRange(location: NSMaxRange(passed), length: 0), replacement: separatorAfter + moved),
+                TextEdit(range: section, replacement: abovePassed),
+                TextEdit(range: NSRange(location: NSMaxRange(passed), length: 0), replacement: inFront + moved + aboveNext),
             ],
             section: section,
-            newLocation: NSMaxRange(passed) - section.length + (separatorAfter as NSString).length
+            newLocation: NSMaxRange(passed) - section.length + (abovePassed as NSString).length + (inFront as NSString).length
         )
     }
 

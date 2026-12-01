@@ -115,6 +115,26 @@ import Testing
         #expect(NoteOutline.headings(in: moved).map(\.text) == ["B", "A"])
     }
 
+    /// A section that lands right above a setext heading, or brings one under text it would join, gets a blank line
+    /// there. Other separators stay as they were.
+    @Test(arguments: [
+        ("# A\na\n\n# X\nB\n===\n", 0, 2, "# X\n\n# A\na\n\nB\n===\n"),
+        ("B\n===\nb\n# A\na\n\n# C\n", 1, 0, "# A\na\n\nB\n===\nb\n\n# C\n"),
+        ("# X\nx\n\n# A\nB\n===\n", 1, 0, "# A\n\n# X\nx\n\nB\n===\n"),
+        ("# A\na\n# X\nB\n===\n", 0, 2, "# X\n# A\na\n\nB\n===\n"),
+        ("intro\n# X\nx\n\nB\n===\nb\n", 1, 0, "intro\n\nB\n===\nb\n\n# X\nx\n"),
+        ("B\n===\nb\n# X\nx\n", 0, 2, "# X\nx\n\nB\n===\nb\n"),
+        ("intro\n# A\na\n\nB\n===\nb\n", 0, 2, "intro\n\nB\n===\nb\n\n# A\na\n"),
+        ("# A\r\na\r\n\r\n# X\r\nB\r\n===\r\n", 0, 2, "# X\r\n\r\n# A\r\na\r\n\r\nB\r\n===\r\n"),
+    ])
+    func keepsASetextHeadingApartFromTheParagraphTheMovePutsAboveIt(
+        text: String, index: Int, destination: Int, expected: String
+    ) throws {
+        let moved = try #require(move(index, before: destination, in: text))
+        #expect(moved == expected)
+        #expect(NoteOutline.headings(in: moved).count == NoteOutline.headings(in: text).count)
+    }
+
     /// Moving the last section up and back down gives the note back byte for byte.
     @Test(arguments: [
         "# A\n\na\n\n# B\n\nb\n",
