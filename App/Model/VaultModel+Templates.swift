@@ -43,9 +43,12 @@ extension VaultModel {
             note.replace([edit], actionName: "Insert Template")
         }
         if let textView, let placement, textView.string == merged {
-            // By range, not by moving the caret: the editor would snap a caret at a heading's line start back
-            // past its hidden `#`.
-            if !placement.body.isEmpty {
+            if placement.body.isEmpty {
+                // Otherwise a caret at the top of the note stays above the properties the merge put there.
+                textView.setSelectedRange(placement.selection)
+            } else {
+                // By range, not by moving the caret: the editor would snap a caret at a heading's line start back
+                // past its hidden `#`.
                 textView.insertText(placement.body, replacementRange: placement.selection)
                 textView.breakUndoCoalescing()
             }
