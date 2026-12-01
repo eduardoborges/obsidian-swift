@@ -56,3 +56,21 @@ extension BaseFileWriter {
         value == value.rounded() ? .integer(Int(value)) : .scalar(.init(BaseValue.plain(value), Tag(.float)))
     }
 }
+
+extension BaseFile.View.Layout {
+    /// The layout as it reads once `setting` is written, for the preview while a slider is dragged.
+    public func applying(_ setting: Setting) -> Self {
+        var layout = self
+        switch setting {
+        case .cardSize(let size): layout.cardSize = Self.cardSizeSlider.snapped(size)
+        case .columnWidth(let width): layout.columnWidth = Self.columnWidthSlider.snapped(width)
+        case .imageAspectRatio(let ratio): layout.imageAspectRatio = Self.imageAspectRatioSlider.snapped(ratio)
+        case .image(let column): layout.image = column.map(BaseFile.columnKey)
+        case .imageFitsInside(let fitsInside): layout.imageFitsInside = fitsInside
+        case .markers(let markers): layout.markers = markers
+        case .indentsProperties(let indents): layout.indentsProperties = indents
+        case .separator(let separator): layout.separator = separator.isEmpty ? nil : separator
+        }
+        return layout
+    }
+}

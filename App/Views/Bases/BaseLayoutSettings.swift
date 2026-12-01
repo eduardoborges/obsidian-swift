@@ -15,13 +15,13 @@ struct BaseLayoutSettings: View {
                 Form {
                     switch kind {
                     case .cards:
-                        SettingSlider(title: "Card size", slider: BaseFile.View.Layout.cardSizeSlider, value: layout.cardWidth) {
-                            document.setLayout(.cardSize($0))
+                        SettingSlider(document: document, title: "Card size", slider: BaseFile.View.Layout.cardSizeSlider, value: layout.cardWidth) {
+                            .cardSize($0)
                         }
                         coverSettings(layout, type: kind.rawValue)
                     case .kanban:
-                        SettingSlider(title: "Column width", slider: BaseFile.View.Layout.columnWidthSlider, value: layout.kanbanColumnWidth) {
-                            document.setLayout(.columnWidth($0))
+                        SettingSlider(document: document, title: "Column width", slider: BaseFile.View.Layout.columnWidthSlider, value: layout.kanbanColumnWidth) {
+                            .columnWidth($0)
                         }
                         coverSettings(layout, type: kind.rawValue)
                     case .list:
@@ -51,10 +51,10 @@ struct BaseLayoutSettings: View {
             Text("Contain").tag(true)
         }
         SettingSlider(
-            title: "Image aspect ratio", slider: BaseFile.View.Layout.imageAspectRatioSlider,
+            document: document, title: "Image aspect ratio", slider: BaseFile.View.Layout.imageAspectRatioSlider,
             value: layout.coverAspectRatio(forType: type), format: { String(format: "%.2f", $0) }
         ) {
-            document.setLayout(.imageAspectRatio($0))
+            .imageAspectRatio($0)
         }
     }
 
@@ -74,15 +74,17 @@ struct BaseLayoutSettings: View {
     }
 }
 
-/// A slider that saves when it's let go, so one drag is one change to the file and one step for Undo. A change made
-/// without a drag, from the keyboard or VoiceOver, saves at once.
+/// A slider that saves when it's let go, so one drag is one change to the file and one step for Undo. While it moves,
+/// the layout already draws with its value, as Obsidian's does. A change made without a drag, from the keyboard or
+/// VoiceOver, saves at once.
 private struct SettingSlider: View {
+    let document: BaseDocument
     let title: String
     let slider: BaseFile.View.Layout.Slider
     /// The value the file gives, which can lie outside the slider's range. Only a move of the slider writes.
     let value: Double
     var format: (Double) -> String = { String(Int($0)) }
-    let save: (Double) -> Void
+    let setting: (Double) -> BaseFile.View.Layout.Setting
     @State private var draft: Double?
     @State private var isDragging = false
 
@@ -92,13 +94,12 @@ private struct SettingSlider: View {
             HStack(spacing: 6) {
                 Slider(value: Binding(get: { shown }, set: { set($0) }), in: slider.range) { editing in
                     isDragging = editing
-                    if !editing {
-                        if let draft, draft != value { save(draft) }
-                        draft = nil
-                    }
+                    if !editing { endDrag() }
                 }
                 .labelsHidden()
                 .frame(minWidth: 110)
+                .accessibilityLabel(title)
+                .accessibilityValue(format(shown))
                 Text(format(shown))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -106,16 +107,24 @@ private struct SettingSlider: View {
                     .accessibilityHidden(true)
             }
         }
-        .accessibilityValue(format(shown))
+        .onDisappear { document.layoutPreview = nil }
     }
 
     private func set(_ new: Double) {
         let snapped = slider.snapped(new)
         if isDragging {
             draft = snapped
+            document.layoutPreview = setting(snapped)
         } else if snapped != value {
-            save(snapped)
+            document.setLayout(setting(snapped))
         }
+    }
+
+    /// Saves before the preview goes, so the layout doesn't jump back to the old value for a moment.
+    private func endDrag() {
+        if let draft, draft != value { document.setLayout(setting(draft)) }
+        document.layoutPreview = nil
+        draft = nil
     }
 }
 

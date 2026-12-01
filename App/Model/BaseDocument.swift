@@ -85,6 +85,8 @@ final class BaseDocument {
     }
     /// The columns the toolbar's pickers offer, read when a popover opens.
     private(set) var columnChoices: [String] = []
+    /// A setting whose slider is being dragged, which the layout shows before it's saved. See `shownLayout`.
+    var layoutPreview: BaseFile.View.Layout.Setting?
     /// Shows the alert that renames the view on screen.
     var isRenamingView = false
     /// Goes up each time Base › Search Rows asks the toolbar's search field for the keyboard.

@@ -126,6 +126,20 @@ import Testing
         #expect(try layout(empty, view: 1).listSeparator == ", ")
     }
 
+    /// The preview while a slider moves shows what the file reads once the value is written.
+    @Test func previewsWhatTheFileReads() throws {
+        let settings: [BaseFile.View.Layout.Setting] = [
+            .cardSize(333), .columnWidth(1000), .imageAspectRatio(0.333), .image("note.capa"), .image(nil),
+            .imageFitsInside(true), .markers(.none), .indentsProperties(true), .separator(" | "), .separator(""),
+        ]
+        for setting in settings {
+            for view in 0..<3 {
+                let written = try BaseFileWriter.setting(setting, inView: view, of: source)
+                #expect(try layout(source, view: view).applying(setting) == layout(written, view: view), "\(setting) in view \(view)")
+            }
+        }
+    }
+
     @Test func refusesAViewThatIsNotThere() {
         #expect(throws: BaseError.self) { try BaseFileWriter.setting(.cardSize(300), inView: 3, of: source) }
         #expect(throws: BaseError.self) { try BaseFileWriter.setting(.imageFitsInside(false), inView: 3, of: source) }

@@ -23,6 +23,12 @@ extension BaseDocument {
 
     // MARK: Settings
 
+    /// The settings the view on screen draws with: its own, plus the value of a slider being dragged.
+    var shownLayout: BaseFile.View.Layout {
+        let layout = currentView?.layout ?? .init()
+        return layoutPreview.map(layout.applying) ?? layout
+    }
+
     /// Writes a setting of view `view`, the one on screen by default, into the base, as Obsidian's Configure view
     /// menu does.
     func setLayout(_ setting: BaseFile.View.Layout.Setting, inView view: Int? = nil) {

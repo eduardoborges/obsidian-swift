@@ -78,7 +78,7 @@ private struct KanbanColumnView: View {
     private var name: String { BaseDocument.columnName(column) }
 
     var body: some View {
-        let layout = document.currentView?.layout ?? .init()
+        let layout = document.shownLayout
         VStack(alignment: .leading, spacing: 8) {
             header
             ForEach(column.rows) { row in

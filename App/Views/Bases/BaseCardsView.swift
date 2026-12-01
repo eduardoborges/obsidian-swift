@@ -37,7 +37,7 @@ struct BaseCardsView: View {
     }
 
     private func grid(_ rows: [BaseTable.Row]) -> some View {
-        let layout = document.currentView?.layout ?? .init()
+        let layout = document.shownLayout
         return LazyVGrid(
             columns: [GridItem(.adaptive(minimum: layout.cardWidth), spacing: 12, alignment: .top)],
             alignment: .leading, spacing: 12
