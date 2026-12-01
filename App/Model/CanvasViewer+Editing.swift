@@ -104,11 +104,11 @@ extension CanvasViewer {
         return CGRect(origin: origin, size: size)
     }
 
-    /// A new text card around `point`, or the middle of the view, ready to type in.
-    func addTextCard(at point: CGPoint? = nil) {
+    /// A new text card around `point`, or the middle of the view, holding `text` and ready to type in.
+    func addTextCard(at point: CGPoint? = nil, text: String = "", actionName: String? = nil) {
         var added: CanvasNode?
-        edit("Add Card") { canvas in
-            added = canvas.addNode(.text(""), frame: placedFrame(size: CanvasNode.textCardSize, centeredAt: point ?? viewCenter))
+        edit(actionName ?? "Add Card") { canvas in
+            added = canvas.addNode(.text(text), frame: placedFrame(size: CanvasNode.textCardSize, centeredAt: point ?? viewCenter))
         }
         guard let added else { return }
         selection = added.id
@@ -117,10 +117,10 @@ extension CanvasViewer {
 
     /// Cards for vault files, side by side from `point`. Notes, bases and canvases get Obsidian's size, and an
     /// image keeps its proportions.
-    func addFileCards(_ files: [VaultItem], at point: CGPoint) {
+    func addFileCards(_ files: [VaultItem], at point: CGPoint, actionName: String? = nil) {
         guard !files.isEmpty else { return }
         var added: [String] = []
-        edit(files.count == 1 ? "Add Card" : "Add Cards") { canvas in
+        edit(actionName ?? (files.count == 1 ? "Add Card" : "Add Cards")) { canvas in
             let sizes = files.map(cardSize(for:))
             let totalWidth = sizes.map(\.width).reduce(0, +) + CGFloat(files.count - 1) * CanvasSnapping.gridSize
             var x = point.x - totalWidth / 2
@@ -135,9 +135,9 @@ extension CanvasViewer {
         requestFocus()
     }
 
-    func addWebPage(_ address: String, at point: CGPoint) {
+    func addWebPage(_ address: String, at point: CGPoint, actionName: String? = nil) {
         var added: CanvasNode?
-        edit("Add Card") { canvas in
+        edit(actionName ?? "Add Card") { canvas in
             added = canvas.addNode(.link(address), frame: placedFrame(size: CanvasNode.fileCardSize, centeredAt: point))
         }
         if let added { selection = added.id }
@@ -760,12 +760,16 @@ extension CanvasViewer {
 
     // MARK: Dropping files
 
-    /// Adds cards for files and web pages dropped on the board at a point of it. Files from outside the vault
-    /// are copied into the folder Obsidian's settings give attachments, and a vault folder adds the files in
-    /// it. A folder from outside the vault isn't copied, since it could hold any number of files.
+    /// Adds cards for files and web pages dropped on the board at a point of it.
     func drop(_ urls: [URL], atViewPoint point: CGPoint) -> Bool {
+        addCards(for: urls, at: canvasPoint(point))
+    }
+
+    /// Adds cards for files and web pages at `canvasPoint`, in canvas units. Files from outside the vault are
+    /// copied into the folder Obsidian's settings give attachments, and a vault folder adds the files in it. A
+    /// folder from outside the vault isn't copied, since it could hold any number of files.
+    func addCards(for urls: [URL], at canvasPoint: CGPoint, actionName: String? = nil) -> Bool {
         guard isEditable, let vault, let root = vault.root else { return false }
-        let canvasPoint = canvasPoint(point)
         // Vault paths, since a file copied in is in the tree only after it's scanned again.
         var paths: [String] = []
         var pages: [String] = []
@@ -798,9 +802,9 @@ extension CanvasViewer {
         // A card names a file, never a folder.
         let files = paths.compactMap { vault.tree.item(atPath: $0) }.filter { $0.kind != .folder }
         guard !files.isEmpty || !pages.isEmpty else { return false }
-        if !files.isEmpty { addFileCards(files, at: canvasPoint) }
+        if !files.isEmpty { addFileCards(files, at: canvasPoint, actionName: actionName) }
         for (index, page) in pages.enumerated() {
-            addWebPage(page, at: CGPoint(x: canvasPoint.x + CGFloat(index) * 40, y: canvasPoint.y + CGFloat(index) * 40))
+            addWebPage(page, at: CGPoint(x: canvasPoint.x + CGFloat(index) * 40, y: canvasPoint.y + CGFloat(index) * 40), actionName: actionName)
         }
         return true
     }

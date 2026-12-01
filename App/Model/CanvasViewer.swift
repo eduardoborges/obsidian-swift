@@ -79,6 +79,8 @@ final class CanvasViewer {
     var sheet: CanvasSheet?
     /// Where the bar that adds cards sits on the board, so a click there doesn't reach the canvas.
     @ObservationIgnored var toolbarFrame: CGRect = .zero
+    /// The pasted picture being saved before its card goes in, which the debug driver waits for.
+    @ObservationIgnored var pictureImport: Task<Void, Never>?
     /// Canvas › Read-Only, kept for each canvas between launches. Turning it on ends an edit in place and drops
     /// the steps Undo and Redo could take, since running them would change the canvas and save it.
     var isReadOnly = false {

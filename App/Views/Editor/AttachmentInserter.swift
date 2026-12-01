@@ -44,7 +44,7 @@ final class AttachmentInserter {
     #endif
 
     /// Pictures on the pasteboard, PNG first since it's saved as it is.
-    private static let pictureTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
+    static let pictureTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
     private static let fileURLsOnly: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
 
     func attach(_ textView: LiveTextView, widgets: EditorWidgetHost) {

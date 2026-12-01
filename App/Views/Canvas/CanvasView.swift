@@ -187,10 +187,10 @@ struct CanvasBoard: View {
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
-        // Edit › Copy (⌘C) copies a text card's Markdown or a link card's address.
-        .onCopyCommand(perform: viewer.selectedNode.flatMap(viewer.copiedText).map { text in
-            { [NSItemProvider(object: text as NSString)] }
-        })
+        // Edit › Cut, Copy and Paste (⌘X, ⌘C, ⌘V) work on cards, in the clipboard format Obsidian's canvas uses.
+        .onCommand(#selector(NSText.cut(_:)), perform: viewer.canCut ? { viewer.cutSelection(to: .general) } : nil)
+        .onCommand(#selector(NSText.copy(_:)), perform: viewer.canCopy ? { viewer.copySelection(to: .general) } : nil)
+        .onCommand(#selector(NSText.paste(_:)), perform: viewer.canPaste ? { viewer.paste(from: .general) } : nil)
         // Delete, Backspace and Edit › Delete remove the selection, and Edit › Select All (⌘A) takes every card.
         // Neither acts while a label is edited in a field on the board, whose keys pass through here.
         .onDeleteCommand(perform: viewer.isEditable && viewer.hasSelection && viewer.editing == nil ? { viewer.removeSelection() } : nil)
