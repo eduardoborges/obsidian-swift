@@ -428,11 +428,23 @@ private struct BlockView: View {
     }
 }
 
+/// Tags a link's text with its target, so a view that lays out the text can find the links in it. The editor's tables
+/// use it to follow a click on a link.
+nonisolated struct InlineLinkMarker: TextAttribute {
+    let url: URL
+}
+
+extension EnvironmentValues {
+    /// Whether `InlineText` marks its links with `InlineLinkMarker`.
+    @Entry var marksInlineLinks = false
+}
+
 struct InlineText: View {
     let runs: [InlineRun]
     let context: BlockContext
     @Environment(\.showsPagePreviews) private var showsPagePreviews
     @Environment(\.rendersStill) private var rendersStill
+    @Environment(\.marksInlineLinks) private var marksLinks
 
     var body: some View {
         if runs.contains(where: { context.imageLocation(for: $0) != nil || $0.isMath }) {
@@ -441,10 +453,27 @@ struct InlineText: View {
                   let previewable = Self.previewable(runs, context: context) {
             PreviewableText(text: previewable.text, links: previewable.links, context: context)
         } else {
-            Text(Self.attributed(runs, context: context))
+            Self.text(runs, context: context, marksLinks: marksLinks)
                 .lineSpacing(Typography.lineSpacing)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The runs as one `Text`, with an `InlineLinkMarker` on each link when `marksLinks` is set.
+    static func text(_ runs: [InlineRun], context: BlockContext, marksLinks: Bool) -> Text {
+        guard marksLinks else { return Text(attributed(runs, context: context)) }
+        var text = Text(verbatim: "")
+        var plain = AttributedString()
+        for run in runs {
+            let piece = attributed([run], context: context)
+            if let url = piece.runs.first?.link {
+                text = Text("\(text)\(Text(plain))\(Text(piece).customAttribute(InlineLinkMarker(url: url)))")
+                plain = AttributedString()
+            } else {
+                plain += piece
+            }
+        }
+        return Text("\(text)\(Text(plain))")
     }
 
     /// Also used for the text around images in a line.

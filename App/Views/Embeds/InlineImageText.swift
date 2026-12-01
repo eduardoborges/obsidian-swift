@@ -35,6 +35,7 @@ struct InlineImageText: View {
     @Environment(\.mathFontSize) private var mathFontSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.rendersStill) private var rendersStill
+    @Environment(\.marksInlineLinks) private var marksLinks
     @State private var images: [ImageLocation: Phase] = [:]
     @State private var formulas: [WebRenderer.FormulaRequest: WebRenderer.Rendered<WebRenderer.Formula>] = [:]
     @State private var columnWidth: CGFloat?
@@ -90,7 +91,7 @@ struct InlineImageText: View {
         var pending: [InlineRun] = []
         func flushText() {
             guard !pending.isEmpty else { return }
-            text = Text("\(text)\(InlineText.attributed(pending, context: context))")
+            text = Text("\(text)\(InlineText.text(pending, context: context, marksLinks: marksLinks))")
             pending = []
         }
 

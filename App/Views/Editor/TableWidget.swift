@@ -135,10 +135,10 @@ struct TableCellSelection: Equatable {
 // MARK: - Widget
 
 /// A table in the editor, drawn as a grid like reading view's, with a field over the cell being edited. A click on
-/// a cell edits its Markdown in place. Tab and Shift-Tab go to the next and previous cell, and Return to the cell
-/// below, with its text selected. Tab past the last cell, or Return in the last row, adds a row, as in Obsidian.
-/// Esc goes back to the text. A cell's change goes into the note when the field moves on or closes, as one step
-/// for Edit › Undo.
+/// a cell edits its Markdown in place, and a click on a link in a cell follows it, as in the text around the table.
+/// Tab and Shift-Tab go to the next and previous cell, and Return to the cell below, with its text selected. Tab past
+/// the last cell, or Return in the last row, adds a row, as in Obsidian. Esc goes back to the text. A cell's change
+/// goes into the note when the field moves on or closes, as one step for Edit › Undo.
 ///
 /// As in Obsidian, a column is never narrower than its longest word, so a table too wide for the page scrolls
 /// sideways inside the widget, which stays as wide as the page. The grid and the field sit in a scroll view that
@@ -164,6 +164,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     private let document = TableDocumentView()
     private var latch = ScrollAxisLatch()
     nonisolated(unsafe) private var scrollerStyleObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var clipObserver: NSObjectProtocol?
     let field = TableCellField()
     /// The cell the field edits.
     private(set) var editing: MarkdownTable.Position?
@@ -175,6 +176,8 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     private var selectsText = false
     /// Set while the field moves from one cell to another, which ends its editing without leaving the table.
     private var isMovingField = false
+    /// The link a press landed on, which the release follows when it lands on the same link.
+    private var pressedLink: URL?
     /// The height the grid keeps for the field's text in the cell being edited. The cell's Markdown can take more
     /// lines than the cell shows, so its row grows to fit, as in Obsidian, and the field stays clear of the row below.
     private var fieldRow: TableGridView.FieldRow?
@@ -198,12 +201,22 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         document.addSubview(controller.view)
         relay.action = { [weak self] in self?.gridMayHaveResized() }
         frames.onChange = { [weak self] in self?.placeField() }
+        frames.onLinksChange = { [weak self] in self?.linksMayHaveMoved() }
         // A mouse plugged in or taken out changes whether the scroller takes room under the grid.
         scrollerStyleObserver = NotificationCenter.default.addObserver(
             forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.sizeDidChange?()
+            }
+        }
+        // Scrolling sideways moves the links under the pointer.
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        clipObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.linksMayHaveMoved()
             }
         }
 
@@ -215,6 +228,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
 
     deinit {
         scrollerStyleObserver.map(NotificationCenter.default.removeObserver)
+        clipObserver.map(NotificationCenter.default.removeObserver)
     }
 
     @available(*, unavailable)
@@ -351,9 +365,21 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         placeField()
     }
 
-    /// Over the cells, and not over a scroller that always shows.
+    /// Over the cells, and not over a scroller that always shows. Links get the pointing hand, as in the text. Their
+    /// rects come after the cells' so they win.
     override func resetCursorRects() {
-        addCursorRect(convert(scrollView.contentView.frame, from: scrollView), cursor: .iBeam)
+        let shown = convert(scrollView.contentView.frame, from: scrollView)
+        addCursorRect(shown, cursor: .iBeam)
+        for link in frames.links where link.cell != editing {
+            let rect = convert(link.rect, from: document).intersection(shown)
+            if !rect.isEmpty {
+                addCursorRect(rect, cursor: .pointingHand)
+            }
+        }
+    }
+
+    private func linksMayHaveMoved() {
+        window?.invalidateCursorRects(for: self)
     }
 
     // MARK: Clicks
@@ -366,9 +392,47 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         return self
     }
 
+    /// A press on a link waits for the release. A press anywhere else in a cell edits it. As in the text, a link
+    /// follows with any modifier keys down except Control, which opens the cell's menu.
     override func mouseDown(with event: NSEvent) {
-        guard let cell = cell(at: convert(event.locationInWindow, from: nil)) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if !event.modifierFlags.contains(.control), let link = link(at: point) {
+            pressedLink = link.url
+            return
+        }
+        guard let cell = cell(at: point) else { return }
         edit(cell)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedLink else { return }
+        pressedLink = nil
+        guard link(at: convert(event.locationInWindow, from: nil))?.url == pressed else { return }
+        follow(pressed)
+    }
+
+    /// Closes the cell being edited, keeping what was typed, and follows the link as a click in the text does.
+    private func follow(_ url: URL) {
+        if editing != nil {
+            commit()
+            editing = nil
+            host?.focusText()
+            endEditing()
+        }
+        host?.followLink(url, in: self)
+    }
+
+    /// The link at `point`, in this view, where the grid shows. The cell being edited shows its Markdown instead.
+    func link(at point: NSPoint) -> TableCellLink? {
+        let clip = scrollView.contentView
+        guard clip.bounds.contains(clip.convert(point, from: self)),
+              let link = frames.link(at: document.convert(point, from: self)), link.cell != editing else { return nil }
+        return link
+    }
+
+    /// The links in a cell, in this view, as the grid is scrolled, in the order of the cell's text.
+    func links(in cell: MarkdownTable.Position) -> [TableCellLink] {
+        frames.links.filter { $0.cell == cell }.map { TableCellLink(cell: cell, rect: convert($0.rect, from: document), url: $0.url) }
     }
 
     /// The cell at `point`, in this view, where the grid shows.
@@ -494,6 +558,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         fitRowToField()
         placeField()
         publishSelection()
+        linksMayHaveMoved()
     }
 
     /// Writes the field's text into the cell, if it changed. The field stays open.
@@ -513,6 +578,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         field.isHidden = true
         fitRowToField()
         publishSelection()
+        linksMayHaveMoved()
     }
 
     /// Leaves the cell for the text after the table, as Esc does.
@@ -800,10 +866,19 @@ final class TableMenuAction: NSObject {
 
 // MARK: - Grid
 
-/// Where each cell is in the grid, as SwiftUI lays it out, for clicks and the field.
+/// One line of a link's text in a cell, in the grid. A link that wraps has one for each line.
+struct TableCellLink: Equatable {
+    let cell: MarkdownTable.Position
+    let rect: CGRect
+    let url: URL
+}
+
+/// Where each cell and the links in it are in the grid, as SwiftUI lays them out, for clicks and the field.
 final class TableCellFrames {
     private(set) var frames: [MarkdownTable.Position: CGRect] = [:]
+    private var linksByCell: [MarkdownTable.Position: [TableCellLink]] = [:]
     var onChange: (() -> Void)?
+    var onLinksChange: (() -> Void)?
 
     func set(_ frame: CGRect, for cell: MarkdownTable.Position) {
         guard frames[cell] != frame else { return }
@@ -811,13 +886,28 @@ final class TableCellFrames {
         onChange?()
     }
 
+    func setLinks(_ links: [TableCellLink], for cell: MarkdownTable.Position) {
+        guard linksByCell[cell, default: []] != links else { return }
+        linksByCell[cell] = links
+        onLinksChange?()
+    }
+
+    var links: [TableCellLink] {
+        linksByCell.values.flatMap(\.self)
+    }
+
     func cell(at point: CGPoint) -> MarkdownTable.Position? {
         frames.first { $0.value.contains(point) }?.key
+    }
+
+    func link(at point: CGPoint) -> TableCellLink? {
+        links.first { $0.rect.contains(point) }
     }
 
     /// Forgets the cells a smaller table no longer has.
     func keep(rows: Int, columns: Int) {
         frames = frames.filter { $0.key.row < rows && $0.key.column < columns }
+        linksByCell = linksByCell.filter { $0.key.row < rows && $0.key.column < columns }
     }
 }
 
@@ -985,7 +1075,18 @@ struct TableGridView: View {
         let width = column < widths.count ? widths[column] : 80
         let alignment = cells?.alignments[column] ?? .none
         let fieldHeight = fieldRow.flatMap { $0.cell == .init(row: row, column: column) ? $0.height : nil } ?? 0
+        let position = MarkdownTable.Position(row: row, column: column)
         return InlineText(runs: runs, context: context)
+            .environment(\.marksInlineLinks, true)
+            // Every cell reports its links, even when it has none, so a cell whose link was edited away stops
+            // following it.
+            .backgroundPreferenceValue(Text.LayoutKey.self) { layouts in
+                GeometryReader { proxy in
+                    let links = Self.links(in: layouts, proxy: proxy, cell: position)
+                    Color.clear
+                        .onChange(of: links, initial: true) { frames?.setLinks(links, for: position) }
+                }
+            }
             .environment(\.inlineImageWidthLimit, max(width - 2 * TableCells.horizontalPadding, 16))
             .multilineTextAlignment(textAlignment(alignment))
             .frame(minHeight: max(ceil(Typography.bodySize * 1.2), fieldHeight), alignment: .top)
@@ -994,8 +1095,25 @@ struct TableGridView: View {
             .frame(width: width, alignment: frameAlignment(alignment))
             .frame(maxHeight: .infinity, alignment: .top)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frame in
-                frames?.set(frame, for: .init(row: row, column: column))
+                frames?.set(frame, for: position)
             }
+    }
+
+    /// Where the cell's marked links are in the grid, from the layout of its text.
+    private static func links(in layouts: Text.LayoutKey.Value, proxy: GeometryProxy, cell: MarkdownTable.Position) -> [TableCellLink] {
+        let offset = proxy.frame(in: .named(space)).origin
+        var links: [TableCellLink] = []
+        for anchored in layouts {
+            let origin = proxy[anchored.origin]
+            for line in anchored.layout {
+                for run in line {
+                    guard let marker = run[InlineLinkMarker.self] else { continue }
+                    let rect = run.typographicBounds.rect.offsetBy(dx: origin.x + offset.x, dy: origin.y + offset.y)
+                    links.append(TableCellLink(cell: cell, rect: rect, url: marker.url))
+                }
+            }
+        }
+        return links
     }
 
     private func textAlignment(_ alignment: MarkdownTable.Alignment) -> TextAlignment {
@@ -1037,7 +1155,7 @@ extension EditorWidgetHost {
             indent: indent(at: span.range.location, listDepth: span.listDepth, in: storage, listItems: listItems),
             trailing: max(-(paragraph?.tailIndent ?? 0), 0),
             label: table.map { "Table, \($0.columnCount) columns, \($0.rowCount) rows" } ?? "Table",
-            help: "Click a cell to edit it, or choose Format › Table › Edit Cell. A cell's context menu adds, moves, sorts and aligns rows and columns.",
+            help: "Click a cell to edit it, or choose Format › Table › Edit Cell. A click on a link in a cell follows it. A cell's context menu adds, moves, sorts and aligns rows and columns.",
             isImage: false,
             open: nil,
             menu: [WidgetMenuItem("Edit Table Markdown", action: nil)],
@@ -1092,6 +1210,12 @@ extension EditorWidgetHost {
             return
         }
         deselect(id)
+    }
+
+    /// A click on a link in a cell, which goes where a click on the same link in the text would.
+    func followLink(_ url: URL, in content: TableWidgetContent) {
+        guard let textView, let span = tableWidget(content)?.span else { return }
+        textView.clicked(onLink: url, at: span.range.location)
     }
 
     func editTableSource(_ content: TableWidgetContent) {
