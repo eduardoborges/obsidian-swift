@@ -39,6 +39,12 @@ import Testing
         // A value `map` can't read makes the whole list fail, rather than vanish from a total.
         #expect(evaluate(#"["1", "x", "3"].map(number(value)).sum()"#) == .error(#""x" isn't a number"#))
         #expect(evaluate(#"["1", "x"].filter(number(value) > 0)"#) == .error(#""x" isn't a number"#))
+        // So does an item of a list written in the formula. In Obsidian it fails the whole formula.
+        let duna = note("paginas: 680\nautor: Frank Herbert")
+        #expect(evaluate("[paginas, number(autor)].sum()", on: duna) == .error(#""Frank Herbert" isn't a number"#))
+        #expect(evaluate(#"[1, number("abc")].mean()"#) == .error(#""abc" isn't a number"#))
+        #expect(evaluate(#"[1, [2, number("abc")]].flat()"#) == .error(#""abc" isn't a number"#))
+        #expect(evaluate("[paginas, missing].sum()", on: duna) == .number(680))
     }
 
     /// Modeled on a real vault's bases: formulas print amounts as Brazilian reais, and a custom summary reads
