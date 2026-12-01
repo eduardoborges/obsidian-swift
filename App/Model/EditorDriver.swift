@@ -16,7 +16,8 @@ import VaultKit
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
-/// and the selection's length when text is selected, as after a rename updates links in the open note.
+/// and the selection's length when text is selected, as after a rename updates links in the open note. `resign` takes
+/// the keyboard away from the editor, as a click in the sidebar does, and `after=` and `select=` give it back.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
 /// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
@@ -463,6 +464,7 @@ enum EditorDriver {
             case "undo": textView.undoManager?.undo()
             case "redo": textView.undoManager?.redo()
             case "selectall": textView.selectAll(nil)
+            case "resign": textView.window?.makeFirstResponder(nil)
             case "undostate":
                 let undoManager = textView.undoManager
                 let selection = textView.selectedRange()
