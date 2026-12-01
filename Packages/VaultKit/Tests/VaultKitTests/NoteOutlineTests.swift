@@ -47,6 +47,19 @@ import Testing
         #expect((text as NSString).substring(with: headings[0].section) == "# A\n```\n# not a heading\n```\n> ## Quoted\n> [!note]\n> # In a callout\n- # In a list\n")
     }
 
+    @Test func leavesOutHeadingsInComments() {
+        let text = "# Visível\n\n%%\n# Escondido\n%%\n\n## Outro\n"
+        let headings = NoteOutline.headings(in: text)
+        #expect(headings.map(\.text) == ["Visível", "Outro"])
+        #expect(headings.map(\.depth) == [0, 1])
+        #expect(headings[0].section == NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    @Test func readsAPercentPairInAFormulaAsText() {
+        let headings = NoteOutline.headings(in: "$$\n%% a\n$$\n\n# Depois $x^2$\n")
+        #expect(headings.map(\.text) == ["Depois $x^2$"])
+    }
+
     @Test func keepsTheHeadingsAfterACalloutHeadingUnderTheirOwnParent() {
         let headings = NoteOutline.headings(in: "# A\n> [!note]\n> # Q\n## B\n### C\n")
         #expect(headings.map(\.text) == ["A", "B", "C"])
