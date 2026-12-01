@@ -16,7 +16,7 @@ extension EditorDriver {
     /// folder outside the vault can't give.
     /// For the rows picked in the sidebar, `deletepicked` runs File › Delete (⌘⌫), `movepicked=FOLDER` moves them as
     /// Move To… does, and `groupselection` runs New Folder with Selection. Each prints `drive=files …` with what the
-    /// window shows and what it asks.
+    /// window shows, what it asks and `scans=`, how many times the vault was scanned on the main thread so far.
     static func driveFiles(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -89,7 +89,7 @@ extension EditorDriver {
             vault.pendingLinkUpdate.map { "update \($0.linkCount) links in \($0.fileCount) files" },
             vault.errorMessage.map { "error \($0)" },
         ].compactMap(\.self)
-        print("drive=files selection=\(vault.selection ?? "none") picked=\(vault.pickedItems.map(\.path)) open=\(vault.openNote?.item.path ?? "none") dirty=\(vault.openNote?.isDirty ?? false) history=\(vault.history.back.map(\.path)) expanded=\(vault.expandedFolders.sorted()) renaming=\(vault.renamingPath ?? "none") asks=\(asks)")
+        print("drive=files selection=\(vault.selection ?? "none") picked=\(vault.pickedItems.map(\.path)) open=\(vault.openNote?.item.path ?? "none") dirty=\(vault.openNote?.isDirty ?? false) history=\(vault.history.back.map(\.path)) expanded=\(vault.expandedFolders.sorted()) renaming=\(vault.renamingPath ?? "none") scans=\(vault.mainThreadScans) asks=\(asks)")
     }
 }
 

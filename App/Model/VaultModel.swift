@@ -173,6 +173,10 @@ final class VaultModel {
     @ObservationIgnored private(set) var hasReadVault = false
     /// Links that arrived before the vault opened at launch, run once it has.
     @ObservationIgnored var waitingLinks: [URL]? = []
+    #if DEBUG
+    /// How many times `reloadTree` scanned the vault on the main thread, for `drive=files`.
+    @ObservationIgnored private(set) var mainThreadScans = 0
+    #endif
 
     var selection: String? {
         didSet {
@@ -252,6 +256,9 @@ final class VaultModel {
 
     func reloadTree() {
         guard let root else { return }
+        #if DEBUG
+        mainThreadScans += 1
+        #endif
         do {
             show(try VaultScanner.scan(root, showsUnsupportedFiles: config.showUnsupportedFiles))
             hasReadVault = true
