@@ -83,6 +83,8 @@ extension EditorDriver {
                     pasteboard.setString(#"<img src="\#(address)">"#, forType: .html)
                 }
             }
+            // A drag's pointer is over the visible text, and the text view finds places only there.
+            textView.scrollRangeToVisible(textView.selectedRange())
             let caret = textView.firstRect(forCharacterRange: textView.selectedRange(), actualRange: nil)
             let point = window.convertPoint(fromScreen: NSPoint(x: caret.minX, y: caret.midY))
             let drag = StandInDrag(pasteboard: pasteboard, location: point, window: window)
