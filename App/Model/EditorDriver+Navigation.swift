@@ -6,9 +6,11 @@ extension EditorDriver {
     /// Steps for links and the history, in either view. `follow=TEXT` clicks the first link that shows `TEXT`: in
     /// the visual editor through the text view, as a click does, and otherwise through `VaultModel.follow`, as
     /// reading view's links do. `followlink` runs Go › Follow Link on the editor's caret, as after `after=TEXT`.
-    /// `back` and `forward` run Go › Back and Forward. Each prints
-    /// `drive=at PATH#SUBPATH back=N forward=N` once the window settles. `top` prints the line at the top of the
-    /// editor, below the toolbar, to check where a link scrolled.
+    /// `back` and `forward` run Go › Back and Forward. `clicktext=TEXT` clicks the middle of the first `TEXT` in the
+    /// editor, pressing and releasing the mouse through the text view as a real click does, with modifiers held as in
+    /// `clicktext=cmd+TEXT` (`shift`, `opt`, `ctrl`, `cmd`). Each of these prints `drive=at PATH#SUBPATH back=N
+    /// forward=N` once the window settles, and `at` prints the same line on its own. `top` prints the line at the top
+    /// of the editor, below the toolbar, to check where a link scrolled.
     static func driveNavigation(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -23,6 +25,8 @@ extension EditorDriver {
                 return false
             }
             textView.followLinkAtCaret(nil)
+        case "clicktext":
+            guard clickText(argument) else { return false }
         case "back":
             vault.goBack()
         case "forward":
@@ -30,6 +34,8 @@ extension EditorDriver {
         case "top":
             printTopLine()
             return true
+        case "at":
+            break
         default:
             return false
         }
@@ -69,6 +75,52 @@ extension EditorDriver {
         }
         vault.follow(noteLink, from: note.item.path)
         return true
+    }
+
+    private static func clickText(_ argument: String) -> Bool {
+        let (modifiers, text) = heldModifiers(argument)
+        guard let textView, let window = textView.window, let layout = textView.layoutManager, let container = textView.textContainer else {
+            print("drive=error no editor")
+            return false
+        }
+        let found = (textView.string as NSString).range(of: text)
+        guard found.location != NSNotFound else {
+            print("drive=error not found: \(text)")
+            return false
+        }
+        layout.ensureLayout(for: container)
+        let glyphs = layout.glyphRange(forCharacterRange: found, actualCharacterRange: nil)
+        let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        let origin = textView.textContainerOrigin
+        let point = textView.convert(NSPoint(x: rect.midX + origin.x, y: rect.midY + origin.y), to: nil)
+        guard let press = mouseEvent(.leftMouseDown, at: point, modifiers: modifiers, in: window),
+              let release = mouseEvent(.leftMouseUp, at: point, modifiers: modifiers, in: window) else { return false }
+        // The text view tracks the mouse itself and reads the release from the queue, so the release goes there
+        // first. The window is never key here, so the press goes straight to the text view, as in `drag`.
+        NSApp.postEvent(release, atStart: false)
+        window.makeFirstResponder(textView)
+        textView.mouseDown(with: press)
+        print("drive=clicktext \(argument) selection=\(textView.selectedRange())")
+        return true
+    }
+
+    /// Splits `cmd+opt+TEXT` into the modifiers it names and the text after them.
+    static func heldModifiers(_ argument: String) -> (NSEvent.ModifierFlags, String) {
+        let names: [String: NSEvent.ModifierFlags] = ["shift": .shift, "opt": .option, "ctrl": .control, "cmd": .command]
+        var modifiers: NSEvent.ModifierFlags = []
+        var rest = Substring(argument)
+        while let plus = rest.firstIndex(of: "+"), let flag = names[String(rest[..<plus])] {
+            modifiers.insert(flag)
+            rest = rest[rest.index(after: plus)...]
+        }
+        return (modifiers, String(rest))
+    }
+
+    static func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, modifiers: NSEvent.ModifierFlags, in window: NSWindow) -> NSEvent? {
+        NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        )
     }
 
     private static func printTopLine() {
