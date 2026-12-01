@@ -1094,14 +1094,15 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
         guard let container = textContainers.first else { return }
 
-        let blocks = blocks(forGlyphRange: glyphsToShow)
+        let boxGlyphs = glyphsReachedByBoxes(around: glyphsToShow, in: container)
+        let blocks = blocks(forGlyphRange: boxGlyphs)
         let nesting = BlockNesting(blocks)
         if gutter.showsIndentGuides {
             drawIndentGuides(for: blocks, glyphsToShow: glyphsToShow, at: origin)
         }
         for (index, block) in blocks.enumerated() {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
-            guard NSIntersectionRange(glyphs, glyphsToShow).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
+            guard NSIntersectionRange(glyphs, boxGlyphs).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
             let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
 
             switch block.kind {
@@ -1115,7 +1116,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                     width: frame.width - (nested?.boxInset ?? 0) - (nested?.boxTrailing ?? 0), height: frame.height
                 )
                 // A box inside another stays clear of the outer one's edges, above and below.
-                let overhang: CGFloat = block.depth > 0 ? 4 : 8
+                let overhang: CGFloat = block.depth > 0 ? 4 : Self.boxOverhang
                 CalloutAppearance(kind: kind).color.withAlphaComponent(0.1).setFill()
                 NSBezierPath(roundedRect: box.insetBy(dx: 0, dy: -overhang), xRadius: 10, yRadius: 10).fill()
             case .quote:
@@ -1172,6 +1173,17 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 break
             }
         }
+    }
+
+    /// How far past its lines a callout or code block box reaches, above and below.
+    static let boxOverhang: CGFloat = 8
+
+    /// `glyphs` and the lines within `boxOverhang` of them. A box overhangs into the lines next to it, so a redraw
+    /// of just those lines has to paint it as well.
+    private func glyphsReachedByBoxes(around glyphs: NSRange, in container: NSTextContainer) -> NSRange {
+        guard glyphs.length > 0 else { return glyphs }
+        let reach = boundingRect(forGlyphRange: glyphs, in: container).insetBy(dx: 0, dy: -Self.boxOverhang)
+        return NSUnionRange(glyphs, glyphRange(forBoundingRect: reach, in: container))
     }
 
     /// The blocks that `glyphs` show part of, so a long note draws as fast as a short one.
@@ -1400,10 +1412,21 @@ final class LiveTextView: MarkdownTextView {
         NSGraphicsContext.saveGraphicsState()
         super.draw(dirtyRect)
         NSGraphicsContext.restoreGraphicsState()
-        guard let layout = layoutManager as? LiveLayoutManager, layout.gutter.showsLineNumbers, let container = textContainer else { return }
+        guard let layout = layoutManager as? LiveLayoutManager, let container = textContainer else { return }
         let origin = textContainerOrigin
         let band = NSRect(x: 0, y: dirtyRect.minY - origin.y, width: container.size.width, height: dirtyRect.height)
-        layout.drawLineNumbers(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), at: origin)
+        let glyphs = layout.glyphRange(forBoundingRect: band, in: container)
+        // Where the rect holds no text, like the room after the last line, NSTextView draws no background. A callout
+        // or code block box next to it can still reach in.
+        if glyphs.length == 0 {
+            let near = layout.glyphRange(forBoundingRect: band.insetBy(dx: 0, dy: -LiveLayoutManager.boxOverhang), in: container)
+            if near.length > 0 {
+                layout.drawBackground(forGlyphRange: near, at: origin)
+            }
+        }
+        if layout.gutter.showsLineNumbers {
+            layout.drawLineNumbers(forGlyphRange: glyphs, at: origin)
+        }
     }
 
     /// A change to some lines redraws them, and with line numbers on, the margin beside them too.
