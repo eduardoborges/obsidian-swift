@@ -230,7 +230,7 @@ extension EditorWidgetContent {
     func textDidChangeElsewhere() {}
 }
 
-/// A SwiftUI view in an editor widget. It handles its own clicks, and tells the host when its height changes, as
+/// A SwiftUI view in an editor widget. It handles its own clicks, and tells the host when its size changes, as
 /// when it finishes loading.
 final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
     var sizeDidChange: (() -> Void)? {
@@ -268,7 +268,9 @@ final class SizeRelay {
 }
 
 /// Lays the view out at the height it wants rather than the one the host last gave it, so a change shows up as a
-/// new geometry. The controller's `preferredContentSize` changes too, but it isn't observable.
+/// new geometry. Width counts as well: a view can get wider at the same height, like a spinner that turns into a
+/// file chip, and then spills out of the frame it had. The controller's `preferredContentSize` changes too, but it
+/// isn't observable.
 struct SizeReporting<Content: View>: View {
     let content: Content
     let relay: SizeRelay
@@ -276,7 +278,7 @@ struct SizeReporting<Content: View>: View {
     var body: some View {
         content
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in relay.action?() }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in relay.action?() }
     }
 }
 
