@@ -160,6 +160,8 @@ struct Analyzer {
     var tables: [NSRange] = []
     /// Markdown inside a comment is just text: nothing there hides, links or draws.
     let comments: CommentRanges<Int>
+    /// The quote marks of the quote or callout a comment sits in, which stay hidden on the lines the comment covers.
+    var quoteMarksInComments: Set<NSRange> = []
     /// The formulas, which hold no Markdown either, and what the editor draws for them, kept apart from the rest.
     let formulas: CommentRanges<Int>
     var math: [LivePreview.MathSpan] = []
@@ -261,7 +263,9 @@ struct Analyzer {
     private mutating func dropWhatStartsInComments(since counts: (hidden: Int, blocks: Int, links: Int, embeds: Int)) {
         guard !comments.ranges.isEmpty || !formulas.ranges.isEmpty else { return }
         let holds = { [comments, formulas] (location: Int) in comments.holds(location) || formulas.holds(location) }
-        hidden.removeAll(from: counts.hidden) { holds($0.range.location) }
+        hidden.removeAll(from: counts.hidden) { [quoteMarksInComments] in
+            holds($0.range.location) && !quoteMarksInComments.contains($0.range)
+        }
         blocks.removeAll(from: counts.blocks) { holds($0.range.location) }
         links.removeAll(from: counts.links) { holds($0.range.location) }
         embeds.removeAll(from: counts.embeds) { holds($0.range.location) }
@@ -350,9 +354,35 @@ struct Analyzer {
             }
             if isFirstLine { firstMarker = marker }
             guard depth == 0 else { break }
+            if let comment = comments.comment(holding: line.location) {
+                marker.length = min(marker.length, quoteMarks(onLine: line, inCommentFrom: comment.lowerBound))
+                guard quoteLevels(in: marker) > 0 else { continue }
+                quoteMarksInComments.insert(marker)
+            }
             hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
         }
         blocks.append(.init(kind: kind, range: block, markerRange: firstMarker, depth: depth))
+    }
+
+    /// How much of a line that a comment covers is still quote marks: no more `>` than the comment's first line
+    /// has before its `%%`, and no more characters than that line has there. Reading view keeps the same (see
+    /// `Comments.removing`).
+    private func quoteMarks(onLine line: NSRange, inCommentFrom start: Int) -> Int {
+        let opening = lineRange(at: start)
+        let container = nsText.substring(with: NSRange(location: opening.location, length: start - opening.location))
+        let depth = container.count { $0 == ">" }
+        var length = 0
+        var marks = 0
+        while length < (container as NSString).length, length < line.length {
+            let character = nsText.character(at: line.location + length)
+            if character == UInt16(UInt8(ascii: ">")), marks < depth {
+                marks += 1
+            } else if character != UInt16(UInt8(ascii: " ")), character != UInt16(UInt8(ascii: "\t")) {
+                break
+            }
+            length += 1
+        }
+        return length
     }
 
     /// How many quotes deep a line's `>` marks go.
