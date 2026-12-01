@@ -142,6 +142,7 @@ struct ReadingView: View {
 
     private var context: BlockContext {
         var context = BlockContext(resolver: vault.resolver, notePath: note.item.path, vault: vault)
+        context.linksFootnotes = true
         if let propertyWriter {
             context.toggleTask = { line in propertyWriter.toggleTask(atLine: line) }
             context.setCalloutType = { type, line in propertyWriter.setCalloutType(type, onLine: line) }
@@ -249,6 +250,9 @@ struct BlockContext {
     /// Makes the callout on a zero-based line of that note one of a type, for its Callout Type menu. Set where
     /// `toggleTask` is.
     var setCalloutType: ((String, Int) -> Void)?
+    /// Whether a footnote's number links to the footnote, and the footnote back to it. Only reading view scrolls to
+    /// them, so in an embed, a page preview or a canvas card the numbers only show.
+    var linksFootnotes = false
 }
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
@@ -476,7 +480,9 @@ struct InlineText: View {
                 piece.font = .system(size: Typography.bodySize * 0.72, weight: .medium)
                 piece.baselineOffset = Typography.bodySize * 0.4
                 piece.foregroundColor = .accentColor
-                piece.link = FootnoteLink(.definition, label: String(mark.number)).url
+                if context.linksFootnotes {
+                    piece.link = FootnoteLink(.definition, label: String(mark.number)).url
+                }
             case .embed(let embed):
                 // An embed the line can't show, as in a table cell, reads as a link to its file. A missing one
                 // shows as the note writes it.
@@ -804,7 +810,8 @@ private struct FootnotesView: View {
                         .foregroundStyle(.secondary)
                         .frame(minWidth: 18, alignment: .trailing)
                     BlockStack(blocks: footnote.blocks, context: context, spacing: 6)
-                    if footnote.referenceBlock != nil, let url = FootnoteLink(.reference, label: String(footnote.number)).url {
+                    if context.linksFootnotes, footnote.referenceBlock != nil,
+                       let url = FootnoteLink(.reference, label: String(footnote.number)).url {
                         Button {
                             openURL(url)
                         } label: {
@@ -818,7 +825,11 @@ private struct FootnotesView: View {
                         .accessibilityLabel("Back to reference \(footnote.number)")
                     }
                 }
-                .id(FootnoteID(number: footnote.number))
+                .background {
+                    if context.linksFootnotes {
+                        Color.clear.id(FootnoteID(number: footnote.number))
+                    }
+                }
             }
         }
         .font(.system(size: Typography.bodySize - 1))
