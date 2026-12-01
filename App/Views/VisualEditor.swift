@@ -1445,6 +1445,17 @@ final class LiveTextView: MarkdownTextView {
         }
     }
 
+    /// Lays out the visible lines before drawing. The boxes and markers reach past the lines being redrawn, and
+    /// lines laid out from inside `draw(_:)` ask for their redraw too late to get it.
+    override func viewWillDraw() {
+        if let layout = layoutManager, let container = textContainer, !visibleRect.isEmpty {
+            let origin = textContainerOrigin
+            let visible = visibleRect.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: 0, dy: -LiveLayoutManager.boxOverhang)
+            layout.ensureLayout(forBoundingRect: visible, in: container)
+        }
+        super.viewWillDraw()
+    }
+
     /// The line numbers sit in the margin, outside the text container, where a redraw of just the margin wouldn't
     /// reach them through the layout manager's own drawing. NSTextView leaves the context clipped to its text
     /// container after drawing, so the numbers draw once that clip is undone.
