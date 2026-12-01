@@ -47,9 +47,10 @@ final class SuggestionListModel {
     }
 
     /// The pointer came over row `id`. Rows that slide under a pointer that hasn't moved, as when the panel opens or
-    /// shrinks, leave the selection where the keyboard put it, as in Obsidian.
+    /// shrinks, leave the selection where the keyboard put it, as in Obsidian. So does a row left over from a longer
+    /// list while the panel shrinks.
     func hover(over id: Int, pointer: NSPoint = NSEvent.mouseLocation) {
-        guard pointer != restingPointer else { return }
+        guard pointer != restingPointer, rows.indices.contains(id) else { return }
         selection = id
     }
 }
