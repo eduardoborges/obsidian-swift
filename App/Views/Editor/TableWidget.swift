@@ -559,7 +559,10 @@ final class TableCellFieldCell: NSTextFieldCell {
     static let textPadding: CGFloat = 2
 
     private let editor: NSTextView = {
-        let editor = NSTextView()
+        // The grid's Text lays out lines as string drawing does: 19 pt tall for 15 pt text, where TextKit's default
+        // typesetter makes them 18. This typesetter matches the grid.
+        let editor = NSTextView(usingTextLayoutManager: false)
+        editor.layoutManager?.typesetterBehavior = .behavior_10_2_WithCompatibility
         editor.isFieldEditor = true
         return editor
     }()
