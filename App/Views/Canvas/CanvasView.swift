@@ -36,6 +36,11 @@ struct CanvasView: View {
             #if DEBUG
             EditorDriver.canvas = viewer
             #endif
+            focusPendingCard()
+        }
+        // A search result or a backlink can point at a card of the canvas already on screen.
+        .onChange(of: vault.pendingCanvasCard) {
+            focusPendingCard()
         }
         .onChange(of: undoManager) { _, undoManager in
             viewer?.undoManager = undoManager
@@ -66,6 +71,12 @@ struct CanvasView: View {
             viewer?.close()
         }
         .focusedSceneValue(\.canvasViewer, viewer)
+    }
+
+    private func focusPendingCard() {
+        guard let viewer, let pending = vault.pendingCanvasCard, pending.path == item.path else { return }
+        vault.pendingCanvasCard = nil
+        viewer.focus(card: pending.card, line: pending.line)
     }
 
     @ViewBuilder
@@ -130,6 +141,7 @@ struct CanvasBoard: View {
                         node: card,
                         isSelected: isSelected,
                         isLive: viewer.liveLinks.contains(card.id),
+                        scroll: viewer.cardScroll?.card == card.id ? viewer.cardScroll : nil,
                         selectionWidth: isSelected ? CanvasMetrics.selectionWidth(zoom: viewport.zoom) : 0,
                         isEditable: isEditable,
                         viewer: viewer,

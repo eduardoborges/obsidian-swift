@@ -9,6 +9,8 @@ struct CanvasCard: View, Equatable {
     let node: CanvasNode
     let isSelected: Bool
     let isLive: Bool
+    /// Where a text card scrolls to after a search result or a backlink focused it.
+    let scroll: CanvasViewer.CardScroll?
     /// The selection ring's width in canvas units, 2 points on screen.
     let selectionWidth: CGFloat
     /// Passed in rather than read from the viewer, which would redraw every card at each step of a drag.
@@ -52,7 +54,7 @@ struct CanvasCard: View, Equatable {
         var left = lhs.node, right = rhs.node
         (left.x, left.y, right.x, right.y) = (0, 0, 0, 0)
         return left == right && lhs.isSelected == rhs.isSelected && lhs.isLive == rhs.isLive && lhs.isEditable == rhs.isEditable
-            && lhs.selectionWidth == rhs.selectionWidth && lhs.viewer === rhs.viewer && lhs.vault === rhs.vault
+            && lhs.scroll == rhs.scroll && lhs.selectionWidth == rhs.selectionWidth && lhs.viewer === rhs.viewer && lhs.vault === rhs.vault
     }
 
     /// What Return does to the card, for VoiceOver. Text cards and unknown ones do nothing beyond selecting.
@@ -71,6 +73,7 @@ struct CanvasCard: View, Equatable {
             CanvasMarkdown(
                 blocks: viewer.blocks(forMarkdown: text),
                 context: BlockContext(resolver: vault.resolver, notePath: viewer.item.path, vault: vault),
+                scroll: scroll,
                 onOverflowChange: { viewer.setOverflows(node.id, $0) }
             )
         case .file(let path, let subpath):
@@ -218,12 +221,14 @@ struct CanvasMarkdown: View {
     let context: BlockContext
     /// The heading or block a note card is narrowed to. The text goes back to the top when it changes.
     var subpath: String?
+    /// The block a text card scrolls to, centered.
+    var scroll: CanvasViewer.CardScroll?
     var onOverflowChange: (Bool) -> Void = { _ in }
     @State private var position = ScrollPosition(edge: .top)
 
     var body: some View {
         ScrollView {
-            BlockStack(blocks: blocks, context: context)
+            BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
                 .font(.system(size: Typography.bodySize))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
@@ -231,6 +236,10 @@ struct CanvasMarkdown: View {
         }
         .scrollPosition($position)
         .onChange(of: subpath) { position.scrollTo(edge: .top) }
+        .onChange(of: scroll, initial: true) { _, scroll in
+            guard let scroll else { return }
+            withAnimation { position.scrollTo(id: BlockID(index: scroll.block), anchor: .center) }
+        }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
                 > geometry.containerSize.height + 0.5

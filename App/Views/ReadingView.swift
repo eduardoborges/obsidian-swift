@@ -272,7 +272,7 @@ struct BlockAnchorID: Hashable {
 }
 
 /// A top-level block in reading view, by its index in `ReadingModel.blocks(for:)`.
-struct BlockID: Hashable {
+nonisolated struct BlockID: Hashable, Sendable {
     let index: Int
 }
 

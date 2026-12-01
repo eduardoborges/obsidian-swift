@@ -94,7 +94,7 @@ struct SearchResultsView: View {
                                 LineRow(line: line, file: result.item) {
                                     reveal(line, in: result.item)
                                 }
-                                .tag(SearchRow.line(LineID(path: result.item.path, line: line.line)))
+                                .tag(SearchRow.line(LineID(path: result.item.path, line: line.id)))
                             }
                             if result.lineCount > result.lines.count {
                                 let more = result.lineCount - result.lines.count
@@ -152,14 +152,14 @@ struct SearchResultsView: View {
             return SelectedRowAction(row: row, title: "Open “\(item.name)”") { vault.reveal(item) }
         case .line(let id):
             guard let result = results.first(where: { $0.item.path == id.path }),
-                  let line = result.lines.first(where: { $0.line == id.line }) else { return nil }
+                  let line = result.lines.first(where: { $0.id == id.line }) else { return nil }
             return SelectedRowAction(row: row, title: "Show in “\(result.item.name)”") { reveal(line, in: result.item) }
         }
     }
 
     private func reveal(_ line: SearchLine, in item: VaultItem) {
-        selectedLine = LineID(path: item.path, line: line.line)
-        vault.reveal(item, selecting: line.range, line: line.line)
+        selectedLine = LineID(path: item.path, line: line.id)
+        vault.reveal(item, at: line)
     }
 
     private func search() async {
@@ -182,7 +182,7 @@ struct SearchResultsView: View {
 
 private struct LineID: Hashable {
     let path: String
-    let line: Int
+    let line: SearchLine.ID
 }
 
 /// A row the list can select, so the arrow keys move through the results.
@@ -227,8 +227,8 @@ private struct LineRow: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .help("Show line \(line.line + 1) of “\(file.name)”")
-        .accessibilityValue("Line \(line.line + 1)")
+        .help(line.help(in: file))
+        .accessibilityValue(line.place)
     }
 
     private var snippet: AttributedString {
@@ -239,6 +239,18 @@ private struct LineRow: View {
             snippet[range].foregroundColor = .primary
         }
         return snippet
+    }
+}
+
+extension SearchLine {
+    /// What a click on the line does.
+    func help(in file: VaultItem) -> String {
+        card == nil ? "Show line \(line + 1) of “\(file.name)”" : "Show the card in “\(file.name)”"
+    }
+
+    /// Where the line is, for VoiceOver.
+    var place: String {
+        card == nil ? "Line \(line + 1)" : "Line \(line + 1) of a card"
     }
 }
 

@@ -38,7 +38,13 @@ final class CanvasViewer {
     /// The board's size in points, zero until it's laid out.
     private(set) var size: CGSize = .zero
     /// The selected cards and groups. A selected card scrolls, and Zoom to Selection frames the selection.
-    var selectedNodes: Set<String> = []
+    var selectedNodes: Set<String> = [] {
+        didSet {
+            if let cardScroll, !selectedNodes.contains(cardScroll.card) { self.cardScroll = nil }
+        }
+    }
+    /// The block of a text card that `focus(card:line:)` scrolled to, kept while the card is selected.
+    private(set) var cardScroll: CardScroll?
     /// The selected connections.
     var selectedEdges: Set<String> = []
     /// Link cards that show their page instead of its title.
@@ -101,6 +107,8 @@ final class CanvasViewer {
     }
 
     @ObservationIgnored private var hasPlacedViewport = false
+    /// A card `focus(card:line:)` waits to move into view until the board has its size.
+    @ObservationIgnored private var pendingFocus: (card: String, line: Int?)?
     @ObservationIgnored private var animation: Task<Void, Never>?
     /// Text cards' Markdown already parsed, by its text, so a card that scrolls back into view doesn't parse it
     /// again. The file sets these texts, so they last until it reloads.
@@ -183,6 +191,10 @@ final class CanvasViewer {
         if !hasPlacedViewport, newSize.width > 0, newSize.height > 0 {
             hasPlacedViewport = true
             viewport = fitViewport ?? CanvasViewport()
+        }
+        if let pending = pendingFocus, newSize.width > 0, newSize.height > 0 {
+            pendingFocus = nil
+            focus(card: pending.card, line: pending.line)
         }
     }
 
@@ -355,6 +367,31 @@ final class CanvasViewer {
 
     func requestFocus() {
         focusRequests += 1
+    }
+
+    /// A block of a text card to scroll to. Each request is new, so asking for the same block again scrolls again.
+    struct CardScroll: Equatable {
+        let card: String
+        let block: Int
+        let request: Int
+    }
+
+    /// Selects only the card and moves it into view, as a search result or a backlink does in Obsidian when it
+    /// opens the canvas: the board moves the least it can, or zooms out to fit a card larger than the view. A text
+    /// card also scrolls to the block that holds `line` of its Markdown.
+    func focus(card id: String, line: Int? = nil) {
+        guard let node = scene?.node(withID: id) else { return }
+        selection = id
+        if let line, case .text(let text) = node.content, let block = ReadingModel.blockIndex(containingLine: line, in: text) {
+            cardScroll = CardScroll(card: id, block: block, request: (cardScroll?.request ?? 0) + 1)
+        }
+        guard size.width > 0, size.height > 0 else {
+            pendingFocus = (id, line)
+            return
+        }
+        let visible = viewport.visibleRect(in: size, margin: -Self.fitPadding)
+        let fits = node.frame.width <= visible.width && node.frame.height <= visible.height
+        animate(to: fits ? viewport.revealing(node.frame, in: size, padding: Self.fitPadding) : .fitting(node.frame, in: size, padding: Self.fitPadding))
     }
 
     // MARK: Actions

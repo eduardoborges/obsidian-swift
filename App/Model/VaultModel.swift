@@ -27,6 +27,15 @@ struct NoteSelection: Equatable {
     let line: Int
 }
 
+/// A card for a canvas to select and move into view, as when a search result or a backlink opens the canvas.
+struct CanvasCardFocus: Equatable {
+    let path: String
+    /// The card's id.
+    let card: String
+    /// Zero-based, in a text card's Markdown, which scrolls there.
+    let line: Int?
+}
+
 @Observable
 final class VaultModel {
     private(set) var root: URL?
@@ -123,6 +132,8 @@ final class VaultModel {
     var pendingAnchor: NoteAnchor?
     /// Cleared once the editor or reading view shows it.
     var pendingSelection: NoteSelection?
+    /// Cleared once the canvas selects the card.
+    var pendingCanvasCard: CanvasCardFocus?
     /// The path of a file whose view takes the keyboard once it appears, as after the quick switcher opens it:
     /// a note's editor, a note in reading view, a base's table or an attachment.
     var pendingFocus: String?
@@ -364,10 +375,20 @@ final class VaultModel {
         }
     }
 
-    /// Opens `item` with `range` of its text selected and in view.
-    func reveal(_ item: VaultItem, selecting range: NSRange, line: Int) {
-        pendingSelection = NoteSelection(path: item.path, range: range, line: line)
+    /// Opens `item` with `range` of its text selected and in view. In a canvas, the range is in the text of
+    /// `card`, which the canvas selects and moves into view, as Obsidian does.
+    func reveal(_ item: VaultItem, selecting range: NSRange, line: Int, inCard card: String? = nil) {
+        if let card {
+            pendingCanvasCard = CanvasCardFocus(path: item.path, card: card, line: line)
+        } else {
+            pendingSelection = NoteSelection(path: item.path, range: range, line: line)
+        }
         reveal(item)
+    }
+
+    /// Opens the file a search found `line` in, at the line.
+    func reveal(_ item: VaultItem, at line: SearchLine) {
+        reveal(item, selecting: line.range, line: line.line, inCard: line.card)
     }
 
     /// File › New Note: creates `Untitled.md` where the vault's Files and links settings put new notes, opens it
@@ -394,6 +415,9 @@ final class VaultModel {
         }
         if let selected = pendingSelection, let path = move.movedPath(selected.path) {
             pendingSelection = NoteSelection(path: path, range: selected.range, line: selected.line)
+        }
+        if let focus = pendingCanvasCard, let path = move.movedPath(focus.path) {
+            pendingCanvasCard = CanvasCardFocus(path: path, card: focus.card, line: focus.line)
         }
         pendingFocus = pendingFocus.map { move.movedPath($0) ?? $0 }
         if let path = renamingPath.flatMap(move.movedPath) {
