@@ -18,6 +18,8 @@ public struct SyntaxSpan: Equatable, Sendable {
         case marker
         /// A `%%comment%%`, marks included, shown dimmed and with no Markdown inside.
         case comment
+        /// The text between the marks of a `==highlight==`.
+        case highlight(HighlightColor)
     }
 
     public let range: NSRange
@@ -123,6 +125,7 @@ struct SpanCollector {
     private mutating func style(_ markup: Markup, in range: Range<String.Index>) {
         switch markup {
         case let heading as Heading:
+            addHighlights(in: markup, range: range)
             if text[range].hasPrefix("#") {
                 add(range, .heading(level: heading.level))
                 addMarker(prefixOf: range, length: heading.level)
@@ -159,12 +162,26 @@ struct SpanCollector {
         case is ThematicBreak:
             addMarker(range)
         case is Paragraph:
+            addHighlights(in: markup, range: range)
             addBlockIDMarker(onLineEndingAt: range.upperBound, alone: false)
+        case is Markdown.Table.Cell:
+            addHighlights(in: markup, range: range)
         case is Markdown.Table:
             tables.append(range)
             addBlockIDMarker(onLineEndingAt: range.upperBound, alone: true)
         default:
             break
+        }
+    }
+
+    private mutating func addHighlights(in container: Markup, range: Range<String.Index>) {
+        let pairs = Highlights.pairs(in: container, range: range, text: text, map: map) { [comments, formulas] index in
+            comments.holds(index) || formulas.holds(index)
+        }
+        for pair in pairs {
+            add(pair.content, .highlight(pair.color))
+            addMarker(pair.opening)
+            addMarker(pair.closing)
         }
     }
 

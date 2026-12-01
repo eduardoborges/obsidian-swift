@@ -417,6 +417,7 @@ enum NoteFuzz {
         "Inline $x_1 *y*$ and $$z^2$$ here\n", "$$\n", "\\frac{a}{b} = [[no]] #no *no*\n", "Costs $5 and $10 or R$ 3\n",
         "> $$ quoted\n", "- $a_1$ item and `$code$`\n", "a $x\n", "y$ across\n", "\\$5 $$E = mc^2$$\n", "$$ x $$\n",
         "piso **$100K** ou R$ 5\n", "https://g.com/u?$select=a&$top=1\n", "==a $b== c$\n", "    $$\n", "- > $$\n", "  > x\n",
+        "Mark ==hi== and ==🟢go==.\n", "==open across\n", "lines== close\n",
     ]
     /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
     static let definitions = [

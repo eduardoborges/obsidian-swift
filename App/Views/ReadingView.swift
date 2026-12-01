@@ -413,6 +413,9 @@ struct InlineText: View {
             if !intent.isEmpty {
                 piece.inlinePresentationIntent = intent
             }
+            if let highlight = run.highlight, let color = MarkdownStyles.highlightColors[highlight] {
+                piece.backgroundColor = Color(nsColor: color)
+            }
             result += piece
         }
     }

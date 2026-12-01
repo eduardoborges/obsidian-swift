@@ -200,7 +200,10 @@ struct Analyzer {
             defer { dropWhatStartsInComments(since: before) }
             switch markup {
             case let heading as Heading:
+                addHighlights(in: markup, range: range)
                 addHeading(level: heading.level, nsRange)
+            case is Paragraph, is Markdown.Table.Cell:
+                addHighlights(in: markup, range: range)
             case is Strong:
                 hideDelimiters(of: nsRange, length: 2)
             case is Emphasis:
@@ -399,6 +402,19 @@ struct Analyzer {
     }
 
     // MARK: Inline
+
+    /// A highlight's marks hide, with its color's emoji, while the caret is outside it.
+    private mutating func addHighlights(in container: Markup, range: Range<String.Index>) {
+        let pairs = Highlights.pairs(in: container, range: range, text: text, map: map) { [comments, formulas, text] index in
+            let location = text.utf16.distance(from: text.startIndex, to: index)
+            return comments.holds(location) || formulas.holds(location)
+        }
+        for pair in pairs {
+            let whole = NSRange(pair.whole, in: text)
+            hidden.append(.init(range: NSRange(pair.opening, in: text), revealRange: whole, revealsAtStart: false))
+            hidden.append(.init(range: NSRange(pair.closing, in: text), revealRange: whole, revealsAtStart: false))
+        }
+    }
 
     private mutating func hideDelimiters(of range: NSRange, length: Int) {
         guard length > 0, range.length >= 2 * length else { return }

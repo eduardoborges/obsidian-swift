@@ -28,11 +28,14 @@ public struct InlineRun: Equatable, Sendable {
     public var text: String
     public var kind: Kind
     public var style: InlineStyle
+    /// Set for text between `==` marks.
+    public var highlight: HighlightColor?
 
-    public init(text: String, kind: Kind = .text, style: InlineStyle = []) {
+    public init(text: String, kind: Kind = .text, style: InlineStyle = [], highlight: HighlightColor? = nil) {
         self.text = text
         self.kind = kind
         self.style = style
+        self.highlight = highlight
     }
 }
 
@@ -283,7 +286,7 @@ public enum ReadingModel {
             builder.add(child, style: [])
         }
         builder.flush()
-        return builder.runs
+        return Highlights.apply(to: builder.runs)
     }
 }
 
