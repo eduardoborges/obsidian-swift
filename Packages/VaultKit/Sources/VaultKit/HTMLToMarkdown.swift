@@ -151,7 +151,7 @@ private final class Turndown {
                     child.text = text
                     previousText = child
                 } else {
-                    // An element counts when the walk reaches it and again when it leaves it.
+                    // The walk counts an element once when it reaches it and again when it leaves it.
                     visit(child)
                     if child.name != "pre", !child.children.isEmpty {
                         walk(child)
@@ -256,7 +256,7 @@ private final class Turndown {
         return output
     }
 
-    /// Adds `replacement` after `output`, with the larger of the line breaks they meet with, and at most two.
+    /// Adds `replacement` after `output`, with the larger of their two line break runs between them, at most two.
     private static func join(_ replacement: String, to output: inout String) {
         var trailing = 0
         while output.utf8.last == UInt8(ascii: "\n") {
@@ -487,7 +487,7 @@ private final class Turndown {
         guard !Self.isBlock(element) else { return ("", "") }
         let isASCIISpace = { (scalar: Unicode.Scalar) in scalar == " " || scalar == "\t" || scalar == "\r" || scalar == "\n" }
         let (leading, isAll) = Self.leadingWhitespace(of: element)
-        // White space alone all counts as leading.
+        // Text that's all white space counts as leading.
         let trailing = isAll ? [] : Self.trailingWhitespace(of: element)
         let leadingASCIICount = leading.prefix(while: isASCIISpace).count
         let trailingASCIICount = trailing.reversed().prefix(while: isASCIISpace).count

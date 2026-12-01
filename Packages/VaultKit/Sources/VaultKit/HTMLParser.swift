@@ -66,7 +66,7 @@ final class HTMLNode {
     }
 
     func append(_ child: HTMLNode) {
-        // Text written in pieces is one node in the DOM.
+        // Text that comes in pieces is one node in the DOM.
         if child.isText, let last = children.last, last.isText {
             last.text += child.text
             return

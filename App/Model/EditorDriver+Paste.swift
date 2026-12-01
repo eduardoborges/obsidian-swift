@@ -7,11 +7,11 @@ extension EditorDriver {
 
     /// Steps that paste a web page's HTML into the editor, in either view, through a pasteboard of their own so the
     /// user's clipboard stays as it is. `pastehtml=PATH` puts the HTML file at PATH on that pasteboard along with its
-    /// text, as a browser's Copy does, and runs Edit › Paste over the selection. `pasteplain=PATH` runs Paste as Plain
-    /// Text instead. A PATH that starts with `/` can be any file the app can read, such as one in its container. Any
+    /// text, as a browser's Copy does, and runs Edit › Paste over the selection. `pasteplain=PATH` runs Paste and Match
+    /// Style instead. A PATH that starts with `/` can be any file the app can read, such as one in its container. Any
     /// other PATH is a vault file. Both print `drive=paste` with what went into the note and Edit › Undo's name.
-    /// `editmenu` prints the Edit menu's items and their shortcuts, one `drive=editmenu` line each, and runs none.
-    /// A last line gives the editor the keyboard and names the view that Paste and Match Style would reach.
+    /// `editmenu` prints the Edit menu's items and their shortcuts, one `drive=editmenu` line each, and runs none. A
+    /// last line gives the editor the keyboard and names the view that Paste and Match Style would reach.
     static func drivePaste(_ command: String, _ argument: String) async -> Bool {
         if command == "editmenu" {
             refreshMenuBar()
