@@ -22,6 +22,7 @@ jobs:
         working-directory: Packages/VaultKit
         run: swift test
       - name: Build the app
+        if: ${{ !cancelled() }}
         run: |
           brew install xcodegen
           xcodegen generate --quiet
