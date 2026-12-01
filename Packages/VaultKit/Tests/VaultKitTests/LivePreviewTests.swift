@@ -244,6 +244,13 @@ import Testing
         #expect(LivePreview.analyze(text).styles.filter { $0.role == .strong }.map(\.range) == [(text as NSString).range(of: "**2**")])
     }
 
+    @Test func hidesTheIndentOfAListNestedInAQuote() {
+        let text = "> - um\n>   - dois\n>   1. três\n> > - a\n> >   - b\n"
+        #expect(visible(text, caret: 0) == "um\ndois\n1. três\na\nb\n")
+        let depths = LivePreview.analyze(text).blocks.filter { $0.kind == .bullet || $0.kind == .ordered }.map(\.depth)
+        #expect(depths == [0, 1, 1, 0, 1])
+    }
+
     @Test func keepsOrderedNumbersVisible() {
         #expect(visible("1. um\n2. dois", caret: 0) == "1. um\n2. dois")
     }

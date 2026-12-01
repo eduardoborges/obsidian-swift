@@ -405,10 +405,12 @@ struct Analyzer {
         guard let found = match(pattern, at: range.location, limit: NSMaxRange(line)) else { return }
         let marker = found.range
 
-        // Indentation is shown through the paragraph indent instead, so it hides with the marker.
-        // Inside a quote the line starts with `>`, which the quote already hides.
-        let before = NSRange(location: line.location, length: range.location - line.location)
-        let indentStart = nsText.substring(with: before).allSatisfy { $0 == " " || $0 == "\t" } ? line.location : range.location
+        // Indentation is shown through the paragraph indent instead, so it hides with the marker. Inside a quote it
+        // starts after the `>` marks, which the quote already hides.
+        let quote = match(Patterns.quoteMarker, at: line.location, limit: range.location)?.range
+        let afterQuote = quote.map(NSMaxRange) ?? line.location
+        let before = NSRange(location: afterQuote, length: range.location - afterQuote)
+        let indentStart = nsText.substring(with: before).allSatisfy { $0 == " " || $0 == "\t" } ? afterQuote : range.location
 
         // cmark knows only ` `, `x` and `X` in a task's box, and Obsidian takes any character, as in `[/]`.
         let status = found.range(at: 1)
