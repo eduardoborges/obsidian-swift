@@ -9,13 +9,14 @@ extension FocusedValues {
 /// File › Canvas Card, with the selected card's context menu, File › Export Canvas as Image, View › Zoom In, Zoom Out, Reset Zoom, Zoom to
 /// Fit, Zoom to Selection and Show Canvas Problems, and the Canvas menu, which adds cards, edits the selection,
 /// jumps to a group and holds Read-Only and snapping, for the canvas on screen. Zoom In and Zoom Out work on a PDF
-/// too, when no canvas shows.
+/// when no canvas shows. With neither, and a note open, Zoom In, Zoom Out and Reset Zoom change the vault's font
+/// size, like Obsidian's Increase font size and Decrease font size commands.
 ///
-/// The shortcuts exist only while a canvas shows, so they never take a key from another view. Zoom to Fit (⇧1)
-/// and Zoom to Selection (⇧2) have no menu shortcut: a menu matches Shift and a digit by the character typed,
-/// which on some layouts is a plain digit, and would take it from text fields. The board handles those keys
-/// by their position instead.
+/// Zoom to Fit (⇧1) and Zoom to Selection (⇧2) have no menu shortcut: a menu matches Shift and a digit by the
+/// character typed, which on some layouts is a plain digit, and would take it from text fields. The board handles
+/// those keys by their position instead.
 struct CanvasCommands: Commands {
+    let vault: VaultModel
     @FocusedValue(\.canvasViewer) private var viewer
     @FocusedValue(\.pdfViewer) private var pdf
 
@@ -36,18 +37,21 @@ struct CanvasCommands: Commands {
         CommandGroup(after: .toolbar) {
             Section {
                 Button("Zoom In") {
-                    if let viewer { viewer.zoomIn() } else { pdf?.zoomIn() }
+                    if let viewer { viewer.zoomIn() } else if let pdf { pdf.zoomIn() } else { vault.increaseFontSize() }
                 }
-                .keyboardShortcut(viewer == nil && pdf == nil ? nil : KeyboardShortcut("+"))
-                .disabled(!(viewer?.canZoomIn ?? pdfCanZoom(in: true)))
+                .keyboardShortcut("+")
+                .disabled(!canZoom(in: true))
                 Button("Zoom Out") {
-                    if let viewer { viewer.zoomOut() } else { pdf?.zoomOut() }
+                    if let viewer { viewer.zoomOut() } else if let pdf { pdf.zoomOut() } else { vault.decreaseFontSize() }
                 }
-                .keyboardShortcut(viewer == nil && pdf == nil ? nil : KeyboardShortcut("-"))
-                .disabled(!(viewer?.canZoomOut ?? pdfCanZoom(in: false)))
-                Button("Reset Zoom") { viewer?.resetZoom() }
-                    .keyboardShortcut(viewer == nil ? nil : KeyboardShortcut("0"))
-                    .disabled(viewer == nil)
+                .keyboardShortcut("-")
+                .disabled(!canZoom(in: false))
+                Button("Reset Zoom") {
+                    if let viewer { viewer.resetZoom() } else { vault.resetFontSize() }
+                }
+                .keyboardShortcut("0")
+                // A PDF has no zoom to go back to.
+                .disabled(viewer == nil && !(zoomsFontSize && vault.canResetFontSize))
                 Button("Zoom to Fit") { viewer?.zoomToFit() }
                     .disabled(viewer == nil)
                 Button("Zoom to Selection") { viewer?.zoomToSelection() }
@@ -65,9 +69,20 @@ struct CanvasCommands: Commands {
         }
     }
 
-    private func pdfCanZoom(in zoomsIn: Bool) -> Bool {
-        guard let pdf, pdf.state == .loaded else { return false }
-        return zoomsIn ? pdf.canZoomIn : pdf.canZoomOut
+    private func canZoom(in zoomsIn: Bool) -> Bool {
+        if let viewer {
+            return zoomsIn ? viewer.canZoomIn : viewer.canZoomOut
+        }
+        if let pdf {
+            return pdf.state == .loaded && (zoomsIn ? pdf.canZoomIn : pdf.canZoomOut)
+        }
+        return zoomsFontSize && (zoomsIn ? vault.canIncreaseFontSize : vault.canDecreaseFontSize)
+    }
+
+    /// True when a note is open and there's no canvas or PDF to zoom, so Zoom In, Zoom Out and Reset Zoom change the
+    /// font size.
+    private var zoomsFontSize: Bool {
+        viewer == nil && pdf == nil && vault.openNote != nil
     }
 }
 

@@ -28,7 +28,7 @@ struct ObsidianSwiftApp: App {
             Group {
                 SearchCommands(vault: vault)
                 EmbedCommands()
-                CanvasCommands()
+                CanvasCommands(vault: vault)
                 PropertyCommands()
                 FoldCommands()
                 PDFCommands()
