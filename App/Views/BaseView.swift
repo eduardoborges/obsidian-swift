@@ -597,8 +597,9 @@ private struct SummaryCell: View {
 
     var body: some View {
         if document.isEmbedded {
-            // An embed can't change its base, so its summaries only show.
-            if summary != nil { label }
+            // An embed can't change its base, so its summaries only show. A column without one still takes a cell,
+            // or the summaries after it would shift left.
+            if summary != nil { label } else { Text("") }
         } else {
             Menu {
                 SummaryMenuItems(column: column, document: document)
