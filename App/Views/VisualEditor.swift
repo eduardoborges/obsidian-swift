@@ -1124,7 +1124,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         }
         for (index, block) in blocks.enumerated() {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
-            guard NSIntersectionRange(glyphs, boxGlyphs).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
+            // A rule hides its whole line while the caret is away, so its frame starts at the hidden dashes.
+            guard NSIntersectionRange(glyphs, boxGlyphs).length > 0,
+                  let rect = bounds(of: glyphs, in: container, skippingHiddenStart: block.kind != .rule) else { continue }
             let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
 
             switch block.kind {
@@ -1258,10 +1260,10 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         return NSRect(x: x, y: y, width: side, height: side)
     }
 
-    private func bounds(of glyphs: NSRange, in container: NSTextContainer) -> NSRect? {
+    private func bounds(of glyphs: NSRange, in container: NSTextContainer, skippingHiddenStart: Bool = true) -> NSRect? {
         // Start from the first visible glyph, so hidden syntax at the start doesn't stretch the box.
         var start = glyphs.location
-        while start < NSMaxRange(glyphs), isHiddenGlyph(at: start) {
+        while skippingHiddenStart, start < NSMaxRange(glyphs), isHiddenGlyph(at: start) {
             start += 1
         }
         guard start < NSMaxRange(glyphs) else { return nil }
