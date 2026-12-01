@@ -44,6 +44,36 @@ import Testing
         }
     }
 
+    func receiver(of value: BaseValue) -> FormulaCatalog.Entry.Receiver? {
+        switch value {
+        case .string: .string
+        case .number: .number
+        case .list: .list
+        case .date: .date
+        case .duration: .duration
+        case .file: .file
+        case .link: .link
+        case .object: .object
+        case .regex: .regex
+        default: nil
+        }
+    }
+
+    /// The editor offers the methods of the type a function declares, so the call has to give that type.
+    @Test func givesTheTypeEachFunctionDeclares() throws {
+        let row = try row()
+        let calls = [
+            "today": "today()", "now": "now()", "date": "date('2026-11-30')", "duration": "duration('1d')",
+            "number": "number('2')", "min": "min(1, 2)", "max": "max(1, 2)", "random": "random()", "list": "list(1)",
+            "file": "file('Duna')", "escapeHTML": "escapeHTML('<b>')",
+        ]
+        for entry in catalog.functions {
+            guard let type = entry.returns else { continue }
+            let call = try #require(calls[entry.name], "\(entry.name)")
+            #expect(receiver(of: row.evaluate(call)) == type, "\(call)")
+        }
+    }
+
     @Test func namesEachEntryOnce() {
         for entries in [catalog.functions, catalog.members, catalog.fileFields] {
             #expect(Set(entries.map(\.name)).count == entries.count)
@@ -134,6 +164,33 @@ import Testing
         #expect(texts("(a + b).ab") == ["(a + b).abs()"])
         #expect(labels("x.rep") == ["repeat(count)", "replace(pattern, replacement)", "replaceAll(pattern, replacement)"])
         #expect(texts("note.au") == ["note.autor"])
+    }
+
+    @Test func offersTheMembersOfTheTypeACallGives() {
+        #expect(labels(#"duration("1d")."#) == ["years", "months", "weeks", "days", "hours", "minutes", "seconds", "milliseconds"])
+        #expect(labels(#"duration("1d").d"#) == ["days"])
+        #expect(texts(#"duration("1d").toS"#) == [#"duration("1d").toString()"#])
+        #expect(texts(#"if(lido, duration("a)b").mi"#) == [#"if(lido, duration("a)b").minutes"#, #"if(lido, duration("a)b").milliseconds"#])
+        #expect(labels("today().d") == ["date()", "day"])
+        #expect(labels("date(inicio).ti") == ["time()", "timestamp"])
+        #expect(labels("number(x).ro") == ["round(digits)"])
+        #expect(labels(#"file("Duna").na"#) == ["name"])
+        #expect(labels("max(1, 2).") == ["abs()", "ceil()", "floor()", "round(digits)", "toFixed(digits)", "isEmpty()", "isTruthy()", "isType(type)"])
+    }
+
+    @Test func offersTheMembersOfALiteral() {
+        #expect(labels(#""a".d"#).isEmpty)
+        #expect(labels(#"'a'.le"#) == ["length"])
+        #expect(labels("/a/.").first == "matches(text)")
+        #expect(labels("3.d").isEmpty)
+    }
+
+    /// A method's name, a property or an expression in parentheses doesn't say what the value is.
+    @Test func offersEveryMemberWhenTheTypeIsUnknown() {
+        #expect(labels("x.date().da") == ["date()", "day", "days"])
+        #expect(labels("(today() - inicio).da") == ["date()", "day", "days"])
+        #expect(labels("if(a, today(), 1).da") == ["date()", "day", "days"])
+        #expect(labels("tags[0].da") == ["date()", "day", "days"])
     }
 
     @Test func insertsFunctionsReadyForArguments() {

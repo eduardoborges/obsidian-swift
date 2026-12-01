@@ -170,6 +170,26 @@ import Testing
         #expect(paste.writes == [BaseCellWrite(path: "Vazio.md", key: "tags", value: .list([.string("1")]))])
     }
 
+    /// Shift-Down and Shift-Right leave the active cell at the far corner of the block. A table of values still
+    /// pastes from the block's top left, and the selection becomes the cells it covers.
+    @Test(arguments: [(1, 2), (1, 1), (0, 2)])
+    func pastesOnABlockFromItsTopLeft(activeRow: Int, activeColumn: Int) {
+        let block = BaseCellSelection(active: Position(row: activeRow, column: activeColumn), rows: 0...1, columns: 1...2)
+        let paste = table.pasting(BaseCellClipboard(text: "Ana\t12\nBia\t30", onRows: 2), on: block, types: types, canWrite: canWrite)
+        #expect(paste.writes == [
+            BaseCellWrite(path: "Duna.md", key: "autor", value: .string("Ana")),
+            BaseCellWrite(path: "Duna.md", key: "paginas", value: .number(12)),
+            BaseCellWrite(path: "Sapiens.md", key: "autor", value: .string("Bia")),
+            BaseCellWrite(path: "Sapiens.md", key: "paginas", value: .number(30)),
+        ])
+        #expect(paste.selection.rows == 0...1)
+        #expect(paste.selection.columns == 1...2)
+
+        let wider = table.pasting(BaseCellClipboard(text: "Ana\t12\t#a\nBia\t30\t#b", onRows: 2), on: block, types: types, canWrite: canWrite)
+        #expect(wider.selection.rows == 0...1)
+        #expect(wider.selection.columns == 1...3)
+    }
+
     /// A block, a single column and a single cell with a quote that the copy has to quote, a list on its own, and a
     /// column whose last cell is empty, which copies as text that ends with a line break.
     @Test(arguments: [(0...1, 0...4), (0...1, 1...1), (1...1, 1...1), (0...0, 3...3), (1...2, 1...1), (0...2, 1...3)])

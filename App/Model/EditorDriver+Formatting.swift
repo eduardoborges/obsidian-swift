@@ -16,6 +16,24 @@ extension EditorDriver {
         NSApp.keyWindow ?? (MarkdownTextView.lastFocused ?? textView)?.window
     }
 
+    /// The menu bar items whose shortcut is `key` with `modifiers`, in menu order. An uppercase key equivalent
+    /// means the lowercase key with ⇧.
+    private static func menuItems(withShortcut key: String, _ modifiers: NSEvent.ModifierFlags) -> [NSMenuItem] {
+        func shortcut(of item: NSMenuItem) -> (key: String, modifiers: NSEvent.ModifierFlags) {
+            var mask = item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
+            if item.keyEquivalent != item.keyEquivalent.lowercased() { mask.insert(.shift) }
+            return (item.keyEquivalent.lowercased(), mask)
+        }
+        func items(in menu: NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { item -> [NSMenuItem] in
+                guard !item.isHidden else { return [] }
+                let matches = shortcut(of: item) == (key, modifiers) ? [item] : []
+                return matches + (item.submenu.map(items) ?? [])
+            }
+        }
+        return NSApp.mainMenu.map(items) ?? []
+    }
+
     /// The Format and Edit menu commands `format=NAME` sends, by name.
     private static let formatActions: [String: (Selector, Int)] = [
         "bold": (#selector(MarkdownTextView.formatBold(_:)), 0),
@@ -52,8 +70,9 @@ extension EditorDriver {
     /// also give the editor the keyboard. `find=NAME` runs Edit › Find's `show`, `replace`, `next`, `previous` or
     /// `selection` in the note's window and prints whether the find bar is showing, its frame, the selection and what
     /// has the keyboard; `find=state` only prints, and `find=type:TEXT` types into whatever has the keyboard, as the
-    /// find bar's field after `find=show`. `cmdkey=KEYS` presses ⌘ with a key and optional `shift+`, `opt+` or `ctrl+`
-    /// on the menu bar, as the keyboard does (`cmdkey=b`, `cmdkey=shift+g`), and prints whether a menu item took it.
+    /// find bar's field after `find=show`. `cmdkey=KEYS` runs the menu bar item whose shortcut is ⌘ with a key and
+    /// optional `shift+`, `opt+` or `ctrl+` (`cmdkey=b`, `cmdkey=shift+g`), and prints its title and whether it was
+    /// enabled. The step looks the item up itself, because AppKit never matches a synthetic ⇧ key event to its item.
     /// Under scripts/snapshot.sh the app is never active and has no key window, so a Format or Find command reached
     /// through `cmdkey=` beeps. `format=` and `find=` act on the note's window instead.
     static func driveFormatting(_ command: String, _ argument: String) async -> Bool {
@@ -100,8 +119,7 @@ extension EditorDriver {
             return true
         }
         if command == "cmdkey" {
-            // `shift+g`, `opt+f` or `b`: ⌘ plus those modifiers and the key, handed to the menu bar, which gets a ⌘ key
-            // before the window does.
+            // `shift+g`, `opt+f` or `b`: ⌘ plus those modifiers and the key.
             var modifiers: NSEvent.ModifierFlags = [.command]
             let parts = argument.split(separator: "+").map(String.init)
             for part in parts.dropLast() {
@@ -112,20 +130,20 @@ extension EditorDriver {
                 default: break
                 }
             }
-            let key = parts.last ?? ""
-            let characters = modifiers.contains(.shift) ? key.uppercased() : key
-            guard let event = NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: editorWindow?.windowNumber ?? 0, context: nil, characters: characters,
-                    charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0
-                  ) else {
-                print("drive=error no key: \(argument)")
-                return false
-            }
             refreshMenuBar()
-            let handled = NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+            let items = menuItems(withShortcut: (parts.last ?? "").lowercased(), modifiers)
+            // The keyboard gives a shortcut to the first item that has it, even a disabled one.
+            guard let item = items.first else {
+                print("drive=cmdkey \(argument) handled=false item=none")
+                return true
+            }
+            item.menu?.update()
+            if item.isEnabled, let menu = item.menu {
+                menu.performActionForItem(at: menu.index(of: item))
+            }
             try? await Task.sleep(for: .milliseconds(300))
-            print("drive=cmdkey \(argument) handled=\(handled)")
+            let others = items.count > 1 ? " also=\(items.dropFirst().map(\.title))" : ""
+            print("drive=cmdkey \(argument) handled=\(item.isEnabled) item=\(item.title.debugDescription) \(item.isEnabled ? "enabled" : "disabled")\(others)")
             return true
         }
         if command == "pasteboard" {

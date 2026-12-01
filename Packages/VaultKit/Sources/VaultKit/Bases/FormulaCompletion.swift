@@ -19,9 +19,10 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
     /// Up to `limit` suggestions for the name at the end of `text`, the caret being there. After
     /// `formula.` they're the formulas, after `file.` the file's fields and methods, after `this.` its
     /// file, after another value's dot its methods, and otherwise properties, formulas, functions, file
-    /// fields and `this.file`. A name matches by its start, ignoring case and accents, and a formula also
-    /// matches by its key alone and by the name its column shows, from `formulaNames` by key. Nothing is
-    /// suggested inside a string or a regular expression.
+    /// fields and `this.file`. When the text shows the value's type, as `"texto".` and `duration("1d").` do,
+    /// the list holds only that type's members, its own before the ones every value has. A name matches by
+    /// its start, ignoring case and accents, and a formula also matches by its key alone and by the name its
+    /// column shows, from `formulaNames` by key. Nothing is suggested inside a string or a regular expression.
     public static func suggestions(
         for text: String, properties: [String], formulas: [String], formulaNames: [String: String] = [:],
         catalog: FormulaCatalog = .standard
@@ -34,15 +35,15 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
 
         var candidates: [Candidate] = []
         if start.last == "." {
-            guard let receiver = receiver(before: start.dropLast()) else { return [] }
+            let value = start.dropLast()
+            guard let receiver = receiver(before: value) else { return [] }
             switch receiver {
             case "formula":
                 candidates = formulas.filter(isMemberName).map { key in
                     Candidate(key, formulaNames[key] ?? "Formula", key, .formula, matching: [key] + [formulaNames[key]].compactMap { $0 })
                 }
             case "file", "this.file":
-                candidates = catalog.fileFields.map { Candidate(entry: $0, .fileField) }
-                    + catalog.members.filter { $0.receivers.contains(.file) }.map { Candidate(entry: $0, .method) }
+                candidates = members(of: .file, in: catalog)
             case "note":
                 candidates = properties.filter(isMemberName).map { Candidate($0, "Property", $0, .property) }
             case "this":
@@ -51,9 +52,9 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
             case let number where number.first?.isNumber == true:
                 // `2.` is more likely the start of `2.5` than a method call.
                 guard !name.isEmpty else { return [] }
-                candidates = catalog.members.map { Candidate(entry: $0, $0.isField ? .field : .method) }
+                candidates = members(of: .number, in: catalog)
             default:
-                candidates = catalog.members.map { Candidate(entry: $0, $0.isField ? .field : .method) }
+                candidates = members(of: type(ending: value, in: catalog), in: catalog)
             }
         } else {
             guard !name.isEmpty else { return [] }
@@ -86,6 +87,29 @@ public struct FormulaCompletion: Equatable, Sendable, Identifiable {
     }
 
     private static let thisFile = "The base's own file"
+
+    /// The fields and methods of a value of `type`: its own first, then the ones every value has. Without a
+    /// type, all of them in the catalog's order.
+    private static func members(of type: FormulaCatalog.Entry.Receiver?, in catalog: FormulaCatalog) -> [Candidate] {
+        let member = { (entry: FormulaCatalog.Entry) in Candidate(entry: entry, entry.isField ? .field : .method) }
+        guard let type else { return catalog.members.map(member) }
+        let fields = type == .file ? catalog.fileFields.map { Candidate(entry: $0, .fileField) } : []
+        return fields + (catalog.members.filter { $0.receivers.contains(type) }
+            + catalog.members.filter { $0.receivers.contains(.any) }).map(member)
+    }
+
+    /// The type of the value at the end of `text`, when the text alone says it: a string or regular
+    /// expression literal, or a call to a function that always gives one type, like `duration("1d")`.
+    static func type(ending text: Substring, in catalog: FormulaCatalog) -> FormulaCatalog.Entry.Receiver? {
+        switch text.last {
+        case "\"", "'": return .string
+        case "/": return .regex
+        case ")":
+            guard let function = BaseExpression.trailingFunction(in: String(text)) else { return nil }
+            return catalog.functions.first { $0.name == function }?.returns
+        default: return nil
+        }
+    }
 
     private struct Candidate {
         let label: String

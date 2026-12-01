@@ -19,6 +19,23 @@ indirect enum BaseExpression: Equatable, Sendable {
         guard parser.peek == .end else { throw .syntax("Unexpected \(parser.peek) in \(source)") }
         return expression
     }
+
+    /// The function `source` ends by calling, like `duration` in `if(lido, duration("1d")`. Nil when it
+    /// ends with anything else, a method call included, or doesn't lex.
+    static func trailingFunction(in source: String) -> String? {
+        guard let tokens = try? Lexer.tokens(in: source).dropLast(), tokens.last == .symbol(")") else { return nil }
+        var depth = 0
+        for index in tokens.indices.reversed() {
+            if tokens[index] == .symbol(")") { depth += 1 }
+            guard tokens[index] == .symbol("(") else { continue }
+            depth -= 1
+            guard depth == 0 else { continue }
+            guard index > tokens.startIndex, case .identifier(let name) = tokens[index - 1] else { return nil }
+            if index - 1 > tokens.startIndex, tokens[index - 2] == .symbol(".") { return nil }
+            return name
+        }
+        return nil
+    }
 }
 
 public enum BaseError: Error, Equatable, Sendable {
