@@ -15,9 +15,19 @@ nonisolated enum LiveHidden: Int {
     case folded = 2
     /// A numbered task's box, whose first character keeps room for the checkbox drawn after the number.
     case checkbox = 3
+    /// The `#` before a link's heading or block, which keeps room for the ` › ` drawn in its place.
+    case subpathSeparator = 4
 
     init(_ syntax: LivePreview.HiddenSyntax) {
-        self = syntax.foldsLines ? .folded : syntax.holdsCheckbox ? .checkbox : .inline
+        self = if syntax.foldsLines {
+            .folded
+        } else if syntax.holdsCheckbox {
+            .checkbox
+        } else if syntax.holdsSubpathSeparator {
+            .subpathSeparator
+        } else {
+            .inline
+        }
     }
 }
 
@@ -1052,8 +1062,8 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     ) -> NSLayoutManager.ControlCharacterAction {
         guard let storage = textStorage, storage.attribute(.liveHidden, at: charIndex, effectiveRange: nil) != nil,
               !Self.isLineBreak(storage.mutableString.character(at: charIndex)) else { return action }
-        // An inline widget, and the checkbox after a number, take their width at their first character.
-        if checkboxSlot(at: charIndex) != nil {
+        // An inline widget, the checkbox after a number and a link's ` › ` take their width at their first character.
+        if checkboxSlot(at: charIndex) != nil || subpathSeparator(at: charIndex) != nil {
             return .whitespace
         }
         return widgetAnchor(at: charIndex)?.placement == .inline ? .whitespace : .zeroAdvancement
@@ -1071,6 +1081,18 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
     /// The checkbox's side and the gap after it, as `markerRect` places it before the text.
     static let checkboxSlotWidth: CGFloat = 24
+
+    /// The ` › ` drawn for the hidden `#` at `index`, in the link's font and color.
+    func subpathSeparator(at index: Int) -> NSAttributedString? {
+        guard let storage = textStorage, index < storage.length,
+              storage.attribute(.liveHidden, at: index, effectiveRange: nil) as? Int == LiveHidden.subpathSeparator.rawValue
+        else { return nil }
+        let attributes = storage.attributes(at: index, effectiveRange: nil)
+        return NSAttributedString(string: LinkSubpath.separator, attributes: [
+            .font: attributes[.font] ?? NSFont.systemFont(ofSize: Typography.bodySize),
+            .foregroundColor: attributes[.foregroundColor] ?? NSColor.linkColor,
+        ])
+    }
 
     private func isHiddenGlyph(at glyph: Int) -> Bool {
         guard let storage = textStorage else { return false }
@@ -1126,6 +1148,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        drawSubpathSeparators(forGlyphRange: glyphsToShow, at: origin)
 
         for block in blocks(forGlyphRange: glyphsToShow) {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
@@ -1163,6 +1186,23 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 label.draw(at: NSPoint(x: rect.maxX - size.width - 8 + origin.x, y: rect.minY - 2 + origin.y))
             default:
                 break
+            }
+        }
+    }
+
+    private func drawSubpathSeparators(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
+        guard let storage = textStorage else { return }
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        storage.enumerateAttribute(.liveHidden, in: characters) { value, range, _ in
+            guard value as? Int == LiveHidden.subpathSeparator.rawValue else { return }
+            for index in range.location..<NSMaxRange(range) {
+                guard let separator = subpathSeparator(at: index) else { continue }
+                let glyph = glyphIndexForCharacter(at: index)
+                let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+                let baseline = location(forGlyphAt: glyph)
+                // Without `.usesLineFragmentOrigin`, the rect's origin is where the baseline starts.
+                let rect = NSRect(x: origin.x + line.minX + baseline.x, y: origin.y + line.minY + baseline.y, width: separator.size().width, height: 0)
+                separator.draw(with: rect, options: [], context: nil)
             }
         }
     }

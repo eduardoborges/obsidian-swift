@@ -36,6 +36,39 @@ import Testing
         #expect(preview.links.map { nsText.substring(with: $0.range) } == ["treino", "Ideias"])
     }
 
+    /// What the editor shows with the caret at `caret`, with the separator drawn where a link's `#` holds it.
+    func shown(_ text: String, caret: Int) -> String {
+        let hidden = LivePreview.analyze(text).hiddenSyntax(for: NSRange(location: caret, length: 0))
+        // Goes by UTF-16 units, so an emoji's two halves come back together.
+        let units = Array(text.utf16).enumerated().flatMap { index, unit in
+            guard let syntax = hidden.first(where: { $0.range.contains(index) }) else { return [unit] }
+            return syntax.holdsSubpathSeparator ? Array(LinkSubpath.separator.utf16) : []
+        }
+        return String(decoding: units, as: UTF16.self)
+    }
+
+    /// A link to a heading or block shows as it does in reading view, and as written with the caret inside it.
+    @Test(arguments: [
+        "[[Treino#Semana atual]]", "[[Treino#Semana atual#Sub]]", "[[#Seção A#Seção B]]", "[[Navegação#^resumo]]",
+        "[[Navegação#]]", "[[#^fim]]", "[[Treino##Sub]]", "[[ Treino # Sub ]]", "[[Navegação#Plano#Semana 2]]",
+        "[[#Ação 😀]]", "[[Nota #️⃣]]",
+    ])
+    func showsSubpathLinksAsReadingViewDoes(link: String) throws {
+        let text = "ver \(link) fim"
+        let match = try #require(InlineScanner.matches(in: text).first)
+        guard case .wikiLink(let wikiLink) = match.kind else { Issue.record("no link in \(text)"); return }
+        #expect(shown(text, caret: 0) == "ver \(wikiLink.displayText) fim")
+        #expect(shown(text, caret: 6) == text)
+        // The whole text between the brackets stays the link, so a click on the separator follows it.
+        let nsText = text as NSString
+        #expect(LivePreview.analyze(text).links.map { nsText.substring(with: $0.range) } == [String(link.dropFirst(2).dropLast(2))])
+    }
+
+    @Test func leavesAliasesAndEmptyLinksAsTheyAre() {
+        let text = "[[Navegação#^resumo|apelido]] | [[Navegação#Plano\\|Plano tabela]] | [[#]] | [[Nota]]"
+        #expect(shown(text, caret: text.utf16.count) == "apelido | Plano tabela | # | Nota")
+    }
+
     /// A table in a list stays text, where an escaped pipe still ends a link's target.
     @Test func showsTheAliasAfterAnEscapedPipe() {
         let text = "- Treinos\n\n  | Nota | Link |\n  | --- | --- |\n  | a | [[Saúde/Treino\\|treino]] |\n"

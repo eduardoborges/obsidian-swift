@@ -410,7 +410,7 @@ enum NoteFuzz {
         "| a | b |\n", "| --- | --- |\n", "| 1 | [[c\\|d]] |\n",
         "---\n", "***\n", "Setext title\n", "===\n", "<div>\n", "</div>\n", "<!-- comment\n", "-->\n",
         "![[Embed.png]]\n", "  ![[Shot.png|300]]\n", "text ![[icon.png|20]] mid\n", "> ![[quoted.png]]\n",
-        "![alt|200](Anexos/x.png)\n", "- ![md](a.png) b\n", "#tag at the start\n", "[[Folder/Note#Heading|shown]] alone\n", "<https://auto.link>\n",
+        "![alt|200](Anexos/x.png)\n", "- ![md](a.png) b\n", "#tag at the start\n", "[[Folder/Note#Heading|shown]] alone\n", "See [[Note#Plan#Week 1]] and [[#^id]]\n", "<https://auto.link>\n",
         "Ação e 😀 [[Ünïcode]]\n", "crlf line\r\n", "cr line\r", "[label] and [x][label]\n",
         "- ```\n", "  code in an item\n", "> ```\n", "> quoted code\n", "<script>\n", "</script>\n", "<pre>\n", "</pre>\n",
         "Lazy *start\n", "end* here\n", "`span\n", "end`\n", "-\n", "+ plus\n", "10. ten\n", "# closed #\n", "#\n",
