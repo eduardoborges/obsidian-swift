@@ -755,8 +755,18 @@ private struct CodeBlockView: View {
 private struct TableView: View {
     let table: TableBlock
     let context: BlockContext
+    @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
+        if rendersStill {
+            grid
+        } else {
+            ScrollView(.horizontal) { grid }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
+    }
+
+    private var grid: some View {
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(Array(table.header.enumerated()), id: \.offset) { column, runs in
