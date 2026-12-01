@@ -214,6 +214,14 @@ public enum EditingRules {
         range.location < blockEnd && !(range.location == 0 && NSMaxRange(range) >= blockEnd)
     }
 
+    /// `selection` without the part that lies in the frontmatter block, when it runs from the block into the body.
+    /// Shift-Up or a drag up from the body's first line reaches the top of the note, and the folded block would be
+    /// selected without showing it. A selection inside the block or in the body stays as it is.
+    public static func selectionOutsideFrontmatter(_ selection: NSRange, blockEnd: Int) -> NSRange {
+        guard selection.location < blockEnd, NSMaxRange(selection) >= blockEnd else { return selection }
+        return NSRange(location: blockEnd, length: NSMaxRange(selection) - blockEnd)
+    }
+
     /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else. Group 2 is a
     /// numbered task's box.
     private static let markerOnly = try! NSRegularExpression(

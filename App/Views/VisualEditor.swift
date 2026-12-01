@@ -614,12 +614,12 @@ struct VisualEditor: NSViewRepresentable {
                 let end = NSMaxRange(frontmatter.range)
                 return old.location >= end ? old : NSRange(location: tracker.snappedCaret(end, movingBackward: false), length: 0)
             }
-            if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter {
-                // A selection from the body that reaches into folded frontmatter would let typing break its fence
-                // unseen. One that starts at the very top, like Select All, takes the whole note.
-                let end = NSMaxRange(frontmatter.range)
-                guard new.location > 0, new.location < end, isHidden(frontmatter, for: new) else { return new }
-                return NSRange(location: end, length: max(NSMaxRange(new) - end, 0))
+            if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter, self.textView?.isSelectingAll != true,
+               isHidden(frontmatter, for: old) || isHidden(frontmatter, for: new) {
+                // Folded frontmatter doesn't show as selected, so typing would replace it unseen. Only Select All
+                // takes it, along with the whole note.
+                let clamped = EditingRules.selectionOutsideFrontmatter(new, blockEnd: NSMaxRange(frontmatter.range))
+                return clamped.length > 0 ? clamped : NSRange(location: tracker.snappedCaret(clamped.location, movingBackward: false), length: 0)
             }
             guard new.length == 0, !isEditing, pendingEdit == nil else { return new }
             // Only a step left goes back to the line above. Clicks and up or down arrows land on the content.
@@ -1309,6 +1309,8 @@ final class LiveTextView: MarkdownTextView {
     var onCompositionWillStart: ((String) -> Void)?
     /// Set while composed text goes in, which the delegate mustn't turn down or replace.
     private(set) var isSettingMarkedText = false
+    /// Set while Select All runs. It's the one selection the delegate lets take folded frontmatter.
+    private(set) var isSelectingAll = false
     /// Hears where the pointer is over the text and which modifier keys are down, or nil once it leaves, for page
     /// previews.
     var onPointerMove: ((NSPoint?, NSEvent.ModifierFlags) -> Void)?
@@ -1387,6 +1389,12 @@ final class LiveTextView: MarkdownTextView {
     override func unmarkText() {
         super.unmarkText()
         onCompositionEnd?()
+    }
+
+    override func selectAll(_ sender: Any?) {
+        isSelectingAll = true
+        defer { isSelectingAll = false }
+        super.selectAll(sender)
     }
 
     override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {

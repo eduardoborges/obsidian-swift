@@ -400,6 +400,27 @@ import Testing
         #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 25), blockEnd: blockEnd))
     }
 
+    /// Shift-Up on the body's first line selects from the top of the note.
+    @Test func selectionsFromTheBodyStopAtTheBodyStart() {
+        let note = "---\nstatus: done\n---\n# Title\nBody"
+        let blockEnd = 21
+        #expect(Frontmatter.find(in: note).map { NSRange($0.blockRange, in: note).upperBound } == blockEnd)
+        func clamped(_ location: Int, _ length: Int) -> NSRange {
+            EditingRules.selectionOutsideFrontmatter(NSRange(location: location, length: length), blockEnd: blockEnd)
+        }
+        #expect(clamped(0, 28) == NSRange(location: 21, length: 7))
+        #expect(clamped(17, 11) == NSRange(location: 21, length: 7))
+        #expect(clamped(0, 33) == NSRange(location: 21, length: 12))
+        // From the body start, nothing is left.
+        #expect(clamped(0, 21) == NSRange(location: 21, length: 0))
+        #expect(clamped(20, 1) == NSRange(location: 21, length: 0))
+        // A selection inside the block, like a search match, or in the body stays.
+        #expect(clamped(4, 6) == NSRange(location: 4, length: 6))
+        #expect(clamped(0, 20) == NSRange(location: 0, length: 20))
+        #expect(clamped(21, 7) == NSRange(location: 21, length: 7))
+        #expect(clamped(23, 0) == NSRange(location: 23, length: 0))
+    }
+
     @Test func turnsBracketsIntoATask() {
         let edit = EditingRules.shortcut(in: "[]", at: 2, typing: " ")
         #expect(apply(edit, to: "[]") == "- [ ] ")
