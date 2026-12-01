@@ -80,11 +80,22 @@ final class ReadingFinder {
         fieldRequests += 1
     }
 
-    /// The text selected in the note, on one line, as a text field takes it in Obsidian.
+    /// The text selected in the note, on one line, as a text field takes it in Obsidian. The text with the keyboard
+    /// comes first, then any other selection in the note.
     private var selectedText: String? {
-        guard let scrollView, let responder = scrollView.window?.firstResponder as? NSView,
-              !(responder is NSText), responder.isDescendant(of: scrollView) else { return nil }
-        return responder.accessibilitySelectedText()?.filter { !$0.isNewline }
+        guard let scrollView else { return nil }
+        func selection(in view: NSView) -> String? {
+            guard !(view is NSText), let text = view.accessibilitySelectedText(), !text.isEmpty else { return nil }
+            return text.filter { !$0.isNewline }
+        }
+        func firstSelection(under view: NSView) -> String? {
+            selection(in: view) ?? view.subviews.lazy.compactMap(firstSelection).first
+        }
+        if let responder = scrollView.window?.firstResponder as? NSView, responder.isDescendant(of: scrollView),
+           let text = selection(in: responder) {
+            return text
+        }
+        return firstSelection(under: scrollView)
     }
 
     func close() {
