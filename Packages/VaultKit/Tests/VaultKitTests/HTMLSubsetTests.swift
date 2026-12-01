@@ -36,6 +36,10 @@ struct HTMLSubsetTests {
         // A tag left open styles the rest of the paragraph, and an end tag nothing opened does nothing.
         #expect(runs("a <b>b\nc") == [InlineRun(text: "a "), styled("b", .bold), InlineRun(text: "\n", kind: .lineBreak, style: .bold), styled("c", .bold)])
         #expect(runs("x</b> y") == [InlineRun(text: "x y")])
+        #expect(runs("a<BR>b<br/>c") == [
+            InlineRun(text: "a"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "b"),
+            InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "c"),
+        ])
     }
 
     @Test func colorsSpans() {
@@ -88,6 +92,15 @@ struct HTMLSubsetTests {
         ])
         #expect(ReadingModel.blocks(for: "<p>one<br>two</p>") == [
             .paragraph([InlineRun(text: "one"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "two")]),
+        ])
+        // Tags and attributes in any case, and tags that close themselves.
+        let embed = Embed(markdownDestination: "a.png", alt: "")
+        #expect(ReadingModel.blocks(for: "<P>one<BR/>two<br />three</P>\n<IMG SRC=\"a.png\" />") == [
+            .paragraph([
+                InlineRun(text: "one"), InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "two"),
+                InlineRun(text: "\n", kind: .lineBreak), InlineRun(text: "three"),
+            ]),
+            .embed(embed),
         ])
         // A blank line ends the HTML block, so what follows is Markdown again, and the end tag shows nothing.
         #expect(ReadingModel.blocks(for: "<div>\n\n**bold**\n\n</div>") == [.paragraph([styled("bold", .bold)])])
