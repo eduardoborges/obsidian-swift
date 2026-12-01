@@ -130,13 +130,14 @@ enum Highlights {
     // MARK: Editor
 
     /// The highlights in a paragraph, heading or table cell of a parsed note. A mark can't sit in code, inline HTML, a
-    /// link or an image inside it, or where `isExcluded` says, as in a comment or a formula.
+    /// link or an image inside it, or where `isExcluded` says, as in a comment or a formula. A backslash before a mark
+    /// keeps it text.
     static func pairs(in container: Markup, range: Range<String.Index>, text: String, map: SourceMap,
                       isExcluded: (String.Index) -> Bool) -> [Pair] {
         guard text[range].contains("==") else { return [] }
         let opaque = opaqueRanges(in: container, map: map)
         return pairs(in: text, range: range) { mark in
-            !isExcluded(mark.lowerBound) && !opaque.contains { $0.overlaps(mark) }
+            !isExcluded(mark.lowerBound) && !opaque.contains { $0.overlaps(mark) } && !InlineScanner.isEscaped(mark.lowerBound, in: text)
         }
     }
 

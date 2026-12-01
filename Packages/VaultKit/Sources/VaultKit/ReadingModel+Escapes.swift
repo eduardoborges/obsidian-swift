@@ -46,6 +46,50 @@ extension ReadingModel {
     }
 }
 
+/// cmark also drops the backslash of `\==`, `\^[` and `\[^1]`, which would then make a highlight or a footnote. The
+/// inline builder swaps each escaped `=`, `^`, `[` or `]` for a stand-in from Unicode's private use area, which
+/// `Highlights` and `Footnotes` pass over, and `ReadingModel.runs(in:)` swaps them back once those are done.
+enum EscapedMarks {
+    private static let marks: Set<Unicode.Scalar> = ["=", "^", "[", "]"]
+    /// Far from the private use characters formulas travel in (see `MathMarkup`).
+    private static let base: UInt32 = 0xF0000
+
+    /// `text` with the marks at the `escaped` places swapped for their stand-ins.
+    static func hiding(_ text: Substring, escaped: [String.Index]) -> String {
+        let scalars = text.unicodeScalars
+        let hidden = Set(escaped.filter { text.startIndex <= $0 && $0 < text.endIndex && marks.contains(scalars[$0]) })
+        guard !hidden.isEmpty else { return String(text) }
+        var result = String.UnicodeScalarView()
+        for index in scalars.indices {
+            let scalar = scalars[index]
+            result.append(hidden.contains(index) ? Unicode.Scalar(base + scalar.value)! : scalar)
+        }
+        return String(result)
+    }
+
+    /// The runs with the marks back, inline footnotes' text included.
+    static func restoring(_ runs: [InlineRun]) -> [InlineRun] {
+        runs.map { run in
+            var run = run
+            run.text = restoring(run.text)
+            if case .footnote(var mark) = run.kind, let inline = mark.inline {
+                mark.inline = restoring(inline)
+                run.kind = .footnote(mark)
+            }
+            return run
+        }
+    }
+
+    private static func restoring(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: isStandIn) else { return text }
+        return String(String.UnicodeScalarView(text.unicodeScalars.map { isStandIn($0) ? Unicode.Scalar($0.value - base)! : $0 }))
+    }
+
+    private static func isStandIn(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value >= base && Unicode.Scalar(scalar.value - base).map(marks.contains) == true
+    }
+}
+
 private extension Unicode.Scalar.Properties {
     /// ASCII punctuation as CommonMark counts it, which takes in symbols like `#`, `$` and `|`.
     var isPunctuationOrSymbol: Bool {

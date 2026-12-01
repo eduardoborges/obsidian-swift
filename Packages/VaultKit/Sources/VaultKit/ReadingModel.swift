@@ -328,7 +328,7 @@ public enum ReadingModel {
         }
         builder.flush()
         let runs = Highlights.apply(to: builder.runs)
-        return footnoteLabels.map { Footnotes.mark(runs, labels: $0) } ?? runs
+        return EscapedMarks.restoring(footnoteLabels.map { Footnotes.mark(runs, labels: $0) } ?? runs)
     }
 }
 
@@ -417,7 +417,7 @@ private struct InlineBuilder {
         for (range, piece) in InlineScanner.rangedPieces(of: text, html: html, escaped: escaped) {
             switch piece {
             case .text:
-                appendSplittingTags(text, range: range, html: html)
+                appendSplittingTags(text, range: range, html: html, escaped: escaped)
             case .match(.wikiLink(let link)) where link.isEmbed:
                 let embed = Embed(link)
                 emit(InlineRun(text: embed.displayText, kind: .embed(embed), style: pendingStyle))
@@ -433,11 +433,11 @@ private struct InlineBuilder {
     }
 
     /// The text in `range`, with the inline tags in it taken out and doing what they do.
-    private mutating func appendSplittingTags(_ text: String, range: Range<String.Index>, html: [Range<String.Index>]) {
+    private mutating func appendSplittingTags(_ text: String, range: Range<String.Index>, html: [Range<String.Index>], escaped: [String.Index]) {
         var cursor = range.lowerBound
         for tag in html where range.lowerBound <= tag.lowerBound && tag.upperBound <= range.upperBound {
             if cursor < tag.lowerBound {
-                emit(InlineRun(text: String(text[cursor..<tag.lowerBound]), style: pendingStyle))
+                emit(InlineRun(text: EscapedMarks.hiding(text[cursor..<tag.lowerBound], escaped: escaped), style: pendingStyle))
             }
             cursor = tag.upperBound
             switch HTMLSubset.inlineEffect(of: String(text[tag])) {
@@ -455,7 +455,7 @@ private struct InlineBuilder {
             }
         }
         if cursor < range.upperBound {
-            emit(InlineRun(text: String(text[cursor..<range.upperBound]), style: pendingStyle))
+            emit(InlineRun(text: EscapedMarks.hiding(text[cursor..<range.upperBound], escaped: escaped), style: pendingStyle))
         }
     }
 

@@ -435,13 +435,14 @@ public enum Footnotes {
     }
 
     /// The footnote labels in a paragraph, heading or table cell of a parsed note, outside code, links and the
-    /// places `isExcluded` rules out, as comments and formulas.
+    /// places `isExcluded` rules out, as comments and formulas. A backslash before one keeps it text.
     static func labels(in container: Markup, range: Range<String.Index>, text: String, map: SourceMap,
                        isExcluded: (String.Index) -> Bool) -> [Label] {
         guard text[range].contains("[^") else { return [] }
         let opaque = Highlights.opaqueRanges(in: container, map: map)
         return text[range].matches(of: referencePattern).compactMap { match in
-            guard !isExcluded(match.range.lowerBound), !opaque.contains(where: { $0.overlaps(match.range) }) else { return nil }
+            guard !isExcluded(match.range.lowerBound), !opaque.contains(where: { $0.overlaps(match.range) }),
+                  !InlineScanner.isEscaped(match.range.lowerBound, in: text) else { return nil }
             let lineStart = map.lineStart(of: match.range.lowerBound)
             let isDefinition = text[match.range.upperBound...].hasPrefix(":")
                 && text[lineStart..<match.range.lowerBound].unicodeScalars.allSatisfy(containerMarks.contains)

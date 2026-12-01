@@ -118,7 +118,7 @@ public enum InlineScanner {
     }
 
     /// Whether an odd number of backslashes comes right before `index`.
-    private static func isEscaped(_ index: String.Index, in text: String) -> Bool {
+    static func isEscaped(_ index: String.Index, in text: String) -> Bool {
         let before = text.unicodeScalars[..<index].reversed().prefix { $0 == "\\" }
         return before.count % 2 == 1
     }
