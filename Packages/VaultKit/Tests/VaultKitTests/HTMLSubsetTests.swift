@@ -54,6 +54,14 @@ struct HTMLSubsetTests {
         #expect(runs("<span style=\"font-size: 40px\">plain</span>") == [InlineRun(text: "plain")])
     }
 
+    @Test func readsAHexColorAfterASpaceAsColorNotTag() {
+        var red = InlineRun(text: "red")
+        red.color = CSSColor(red: 1, green: 0, blue: 0)
+        #expect(runs("A <span style=\"color: #ff0000\">red</span> word #tag") == [
+            InlineRun(text: "A "), red, InlineRun(text: " word "), InlineRun(text: "#tag", kind: .tag("tag")),
+        ])
+    }
+
     @Test func readsCSSColors() {
         #expect(CSSColor(css: "#f00") == CSSColor(red: 1, green: 0, blue: 0))
         #expect(CSSColor(css: "#00ff0080") == CSSColor(red: 0, green: 1, blue: 0, opacity: 128 / 255))

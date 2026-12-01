@@ -91,8 +91,9 @@ public enum InlineScanner {
         case match(InlineMatch.Kind)
     }
 
-    /// The text split into plain runs and matches, in order. A URL inside `html`, as in an attribute, stays text, and
-    /// so does a tag or wikilink whose `#` or first `[` is at one of the `escaped` places: a backslash was before it.
+    /// The text split into plain runs and matches, in order. A URL or tag inside `html`, as in an attribute like
+    /// `style="color: #f00"`, stays text, and so does a tag or wikilink whose `#` or first `[` is at one of the
+    /// `escaped` places: a backslash was before it.
     public static func pieces(of text: String, html: [Range<String.Index>] = [], escaped: [String.Index] = []) -> [Piece] {
         rangedPieces(of: text, html: html, escaped: escaped).map(\.piece)
     }
@@ -103,7 +104,12 @@ public enum InlineScanner {
         var pieces: [(range: Range<String.Index>, piece: Piece)] = []
         var cursor = text.startIndex
         for match in matches(in: text, readsEscapes: false) {
-            if case .url = match.kind, html.contains(where: { $0.overlaps(match.range) }) { continue }
+            switch match.kind {
+            case .url, .tag:
+                if html.contains(where: { $0.overlaps(match.range) }) { continue }
+            case .wikiLink:
+                break
+            }
             if escaped.contains(match.range.lowerBound) { continue }
             if cursor < match.range.lowerBound {
                 pieces.append((cursor..<match.range.lowerBound, .text(String(text[cursor..<match.range.lowerBound]))))
