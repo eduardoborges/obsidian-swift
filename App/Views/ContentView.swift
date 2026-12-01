@@ -226,8 +226,9 @@ private struct DetailView: View {
             }
         } else if let note = vault.openNote {
             NoteView(note: note, vault: vault)
-                // Each note gets its own properties panel and settings.
-                .id(note.item.path)
+                // Each note gets its own properties panel and settings. A rename or move keeps the session, so the
+                // editor stays, with its caret, scroll and undo steps.
+                .id(ObjectIdentifier(note))
         } else if let base = vault.openBase {
             if vault.showsBaseSource {
                 BaseSourceView(document: base, vault: vault)

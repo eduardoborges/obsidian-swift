@@ -5,13 +5,17 @@ import VaultKit
 struct SidebarView: View {
     @Bindable var vault: VaultModel
     let search: String
+    /// The row the tree shows selected, which follows `vault.selection` one update later. A rename or move of the
+    /// folder around the open note changes the rows and the selection together, and given both at once the list leaves
+    /// a copy of the old row drawn over the new one.
+    @State private var shownSelection: String?
 
     var body: some View {
         if search.allSatisfy(\.isWhitespace) {
             let isFiltering = vault.isFilteringExplorer
             let items = isFiltering ? FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter) : vault.explorerTree
             ScrollViewReader { proxy in
-                List(selection: $vault.selection) {
+                List(selection: Binding(get: { shownSelection }, set: { shownSelection = $0; vault.selection = $0 })) {
                     if let root = vault.root {
                         Section {
                             FolderContents(items: items, vault: vault)
@@ -39,6 +43,9 @@ struct SidebarView: View {
                             description: Text("Nothing in the vault matches “\(vault.explorerFilter)”.")
                         )
                     }
+                }
+                .onChange(of: vault.selection, initial: true) {
+                    shownSelection = vault.selection
                 }
                 .onChange(of: vault.sidebarReveal) {
                     guard let reveal = vault.sidebarReveal else { return }

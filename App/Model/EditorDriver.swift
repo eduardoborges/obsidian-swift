@@ -16,7 +16,8 @@ import VaultKit
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
-/// and the selection's length when text is selected, as after a rename updates links in the open note.
+/// the selection's length when text is selected, and which text view it is, in either editor, as after a rename
+/// updates links in the open note or renames the note itself.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
 /// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
@@ -372,6 +373,21 @@ enum EditorDriver {
                 guard driveWidgets(command, argument) else { return }
                 continue
             }
+            if command == "undostate" {
+                // In the source editor too, which `textView` doesn't reach.
+                let editor: NSTextView? = textView?.window != nil
+                    ? textView
+                    : vault?.openNote.flatMap(EditorInsertion.target(for:)) as? NSTextView
+                guard let editor else {
+                    print("drive=error no editor")
+                    return
+                }
+                let undoManager = editor.undoManager
+                let selection = editor.selectedRange()
+                let selected = selection.length > 0 ? " selected=\(selection.length)" : ""
+                print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(selection.location)\(selected) editor=\(Unmanaged.passUnretained(editor).toOpaque())")
+                continue
+            }
             guard let textView else {
                 print("drive=error no editor")
                 return
@@ -455,11 +471,6 @@ enum EditorDriver {
             case "undo": textView.undoManager?.undo()
             case "redo": textView.undoManager?.redo()
             case "selectall": textView.selectAll(nil)
-            case "undostate":
-                let undoManager = textView.undoManager
-                let selection = textView.selectedRange()
-                let selected = selection.length > 0 ? " selected=\(selection.length)" : ""
-                print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(selection.location)\(selected)")
             default:
                 print("drive=error unknown step: \(step)")
                 return

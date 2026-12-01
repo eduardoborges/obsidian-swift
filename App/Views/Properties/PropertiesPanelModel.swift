@@ -29,7 +29,8 @@ enum PropertyFocus: Hashable {
 final class PropertiesPanelModel {
     var properties = NoteProperties()
     var settings: PropertySettings
-    let notePath: String
+    /// Changes when the note is renamed or moved.
+    var notePath: String
     var resolver: LinkResolver
     /// The name typed so far for a property being added, or nil when none is. The note gets the property once
     /// the name is in.

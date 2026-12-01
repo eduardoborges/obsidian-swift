@@ -145,7 +145,7 @@ struct VisualEditor: NSViewRepresentable {
         if let textView = scrollView.documentView as? LiveTextView {
             textView.pairing = vault.map { EditingRules.Pairing($0.config.app) } ?? .off
         }
-        coordinator.update(resolver)
+        coordinator.update(resolver, notePath: notePath)
         coordinator.updateDisplay()
         coordinator.folds.update(foldKinds)
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
@@ -738,14 +738,14 @@ struct VisualEditor: NSViewRepresentable {
             widgets.setNeedsPositioning()
         }
 
-        /// Takes the resolver from a new scan of the vault. A file created, renamed or deleted can change whether a
-        /// link anywhere in the note resolves, and a keystroke restyles only the blocks around it, so every link
-        /// gets its color again here.
-        func update(_ resolver: LinkResolver) {
-            guard !resolver.isSame(as: self.resolver) else { return }
+        /// Takes the resolver from a new scan of the vault, and the note's path, which a rename or move changes. A file
+        /// created, renamed or deleted can change whether a link anywhere in the note resolves, and a keystroke
+        /// restyles only the blocks around it, so every link gets its color again here and every embed the new context.
+        func update(_ resolver: LinkResolver, notePath: String) {
+            guard !resolver.isSame(as: self.resolver) || notePath != widgets.context.notePath else { return }
             self.resolver = resolver
             panel.resolver = resolver
-            widgets.context = BlockContext(resolver: resolver, notePath: widgets.context.notePath, vault: widgets.context.vault)
+            widgets.context = BlockContext(resolver: resolver, notePath: notePath, vault: widgets.context.vault)
             linksNeedColor = true
             colorLinks()
         }

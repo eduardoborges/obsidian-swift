@@ -21,7 +21,7 @@ struct NoteView: View {
         let settings = PropertySettings(root: vault.root)
         _propertySettings = State(initialValue: settings)
         _properties = State(initialValue: PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver))
-        _folding = State(initialValue: NoteFolding(path: note.item.path, vault: vault))
+        _folding = State(initialValue: NoteFolding(note: note, vault: vault))
     }
 
     var body: some View {
@@ -87,7 +87,10 @@ struct NoteView: View {
                     .padding(.horizontal)
             }
         }
-        .id(note.item.path)
+        // The panel's link pills resolve from where the note is now.
+        .onChange(of: note.item.path) {
+            properties.notePath = note.item.path
+        }
     }
 
     /// Edit › Add Property works where the panel shows: in reading view and the visual editor, when the vault
