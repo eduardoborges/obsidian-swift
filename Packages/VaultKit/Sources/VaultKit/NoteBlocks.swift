@@ -80,13 +80,21 @@ public enum NoteBlocks {
         )
     }
 
-    /// `range` up to the end of its last line with text outside comments. The parser carries a paragraph on into a
-    /// block comment on the lines under it, but Obsidian ends the paragraph there, so a new ` ^id` goes before the
-    /// comment. Nil when comments cover all of it.
+    /// `range` up to the end of its last line with text outside block comments. The parser carries a paragraph on into
+    /// a block comment on the lines under it, but Obsidian ends the paragraph there, so a new ` ^id` goes before the
+    /// comment. Nil when block comments cover all of it.
     private static func visibleLines(of range: Range<String.Index>, in text: String, comments: CommentRanges<String.Index>) -> Range<String.Index>? {
         guard !comments.ranges.isEmpty else { return range }
-        guard let last = text[range].indices.last(where: { !text[$0].isWhitespace && !comments.holds($0) }) else { return nil }
+        guard let last = text[range].indices.last(where: { index in
+            !text[index].isWhitespace && !(comments.comment(holding: index).map { isBlockComment($0, in: text) } ?? false)
+        }) else { return nil }
         return range.lowerBound..<(text[last..<range.upperBound].firstIndex(where: \.isNewline) ?? range.upperBound)
+    }
+
+    /// Whether a comment that opens a line is a block comment, by Obsidian's rule: it is when that line holds no other
+    /// `%`. A `%%note%%` that closes on the same line stays part of the paragraph above it.
+    private static func isBlockComment(_ comment: Range<String.Index>, in text: String) -> Bool {
+        !text[comment].dropFirst(2).prefix { !$0.isNewline }.contains("%")
     }
 
     /// `source` without its comments, which Obsidian leaves out of a block's text.

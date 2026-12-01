@@ -153,6 +153,17 @@ import Testing
         try expectEachNewIDNamesItsBlock(in: text)
     }
 
+    /// In Obsidian, a `%%note%%` that closes on its own line doesn't end the paragraph above it, so a new id goes after
+    /// the comment, where Obsidian reads it.
+    @Test func keepsAOneLineCommentInItsParagraph() throws {
+        let text = "Texto\n%%nota%%\n\n- item\n  %%nota%%\n"
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["Texto", "item"])
+        #expect(TextEdit.applying([NoteBlocks.edit(adding: "a1b2c3", to: blocks[0], in: text)], to: text) == "Texto\n%%nota%% ^a1b2c3\n\n- item\n  %%nota%%\n")
+        #expect(TextEdit.applying([NoteBlocks.edit(adding: "a1b2c3", to: blocks[1], in: text)], to: text) == "Texto\n%%nota%%\n\n- item\n  %%nota%% ^a1b2c3\n")
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
     /// Gives each block without an id a new one, then reads the note again: the block has the id and every other
     /// block reads as before, a link to the id lands on the block's first line, and a second pick finds the id.
     private func expectEachNewIDNamesItsBlock(in text: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
