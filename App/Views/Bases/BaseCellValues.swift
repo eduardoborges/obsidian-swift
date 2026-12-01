@@ -13,23 +13,32 @@ struct BaseListValue: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                switch item {
-                case .string(let text) where isTags:
-                    BaseTagPill(tag: text, vault: vault)
-                case .string(let text):
-                    Text(text)
-                        .lineLimit(1)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(.quaternary, in: .capsule)
-                case .null:
-                    EmptyView()
-                default:
-                    BaseValueView(value: item, vault: vault, source: source)
-                }
+                itemView(item)
+                    // Each item keeps its text, and the ones that don't fit are cut off. Shrinking them all would
+                    // leave a row of ellipses. A single item shortens instead.
+                    .fixedSize(horizontal: items.count > 1, vertical: false)
             }
         }
+        .frame(minWidth: 0, alignment: .leading)
+        .clipped()
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func itemView(_ item: BaseValue) -> some View {
+        switch item {
+        case .string(let text) where isTags:
+            BaseTagPill(tag: text, vault: vault)
+        case .string(let text):
+            Text(text)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.quaternary, in: .capsule)
+        case .null:
+            EmptyView()
+        default:
+            BaseValueView(value: item, vault: vault, source: source)
+        }
     }
 }
 
