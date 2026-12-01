@@ -715,6 +715,8 @@ struct TableGridView: View {
                     }
                 }
             }
+            // Without it, the row dividers stretch the grid to all the width it's offered.
+            .frame(width: widths.reduce(0, +))
             .coordinateSpace(.named(Self.space))
             .font(.system(size: Typography.bodySize))
             .clipShape(.rect(cornerRadius: 8))
