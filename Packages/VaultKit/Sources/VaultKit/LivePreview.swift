@@ -270,7 +270,24 @@ struct Analyzer {
         blocks.append(.init(kind: .heading(level: level), range: line, markerRange: marker ?? NSRange(location: range.location, length: 0), depth: 0))
         if let marker {
             hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
+        } else if let underline = Self.setextUnderline(of: range, in: nsText) {
+            // The `===` or `---` line under a setext heading folds away until the caret goes into the heading.
+            let heading = NSRange(location: line.location, length: NSMaxRange(underline) - line.location)
+            hidden.append(.init(range: underline, revealRange: heading, revealsAtStart: true, foldsLines: true))
         }
+    }
+
+    /// The line of `===` or `---` that ends a setext heading, with its line break: the first line after the title's
+    /// first that holds only one of them. cmark's range for the heading can reach into the line after it.
+    static func setextUnderline(of heading: NSRange, in text: NSString) -> NSRange? {
+        var line = text.lineRange(for: NSRange(location: heading.location, length: 0))
+        while NSMaxRange(line) < NSMaxRange(heading) {
+            line = text.lineRange(for: NSRange(location: NSMaxRange(line), length: 0))
+            if Patterns.setextUnderline.firstMatch(in: text as String, options: [.anchored], range: line) != nil {
+                return line
+            }
+        }
+        return nil
     }
 
     private mutating func addCodeBlock(language: String?, _ range: NSRange, isTopLevel: Bool) {
@@ -493,6 +510,8 @@ private enum Patterns {
     static let orderedMarker = regex("\\d{1,9}[.)][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
     static let bulletMarker = regex("[-*+][ \t]+(?:\\[(\\X)\\](?:[ \t]+|$))?")
     static let fence = regex("[ \t]{0,3}(?:`{3,}|~{3,})")
+    /// After any quote marks and indentation.
+    static let setextUnderline = regex("[ \t>]*(?:=+|-+)[ \t]*(?:\r\n|\r|\n)?$")
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
         // The patterns are constants, so a failure here is a typo caught by the first test run.

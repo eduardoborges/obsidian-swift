@@ -123,9 +123,17 @@ struct SpanCollector {
     private mutating func style(_ markup: Markup, in range: Range<String.Index>) {
         switch markup {
         case let heading as Heading:
-            add(range, .heading(level: heading.level))
             if text[range].hasPrefix("#") {
+                add(range, .heading(level: heading.level))
                 addMarker(prefixOf: range, length: heading.level)
+            } else if let underline = Analyzer.setextUnderline(of: NSRange(range, in: text), in: text as NSString),
+                      let lineRange = Range(underline, in: text) {
+                // Up to the underline, which cmark's range can run past.
+                add(range.lowerBound..<lineRange.upperBound, .heading(level: heading.level))
+                let content = text[lineRange].prefix { !$0.isNewline }
+                addMarker(content.startIndex..<content.endIndex)
+            } else {
+                add(range, .heading(level: heading.level))
             }
         case is Strong:
             add(range, .strong)
