@@ -89,4 +89,21 @@ import Testing
         let links = NoteMetadata(text: "![[Leituras.base#Na fila]] [[Leituras#Na fila]] [x](Leituras.base#na%20FILA)\n").links
         #expect(links.map { rewriter.names($0, from: "Painel.md") } == [true, false, true])
     }
+
+    @Test func comparesASubpathWithAViewNameAsObsidianDoes() {
+        #expect(ViewLinkRewriter.names("na  fila!", view: "Na fila"))
+        #expect(!ViewLinkRewriter.names("Na-fila", view: "Na fila"))
+    }
+
+    @Test func findsTheOneViewARenameChanged() throws {
+        let before = try BaseFile.parse("views:\n  - type: table\n    name: Todos\n  - type: table\n    name: Na fila\n")
+        let renamed = try BaseFile.parse("views:\n  - type: table\n    name: Todos\n  - type: table\n    name: Pendentes\n")
+        let moved = try BaseFile.parse("views:\n  - type: table\n    name: Na fila\n  - type: table\n    name: Todos\n")
+        let added = try BaseFile.parse("views:\n  - type: table\n    name: Todos\n  - type: table\n    name: Pendentes\n  - type: table\n    name: Na fila\n")
+        let view = try #require(before.renamedView(in: renamed))
+        #expect(view.old == "Na fila" && view.new == "Pendentes")
+        #expect(before.renamedView(in: before) == nil)
+        #expect(before.renamedView(in: moved) == nil)
+        #expect(before.renamedView(in: added) == nil)
+    }
 }

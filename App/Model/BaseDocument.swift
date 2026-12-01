@@ -90,6 +90,9 @@ final class BaseDocument {
     /// The property separator typed in the Views popover and not saved yet, with the view it's for. See
     /// `saveSeparatorDraft`.
     @ObservationIgnored var separatorDraft: (view: Int, text: String)?
+    /// Set once a view is renamed from the embed whose link names it. See `close()`.
+    @ObservationIgnored var keepsUndoStepsWhenClosed = false
+    @ObservationIgnored private var isClosed = false
     /// Shows the alert that renames the view on screen.
     var isRenamingView = false
     /// Goes up each time Base › Search Rows asks the toolbar's search field for the keyboard.
@@ -667,6 +670,13 @@ final class BaseDocument {
     /// The window moves on to another file. The formula being edited is saved when it can be, and Undo
     /// forgets this base's changes: it doesn't keep the document alive, and the window no longer shows it.
     func close() {
+        isClosed = true
+        // A view renamed from the embed rewrote the embed's own link, which put another embed in its place. The rename's
+        // Undo step stays, so Undo can take back the rename and the link together.
+        if keepsUndoStepsWhenClosed {
+            closeFormulaEditor()
+            return
+        }
         // Let go of Undo before the formula is saved. A step registered and then removed in the same event
         // leaves an empty Undo item behind in the Edit menu.
         let undoManager = undoManager
@@ -759,8 +769,9 @@ final class BaseDocument {
     /// Lets Undo write `snapshot` back, as long as the file still holds `written`. Undoing registers the
     /// way back, which is what Redo runs.
     private func registerUndo(_ actionName: String, restoring snapshot: NoteSnapshot, over written: NoteSnapshot, views: ViewChoice? = nil) {
-        undoManager?.registerUndo(withTarget: self) { document in
-            document.restore(snapshot, over: written, actionName: actionName, views: views)
+        // The step holds on to the document, which can outlive its embed. See `close()`.
+        undoManager?.registerUndo(withTarget: self) { [self] _ in
+            restore(snapshot, over: written, actionName: actionName, views: views)
         }
         undoManager?.setActionName(actionName)
     }
@@ -772,6 +783,10 @@ final class BaseDocument {
             vault.didWriteFile()
             registerUndo(actionName, restoring: written, over: restored, views: views?.reversed)
             let base = try BaseFile.parse(restored.text)
+            // A view's name going back, or forward again, takes the links to it along.
+            if source == .file, let renamed = (try? BaseFile.parse(written.text))?.renamedView(in: base) {
+                vault.updateLinks(toView: renamed.old, of: item, renamedTo: renamed.new, fromUndo: true)
+            }
             if let view = views?.undo, base.views.indices.contains(view) {
                 show(base, in: view)
                 editError = nil
@@ -783,7 +798,7 @@ final class BaseDocument {
             if let location { revealed = Revealed(location: location) }
             editError = nil
         } catch NoteStoreError.changedOnDisk {
-            editError = "The base changed on disk, so “\(actionName)” wasn't \(undone). The table now shows the base as it is."
+            showUndoError("The base changed on disk, so “\(actionName)” wasn't \(undone). The table now shows the base as it is.")
             // Each step of this base runs only over bytes the app wrote, and the file now holds someone else's,
             // so the steps go too. They go after this undo returns, since clearing the stack while it runs breaks it.
             Task {
@@ -791,10 +806,15 @@ final class BaseDocument {
                 await load()
             }
         } catch let error as BaseError {
-            editError = error.message
+            showUndoError(error.message)
         } catch {
-            editError = "Couldn't save the base: \(error.localizedDescription)"
+            showUndoError("Couldn't save the base: \(error.localizedDescription)")
         }
+    }
+
+    /// Under the toolbar, or in an alert once the embed that showed the document is gone. See `close()`.
+    private func showUndoError(_ message: String) {
+        if isClosed { vault.errorMessage = message } else { editError = message }
     }
 
     /// Shows the base as the app just wrote it, in `view` when given. A formula it no longer has loses its

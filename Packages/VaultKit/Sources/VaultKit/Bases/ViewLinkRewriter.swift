@@ -21,6 +21,11 @@ public struct ViewLinkRewriter: Sendable {
         self.resolver = resolver
     }
 
+    /// Whether a link's `subpath` names the view called `view`, as Obsidian compares them.
+    public static func names(_ subpath: String, view: String) -> Bool {
+        AnchorLocator.key(subpath) == AnchorLocator.key(view)
+    }
+
     /// Whether `link`, written in the note at `notePath`, names the view. The index's links pick the notes to read.
     public func names(_ link: IndexedLink, from notePath: String) -> Bool {
         guard let written = link.subpath else { return false }
@@ -93,5 +98,18 @@ public struct ViewLinkRewriter: Sendable {
             : LinkFormatter.encoded(subpath)
         guard text[start..<end] != replacement else { return nil }
         return LinkRewriter.Edit(range: start..<end, text: replacement)
+    }
+}
+
+extension BaseFile {
+    /// The view `other` renames, when that's the only name that changed and the views kept their order, as after
+    /// Rename View.
+    public func renamedView(in other: BaseFile) -> (old: String, new: String)? {
+        let before = views.map(\.name)
+        let after = other.views.map(\.name)
+        guard before.count == after.count else { return nil }
+        let changed = before.indices.filter { before[$0] != after[$0] }
+        guard changed.count == 1, let index = changed.first else { return nil }
+        return (before[index], after[index])
     }
 }

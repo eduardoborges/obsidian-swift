@@ -103,11 +103,12 @@ extension VaultModel {
 
     /// Points the links to view `oldName` of `base`, like `![[Guias.base#Pendentes]]`, at `newName`, as Obsidian does
     /// once a view is renamed: in every note, without asking. The open note changes in its editor right away, as a step
-    /// for Edit › Undo, so an embed there never shows the old name as missing. The others change on disk.
-    func updateLinks(toView oldName: String, of base: VaultItem, renamedTo newName: String) {
+    /// for Edit › Undo, so an embed there never shows the old name as missing. The others change on disk. For Undo and
+    /// Redo, `fromUndo` leaves out a note open in the editor, whose own step in the same group takes its links back.
+    func updateLinks(toView oldName: String, of base: VaultItem, renamedTo newName: String, fromUndo: Bool = false) {
         let rewriter = ViewLinkRewriter(base: base, renaming: oldName, to: newName, resolver: resolver)
         let note = openNote
-        if let note, let rewrite = rewriter.rewrite(note.text, notePath: note.item.path) {
+        if let note, !fromUndo || note.editor == nil, let rewrite = rewriter.rewrite(note.text, notePath: note.item.path) {
             note.replace(rewrite.edits, actionName: "Update Links")
         }
         Task {
