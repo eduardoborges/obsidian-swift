@@ -28,12 +28,17 @@ struct SearchCommands: Commands {
     var body: some Commands {
         CommandGroup(before: .textEditing) {
             Menu("Find") {
-                EditorFindButtons(isEnabled: vault.openNote != nil && vault.mode == .editing && !vault.isShowingQuickOpen && pdf == nil)
+                EditorFindButtons(isEnabled: hasEditor && !vault.isShowingQuickOpen && pdf == nil)
                 Divider()
                 Button("Search in Vault") { searchInVault?() }
                     .keyboardShortcut("f", modifiers: [.command, .shift])
                     .disabled(searchInVault == nil)
             }
         }
+    }
+
+    /// A note's editor, or a base's source, which shows in the editor.
+    private var hasEditor: Bool {
+        vault.openNote != nil ? vault.mode == .editing : vault.openBase != nil && vault.showsBaseSource
     }
 }
