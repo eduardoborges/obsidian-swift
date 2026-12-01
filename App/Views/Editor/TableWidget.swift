@@ -394,13 +394,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     /// A scroll that's more sideways than up or down moves the grid, when it's wider than the widget, and the rest
     /// go on to the note. Scroll events over the field reach here through the scroll view.
     override func scrollWheel(with event: NSEvent) {
-        let step: ScrollAxisLatch.Step = if event.phase.contains(.began) {
-            .gestureStart
-        } else if event.phase.isEmpty && event.momentumPhase.isEmpty {
-            .wheel
-        } else {
-            .gestureContinues
-        }
+        let step = Self.scrollStep(of: event)
         let canScrollSideways = gridSize.width > scrollView.contentView.bounds.width + 0.5
         let sideways = latch.scrollsSideways(step, deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY, canScrollSideways: canScrollSideways)
         #if DEBUG
@@ -411,6 +405,19 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         } else {
             super.scrollWheel(with: event)
         }
+    }
+
+    private static func scrollStep(of event: NSEvent) -> ScrollAxisLatch.Step {
+        let phase = event.phase
+        let momentum = event.momentumPhase
+        if phase.contains(.began) { return .gestureStart }
+        if phase.contains(.mayBegin) { return .touch }
+        if !phase.isDisjoint(with: [.changed, .stationary]) { return .gestureChanged }
+        if !phase.isDisjoint(with: [.ended, .cancelled]) { return .gestureEnded }
+        if momentum.contains(.began) { return .momentumStart }
+        if !momentum.isDisjoint(with: [.changed, .stationary]) { return .momentumChanged }
+        if !momentum.isEmpty { return .momentumEnded }
+        return .wheel
     }
 
     #if DEBUG

@@ -84,10 +84,32 @@ import Testing
     /// way round.
     @Test func keepsASwipesDirectionThroughItsMomentum() {
         let routed = route([
-            (.gestureStart, -6, 1), (.gestureContinues, -1, 8), (.gestureContinues, 0, 3),
-            (.gestureStart, 2, -9), (.gestureContinues, -12, 0),
+            (.gestureStart, -6, 1), (.gestureChanged, -1, 8), (.gestureEnded, 0, 0),
+            (.momentumStart, 0, 3), (.momentumChanged, 0, 3), (.momentumEnded, 0, 0),
+            (.gestureStart, 2, -9), (.gestureChanged, -12, 0), (.gestureEnded, 0, 0),
         ])
-        #expect(routed == [true, true, true, false, false])
+        #expect(routed == [true, true, true, true, true, true, false, false, false])
+    }
+
+    /// Events of a swipe that didn't start here, as one that began over the text and moved onto the table, scroll
+    /// the note, even right after a sideways swipe.
+    @Test func sendsAStraySwipeToTheNote() {
+        #expect(route([
+            (.gestureStart, -6, 0), (.gestureEnded, 0, 0), (.gestureChanged, -8, 0), (.gestureChanged, -8, 0),
+        ]) == [true, true, false, false])
+        #expect(route([
+            (.gestureStart, -6, 0), (.gestureEnded, 0, 0), (.momentumStart, -4, 0), (.momentumEnded, 0, 0),
+            (.momentumChanged, -3, 0),
+        ]) == [true, true, true, true, false])
+        #expect(route([(.wheel, -10, 0), (.momentumChanged, -3, 0)]) == [true, false])
+    }
+
+    /// Resting a finger on the trackpad, before a swipe or to stop one, changes nothing.
+    @Test func letsATouchThrough() {
+        #expect(route([
+            (.touch, 0, 0), (.gestureStart, -6, 0), (.gestureEnded, 0, 0), (.momentumStart, -4, 0),
+            (.touch, 0, 0), (.momentumEnded, 0, 0),
+        ]) == [false, true, true, true, false, true])
     }
 
     @Test func decidesEachWheelStepOnItsOwn() {
@@ -100,7 +122,7 @@ import Testing
     }
 
     @Test func sendsEverythingToTheNoteWhenTheTableFits() {
-        let routed = route([(.gestureStart, -20, 0), (.gestureContinues, -20, 0), (.wheel, -20, 0)], canScrollSideways: false)
+        let routed = route([(.gestureStart, -20, 0), (.gestureChanged, -20, 0), (.wheel, -20, 0)], canScrollSideways: false)
         #expect(routed == [false, false, false])
     }
 }
