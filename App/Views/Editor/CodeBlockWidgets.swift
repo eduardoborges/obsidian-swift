@@ -28,6 +28,11 @@ enum WidgetSpan: Equatable {
         }
     }
 
+    /// Where the widget's room in the text goes: its first character, or a table's header row past its quote marks.
+    var anchor: Int {
+        if case .table(let span) = self { span.anchor } else { range.location }
+    }
+
     /// The lines a block takes. `nil` for an embed in the middle of a line.
     var lines: NSRange? {
         switch self {

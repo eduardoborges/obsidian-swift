@@ -63,7 +63,7 @@ extension EditorDriver {
             for widget in tables {
                 guard let content = widget.view.content as? TableWidgetContent else { continue }
                 let state = widget.view.isHidden
-                    ? (textView.textStorage?.attribute(.liveHidden, at: widget.range.location, effectiveRange: nil) == nil ? "source" : "offscreen")
+                    ? (textView.textStorage?.attribute(.liveHidden, at: widget.anchorLocation, effectiveRange: nil) == nil ? "source" : "offscreen")
                     : "shown"
                 let frame = widget.view.frame
                 let editing = content.editing.map { "\($0.row),\($0.column)" } ?? "none"

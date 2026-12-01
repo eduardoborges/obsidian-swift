@@ -1022,8 +1022,9 @@ extension EditorWidgetHost {
     /// with its new text, and the cell being edited keeps the keyboard.
     private struct TableIdentity: Hashable {}
 
-    /// A table shows as a grid over its lines. Return or Edit Table Markdown shows its text.
-    func plan(for span: LivePreview.TableSpan, in storage: NSTextStorage) -> EmbedWidgetPlan {
+    /// A table shows as a grid over its lines. Return or Edit Table Markdown shows its text. In a callout, the grid
+    /// lines up with the callout's text, or with the list item that holds it, and keeps clear of the box's right side.
+    func plan(for span: LivePreview.TableSpan, in storage: NSTextStorage, listItems: [LivePreview.Block]) -> EmbedWidgetPlan {
         let text = storage.mutableString
         let source = NSMaxRange(span.range) <= text.length ? text.substring(with: span.range) : ""
         let table = MarkdownTable.parse(source as NSString, in: NSRange(location: 0, length: (source as NSString).length))
@@ -1033,7 +1034,8 @@ extension EditorWidgetHost {
         return EmbedWidgetPlan(
             identity: TableIdentity(),
             placement: .block,
-            indent: paragraph?.firstLineHeadIndent ?? 0,
+            indent: indent(at: span.range.location, listDepth: span.listDepth, in: storage, listItems: listItems),
+            trailing: max(-(paragraph?.tailIndent ?? 0), 0),
             label: table.map { "Table, \($0.columnCount) columns, \($0.rowCount) rows" } ?? "Table",
             help: "Click a cell to edit it, or choose Format › Table › Edit Cell. A cell's context menu adds, moves, sorts and aligns rows and columns.",
             isImage: false,

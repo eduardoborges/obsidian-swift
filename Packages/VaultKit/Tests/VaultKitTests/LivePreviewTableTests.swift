@@ -37,12 +37,63 @@ import Testing
         #expect(preview.hidden.filter { NSLocationInRange($0.range.location, table) }.allSatisfy { $0.revealRange == table })
     }
 
+    /// Obsidian's Live Preview reads a line in a list or a quote as the list's or the quote's text, never as a
+    /// table row, and draws a callout whole only when no quote holds it.
     @Test func leavesTablesInListsAndQuotesAsText() {
-        for text in ["- item\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n", "> | a | b |\n> | - | - |\n> | 1 | 2 |\n"] {
+        for text in [
+            "- item\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |\n",
+            "> | a | b |\n> | - | - |\n> | 1 | 2 |\n",
+            "> Citação\n> > [!note]\n> > | a | b |\n> > | - | - |\n",
+            "- > [!note]\n  > | a | b |\n  > | - | - |\n",
+        ] {
             let preview = LivePreview.analyze(text)
             #expect(preview.renderedTables.isEmpty, "\(text)")
             #expect(preview.blocks.contains { $0.kind == .table })
         }
+    }
+
+    /// Obsidian draws a callout whole, as reading view does, so a table anywhere in it shows as a table. The grid
+    /// starts at its header, under the callout's title.
+    @Test func drawsATableInACallout() throws {
+        let text = "> [!note] Título\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n>\n> Depois [[Fim]]\n"
+        let preview = LivePreview.analyze(text)
+        let span = try #require(preview.renderedTables.first)
+        #expect(span.range == range(of: "> | a | b |\n> | - | - |\n> | 1 | 2 |\n", in: text))
+        #expect(span.header == range(of: "> | a | b |\n", in: text))
+        // The drawing hangs from the header past its marks, which stay hidden with the caret in the table.
+        #expect(span.anchor == span.header.location + 2)
+        #expect(span.editingCaret == span.anchor)
+        #expect(span.listDepth == nil)
+        #expect(try #require(span.table(in: text as NSString)).text(at: .init(row: 1, column: 1)) == "2")
+        #expect(preview.blocks.contains { $0.kind == .callout(kind: "note") })
+        #expect(preview.links.map { (text as NSString).substring(with: $0.range) } == ["Fim"])
+
+        for nested in [
+            "> [!note]\n> > [!tip]\n> > | a | b |\n> > | - | - |\n",
+            "> [!note]\n> > | a | b |\n> > | - | - |\n",
+            "> [!note]\n> - item\n>\n>   | a | b |\n>   | - | - |\n",
+        ] {
+            #expect(LivePreview.analyze(nested).renderedTables.count == 1, "\(nested)")
+        }
+        let inList = try #require(LivePreview.analyze("> [!note]\n> - item\n>   - sub\n>\n>     | a |\n>     | - |\n").renderedTables.first)
+        #expect(inList.listDepth == 1)
+        #expect(inList.anchor == inList.header.location + 6)
+    }
+
+    /// Typing with a callout's table selected starts a paragraph under it, in the callout.
+    @Test func placesTextTypedUnderATableInACalloutInIt() throws {
+        let text = "> [!note]\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n"
+        let span = try #require(LivePreview.analyze(text).renderedTables.first)
+        let edit = span.insertion(in: text as NSString)
+        let result = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+        #expect(result == text + ">\n> \n")
+        #expect(edit.caret == (result as NSString).length - 1)
+        #expect(span.separation(forTyping: "x", at: (text as NSString).length, in: text as NSString) == nil)
+
+        let inList = "> [!note]\n> - item\n>\n>   | a |\n>   | - |\n"
+        let listSpan = try #require(LivePreview.analyze(inList).renderedTables.first)
+        let listEdit = listSpan.insertion(in: inList as NSString)
+        #expect((inList as NSString).replacingCharacters(in: listEdit.range, with: listEdit.replacement) == inList + ">\n>   \n")
     }
 
     /// cmark starts the table on the paragraph line above its header, which stays text.
@@ -109,6 +160,7 @@ import Testing
         let text = note as NSString
         let span = try #require(LivePreview.analyze(note).renderedTables.first)
         #expect(span.editingCaret == span.header.location)
+        #expect(span.anchor == span.header.location)
         #expect(span.exit(forward: true, in: text) == .caret(NSMaxRange(span.range)))
         #expect(span.exit(forward: false, in: text) == .caret(6))
         #expect(try #require(span.table(in: text)).text(at: .init(row: 1, column: 1)) == "[[Treino\\|treino]] ![[icone.png\\|24]]")
@@ -128,13 +180,35 @@ import Testing
     @Test func drawsEveryTableInTheSampleVault() throws {
         let text = try String(contentsOf: sampleVault.appending(path: "Tabelas.md"), encoding: .utf8)
         let tables = LivePreview.analyze(text).renderedTables.compactMap { $0.table(in: text as NSString) }
-        #expect(tables.map(\.columnCount) == [3, 2, 2, 2, 3, 7, 2, 10, 1])
-        #expect(tables.map(\.rowCount) == [4, 3, 3, 3, 3, 2, 2, 3, 2])
+        #expect(tables.map(\.columnCount) == [3, 2, 2, 2, 3, 7, 2, 2, 10, 10, 1])
+        #expect(tables.map(\.rowCount) == [4, 3, 3, 3, 3, 2, 2, 3, 2, 3, 2])
+        // The tables in callouts, the second in a list item. The ones in a list or a quote alone stay text.
+        #expect(tables[7].alignments == [.left, .right])
+        #expect(tables[7].text(at: .init(row: 2, column: 0)) == "Chá")
+        #expect(tables[8].text(at: .init(row: 1, column: 6)) == "Relendo")
         #expect(tables[0].alignments == [.left, .center, .right])
         #expect(tables[3].text(at: .init(row: 1, column: 0)) == "`a \\| b`")
         #expect(tables[4].text(at: .init(row: 1, column: 1)) == "")
         #expect(tables[4].text(at: .init(row: 2, column: 2)) == "3")
         #expect(tables[6].blockID != nil)
+    }
+
+    /// Typing in a callout's table, or in its title, gets the tracker what a full analysis gets.
+    @Test func followsEditsInACalloutsTable() throws {
+        let text = NSMutableString(string: "# Notas\n\n> [!note] Título\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n\n" + (1...20).map { "Parágrafo \($0)\n\n" }.joined())
+        let tracker = LivePreviewTracker(text)
+        let cell = text.range(of: "| 1 |")
+        text.replaceCharacters(in: NSRange(location: cell.location + 2, length: 1), with: "abc")
+        tracker.update(text, after: .init(range: NSRange(location: cell.location + 2, length: 3), changeInLength: 2))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(try #require(tracker.preview.renderedTables.first?.table(in: text)).text(at: .init(row: 1, column: 0)) == "abc")
+
+        // Without its type, the callout is a quote, and its table goes back to text.
+        let type = text.range(of: "[!note] ")
+        text.replaceCharacters(in: type, with: "")
+        tracker.update(text, after: .init(range: NSRange(location: type.location, length: 0), changeInLength: -type.length))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.preview.renderedTables.isEmpty)
     }
 
     /// Typing in a cell's text re-reads only the table, and the tracker gets what a full analysis gets.

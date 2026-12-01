@@ -103,6 +103,35 @@ import Testing
         #expect(ragged.position(at: 27) == at(1, 0))
     }
 
+    /// A table in a callout has the quote's marks on every line, which belong to no cell.
+    @Test func readsATableInAQuote() throws {
+        let text = "> [!note] Título\n> | a | b |\n> | :- | -: |\n> | 1 | 2 |\n>\n> Depois\n"
+        let table = try table(text)
+        #expect(table.columnCount == 2)
+        #expect(table.rowCount == 2)
+        #expect(table.alignments == [.left, .right])
+        #expect(table.text(at: at(0, 0)) == "a")
+        #expect(table.text(at: at(1, 1)) == "2")
+        // A line with nothing past its marks ends the table, as a blank line does.
+        #expect(table.range == (text as NSString).range(of: "> | a | b |\n> | :- | -: |\n> | 1 | 2 |\n"))
+        #expect(table.markdown == "| a | b |\n| :- | -: |\n| 1 | 2 |")
+        #expect(table.position(at: (text as NSString).range(of: "> | 1").location) == at(1, 0))
+
+        let nested = try self.table(">> [!tip]\n> > a | b\n>> --- | ---\n> >   1 | 2\n")
+        #expect(nested.text(at: at(0, 0)) == "a")
+        #expect(nested.text(at: at(1, 0)) == "1")
+        let inList = try self.table("> - item\n>\n>   | a |\n>   | - |\n>   | 1 |\n")
+        #expect(inList.text(at: at(1, 0)) == "1")
+        #expect(inList.markdown == "| a |\n| - |\n| 1 |")
+    }
+
+    /// A `>` past the quote's own marks would start a quote inside it, so in a row cmark reads, it's cell text.
+    @Test func readsAQuoteMarkPastTheHeadersAsText() throws {
+        let table = try table("> a | b\n> -- | --\n> > x | y\n")
+        #expect(table.rowCount == 2)
+        #expect(table.text(at: at(1, 0)) == "> x")
+    }
+
     @Test func readsNoTableWithoutADelimiterRow() {
         let text = "| a | b |\n| 1 | 2 |\n" as NSString
         #expect(MarkdownTable.parse(text, in: NSRange(location: 0, length: text.length)) == nil)
@@ -158,6 +187,34 @@ import Testing
         // An empty first cell needs the pipe before it, and Obsidian reads a row that starts with one only in a table
         // with outer pipes, so the whole table gets them.
         #expect(try applying(table(bare).settingText("", at: at(1, 0)), to: bare) == "| a | b |\n| -- | -- |\n|   | 2 |\n")
+    }
+
+    /// Every line an edit writes in a callout's table starts with the callout's marks.
+    @Test func keepsTheQuoteMarksOfATableInACallout() throws {
+        let text = "> [!note]\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n"
+        let table = try table(text)
+        #expect(try applying(table.settingText("x", at: at(1, 0)), to: text) == "> [!note]\n> | a | b |\n> | --- | --- |\n> | x | 2 |\n")
+        #expect(try applying(table.insertingRow(at: 2), to: text) == text + "> |     |     |\n")
+        #expect(try applying(table.insertingColumn(at: 0), to: text)
+            == "> [!note]\n> |     | a | b |\n> | --- | --- | --- |\n> |     | 1 | 2 |\n")
+        #expect(try applying(table.deletingColumn(1), to: text) == "> [!note]\n> | a |\n> | --- |\n> | 1 |\n")
+
+        let nested = ">> [!tip]\n>> a | b\n>> -- | --\n>> 1 | 2\n"
+        #expect(try applying(self.table(nested).insertingRow(at: 2), to: nested) == nested + ">> |   |   |\n")
+        // An empty first cell needs its pipe, which goes after the marks. Obsidian reads a table in a callout as
+        // reading view does, so the other rows keep their own pipes.
+        #expect(try applying(self.table(nested).settingText("", at: at(1, 0)), to: nested) == ">> [!tip]\n>> a | b\n>> -- | --\n>> |   | 2\n")
+
+        let inList = "> - item\n>\n>   | a |\n>   | - |\n>   | 1 |\n"
+        #expect(try applying(self.table(inList).insertingRow(at: 2), to: inList) == inList + ">   |   |\n")
+    }
+
+    /// A first cell that starts with `>` would start a quote inside the callout, so the row gets its pipes.
+    @Test func keepsATableInACalloutWhenACellStartsWithAQuoteMark() throws {
+        let text = "> [!note]\n> a | b\n> -- | --\n> 1 | 2\n"
+        let edited = try applying(table(text).settingText("> x", at: at(1, 0)), to: text)
+        #expect(edited == "> [!note]\n> | a | b |\n> | -- | -- |\n> | > x | 2 |\n")
+        #expect(try table(edited).text(at: at(1, 0)) == "> x")
     }
 
     // MARK: Rows
@@ -400,6 +457,37 @@ import Testing
             if readByObsidian {
                 let text = (edited as NSString).substring(with: tables[0].range)
                 #expect(obsidianReadsATable(text), "\(name): \(edited.debugDescription)")
+            }
+        }
+    }
+
+    /// The same tables in a callout, one inside another and in a list item in one, with the text after them.
+    @Test(arguments: shapes)
+    func staysATableInACalloutThroughEveryEdit(shape: String) throws {
+        func quoted(_ marks: String) -> String {
+            let text = marks + shape.replacingOccurrences(of: "\n", with: "\n" + marks)
+            return shape.hasSuffix("\n") ? String(text.dropLast(marks.count)) : text
+        }
+        for (before, table, after) in [
+            ("> [!note] Antes\n", quoted("> "), ">\n> Depois\n"),
+            ("> [!note]\n> > [!tip] Antes\n", quoted("> > "), "> >\n> > Depois\n"),
+            ("> [!note]\n> - Antes\n>\n", quoted(">   "), ">\n>   Depois\n"),
+        ] {
+            let end = shape.hasSuffix("\n") ? after : ""
+            let note = before + table + end
+            let span = try #require(LivePreview.analyze(note).renderedTables.first, "\(note.debugDescription)")
+            let parsed = try #require(span.table(in: note as NSString))
+            let marks = String(table.prefix { $0 == ">" || $0 == " " })
+            for (name, edit, rows, columns) in everyEdit(of: parsed) {
+                guard let edit else { continue }
+                let edited = try applying(edit, to: note)
+                #expect(edited.hasPrefix(before) && edited.hasSuffix(end), "\(name): \(edited.debugDescription)")
+                let tables = LivePreview.analyze(edited).renderedTables
+                #expect(tables.count == 1, "\(name): \(edited.debugDescription)")
+                let result = try #require(tables.first?.table(in: edited as NSString), "\(name)")
+                #expect(result.rowCount == rows && result.columnCount == columns, "\(name): \(edited.debugDescription)")
+                let rowLines = (edited as NSString).substring(with: result.range).components(separatedBy: .newlines).filter { !$0.isEmpty }
+                #expect(rowLines.allSatisfy { $0.hasPrefix(marks) }, "\(name): \(edited.debugDescription)")
             }
         }
     }

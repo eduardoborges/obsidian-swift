@@ -5,7 +5,12 @@ extension LivePreview {
     public var renderedTables: [TableSpan] {
         blocks.compactMap { block in
             guard block.kind == .table, block.markerRange.length > 0 else { return nil }
-            return TableSpan(range: block.range, header: block.markerRange)
+            return TableSpan(
+                range: block.range,
+                header: NSRange(location: block.range.location, length: NSMaxRange(block.markerRange) - block.range.location),
+                anchor: block.markerRange.location,
+                listDepth: block.depth > 0 ? block.depth - 1 : nil
+            )
         }
     }
 
@@ -15,6 +20,12 @@ extension LivePreview {
         public let range: NSRange
         /// The header row's line, where the drawing goes.
         public let header: NSRange
+        /// The header row's first character after its quote marks and indentation, which only the table hides. The
+        /// drawing hangs from it, so it gives way to the Markdown once the caret is in the table, even in a callout,
+        /// whose marks stay hidden.
+        public let anchor: Int
+        /// The depth of the list item that holds the table, in a callout, whose text the drawing lines up with.
+        public let listDepth: Int?
 
         /// The table as the note writes it now.
         public func table(in text: NSString) -> MarkdownTable? {
@@ -22,8 +33,8 @@ extension LivePreview {
             return MarkdownTable.parse(text, in: range)
         }
 
-        /// Where the caret goes to show the table's Markdown: at the start of its header row.
-        public var editingCaret: Int { header.location }
+        /// Where the caret goes to show the table's Markdown: at the start of its header row, past any quote marks.
+        public var editingCaret: Int { anchor }
 
         /// Steps out of the table's widget to the start of the line below it, or to the end of the line above it,
         /// where the caret leaves the grid showing. The frontmatter counts as the start of the note.
@@ -44,14 +55,17 @@ extension LivePreview {
         }
 
         /// Where text typed or pasted while the widget is selected goes: on a new line under the table, after a
-        /// blank line, since a line right under it would be one of its rows.
+        /// blank line, since a line right under it would be one of its rows. In a callout both lines start with its
+        /// quote marks, and the new one with the indentation of the list item the table is in, so they stay in it.
         public func insertion(in text: NSString) -> TextEdit {
             var contentsEnd = 0
             text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: max(NSMaxRange(range) - 1, range.location), length: 0))
             let lineBreak = contentsEnd < NSMaxRange(range)
                 ? text.substring(with: NSRange(location: contentsEnd, length: NSMaxRange(range) - contentsEnd))
                 : "\n"
-            let insertion = lineBreak + lineBreak
+            let prefix = table(in: text)?.lines.first?.prefix ?? ""
+            let quote = prefix.filter { $0 == ">" }
+            let insertion = lineBreak + quote + lineBreak + (quote.isEmpty ? "" : prefix)
             return TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: insertion, caret: contentsEnd + (insertion as NSString).length)
         }
 
@@ -60,7 +74,7 @@ extension LivePreview {
         /// Preview carries a table with outer pipes on only to lines that start with one. So the text gets a blank
         /// line above it, and one below when a paragraph follows, as typing with the table selected does. `nil` for
         /// text that starts a row with a pipe, for a table without outer pipes, whose rows Obsidian reads by their
-        /// pipes, and anywhere else.
+        /// pipes, for a table in a callout, which Obsidian reads as cmark does, and anywhere else.
         public func separation(forTyping typed: String, at location: Int, in text: NSString) -> (before: String, after: String)? {
             let end = NSMaxRange(range)
             guard location >= end, location <= text.length, end > 0, end <= text.length, Self.isLineBreak(text.character(at: end - 1)),
@@ -95,7 +109,7 @@ extension LivePreview {
         /// The same table `delta` characters further on, after an edit before it.
         public func offset(by delta: Int) -> TableSpan {
             TableSpan(range: NSRange(location: range.location + delta, length: range.length),
-                      header: NSRange(location: header.location + delta, length: header.length))
+                      header: NSRange(location: header.location + delta, length: header.length), anchor: anchor + delta, listDepth: listDepth)
         }
 
         private static func isLineBreak(_ character: unichar) -> Bool {
@@ -108,15 +122,19 @@ extension Analyzer {
     /// A table the editor can read as a grid draws in place of its text, as Obsidian's Live Preview does, until
     /// the caret goes into it. Its header row's line stays, at the height of the drawing, and the lines under it
     /// fold away. What's in its cells shows in the grid, so it gets no links, embeds or hidden syntax of its own.
-    /// cmark can start the table on the lines of the paragraph above its header, which stay text.
+    /// cmark can start the table on the lines of the paragraph above its header, which stay text. `listDepth`
+    /// counts the list items around the table, and goes in its block's depth. The block's marker is the header row
+    /// past its quote marks and indentation, where the drawing is anchored.
     ///
     /// Returns false for a table the grid can't read, which stays text.
-    mutating func addRenderedTable(_ range: NSRange) -> Bool {
+    mutating func addRenderedTable(_ range: NSRange, listDepth: Int) -> Bool {
         guard let table = MarkdownTable.parse(nsText, in: nsText.lineRange(for: range)) else { return false }
         let lines = table.range
         let header = table.headerLine
         excluded.append(lines)
-        blocks.append(.init(kind: .table, range: lines, markerRange: header, depth: 0))
+        let prefix = (table.lines[0].prefix as NSString).length
+        let marker = NSRange(location: header.location + prefix, length: header.length - prefix)
+        blocks.append(.init(kind: .table, range: lines, markerRange: marker, depth: listDepth))
 
         // The caret at the very end of a table that ends the note is still on its last row.
         var contentsEnd = 0

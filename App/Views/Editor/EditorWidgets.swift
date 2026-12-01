@@ -339,6 +339,8 @@ final class EditorWidgetHost {
         var anchor: LiveWidgetAnchor
         /// How far a block sits from the left edge of the text, to line up with its list item.
         var indent: CGFloat
+        /// How far a block keeps from the right edge of the text, to stay inside the callout around it.
+        var trailing: CGFloat = 0
         /// What a double-click does.
         let open: (() -> Void)?
         /// What a double-click does once the content reports a failure.
@@ -347,6 +349,7 @@ final class EditorWidgetHost {
         var needsReload = false
 
         var range: NSRange { span.range }
+        var anchorLocation: Int { span.anchor }
 
         init(id: Int, identity: AnyHashable, span: WidgetSpan, placement: LiveWidgetAnchor.Placement,
              view: EditorWidgetView, indent: CGFloat, open: (() -> Void)?, openFailed: (() -> Void)?) {
@@ -450,7 +453,7 @@ final class EditorWidgetHost {
             let plan = switch span {
             case .embed(let embed): plan(for: embed, in: storage, listItems: listItems)
             case .codeBlock(let block): plan(for: block, in: storage)
-            case .table(let table): plan(for: table, in: storage)
+            case .table(let table): plan(for: table, in: storage, listItems: listItems)
             case .math(let math): plan(for: math, in: storage)
             }
             let widget: Widget
@@ -459,6 +462,7 @@ final class EditorWidgetHost {
                 widget = reused
                 widget.span = span
                 widget.indent = plan.indent
+                widget.trailing = plan.trailing
                 if let update = plan.update {
                     update(widget.view.content)
                     widget.view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu)
@@ -469,13 +473,14 @@ final class EditorWidgetHost {
                 view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu)
                 widget = Widget(id: nextID, identity: plan.identity, span: span, placement: plan.placement,
                                 view: view, indent: plan.indent, open: plan.open, openFailed: plan.openFailed)
+                widget.trailing = plan.trailing
                 view.content.sizeDidChange = { [weak self, id = widget.id] in self?.contentSizeDidChange(id) }
                 view.isHidden = true
                 textView?.addSubview(view)
             }
             widget.anchor = LiveWidgetAnchor(widgetID: widget.id, placement: widget.placement, size: size(of: widget))
-            if span.range.location < text.length {
-                storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: span.range.location, length: 1))
+            if span.anchor < text.length {
+                storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: span.anchor, length: 1))
             }
             kept.append(widget)
         }
@@ -524,8 +529,8 @@ final class EditorWidgetHost {
             guard let widget = widgets.first(where: { $0.range == span.range }), span.range.location < storage.length else { continue }
             storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: span.range.location, length: 1))
         }
-        for widget in widgets where widget.span.embed == nil && widget.range.location < storage.length {
-            storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: widget.range.location, length: 1))
+        for widget in widgets where widget.span.embed == nil && widget.anchorLocation < storage.length {
+            storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: widget.anchorLocation, length: 1))
         }
     }
 
@@ -561,7 +566,7 @@ final class EditorWidgetHost {
         if let container = textView?.textContainer, container.size.width > 100 {
             width = min(width, container.size.width - 2 * container.lineFragmentPadding)
         }
-        return max(width - (widget.placement == .inline ? 0 : widget.indent), 40)
+        return max(width - (widget.placement == .inline ? 0 : widget.indent + widget.trailing), 40)
     }
 
     private func contentSizeDidChange(_ id: Int) {
@@ -597,8 +602,8 @@ final class EditorWidgetHost {
         }
         guard !changed.isEmpty else { return }
         storage.beginEditing()
-        for widget in changed where widget.range.location < storage.length {
-            storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: widget.range.location, length: 1))
+        for widget in changed where widget.anchorLocation < storage.length {
+            storage.addAttribute(.liveWidget, value: widget.anchor, range: NSRange(location: widget.anchorLocation, length: 1))
         }
         storage.endEditing()
         setNeedsPositioning()
@@ -631,7 +636,7 @@ final class EditorWidgetHost {
 
         let edit = pendingEdit()
         for widget in widgets {
-            let location = edit.map { $0.map(NSRange(location: widget.range.location, length: 0)).location } ?? widget.range.location
+            let location = edit.map { $0.map(NSRange(location: widget.anchorLocation, length: 0)).location } ?? widget.anchorLocation
             let isShown = location < storage.length && NSLocationInRange(location, nearby) && layout.widgetAnchor(at: location) != nil
             if isShown {
                 if widget.needsReload {
@@ -750,7 +755,7 @@ final class EditorWidgetHost {
     /// Selects a widget, scrolled into view first so it shows.
     private func select(_ widget: Widget) {
         guard let textView, let layout, let container = textView.textContainer else { return }
-        let frame = frame(of: widget, at: widget.range.location, layout: layout, container: container, origin: textView.textContainerOrigin)
+        let frame = frame(of: widget, at: widget.anchorLocation, layout: layout, container: container, origin: textView.textContainerOrigin)
         textView.scrollToVisible(frame.insetBy(dx: 0, dy: -LiveLayoutManager.blockPadding))
         positionWidgets()
         if !widget.view.isHidden {
@@ -812,6 +817,8 @@ extension EditorWidgetHost {
         let identity: AnyHashable
         let placement: LiveWidgetAnchor.Placement
         let indent: CGFloat
+        /// Room a block leaves on its right, as `Widget.trailing`.
+        var trailing: CGFloat = 0
         let label: String
         let help: String
         let isImage: Bool
@@ -916,11 +923,15 @@ extension EditorWidgetHost {
     /// holds it. A widget under a line's text lines up with the text of the paragraph's wrapped lines. `listItems`
     /// are the first lines of the items, in order.
     private func indent(for span: LivePreview.EmbedSpan, in storage: NSTextStorage, listItems: [LivePreview.Block], underText: Bool = false) -> CGFloat {
-        let paragraph = paragraphStyle(at: span.range.location, in: storage)
+        indent(at: span.range.location, listDepth: span.listDepth, in: storage, listItems: listItems, underText: underText)
+    }
+
+    func indent(at location: Int, listDepth: Int?, in storage: NSTextStorage, listItems: [LivePreview.Block], underText: Bool = false) -> CGFloat {
+        let paragraph = paragraphStyle(at: location, in: storage)
         let textIndent = (underText ? paragraph?.headIndent : paragraph?.firstLineHeadIndent) ?? 0
         // A line under an item's first has only the indent of the quote around the list, if any, so the item's own
         // line says where its text starts.
-        let item = span.listDepth.flatMap { itemLine(holding: span.range.location, depth: $0, in: listItems) }
+        let item = listDepth.flatMap { itemLine(holding: location, depth: $0, in: listItems) }
         let itemIndent = item.flatMap { paragraphStyle(at: $0.location, in: storage)?.firstLineHeadIndent } ?? 0
         return max(textIndent, itemIndent)
     }

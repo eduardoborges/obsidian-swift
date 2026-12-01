@@ -65,7 +65,8 @@ public struct LivePreview: Equatable, Sendable {
         /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place. A numbered item's
         /// number, or a numbered task's box. For a code block the editor draws, the opening fence's line.
         public let markerRange: NSRange
-        /// Nesting level of a list item, or of a quote or callout inside another one.
+        /// Nesting level of a list item, or of a quote or callout inside another one. For a table drawn as a grid,
+        /// how many list items hold it.
         public let depth: Int
     }
 
@@ -248,8 +249,8 @@ struct Analyzer {
                 blocks.append(.init(kind: .rule, range: line, markerRange: nsRange, depth: 0))
             case let table as Markdown.Table:
                 tables.append(nsRange)
-                // A table in a list or a quote stays text, with what's in its cells.
-                if table.parent is Document, addRenderedTable(nsRange) { return }
+                // A table Obsidian doesn't draw stays text, with what's in its cells.
+                if drawsTable(table), addRenderedTable(nsRange, listDepth: listDepth) { return }
                 blocks.append(.init(kind: .table, range: linesRange(nsRange), markerRange: NSRange(location: nsRange.location, length: 0), depth: 0))
             case is BlockQuote:
                 addQuote(nsRange, depth: quoteDepth)
@@ -375,6 +376,26 @@ struct Analyzer {
             hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
         }
         blocks.append(.init(kind: kind, range: block, markerRange: firstMarker, depth: depth))
+    }
+
+    /// Whether Obsidian's Live Preview draws the table: at the note's top level, or anywhere in a callout that no
+    /// quote holds, since it draws such a callout whole, as reading view does. A table in a list or a quote stays
+    /// text there, because its lines start with the list's or the quote's syntax.
+    private func drawsTable(_ table: Markdown.Table) -> Bool {
+        var outermostQuote: BlockQuote?
+        var parent = table.parent
+        while let markup = parent {
+            if let quote = markup as? BlockQuote {
+                outermostQuote = quote
+            }
+            parent = markup.parent
+        }
+        guard let quote = outermostQuote else { return table.parent is Document }
+        guard quote.parent is Document, let range = quote.range.flatMap(map.range(of:)) else { return false }
+        let firstLine = lineRange(at: NSRange(range, in: text).location)
+        guard let marker = match(Patterns.quoteMarker, at: firstLine.location, limit: NSMaxRange(firstLine))?.range,
+              nsText.substring(with: marker).count(where: { $0 == ">" }) == 1 else { return false }
+        return match(Patterns.calloutMarker, at: NSMaxRange(marker), limit: NSMaxRange(firstLine)) != nil
     }
 
     /// How much of a line that a comment covers is still quote marks: no more `>` than the comment's first line
