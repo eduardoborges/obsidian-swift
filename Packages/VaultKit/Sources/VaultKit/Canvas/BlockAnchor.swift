@@ -11,9 +11,4 @@ extension ReadingModel {
         guard let anchor = AnchorLocator.locate(.block(id), in: note) else { return nil }
         return anchor.line + note[anchor.range].filter(\.isLineBreak).count
     }
-
-    /// The index in `blocks(for:)` of the top-level block that `^id` names.
-    public static func blockIndex(ofBlockID id: String, in note: String) -> Int? {
-        line(ofBlockID: id, in: note).flatMap { blockIndex(containingLine: $0, in: note) }
-    }
 }
