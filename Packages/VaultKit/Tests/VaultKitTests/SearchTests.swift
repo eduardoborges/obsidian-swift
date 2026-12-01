@@ -317,12 +317,13 @@ import Testing
     @Test func aSlowRegularExpressionStopsWhenTheTaskIsCancelled() async throws {
         // `(a+)+$` tries every way to split the a's before it gives up at the `!`, which takes seconds.
         let documents = [SearchDocument(item: item("Note.md"), text: String(repeating: "a", count: 28) + "!")]
-        let clock = ContinuousClock()
-        let start = clock.now
         let task = Task.detached {
             try VaultSearch.run(SearchQuery(parsing: "/(a+)+$/"), in: documents)
         }
         try await Task.sleep(for: .milliseconds(50))
+        // Timed from the cancel: with the whole suite running, the 50 ms sleep can wake seconds late.
+        let clock = ContinuousClock()
+        let start = clock.now
         task.cancel()
         await #expect(throws: CancellationError.self) {
             try await task.value
