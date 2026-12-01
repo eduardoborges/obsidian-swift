@@ -116,10 +116,12 @@ extension EditorWidgetHost {
         let code = block.code(in: storage.mutableString)
         let context = context
         let language = block.language
-        // Code blocks are indented, so the drawing starts where the code would.
+        // Code blocks are indented, so the drawing starts where the code would. A base draws its own box, so it starts
+        // at the text's margin, as a `![[x.base]]` embed does.
         let paragraph = block.range.location < storage.length
             ? storage.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle
             : nil
+        let indent = language == "base" ? 0 : paragraph?.firstLineHeadIndent ?? 0
         var menu = [WidgetMenuItem("Edit Code", action: nil)]
         if language == "query", let vault = context.vault, !SearchQuery(parsing: code).isEmpty {
             let search = QueryBlockView.searchText(for: code)
@@ -128,7 +130,7 @@ extension EditorWidgetHost {
         return EmbedWidgetPlan(
             identity: CodeBlockIdentity(language: language, code: code),
             placement: .block,
-            indent: paragraph?.firstLineHeadIndent ?? 0,
+            indent: indent,
             label: "\(language) code block",
             help: "Press Return to edit the block's text",
             isImage: false,
