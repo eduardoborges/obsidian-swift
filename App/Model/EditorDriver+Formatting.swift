@@ -58,6 +58,8 @@ extension EditorDriver {
         "deleteline": (#selector(MarkdownTextView.deleteLine(_:)), 0),
         "copy": (#selector(NSText.copy(_:)), 0),
         "cut": (#selector(NSText.cut(_:)), 0),
+        "undo": (Selector(("undo:")), 0),
+        "redo": (Selector(("redo:")), 0),
     ]
 
     /// Steps for tasks, lists and formatting. `rtoggle=TEXT` toggles the task on the first line holding `TEXT`
@@ -66,6 +68,7 @@ extension EditorDriver {
     /// command down the responder chain of the note's window, as the menu does from the key window, and prints the
     /// caret's line and the selection afterwards: `bold`, `italic`, `strikethrough`, `highlight`, `code`, `link`, `h1`
     /// to `h6`, `body`, `bullet`, `numbered`, `checklist`, `quote`, `callout`, `rule`, `deleteline`, `copy` and `cut`.
+    /// `undo` and `redo` send Edit › Undo and Redo.
     /// `pasteboard` prints the pasteboard's text. Put the caret or selection first with `after=` or `select=`, which
     /// also give the editor the keyboard. `find=NAME` runs Edit › Find's `show`, `replace`, `next`, `previous` or
     /// `selection` in the note's window and prints whether the find bar is showing, its frame, the selection and what

@@ -21,7 +21,9 @@ extension EditorDriver {
     ///
     /// Editing: `add` adds a text card in the middle of the view as the toolbar does (`click:X,Y,2` on empty
     /// canvas does it through a double-click), `type:TEXT` types into the card being edited and `end` ends the
-    /// edit. `drag:X1,Y1,X2,Y2` drags the mouse between two points of the window through the board's own
+    /// edit. `edit:ID` edits a text card as its Edit menu item does. The card's editor is the note editor, so the
+    /// editor steps (`after=`, `type=`, `suggest`, `format=`, `undo` and the rest) reach it too.
+    /// `drag:X1,Y1,X2,Y2` drags the mouse between two points of the window through the board's own
     /// handling, which moves a card, resizes it from its border, connects from a side's handle or draws a
     /// selection box; a fifth value `shift`, `option` or `command` holds that key. `selectall` and `delete` send
     /// Select All and Delete to whatever has the keyboard, so `click` the board first. `duplicate`, `group`,
@@ -67,6 +69,18 @@ extension EditorDriver {
         }
         if let handled = await driveCanvasClipboard(viewer, action: action, value: value) {
             guard handled else { return fail(argument) }
+            printCanvasState()
+            return true
+        }
+        if action == "type" {
+            guard let textView = CanvasInputView.current?.window?.firstResponder as? NSTextView, viewer.editing != nil
+            else { return fail(argument) }
+            for character in value {
+                textView.insertText(String(character), replacementRange: NSRange(location: NSNotFound, length: 0))
+                // The editor's typing rules, like `- ` starting a list, apply on the next turn of the main queue.
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            try? await Task.sleep(for: .milliseconds(300))
             printCanvasState()
             return true
         }
@@ -373,11 +387,9 @@ extension EditorDriver {
         switch action {
         case "add":
             viewer.addTextCard()
-        case "type":
-            guard let textView = CanvasInputView.current?.window?.firstResponder as? NSTextView, viewer.editing != nil else { return false }
-            for character in value {
-                textView.insertText(String(character), replacementRange: NSRange(location: NSNotFound, length: 0))
-            }
+        case "edit":
+            guard case .text? = viewer.scene?.node(withID: value)?.content else { return false }
+            viewer.beginEditing(.card(value))
         case "end":
             viewer.endEditing()
         case "drag":
