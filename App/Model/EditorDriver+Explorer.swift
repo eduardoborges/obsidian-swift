@@ -24,9 +24,10 @@ extension EditorDriver {
     /// `searchfolder=PATH` prints the query Search in Folder types.
     ///
     /// `setting=KEY>VALUE` changes an `app.json` setting the way the Settings window does, in the vault's own
-    /// file: `readableLineLength`, `strictLineBreaks`, `spellcheck`, `livePreview` and `showUnsupportedFiles` take
-    /// `true` or `false`, `defaultViewMode` takes `source` or `preview`, `newFileLocation` takes `root`, `current`
-    /// or `folder`, `newFileFolderPath` a folder, and `propertiesInDocument` takes `visible`, `hidden` or `source`.
+    /// file: `readableLineLength`, `strictLineBreaks`, `spellcheck`, `livePreview`, `showUnsupportedFiles` and
+    /// `autoConvertHtml` take `true` or `false`, `defaultViewMode` takes `source` or `preview`, `newFileLocation`
+    /// takes `root`, `current` or `folder`, `newFileFolderPath` a folder, and `propertiesInDocument` takes `visible`,
+    /// `hidden` or `source`.
     /// `viewstate` prints how the open note shows: its mode, source or not, whether the editor checks spelling and
     /// how wide its side inset is.
     static func driveExplorer(_ command: String, _ argument: String) async -> Bool {
@@ -83,7 +84,7 @@ extension EditorDriver {
             // The editors pick the change up on the next update.
             try? await Task.sleep(for: .milliseconds(300))
             let app = vault.config.app
-            print("drive=settings readableLineLength=\(app.readableLineLength) strictLineBreaks=\(app.strictLineBreaks) spellcheck=\(app.spellcheck) livePreview=\(app.livePreview) defaultViewMode=\(app.defaultViewMode.rawValue) showUnsupportedFiles=\(app.showUnsupportedFiles) newFileLocation=\(app.newFileLocation.rawValue) newFileFolderPath=\(app.newFileFolderPath) error=\(vault.settingsError ?? "none")")
+            print("drive=settings readableLineLength=\(app.readableLineLength) strictLineBreaks=\(app.strictLineBreaks) spellcheck=\(app.spellcheck) livePreview=\(app.livePreview) defaultViewMode=\(app.defaultViewMode.rawValue) showUnsupportedFiles=\(app.showUnsupportedFiles) autoConvertHtml=\(app.autoConvertHtml) newFileLocation=\(app.newFileLocation.rawValue) newFileFolderPath=\(app.newFileFolderPath) error=\(vault.settingsError ?? "none")")
             return true
         case "viewstate":
             printViewState(vault)
@@ -117,7 +118,7 @@ extension EditorDriver {
     private static func changeSetting(_ key: String, to value: String, in vault: VaultModel) -> Bool {
         let flags: [String: WritableKeyPath<AppSettings, Bool>] = [
             "readableLineLength": \.readableLineLength, "strictLineBreaks": \.strictLineBreaks, "spellcheck": \.spellcheck,
-            "livePreview": \.livePreview, "showUnsupportedFiles": \.showUnsupportedFiles,
+            "livePreview": \.livePreview, "showUnsupportedFiles": \.showUnsupportedFiles, "autoConvertHtml": \.autoConvertHtml,
         ]
         if let flag = flags[key], let on = Bool(value) {
             vault.changeSettings { $0[keyPath: flag] = on }

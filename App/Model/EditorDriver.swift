@@ -39,7 +39,8 @@ import VaultKit
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
 /// `return`, `escape`, `delete`, `tab`) sends that key to the window, with modifiers held as in `key=shift+up` (`shift`,
 /// `opt`, `ctrl`, `cmd`), `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
-/// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
+/// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show. `scroll=end`
+/// first scrolls every scroll view in every window to its end, as for the bottom of the Settings window.
 /// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
@@ -252,6 +253,14 @@ enum EditorDriver {
                 let window = NSApp.windows.first(where: \.isVisible)
                 func scrollViews(in view: NSView) -> [NSScrollView] {
                     ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+                }
+                if argument == "end" {
+                    for case let content? in NSApp.windows.filter(\.isVisible).map(\.contentView) {
+                        for scrollView in scrollViews(in: content) {
+                            scrollView.documentView?.scroll(NSPoint(x: 0, y: scrollView.documentView?.isFlipped == true ? CGFloat.greatestFiniteMagnitude : 0))
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(300))
                 }
                 let scrollable = (window?.contentView).map(scrollViews)?.filter { scrollView in
                     let document = scrollView.documentView?.frame.size ?? .zero
