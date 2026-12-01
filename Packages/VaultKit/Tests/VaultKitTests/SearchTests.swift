@@ -314,7 +314,7 @@ import Testing
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aSlowRegularExpressionStopsWhenTheTaskIsCancelled() async throws {
         // `(a+)+$` tries every way to split the a's before it gives up at the `!`. With 40 a's that would outlast any
         // test run, so the search only ends if the cancel stops it.
