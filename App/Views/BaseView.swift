@@ -477,6 +477,7 @@ struct BaseValueView: View {
                 })
         case .error(let message):
             Label("Error", systemImage: "exclamationmark.triangle.fill")
+                .lineLimit(1)
                 .foregroundStyle(.red)
                 .help(message)
         default:
