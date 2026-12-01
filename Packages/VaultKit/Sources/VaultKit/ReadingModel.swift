@@ -229,7 +229,9 @@ public enum ReadingModel {
             return [.rule]
 
         case let html as HTMLBlock:
-            return [.html(html.rawHTML)]
+            // An HTML comment hides text from reading view, as Obsidian's help suggests.
+            let shown = html.rawHTML.replacing(/<!--[\s\S]*?(?:-->|$)/, with: "")
+            return shown.allSatisfy(\.isWhitespace) ? [] : [.html(shown)]
 
         default:
             return markup.children.flatMap(blocks(from:))
@@ -360,6 +362,8 @@ private struct InlineBuilder {
             } else {
                 appendText(image.plainText, style: style)
             }
+        case let html as InlineHTML where html.rawHTML.hasPrefix("<!--"):
+            break
         case let html as InlineHTML:
             // Shown as written, and scanned with the text around it, so `[[Note|<b>x</b>]]` stays a link.
             appendText(html.rawHTML, style: style, isHTML: true)
