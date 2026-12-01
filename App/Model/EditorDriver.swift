@@ -78,7 +78,8 @@ import VaultKit
 ///
 /// After typing `[[` or `#`, in either editor or in a property's field, `suggest` prints the link or tag
 /// suggestions, `suggestpick=N` picks one and `suggesthover=N` hovers over one. `ftype=TEXT` types into the field
-/// that has the keyboard, as after `propfocus=KEY` (see `driveSuggestions`). `key=tab` sends Tab too.
+/// that has the keyboard, as after `propfocus=KEY`, and `scrollby=POINTS` scrolls the note (see `driveSuggestions`).
+/// `key=tab` sends Tab too.
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
@@ -331,7 +332,7 @@ enum EditorDriver {
                 guard await driveFormatting(command, argument) else { return }
                 continue
             }
-            if ["suggest", "suggestpick", "suggesthover", "ftype"].contains(command) {
+            if ["suggest", "suggestpick", "suggesthover", "ftype", "scrollby"].contains(command) {
                 guard await driveSuggestions(command, argument) else { return }
                 continue
             }
