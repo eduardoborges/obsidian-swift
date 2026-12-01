@@ -22,7 +22,9 @@ extension EditorDriver {
     /// Editing: `add` adds a text card in the middle of the view as the toolbar does (`click:X,Y,2` on empty
     /// canvas does it through a double-click), `type:TEXT` types into the card being edited and `end` ends the
     /// edit. `edit:ID` edits a text card as its Edit menu item does. The card's editor is the note editor, so the
-    /// editor steps (`after=`, `type=`, `suggest`, `format=`, `undo` and the rest) reach it too.
+    /// editor steps (`after=`, `type=`, `suggest`, `format=`, `undo` and the rest) reach it too. `editor` prints the
+    /// card editor's frame, magnification, visible area, text view frame, text width and insets, whether its scroller
+    /// shows and its VoiceOver label.
     /// `drag:X1,Y1,X2,Y2` drags the mouse between two points of the window through the board's own
     /// handling, which moves a card, resizes it from its border, connects from a side's handle or draws a
     /// selection box; a fifth value `shift`, `option` or `command` holds that key. `selectall` and `delete` send
@@ -70,6 +72,17 @@ extension EditorDriver {
         if let handled = await driveCanvasClipboard(viewer, action: action, value: value) {
             guard handled else { return fail(argument) }
             printCanvasState()
+            return true
+        }
+        if action == "editor" {
+            // A canvas card's editor is a note editor, the one the editor steps reach.
+            guard let textView = textView ?? CanvasInputView.current?.window?.firstResponder as? NSTextView,
+                  let scrollView = textView.enclosingScrollView, viewer.editing != nil else { return fail(argument) }
+            func describe(_ rect: CGRect) -> String {
+                "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
+            }
+            let container = textView.textContainer.map { "\(Int($0.size.width))" } ?? "none"
+            print("drive=canvas-editor frame=\(describe(scrollView.frame)) magnification=\(scrollView.magnification) clip=\(describe(scrollView.contentView.bounds)) text=\(describe(textView.frame)) container=\(container) inset=\(textView.textContainerInset.width),\(textView.textContainerInset.height) scroller=\(scrollView.verticalScroller?.isHidden == false ? "shown" : "hidden") label=\(textView.accessibilityLabel() ?? "none")")
             return true
         }
         if action == "type" {
