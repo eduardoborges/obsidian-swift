@@ -69,21 +69,22 @@ import Testing
     }
 
     /// A search that finds nothing leaves the number columns on the right, formulas included. When the filters let
-    /// no note in, a property goes by the type most notes give it.
+    /// no note in, a property or a formula goes by the type most notes in the vault give it.
     @Test func keepsNumberColumnsAlignedWithoutRows() throws {
-        let base = try BaseFile.parse("""
-            filters: 'file.inFolder("Leituras") && tipo == "livro"'
+        let views = """
             formulas:
               restantes: 'if(lido, 0, paginas)'
+              estrelas: 'if(nota, "★".repeat(nota), "")'
             views:
               - type: table
                 name: T
-                order: [file.name, autor, paginas, formula.restantes]
+                order: [file.name, autor, paginas, formula.restantes, formula.estrelas]
               - type: table
                 name: Empty
                 filters: 'paginas > 10000'
-                order: [file.name, autor, paginas, formula.restantes]
-            """)
+                order: [file.name, autor, paginas, formula.restantes, formula.estrelas]
+            """
+        let base = try BaseFile.parse("filters: 'file.inFolder(\"Leituras\") && tipo == \"livro\"'\n" + views)
         let query = BaseQuery(base: base, basePath: "T.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
         #expect(query.table(for: base.views[0]).numericColumns == ["paginas", "formula.restantes"])
         let found = query.table(for: base.views[0], search: "zzz")
@@ -91,7 +92,42 @@ import Testing
         #expect(found.numericColumns == ["paginas", "formula.restantes"])
         let filtered = query.table(for: base.views[1])
         #expect(filtered.rows.isEmpty)
-        #expect(filtered.numericColumns == ["paginas"])
+        #expect(filtered.numericColumns == ["paginas", "formula.restantes"])
+        #expect(filtered.columnTypes["formula.estrelas"] == .text)
+
+        // The base's own filters let no note in either.
+        let empty = try BaseFile.parse("filters: 'paginas > 10000'\n" + views)
+        let emptyQuery = BaseQuery(base: empty, basePath: "T.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        let none = emptyQuery.table(for: empty.views[0])
+        #expect(none.rows.isEmpty)
+        #expect(none.numericColumns == ["paginas", "formula.restantes"])
+    }
+
+    /// A search never changes a column's type, so a number column still edits and sorts as numbers when nothing
+    /// matches. A column the view gives no value goes by the type it has in the vault.
+    @Test func keepsColumnTypesWhateverTheSearchFinds() throws {
+        let base = try BaseFile.parse("""
+            filters: 'file.inFolder("Leituras") && tipo == "livro"'
+            views:
+              - type: table
+                name: T
+                order: [file.name, autor, paginas, lido, inicio, file.size]
+              - type: table
+                name: Empty
+                filters: 'paginas > 10000'
+                order: [file.name, autor, paginas, lido, inicio, file.size]
+            """)
+        let query = BaseQuery(base: base, basePath: "T.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        let expected: [String: PropertyType] = [
+            "file.name": .text, "autor": .text, "paginas": .number, "lido": .checkbox, "inicio": .date, "file.size": .number,
+        ]
+        #expect(query.table(for: base.views[0]).columnTypes == expected)
+        let found = query.table(for: base.views[0], search: "zzz")
+        #expect(found.rows.isEmpty)
+        #expect(found.columnTypes == expected)
+        let filtered = query.table(for: base.views[1])
+        #expect(filtered.rows.isEmpty)
+        #expect(filtered.columnTypes == expected)
     }
 
     @Test func totalsOnlyTheRowsFound() throws {

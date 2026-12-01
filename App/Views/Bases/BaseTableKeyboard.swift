@@ -13,6 +13,19 @@ enum BaseTableFocus: Hashable {
     static let backtab = KeyEquivalent("\u{19}")
 }
 
+extension FocusState<BaseTableFocus?>.Binding {
+    /// Gives the keyboard back to the table, as when a cell's field closes. SwiftUI ignores `.table` while focus
+    /// still names a cell, even once that cell's field is gone, so focus clears first and moves on the next turn.
+    @MainActor func returnToTable() {
+        guard case .cell = wrappedValue else {
+            wrappedValue = .table
+            return
+        }
+        wrappedValue = nil
+        Task { wrappedValue = .table }
+    }
+}
+
 extension View {
     /// Lets the keyboard move through the table's cells, as in Obsidian: the arrows, Tab and Shift-Tab, Home and
     /// End, Page Up and Page Down, with Shift to select as it goes, Command-A for the group, Return to edit and
@@ -59,7 +72,7 @@ private struct BaseTableKeyboard: ViewModifier {
                 document.paste(text)
             }
             .onDeleteCommand(perform: takesCellCommands ? { document.clearSelectedCells() } : nil)
-            .onChange(of: document.tableFocusRequest) { focus.wrappedValue = .table }
+            .onChange(of: document.tableFocusRequest) { focus.returnToTable() }
             // The table keeps the keyboard as a whole, so VoiceOver hears where the selection went.
             .onChange(of: document.selection) {
                 guard focus.wrappedValue == .table, let text = document.selectionAnnouncement else { return }
@@ -83,10 +96,10 @@ private struct BaseTableKeyboard: ViewModifier {
         }
         switch press.key {
         case .return:
-            if document.commitEdit() { focus.wrappedValue = .table }
+            if document.commitEdit() { focus.returnToTable() }
         case .escape:
             document.cancelEdit()
-            focus.wrappedValue = .table
+            focus.returnToTable()
         default:
             return .ignored
         }
@@ -187,7 +200,7 @@ private struct SelectableCell: ViewModifier {
             .contentShape(Rectangle())
             .onTapGesture {
                 if !document.click(cell, at: position, extending: NSEvent.modifierFlags.contains(.shift)), !document.isEmbedded {
-                    focus.wrappedValue = .table
+                    focus.returnToTable()
                 }
             }
             .accessibilityAddTraits(isInBlock || isActive ? .isSelected : [])

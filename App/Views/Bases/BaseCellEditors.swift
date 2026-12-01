@@ -7,13 +7,13 @@ extension View {
     func cellEditingKeys(document: BaseDocument, focus: FocusState<BaseTableFocus?>.Binding) -> some View {
         onExitCommand {
             document.cancelEdit()
-            if !document.isEmbedded { focus.wrappedValue = .table }
+            if !document.isEmbedded { focus.returnToTable() }
         }
         .onKeyPress(keys: [.tab, BaseTableFocus.backtab]) { press in
             guard !document.isEmbedded, document.commitEdit() else { return .ignored }
             let back = press.key == BaseTableFocus.backtab || press.modifiers.contains(.shift)
             document.perform(.move(back ? .previous : .next, extending: false))
-            focus.wrappedValue = .table
+            focus.returnToTable()
             return .handled
         }
     }
@@ -74,13 +74,13 @@ struct BaseDateField: View {
                     .datePickerStyle(.compact)
                     .focused(focus, equals: .cell(cell))
                     .onKeyPress(.return) {
-                        if document.commitEdit(), !document.isEmbedded { focus.wrappedValue = .table }
+                        if document.commitEdit(), !document.isEmbedded { focus.returnToTable() }
                         return .handled
                     }
                     .cellEditingKeys(document: document, focus: focus)
                     Button {
                         document.draft = ""
-                        if document.commitEdit(), !document.isEmbedded { focus.wrappedValue = .table }
+                        if document.commitEdit(), !document.isEmbedded { focus.returnToTable() }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                     }

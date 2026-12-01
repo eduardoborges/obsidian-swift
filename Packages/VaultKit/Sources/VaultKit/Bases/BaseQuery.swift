@@ -139,8 +139,11 @@ public struct BaseTable: Sendable {
     /// Filters that failed. Each one hid its rows, so the table says why.
     public let problems: [String]
     /// The keys of the columns that line up on the right, as numbers do in a spreadsheet. See
-    /// `BaseQuery.numericColumns(_:in:)`.
+    /// `BaseQuery.numericColumns(_:in:types:)`.
     public var numericColumns: Set<String> = []
+    /// The type of each column's values, by key, which decides how its cells are edited and pasted and how the
+    /// toolbar words its sort. See `BaseQuery.columnTypes(_:in:)`.
+    public var columnTypes: [String: PropertyType] = [:]
 
     /// Whether each group shows its own summaries. As in Obsidian, a single group doesn't, since the summary bar
     /// under the table already gives the same totals.
@@ -207,7 +210,8 @@ public final class BaseQuery {
         let keys = view.order.isEmpty ? ["file.name"] : view.order
         // One evaluation per note serves the filters, the sort, the groups and the cells, so each formula runs
         // once per row.
-        var matching: [Candidate] = records.map { ($0, RowEvaluation(query: self, record: $0)) }.filter { _, row in
+        let candidates: [Candidate] = records.map { ($0, RowEvaluation(query: self, record: $0)) }
+        var matching = candidates.filter { _, row in
             [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
         }
         matching = sorted(matching, by: view.sort)
@@ -228,7 +232,8 @@ public final class BaseQuery {
             )
         }
         var evaluations = matching.map(\.row)
-        let numericColumns = numericColumns(keys, in: rows)
+        let columnTypes = columnTypes(keys, in: rows, vault: candidates.map(\.row))
+        let numericColumns = numericColumns(keys, in: rows, types: columnTypes)
         let terms = BaseTable.searchTerms(in: search)
         if !terms.isEmpty {
             let found = rows.indices.filter { rows[$0].matches(terms, keys: keys) }
@@ -248,26 +253,47 @@ public final class BaseQuery {
             groups: groups,
             summaries: summaries(of: rows, keys: keys, view: view),
             problems: filterProblems,
-            numericColumns: numericColumns
+            numericColumns: numericColumns,
+            columnTypes: columnTypes
         )
     }
 
-    /// The columns whose values in `rows` are all numbers. `rows` are the view's rows before the search, so a search
-    /// that finds nothing leaves each column where it was. A column with no value in them, as when the filters let
-    /// no note in, goes by its type: the one the vault declares, or the one most notes give the property.
-    private func numericColumns(_ keys: [String], in rows: [BaseTable.Row]) -> Set<String> {
+    /// The columns whose values in `rows` are all numbers, or, for a column with no value there, whose type in
+    /// `types` is a number. `rows` are the view's rows before the search, so a search that finds nothing leaves
+    /// each column where it was.
+    private func numericColumns(_ keys: [String], in rows: [BaseTable.Row], types: [String: PropertyType]) -> Set<String> {
         Set(keys.indices.filter { index in
             let values = rows.map { $0.cells[index] }.filter { !$0.isEmpty }
-            if !values.isEmpty {
-                return values.allSatisfy { if case .number = $0 { true } else { false } }
-            }
-            let key = keys[index]
-            if let type = types[key] { return type == .number }
-            if key == "file.size" { return true }
-            // A formula has no values to go by until a row shows it.
-            guard BaseTable.Column(key: key, title: key).isProperty else { return false }
-            return inferredType(of: key) == .number
+            guard !values.isEmpty else { return types[keys[index]] == .number }
+            return values.allSatisfy { if case .number = $0 { true } else { false } }
         }.map { keys[$0] })
+    }
+
+    /// The type of each column: the one the vault declares, or else the one most of its values in `rows` have.
+    /// `rows` are the view's rows before the search, so a search never changes how a column is edited, pasted or
+    /// sorted. A column with no value in them, as when the filters let no note in, goes by
+    /// `typeWithoutValues(of:vault:)`, which reads `vault`, one evaluation per note.
+    private func columnTypes(_ keys: [String], in rows: [BaseTable.Row], vault: [RowEvaluation]) -> [String: PropertyType] {
+        var columnTypes: [String: PropertyType] = [:]
+        for (index, key) in keys.enumerated() where columnTypes[key] == nil {
+            let values = rows.map { $0.cells[index] }
+            columnTypes[key] = types[key]
+                ?? (values.allSatisfy(\.isEmpty) ? typeWithoutValues(of: key, vault: vault) : .inferred(forKey: key, from: values))
+        }
+        return columnTypes
+    }
+
+    /// The type of a column the view gives no value: a file field's own, or the one most notes in the vault give
+    /// the property or the formula.
+    private func typeWithoutValues(of key: String, vault: [RowEvaluation]) -> PropertyType {
+        switch key {
+        case "file.size": .number
+        case "file.ctime", "file.mtime": .dateTime
+        case "file.tags": .tags
+        case "file.links": .list
+        case _ where key.hasPrefix("formula."): .inferred(forKey: key, from: vault.map { $0.column(key) })
+        default: BaseTable.Column(key: key, title: key).isProperty ? inferredType(of: key) : .text
+        }
     }
 
     /// Rows follow the file names, like the file tree, unless the view sorts them.

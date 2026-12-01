@@ -76,8 +76,10 @@ final class BaseDocument {
     var isRenamingView = false
     /// Goes up each time Base › Search Rows asks the toolbar's search field for the keyboard.
     var searchFocusRequest = 0
-    /// Worked out once per table, since every cell in a column asks for it.
-    private(set) var columnTypes: [String: PropertyType] = [:]
+    /// The type of each column of the view on screen, which a search doesn't change. See `BaseTable.columnTypes`.
+    var columnTypes: [String: PropertyType] {
+        table?.columnTypes ?? [:]
+    }
     /// The cell the keyboard is on and the cells selected with it, by place in the table, as Obsidian keeps
     /// them. See `BaseDocument+Selection`.
     var selection: BaseCellSelection?
@@ -220,9 +222,6 @@ final class BaseDocument {
         let view = base.views[viewIndex]
         let table = query.table(for: view, search: searchText)
         kanban = view.type == BaseViewKind.kanban.rawValue ? board(for: view, table: table, query: query) : nil
-        columnTypes = Dictionary(uniqueKeysWithValues: table.columns.enumerated().map { index, column in
-            (column.key, declaredTypes[column.key] ?? .inferred(forKey: column.key, from: table.rows.map { $0.cells[index] }))
-        })
         self.table = table
         // The keyboard stays where it was, as in Obsidian, even when an edit moves the row it was on.
         selection = selection.flatMap { $0.fitted(to: tableShape) }

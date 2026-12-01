@@ -413,7 +413,7 @@ private struct BaseCell: View {
 
     /// The keyboard goes back to the table once the cell is saved or let go, so the arrows move on from it.
     private func returnToTable() {
-        if !document.isEmbedded { focus.wrappedValue = .table }
+        if !document.isEmbedded { focus.returnToTable() }
     }
 
     private var readOnlyHelp: String {
