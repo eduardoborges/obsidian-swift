@@ -768,6 +768,7 @@ extension CanvasViewer {
     /// Adds cards for files and web pages at `canvasPoint`, in canvas units. Files from outside the vault are
     /// copied into the folder Obsidian's settings give attachments, and a vault folder adds the files in it. A
     /// folder from outside the vault isn't copied, since it could hold any number of files.
+    @discardableResult
     func addCards(for urls: [URL], at canvasPoint: CGPoint, actionName: String? = nil) -> Bool {
         guard isEditable, let vault, let root = vault.root else { return false }
         // Vault paths, since a file copied in is in the tree only after it's scanned again.
