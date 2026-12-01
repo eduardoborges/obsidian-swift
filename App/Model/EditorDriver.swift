@@ -37,7 +37,8 @@ import VaultKit
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
 /// `return`, `escape`, `delete`, `tab`) sends that key to the window, with modifiers held as in `key=shift+up` (`shift`,
 /// `opt`, `ctrl`, `cmd`), `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
-/// counted from its top left (`drag=popover:X1,Y1,X2,Y2` in the open popover instead, printing its frame), and `scroll` prints the offset of every scroll view that has more to show.
+/// counted from its top left (`drag=popover:X1,Y1,X2,Y2` in the open popover instead, printing its frame, and a
+/// last `,hold` keeps the button down, so a capture shows the drag in progress), and `scroll` prints the offset of every scroll view that has more to show.
 /// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
@@ -200,6 +201,7 @@ enum EditorDriver {
             }
             if command == "drag" {
                 let inPopover = argument.hasPrefix("popover:")
+                let holds = argument.hasSuffix(",hold")
                 let numbers = argument.dropFirst(inPopover ? 8 : 0).split(separator: ",").compactMap { Double($0) }
                 let target = NSApp.windows.first { $0.isVisible && (!inPopover || String(describing: type(of: $0)).contains("Popover")) }
                 guard numbers.count == 4, let window = target else {
@@ -215,7 +217,7 @@ enum EditorDriver {
                     let progress = Double(step) / 10
                     steps.append((.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress)))
                 }
-                steps.append((.leftMouseUp, end))
+                if !holds { steps.append((.leftMouseUp, end)) }
                 var events = steps.compactMap { type, point in
                     NSEvent.mouseEvent(
                         with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
