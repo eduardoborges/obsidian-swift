@@ -10,7 +10,9 @@ struct CanvasView: View {
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
-        Group {
+        // A Group would hand these modifiers to its children, and there are none until `onAppear` makes the
+        // viewer, so `onAppear` would never run.
+        ZStack {
             if let viewer {
                 if let loadError = viewer.document.loadError {
                     ContentUnavailableView("Can't Open This Canvas", systemImage: "rectangle.3.group", description: Text(loadError))
