@@ -301,7 +301,7 @@ extension CanvasFile {
 }
 
 /// Makes ids that no node or edge has, nor any id it made before.
-private struct IDMaker {
+struct IDMaker {
     var taken: Set<String>
 
     init(canvas: CanvasFile) {

@@ -1,0 +1,115 @@
+import CoreGraphics
+import Foundation
+
+/// Cards and connections copied from a canvas, in the format Obsidian copies them under `obsidian/canvas`:
+/// `{"nodes":[…],"edges":[…],"center":{"x":…,"y":…}}`, each node and edge as the file writes it. Keys the app
+/// doesn't know come along.
+public struct CanvasClipboard: Equatable, Sendable {
+    /// The clipboard type Obsidian uses.
+    public static let type = "obsidian/canvas"
+
+    public var nodes: [CanvasNode]
+    public var edges: [CanvasEdge]
+    /// The middle of what was copied. A paste moves it to where the paste goes, and without it the cards keep their
+    /// coordinates.
+    public var center: CGPoint?
+
+    public init(nodes: [CanvasNode], edges: [CanvasEdge], center: CGPoint?) {
+        self.nodes = nodes
+        self.edges = edges
+        self.center = center
+    }
+
+    /// The nodes with these ids, in the file's order, and the edges between them, as Obsidian copies a selection.
+    /// A group comes without the cards inside it, and an edge comes only with the nodes at both of its ends. `nil`
+    /// when none of the ids is a node.
+    public init?(copying ids: Set<String>, from canvas: CanvasFile) {
+        var copied: Set<String> = []
+        // The first node with an id is the one the board draws and selects.
+        let nodes = canvas.nodes.filter { ids.contains($0.id) && copied.insert($0.id).inserted }
+        guard let first = nodes.first else { return nil }
+        let bounds = nodes.dropFirst().reduce(first.frame) { $0.union($1.frame) }
+        self.init(
+            nodes: nodes,
+            edges: canvas.edges.filter { copied.contains($0.from.node) && copied.contains($0.to.node) },
+            center: CGPoint(x: bounds.midX, y: bounds.midY)
+        )
+    }
+
+    /// Reads what Obsidian or this app copied. `nil` unless the text is a JSON object with a list of nodes and a
+    /// list of edges, and Obsidian pastes nothing in that case either. Entries that aren't objects are left out, and
+    /// so is an edge without both ends.
+    public init?(parsing text: String) {
+        guard let json = try? JSONParser.parse(text).object,
+              let nodeItems = json["nodes"]?.array, let edgeItems = json["edges"]?.array else { return nil }
+        var problems: [CanvasProblem] = []
+        // A paste gives every node and edge a new id, so one copied without an id still pastes.
+        let withID = { (object: JSONObject) in
+            var object = object
+            if object["id"]?.string == nil { object["id"] = .string("") }
+            return object
+        }
+        let nodes = nodeItems.compactMap { $0.object.flatMap { CanvasNode(json: withID($0), problems: &problems) } }
+        let edges = edgeItems.compactMap { $0.object.flatMap { CanvasEdge(json: withID($0), problems: &problems) } }
+        let center = json["center"]?.object.flatMap { center -> CGPoint? in
+            guard let x = center["x"]?.number, let y = center["y"]?.number, x.isFinite, y.isFinite else { return nil }
+            return CGPoint(x: x, y: y)
+        }
+        self.init(nodes: nodes, edges: edges, center: center)
+    }
+
+    /// The JSON as Obsidian's `JSON.stringify` writes it, without spaces.
+    public var text: String {
+        var json = JSONObject()
+        json["nodes"] = .array(nodes.map { .object($0.mergedJSON) })
+        json["edges"] = .array(edges.map { .object($0.mergedJSON) })
+        if let center {
+            var point = JSONObject()
+            point["x"] = .number(Self.number(center.x))
+            point["y"] = .number(Self.number(center.y))
+            json["center"] = .object(point)
+        }
+        return OrderedJSON.object(json).compactText
+    }
+
+    /// A number as JavaScript writes it: `125` rather than `125.0`.
+    private static func number(_ value: CGFloat) -> String {
+        if value == value.rounded(), abs(value) < 1e15 {
+            return String(Int(value))
+        }
+        return String(Double(value))
+    }
+}
+
+extension CanvasFile {
+    /// Adds copied nodes on top of the others, moved so that the middle of what was copied lands on `point`, and
+    /// the edges between them. Every node and edge gets a new id, and an edge to a node that didn't come along is
+    /// left out, as in Obsidian. Returns the new nodes' ids in the order they were added.
+    @discardableResult
+    public mutating func paste(_ clipboard: CanvasClipboard, centeredAt point: CGPoint) -> [String] {
+        // Rounded half up, the way the app reads a coordinate, and only once, so every card moves by the same whole
+        // number of units.
+        let dx = clipboard.center.map { Int((point.x - $0.x + 0.5).rounded(.down)) } ?? 0
+        let dy = clipboard.center.map { Int((point.y - $0.y + 0.5).rounded(.down)) } ?? 0
+        var maker = IDMaker(canvas: self)
+        var newIDs: [String: String] = [:]
+        var added: [String] = []
+        for var node in clipboard.nodes {
+            let old = node.id
+            node.id = maker.make()
+            node.x += dx
+            node.y += dy
+            if !old.isEmpty { newIDs[old] = node.id }
+            nodes.append(node)
+            added.append(node.id)
+        }
+        for var edge in clipboard.edges {
+            guard let from = newIDs[edge.from.node], let to = newIDs[edge.to.node] else { continue }
+            edge.id = maker.make()
+            edge.from.node = from
+            edge.to.node = to
+            edges.append(edge)
+        }
+        return added
+    }
+}

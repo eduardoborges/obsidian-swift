@@ -149,7 +149,7 @@ extension OrderedJSON {
     }
 
     /// What `JSON.stringify` writes without indentation.
-    private var compactText: String {
+    var compactText: String {
         switch self {
         case .object(let object):
             "{" + object.members.map { Self.quoted($0.key) + ":" + $0.value.compactText }.joined(separator: ",") + "}"
