@@ -197,9 +197,9 @@ extension BaseTable {
         var start = active.column, end = active.column + max(width, 1) - 1
         if !selection.isSingleCell {
             top = selection.rows.lowerBound
-            bottom = max(selection.rows.upperBound, active.row + height - 1)
+            bottom = max(selection.rows.upperBound, top + height - 1)
             start = selection.columns.lowerBound
-            end = max(selection.columns.upperBound, active.column + width - 1)
+            end = max(selection.columns.upperBound, start + width - 1)
         }
         bottom = min(bottom, rows.count - 1)
         end = min(end, columns.count - 1)
