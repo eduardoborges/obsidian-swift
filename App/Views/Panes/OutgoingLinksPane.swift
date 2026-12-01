@@ -64,6 +64,7 @@ private struct OutgoingLinksList: View {
                     if resolved.isEmpty {
                         Text("This note links to no files.")
                             .foregroundStyle(.secondary)
+                            .lineLimit(nil)
                     }
                     ForEach(resolved) { link in
                         OutgoingLinkRow(link: link) { open(.link(link)) }
@@ -88,6 +89,7 @@ private struct OutgoingLinksList: View {
                     if unlinked.isEmpty {
                         Text("No other note's name shows up here as plain text.")
                             .foregroundStyle(.secondary)
+                            .lineLimit(nil)
                     }
                     ForEach(unlinked) { group in
                         DisclosureGroup(isExpanded: expansion(of: group)) {
