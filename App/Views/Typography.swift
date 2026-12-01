@@ -1,5 +1,6 @@
 import CoreGraphics
 import SwiftUI
+import VaultKit
 
 /// Sizes shared by the editor and reading view, so switching modes doesn't make the text jump. They follow
 /// Appearance › Font size, the size of the body text.
@@ -7,7 +8,7 @@ nonisolated struct Typography: Equatable, Sendable {
     /// Appearance › Font size, in points.
     let bodySize: CGFloat
 
-    init(fontSize: Double = 15) {
+    init(fontSize: Double = FontSize.standard) {
         bodySize = CGFloat(fontSize)
     }
 

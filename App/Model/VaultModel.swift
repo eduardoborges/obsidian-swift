@@ -49,6 +49,12 @@ final class VaultModel {
     /// The vault's Obsidian settings, read when it opens and each time the app becomes active, so menus don't
     /// read files to decide what they show.
     private(set) var config = VaultConfig()
+    /// Appearance › Font size, which Obsidian keeps on each device rather than in the vault (see `FontSize`).
+    var fontSize = FontSize.standard {
+        didSet { fontSizeStore?.save(fontSize) }
+    }
+    /// Saves `fontSize` for the next launch, for a vault the user opened. The window `Snapshot` sets up has none.
+    @ObservationIgnored var fontSizeStore: FontSizeStore?
 
     var mode: NoteMode = .editing {
         didSet {
@@ -183,6 +189,7 @@ final class VaultModel {
         #endif
         if let url = VaultBookmark.restore() {
             open(url)
+            restoreFontSize()
             restoreWorkspace()
         }
     }
@@ -201,6 +208,7 @@ final class VaultModel {
             errorMessage = "The vault opened, but it won't reopen at launch: \(error.localizedDescription)"
         }
         open(url)
+        restoreFontSize()
         restoreWorkspace()
     }
 
@@ -214,6 +222,8 @@ final class VaultModel {
 
         root = url
         config = VaultConfig(vault: url)
+        fontSizeStore = nil
+        fontSize = FontSize.clamped(FontSize.written(inVault: url) ?? FontSize.standard)
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil

@@ -6,7 +6,9 @@
 # OS_VAULT opens another vault, which has to sit inside the app's container, or `none` for the empty state.
 # OS_QUICK_OPEN=1 shows the quick switcher, OS_BACKLINKS=1 or 0 shows or hides the backlinks inspector,
 # OS_SEARCH types a query in the sidebar search, OS_SORT sorts the file explorer (byModifiedTime, ...),
-# OS_FILTER types in its filter, and OS_SETTINGS=editor or files captures the Settings window on that tab.
+# OS_FILTER types in its filter, and OS_SETTINGS=editor, files or appearance captures the Settings window on that tab.
+# The font size starts from the vault's appearance.json or the default, unless OS_KEEP_FONT_SIZE=1 reads and keeps
+# the one the app stores for the vault, as it does for a vault opened by hand.
 # To capture from several worktrees at once, build each one with its own bundle identifier
 # (xcodebuild ... PRODUCT_BUNDLE_IDENTIFIER=dev.obsidianswift.app.t1). Each build then has its own container and
 # defaults, so two runs never share the vault copy or the window state.
@@ -66,6 +68,7 @@ open -g -n --stdout "$log" --stderr "$log" \
   --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_DRIVE="${OS_DRIVE:-}" \
   --env OS_QUICK_OPEN="${OS_QUICK_OPEN:-}" --env OS_BACKLINKS="${OS_BACKLINKS:-}" --env OS_SEARCH="${OS_SEARCH:-}" \
   --env OS_SORT="${OS_SORT:-}" --env OS_FILTER="${OS_FILTER:-}" --env OS_SETTINGS="${OS_SETTINGS:-}" \
+  --env OS_KEEP_FONT_SIZE="${OS_KEEP_FONT_SIZE:-}" \
   --env OS_PRINT_WINDOW=1 \
   "$app"
 

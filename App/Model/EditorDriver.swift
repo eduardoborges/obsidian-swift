@@ -99,6 +99,9 @@ import VaultKit
 ///
 /// `pane=NAME` opens the inspector on a side pane, and the outline, outgoing links, tags and properties panes and the
 /// page preview have steps that print what they show and act on it (see `drivePanes`).
+///
+/// `fontsize`, `fontsize=N`, `fontat=TEXT` and `zoomkey=in` print and change the font size, as the Settings window
+/// and View › Zoom In do (see `driveAppearance`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     /// The editor's page preview, which the `preview` steps hover.
@@ -347,6 +350,10 @@ enum EditorDriver {
             }
             if paneSteps.contains(command) {
                 guard await drivePanes(command, argument) else { return }
+                continue
+            }
+            if appearanceSteps.contains(command) {
+                guard await driveAppearance(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

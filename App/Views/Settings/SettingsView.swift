@@ -2,11 +2,12 @@ import SwiftUI
 import VaultKit
 
 enum SettingsTab: String {
-    case editor, filesAndLinks
+    case editor, filesAndLinks, appearance
 }
 
 /// Obsidian Swift › Settings… (⌘,): the open vault's Editor and Files and links settings, which Obsidian keeps
 /// in `.obsidian/app.json` and Obsidian.app reads too. Each control writes its own key as soon as it changes.
+/// The Appearance tab's font size stays on this Mac.
 struct SettingsView: View {
     let vault: VaultModel
     let links: ObsidianLinks
@@ -38,6 +39,9 @@ struct SettingsView: View {
                     }
                     Tab("Files and Links", systemImage: "folder", value: .filesAndLinks) {
                         FilesAndLinksSettingsTab(settings: SettingBindings(vault: vault), vault: vault, links: links)
+                    }
+                    Tab("Appearance", systemImage: "textformat.size", value: .appearance) {
+                        AppearanceSettingsTab(vault: vault)
                     }
                 }
                 .frame(width: 560)

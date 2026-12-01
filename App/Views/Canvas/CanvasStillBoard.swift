@@ -298,6 +298,7 @@ enum CanvasPictureRenderer {
             vault: vault
         )
         .environment(\.colorScheme, colorScheme)
+        .environment(\.typography, vault.typography)
         let renderer = ImageRenderer(content: board)
         renderer.proposedSize = ProposedViewSize(size)
         renderer.scale = scale

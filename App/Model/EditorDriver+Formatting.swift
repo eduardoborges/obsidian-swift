@@ -18,7 +18,7 @@ extension EditorDriver {
 
     /// The menu bar items whose shortcut is `key` with `modifiers`, in menu order. An uppercase key equivalent
     /// means the lowercase key with ⇧.
-    private static func menuItems(withShortcut key: String, _ modifiers: NSEvent.ModifierFlags) -> [NSMenuItem] {
+    static func menuItems(withShortcut key: String, _ modifiers: NSEvent.ModifierFlags) -> [NSMenuItem] {
         func shortcut(of item: NSMenuItem) -> (key: String, modifiers: NSEvent.ModifierFlags) {
             var mask = item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
             if item.keyEquivalent != item.keyEquivalent.lowercased() { mask.insert(.shift) }
