@@ -61,7 +61,7 @@ public enum VaultScanner {
             // When two links lead to one folder, the first by name wins, whatever order the disk lists them in.
             urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
-            let items = try urls.compactMap { url -> VaultItem? in
+            let found = try urls.compactMap { url -> VaultItem? in
                 let path = pathPrefix + url.lastPathComponent
                 let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                 let isLink = values?.isSymbolicLink == true
@@ -97,7 +97,7 @@ public enum VaultScanner {
                 return VaultItem(url: url, path: path, kind: kind, children: nil)
             }
 
-            return items.sorted { lhs, rhs in
+            return found.sorted { lhs, rhs in
                 if (lhs.kind == .folder) != (rhs.kind == .folder) {
                     return lhs.kind == .folder
                 }
