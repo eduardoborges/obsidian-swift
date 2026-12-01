@@ -86,22 +86,26 @@ extension EditorDriver {
     }
 }
 
-/// A drag from outside the app that holds `pasteboard` and sits at `location`, in window coordinates.
-private final class StandInDrag: NSObject, NSDraggingInfo {
+/// A drag that holds `pasteboard` and sits at `location`, in window coordinates. Without a `source` it comes from
+/// outside the app. `mask` is what the source allows after the modifier keys narrow it, as AppKit hands it to the
+/// destination.
+final class StandInDrag: NSObject, NSDraggingInfo {
     let draggingPasteboard: NSPasteboard
     let draggingLocation: NSPoint
     let draggingDestinationWindow: NSWindow?
+    let draggingSource: Any?
+    let draggingSourceOperationMask: NSDragOperation
 
-    init(pasteboard: NSPasteboard, location: NSPoint, window: NSWindow) {
+    init(pasteboard: NSPasteboard, location: NSPoint, window: NSWindow, source: Any? = nil, mask: NSDragOperation = [.copy, .link, .generic]) {
         draggingPasteboard = pasteboard
         draggingLocation = location
         draggingDestinationWindow = window
+        draggingSource = source
+        draggingSourceOperationMask = mask
     }
 
-    var draggingSourceOperationMask: NSDragOperation { [.copy, .link, .generic] }
     var draggedImageLocation: NSPoint { draggingLocation }
     var draggedImage: NSImage? { nil }
-    var draggingSource: Any? { nil }
     var draggingSequenceNumber: Int { 0 }
     var draggingFormation: NSDraggingFormation = .default
     var animatesToDestination = false
