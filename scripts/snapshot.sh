@@ -6,7 +6,9 @@
 # OS_VAULT opens another vault, which has to sit inside the app's container, or `none` for the empty state.
 # OS_QUICK_OPEN=1 shows the quick switcher, OS_BACKLINKS=1 or 0 shows or hides the backlinks inspector,
 # OS_SEARCH types a query in the sidebar search, OS_SORT sorts the file explorer (byModifiedTime, ...),
-# OS_FILTER types in its filter, and OS_SETTINGS=editor or files captures the Settings window on that tab.
+# OS_FILTER types in its filter, OS_SETTINGS=editor or files captures the Settings window on that tab, and
+# OS_OPENING=1 runs the vault's Default file to open over the note given, as a launch does. OS_LAUNCH_LINK runs an
+# obsidian-swift:// link as if it had launched the app.
 # To capture from several worktrees at once, build each one with its own bundle identifier
 # (xcodebuild ... PRODUCT_BUNDLE_IDENTIFIER=dev.obsidianswift.app.t1). Each build then has its own container and
 # defaults, so two runs never share the vault copy or the window state.
@@ -66,6 +68,7 @@ open -g -n --stdout "$log" --stderr "$log" \
   --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_DRIVE="${OS_DRIVE:-}" \
   --env OS_QUICK_OPEN="${OS_QUICK_OPEN:-}" --env OS_BACKLINKS="${OS_BACKLINKS:-}" --env OS_SEARCH="${OS_SEARCH:-}" \
   --env OS_SORT="${OS_SORT:-}" --env OS_FILTER="${OS_FILTER:-}" --env OS_SETTINGS="${OS_SETTINGS:-}" \
+  --env OS_OPENING="${OS_OPENING:-}" --env OS_LAUNCH_LINK="${OS_LAUNCH_LINK:-}" \
   --env OS_PRINT_WINDOW=1 \
   "$app"
 
@@ -79,7 +82,7 @@ done
 screencapture -o -x -l "$window" "$out"
 grep '^drive=' "$log" || true
 # Every file the edits touched, since a base edit changes notes other than the one open.
-if [[ -n "${OS_DRIVE:-}" && "$vault" != none ]]; then
+if [[ -n "${OS_DRIVE:-}${OS_OPENING:-}" && "$vault" != none ]]; then
   diff -r -x .DS_Store Fixtures/SampleVault "$vault" || true
 fi
 echo "$out"

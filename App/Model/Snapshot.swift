@@ -13,8 +13,11 @@ import VaultKit
 /// properties panes), `OS_PANE_FLAT` (`1` lists tags flat), `OS_SEARCH` (types a query in the sidebar search), `OS_SORT` (an
 /// `ExplorerSortOrder` raw value, like `byModifiedTime`), `OS_FILTER` (types in the file explorer's filter),
 /// `OS_SETTINGS` (`editor` or `files` opens the Settings window on that tab, and its window is the one
-/// printed), `OS_DRIVE` (edits to replay, see `EditorDriver`) and `OS_PRINT_WINDOW` (prints the window number
-/// for `screencapture -l`). Empty values count as unset.
+/// printed), `OS_OPENING` (`1` runs the vault's Default file to open over what `OS_OPEN` opened, as a launch does
+/// over the window it brings back, and prints what shows then), `OS_LAUNCH_LINK` (a link this app handles, like
+/// `obsidian-swift://open?file=Sintaxe`, that runs as if it had launched the app), `OS_DRIVE` (edits to replay, see
+/// `EditorDriver`) and `OS_PRINT_WINDOW` (prints the window number for `screencapture -l`). Empty values count as
+/// unset.
 enum Snapshot {
     static func configure(_ vault: VaultModel) -> Bool {
         let environment = ProcessInfo.processInfo.environment.filter { !$0.value.isEmpty }
@@ -47,6 +50,19 @@ enum Snapshot {
         case "source":
             if vault.openBase != nil { vault.showsBaseSource = true } else { vault.showsMarkdownSource = true }
         default: break
+        }
+        if let link = environment["OS_LAUNCH_LINK"], let url = URL(string: link) {
+            // A check must never send a link to the Obsidian.app this Mac uses.
+            if ObsidianLinks.shared.route(url) == .handle {
+                vault.waitingLinks?.append(url)
+            } else {
+                print("drive=error launch link would go to Obsidian.app; use obsidian-swift://")
+            }
+        }
+        if environment["OS_OPENING"] != nil {
+            vault.runOpeningBehaviorAtLaunch()
+            let alert = vault.errorMessage.map { " alert=\($0)" } ?? ""
+            print("drive=opening behavior=\(vault.config.openingBehavior.setting) at=\(vault.selection ?? "none") renaming=\(vault.isRenamingTitle) mode=\(vault.mode)\(alert)")
         }
         if environment["OS_QUICK_OPEN"] != nil {
             vault.isShowingQuickOpen = true
