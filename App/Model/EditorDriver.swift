@@ -54,8 +54,8 @@ import VaultKit
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 ///
 /// In the editor's tables, `tables` prints each grid, `tcell=R,C` edits a cell, `tclick=R,C` clicks one, `ttype=TEXT`
-/// types into the cell, `tkey=tab` moves on, `taction=addRowBelow` runs a row or column action and `tinsert` runs
-/// Format › Insert Table (see `driveTables`).
+/// types into the cell, `tkey=tab` moves on, `taction=addRowBelow` runs a row or column action, `tinsert` runs
+/// Format › Insert Table and `twheel=DX,DY` scrolls over the table (see `driveTables`).
 ///
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
 ///
@@ -360,7 +360,7 @@ enum EditorDriver {
                 guard driveEmbeds(command, argument) else { return }
                 continue
             }
-            if ["tables", "ttable", "tcell", "tclick", "ttype", "tkey", "taction", "tmenu", "tinsert", "tsource", "tsave", "tedit"].contains(command) {
+            if ["tables", "ttable", "tcell", "tclick", "ttype", "tkey", "taction", "tmenu", "tinsert", "tsource", "tsave", "tedit", "twheel", "tswipe"].contains(command) {
                 // The grid lays out and its field takes the keyboard a turn or two after an edit.
                 try? await Task.sleep(for: .milliseconds(250))
                 guard driveTables(command, argument) else { return }

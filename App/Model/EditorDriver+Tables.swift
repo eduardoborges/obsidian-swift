@@ -16,8 +16,16 @@ extension EditorDriver {
     /// Format › Insert Table, and `tsource` prints the table's Markdown. `tsave` saves the note as File › Save does,
     /// which takes the text typed in a cell that hasn't moved on, and prints whether the note is still dirty. `tedit`
     /// runs Format › Table › Edit Cell for the cell the caret is in, in a table's Markdown (put it there with `after=`).
-    /// While a cell is being edited, the `drive=table` line also gives the cell's frame (`cell=`) and the field's
-    /// (`fieldframe=`), in the grid's coordinates.
+    /// The `drive=table` line gives how far the grid is scrolled sideways and its whole width (`scroll=X/WIDTH`), and
+    /// while a cell is being edited, the cell's frame (`cell=`) and the field's (`fieldframe=`), in the widget's
+    /// coordinates as the grid is scrolled. `tclick` and `tmenu` aim at the middle of the part of the cell that shows.
+    /// `twheel=DX,DY` scrolls a mouse wheel over the table, and `tswipe=DX,DY DX,DY …` swipes on a trackpad, the first
+    /// pair as the swipe starts and the rest as it goes on, then a step of momentum with the last pair. Both go to the
+    /// view the window finds under the middle of the table, or of the field while a cell is being edited, as a real
+    /// scroll would, and print where each event went: `grid` or `note`. A negative DX shows more of the table's right
+    /// side, as swiping left does, and a negative DY moves down the note. A wheel's scroll lands a turn later, so
+    /// `tables` and `scroll` show it on the next step. Scroll views ignore a swipe made in code, so only its routes
+    /// count.
     static func driveTables(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -60,8 +68,9 @@ extension EditorDriver {
                 let frame = widget.view.frame
                 let editing = content.editing.map { "\($0.row),\($0.column)" } ?? "none"
                 let cellFrame = content.editing.flatMap(content.frame(of:)).map { " cell=\(Self.frameText($0))" } ?? ""
-                let fieldFrame = content.field.isHidden ? "" : " fieldframe=\(Self.frameText(content.field.frame))"
-                print("drive=table \(content.table.rowCount)x\(content.table.columnCount) \(state) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height)) editing=\(editing) field=\(content.field.stringValue.debugDescription)\(cellFrame)\(fieldFrame)")
+                let fieldFrame = content.field.isHidden ? "" : " fieldframe=\(Self.frameText(content.convert(content.field.frame, from: content.field.superview)))"
+                let scroll = content.horizontalScroll
+                print("drive=table \(content.table.rowCount)x\(content.table.columnCount) \(state) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height)) scroll=\(Int(scroll.offset))/\(Int(scroll.gridWidth)) editing=\(editing) field=\(content.field.stringValue.debugDescription)\(cellFrame)\(fieldFrame)")
             }
             print("drive=tables \(tables.count)")
             return true
@@ -76,6 +85,14 @@ extension EditorDriver {
             let numbers = argument.split(separator: ",").compactMap { Int($0) }
             return numbers.count == 2 ? MarkdownTable.Position(row: numbers[0], column: numbers[1]) : nil
         }
+        // A view doesn't clip to its bounds, so its visible rect can reach past them.
+        let shownTable = content.visibleRect.intersection(content.bounds)
+        /// The part of a cell that shows, in the widget, with the grid scrolled sideways or the note up or down.
+        func shownPart(of position: MarkdownTable.Position) -> CGRect? {
+            guard let frame = content.frame(of: position) else { return nil }
+            let shown = frame.intersection(shownTable)
+            return shown.isEmpty ? nil : shown
+        }
         switch command {
         case "tsource":
             print("drive=tsource \(text.substring(with: widget.range).debugDescription)")
@@ -87,16 +104,27 @@ extension EditorDriver {
             content.edit(position)
             print("drive=tcell \(argument) \(content.field.stringValue.debugDescription)")
         case "tclick":
-            guard let position = cell(argument), let frame = content.frame(of: position), let window = content.window else {
+            guard let position = cell(argument), let frame = shownPart(of: position), let window = content.window else {
                 print("drive=error no cell on screen: \(argument)")
                 return false
             }
             let point = content.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
+            let root = window.contentView
+            let hit = root?.hitTest(root?.superview?.convert(point, from: nil) ?? point)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                if let event = NSEvent.mouseEvent(
+                guard let event = NSEvent.mouseEvent(
                     with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-                ) {
+                ) else { continue }
+                // The window is never key here, so it would take the click to become key rather than pass it on.
+                // The click goes straight to the view under it, as `drag` does.
+                if !window.isKeyWindow, let hit, !hit.acceptsFirstMouse(for: event) {
+                    if type == .leftMouseDown {
+                        hit.mouseDown(with: event)
+                    } else {
+                        hit.mouseUp(with: event)
+                    }
+                } else {
                     window.sendEvent(event)
                 }
             }
@@ -130,7 +158,7 @@ extension EditorDriver {
             content.perform(action)
             print("drive=taction \(argument)")
         case "tmenu":
-            guard let position = cell(argument), let frame = content.frame(of: position),
+            guard let position = cell(argument), let frame = shownPart(of: position),
                   let menu = content.contextMenu(at: NSPoint(x: frame.midX, y: frame.midY)) else {
                 print("drive=error no menu for cell: \(argument)")
                 return false
@@ -138,6 +166,38 @@ extension EditorDriver {
             for item in menu.items where !item.isSeparatorItem {
                 print("drive=titem \(item.title) \(item.isEnabled ? "enabled" : "disabled")\(item.state == .on ? " checked" : "")")
             }
+        case "twheel", "tswipe":
+            let steps = argument.split(separator: " ").map { $0.split(separator: ",").compactMap { Int32($0) } }
+            guard !steps.isEmpty, steps.allSatisfy({ $0.count == 2 }), let window = content.window, let root = window.contentView,
+                  !shownTable.isEmpty else {
+                print("drive=error bad scroll or no table on screen: \(argument)")
+                return false
+            }
+            let field = content.field.isHidden ? .zero : content.convert(content.field.frame, from: content.field.superview).intersection(shownTable)
+            let target = field.isEmpty ? shownTable : field
+            let point = content.convert(NSPoint(x: target.midX, y: target.midY), to: nil)
+            guard let hit = root.hitTest(root.superview?.convert(point, from: nil) ?? point) else {
+                print("drive=error nothing under the table")
+                return false
+            }
+            // A swipe's phases as CGEvent numbers them: began, then changed, then ended, and its momentum after.
+            var events: [(deltas: [Int32], phase: Int64, momentum: Int64)] = steps.map { ($0, command == "tswipe" ? 2 : 0, 0) }
+            if command == "tswipe", let last = steps.last {
+                events[0].phase = 1
+                events += [([0, 0], 4, 0), (last, 0, 1), ([0, 0], 0, 3)]
+            }
+            content.scrollRoutes = []
+            for (deltas, phase, momentum) in events {
+                // Made in code and handed to the view, never posted to the system.
+                guard let made = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: deltas[1], wheel2: deltas[0], wheel3: 0) else { continue }
+                made.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                made.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+                if let event = NSEvent(cgEvent: made) {
+                    hit.scrollWheel(with: event)
+                }
+            }
+            let routes = content.scrollRoutes.map { $0 ? "grid" : "note" }.joined(separator: ",")
+            print("drive=\(command) hit=\(type(of: hit)) routes=\(routes)")
         default:
             return false
         }
