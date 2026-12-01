@@ -95,6 +95,30 @@ import Testing
         #expect((inList as NSString).replacingCharacters(in: listEdit.range, with: listEdit.replacement) == inList + ">\n>   \n")
     }
 
+    /// A line right under a callout's table, outside the callout or in an outer one, stays out of the paragraph
+    /// that typing with the table selected starts.
+    @Test(arguments: [
+        // The note, and the note with `x` typed.
+        ("> [!note]\n> | a | b |\n> | - | - |\n> | 1 | 2 |\nFora\n", "> [!note]\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n>\n> x\n\nFora\n"),
+        ("> [!note]\n> > [!tip]\n> > | a |\n> > | - |\n> > | 1 |\n> Fora\n", "> [!note]\n> > [!tip]\n> > | a |\n> > | - |\n> > | 1 |\n>>\n> > x\n>\n> Fora\n"),
+    ])
+    func keepsTheLineUnderACalloutsTableOutOfTypedText(before: String, after: String) throws {
+        let span = try #require(LivePreview.analyze(before).renderedTables.first)
+        let edit = span.insertion(in: before as NSString)
+        let caret = try #require(edit.caret)
+        let inserted = (before as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+        let result = (inserted as NSString).replacingCharacters(in: NSRange(location: caret, length: 0), with: "x")
+        #expect(result == after)
+        // The paragraph is in the table's callout, and the line under it isn't.
+        let preview = LivePreview.analyze(result)
+        let table = try #require(preview.renderedTables.first).range
+        let callout = try #require(preview.blocks.last { block in
+            if case .callout = block.kind { NSLocationInRange(table.location, block.range) } else { false }
+        })
+        #expect(NSLocationInRange((result as NSString).range(of: "x\n").location, callout.range))
+        #expect(!NSLocationInRange((result as NSString).range(of: "Fora").location, callout.range))
+    }
+
     /// cmark starts the table on the paragraph line above its header, which stays text.
     @Test func startsTheGridAtTheHeader() throws {
         let text = "Intro [[Nota]]\n| a | b |\n| - | - |\n| 1 | 2 |\n"
@@ -190,6 +214,11 @@ import Testing
         #expect(edit.range == NSRange(location: NSMaxRange(span.range) - 1, length: 0))
         #expect(edit.replacement == "\n\n")
         #expect(edit.caret == NSMaxRange(span.range) + 1)
+        // A line right under the table gets a blank line above it too.
+        let heading = "| a |\n| - |\n| 1 |\n# Fim\n"
+        let headingEdit = try #require(LivePreview.analyze(heading).renderedTables.first).insertion(in: heading as NSString)
+        #expect(headingEdit.replacement == "\n\n\n")
+        #expect(headingEdit.caret == headingEdit.range.location + 2)
 
         let underFrontmatter = "---\na: 1\n---\n| a |\n| - |\n"
         let first = try #require(LivePreview.analyze(underFrontmatter).renderedTables.first)

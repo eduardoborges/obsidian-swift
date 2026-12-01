@@ -57,16 +57,20 @@ extension LivePreview {
         /// Where text typed or pasted while the widget is selected goes: on a new line under the table, after a
         /// blank line, since a line right under it would be one of its rows. In a callout both lines start with its
         /// quote marks, and the new one with the indentation of the list item the table is in, so they stay in it.
+        /// A line under the table gets a blank line above it, or the new paragraph would take it in, even from
+        /// outside the callout.
         public func insertion(in text: NSString) -> TextEdit {
             var contentsEnd = 0
             text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: max(NSMaxRange(range) - 1, range.location), length: 0))
             let lineBreak = contentsEnd < NSMaxRange(range)
                 ? text.substring(with: NSRange(location: contentsEnd, length: NSMaxRange(range) - contentsEnd))
                 : "\n"
-            let prefix = table(in: text)?.lines.first?.prefix ?? ""
+            let table = table(in: text)
+            let prefix = table?.lines.first?.prefix ?? ""
             let quote = prefix.filter { $0 == ">" }
             let insertion = lineBreak + quote + lineBreak + (quote.isEmpty ? "" : prefix)
-            return TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: insertion, caret: contentsEnd + (insertion as NSString).length)
+            let after = Self.blankLine(above: NSMaxRange(range), quoteDepth: table?.quoteDepth ?? 0, lineBreak: lineBreak, in: text)
+            return TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: insertion + after, caret: contentsEnd + (insertion as NSString).length)
         }
 
         /// The line breaks that keep text typed on the blank line right under the table out of it, before and after
@@ -97,17 +101,18 @@ extension LivePreview {
             var breakStart = 0
             text.getLineStart(nil, end: nil, contentsEnd: &breakStart, for: NSRange(location: end - 1, length: 0))
             let lineBreak = text.substring(with: NSRange(location: breakStart, length: end - breakStart))
-            var after = ""
-            if lineEnd < text.length {
-                var nextEnd = 0
-                text.getLineStart(nil, end: nil, contentsEnd: &nextEnd, for: NSRange(location: lineEnd, length: 0))
-                // The blank line keeps the marks of the line after it, so that line stays in the quote it was in.
-                let next = Self.quoteLine(from: lineEnd, to: nextEnd, quoteDepth: depth, in: text)
-                if !next.isBlank {
-                    after = lineBreak + next.marks
-                }
-            }
-            return (lineBreak + (depth > 0 ? table.lines[0].prefix : ""), after)
+            return (lineBreak + (depth > 0 ? table.lines[0].prefix : ""), Self.blankLine(above: lineEnd, quoteDepth: depth, lineBreak: lineBreak, in: text))
+        }
+
+        /// The line break and blank line that keep the line starting at `location` out of a paragraph that ends right
+        /// above it. Empty when no line, or a blank one, starts there.
+        private static func blankLine(above location: Int, quoteDepth: Int, lineBreak: String, in text: NSString) -> String {
+            guard location < text.length else { return "" }
+            var contentsEnd = 0
+            text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
+            // The blank line keeps the marks of the line after it, so that line stays in the quote it was in.
+            let next = quoteLine(from: location, to: contentsEnd, quoteDepth: quoteDepth, in: text)
+            return next.isBlank ? "" : lineBreak + next.marks
         }
 
         /// The quote marks, up to `quoteDepth`, that open the line from `start` to `end`, without the spaces after the
