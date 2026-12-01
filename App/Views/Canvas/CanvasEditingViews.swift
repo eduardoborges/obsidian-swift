@@ -107,20 +107,29 @@ struct CanvasTextEditor: NSViewRepresentable {
         textView.drawsBackground = false
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.delegate = context.coordinator
         textView.string = text
         textView.setAccessibilityLabel("Card text")
+        // Set at the card's own size and spacing, and the scroll view magnifies it to the board's zoom. A font
+        // sized by the zoom would be set wider at small sizes and break lines before the card does.
+        let font = NSFont.systemFont(ofSize: Typography.bodySize)
+        textView.font = font
+        textView.typingAttributes[.font] = font
+        // With the line's own padding, the text starts where the card's text does when it isn't edited.
+        textView.textContainer?.lineFragmentPadding = 5
+        textView.textContainerInset = NSSize(width: 15, height: 16)
 
-        let scrollView = NSScrollView()
+        let scrollView = MagnifiedTextScrollView()
         scrollView.documentView = textView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
+        scrollView.minMagnification = CanvasViewport.minimumZoom
+        scrollView.maxMagnification = CanvasViewport.maximumZoom
+        scrollView.magnification = zoom
         context.coordinator.parent = self
-        apply(zoom: zoom, to: textView)
         DispatchQueue.main.async {
             textView.window?.makeFirstResponder(textView)
             textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
@@ -131,9 +140,12 @@ struct CanvasTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        if context.coordinator.zoom != zoom {
-            apply(zoom: zoom, to: textView)
-            context.coordinator.zoom = zoom
+        if scrollView.magnification != zoom {
+            // Keeps the first visible line in place as the zoom changes.
+            let top = scrollView.contentView.bounds.origin
+            scrollView.magnification = zoom
+            scrollView.contentView.scroll(to: top)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
         }
         // Undo outside the editor can change the text, which then shows here.
         if textView.string != text, !textView.hasMarkedText() {
@@ -141,18 +153,8 @@ struct CanvasTextEditor: NSViewRepresentable {
         }
     }
 
-    private func apply(zoom: CGFloat, to textView: NSTextView) {
-        let font = NSFont.systemFont(ofSize: Typography.bodySize * zoom)
-        textView.font = font
-        textView.typingAttributes[.font] = font
-        // With the line's own padding, the text starts where the card's text does when it isn't edited.
-        textView.textContainer?.lineFragmentPadding = 5 * zoom
-        textView.textContainerInset = NSSize(width: 15 * zoom, height: 16 * zoom)
-    }
-
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: CanvasTextEditor?
-        var zoom: CGFloat = 0
         /// Typing undoes on a stack of its own, so the window's stack gets the whole edit as one step when it ends.
         private let undoManager = UndoManager()
 
@@ -176,6 +178,32 @@ struct CanvasTextEditor: NSViewRepresentable {
         /// The text view gave up the keyboard, to the sidebar or another field.
         func textDidEndEditing(_ notification: Notification) {
             parent?.onEnd(false)
+        }
+    }
+}
+
+/// The card editor's scroll view. It keeps the text view as wide as the visible area at any magnification,
+/// which autoresizing doesn't, because magnifying changes the clip view's bounds and not its frame.
+private final class MagnifiedTextScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        guard let documentView else { return }
+        // The card's legacy scroller shrinks with the board, so the text gives up only that much room here. The
+        // scroller lies over the text's right margin for the rest, when the margin is wide enough.
+        if scrollerStyle == .legacy, let scroller = verticalScroller, !scroller.isHidden, let textView = documentView as? NSTextView {
+            let margin = (textView.textContainerInset.width + (textView.textContainer?.lineFragmentPadding ?? 0)) * magnification
+            let room = max(scroller.frame.width * magnification, scroller.frame.width - margin)
+            contentView.setFrameSize(NSSize(width: bounds.width - room, height: contentView.frame.height))
+        }
+        let width = contentView.bounds.width
+        if documentView.frame.width != width {
+            documentView.setFrameSize(NSSize(width: width, height: documentView.frame.height))
+        }
+        // The clip view centers a document narrower than itself, and the text view is narrower for a moment
+        // while the zoom changes.
+        if contentView.bounds.minX != 0 {
+            contentView.scroll(to: NSPoint(x: 0, y: contentView.bounds.minY))
+            reflectScrolledClipView(contentView)
         }
     }
 }
