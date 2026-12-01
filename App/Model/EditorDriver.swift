@@ -223,7 +223,7 @@ enum EditorDriver {
                 guard await driveNavigation(command, argument) else { return }
                 continue
             }
-            if ["props", "prop", "propitem", "propdrop", "propadd", "propnew", "propremove", "proprename", "proptype", "propfollow", "menukey"].contains(command) {
+            if ["props", "prop", "propitem", "propdrop", "propadd", "propnew", "propremove", "proprename", "proptype", "propfocus", "propfollow", "menukey"].contains(command) {
                 // The panel's controls act inside a click or a key press, so each edit is its own Edit › Undo step.
                 await endEvent()
                 guard driveProperties(command, argument) else { return }
