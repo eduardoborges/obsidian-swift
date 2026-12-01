@@ -196,6 +196,7 @@ final class VaultModel {
         if let url = VaultBookmark.restore() {
             open(url)
             restoreWorkspace()
+            runOpeningBehaviorAtLaunch()
         }
     }
 
@@ -214,6 +215,7 @@ final class VaultModel {
         }
         open(url)
         restoreWorkspace()
+        runOpeningBehavior()
     }
 
     func open(_ url: URL) {
