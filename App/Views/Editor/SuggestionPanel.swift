@@ -78,15 +78,20 @@ final class SuggestionPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    /// Puts the panel under `anchor`, a rectangle on screen, or above it when the screen has no room below.
+    /// Puts the panel under `anchor`, a rectangle on screen. When it doesn't fit there, it goes above if the window has
+    /// more room above, so the list stays inside the window like Obsidian's.
     func show(below anchor: NSRect, attachedTo parent: NSWindow) {
         let size = NSSize(width: SuggestionListModel.width, height: model.height)
         let screen = (parent.screen ?? NSScreen.main)?.visibleFrame ?? .infinite
+        let visible = parent.frame.intersection(screen)
+        let bounds = visible.isEmpty ? parent.frame : visible
         var origin = NSPoint(x: anchor.minX - SuggestionListModel.padding - 12, y: anchor.minY - size.height - 4)
-        if origin.y < screen.minY {
+        let roomBelow = anchor.minY - 4 - bounds.minY
+        let roomAbove = bounds.maxY - (anchor.maxY + 4)
+        if roomBelow < size.height, roomAbove > roomBelow {
             origin.y = anchor.maxY + 4
         }
-        origin.x = min(max(origin.x, screen.minX), screen.maxX - size.width)
+        origin.x = min(max(origin.x, bounds.minX), bounds.maxX - size.width)
         setFrame(NSRect(origin: origin, size: size), display: true)
         model.restingPointer = NSEvent.mouseLocation
         if self.parent !== parent {
