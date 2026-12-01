@@ -88,6 +88,12 @@ struct FootnoteTests {
         #expect(Footnotes.target(of: FootnoteLink(.reference, label: "N"), in: text) == nsText.range(of: "[^n]"))
     }
 
+    @Test func leavesFootnotesAsWrittenForTheEditorsTables() {
+        let table = "| a |\n| - |\n| x^[note] y[^1] |\n\n[^1]: d"
+        #expect(ReadingModel.blocks(for: table, readsFootnotes: false).first
+            == .table(TableBlock(alignments: [.leading], header: [[InlineRun(text: "a")]], rows: [[[InlineRun(text: "x^[note] y[^1]")]]])))
+    }
+
     @Test func dropsDefinitionsNothingRefersTo() {
         #expect(ReadingModel.blocks(for: "[^1]: Lonely.\n").isEmpty)
     }

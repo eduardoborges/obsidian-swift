@@ -124,14 +124,15 @@ public struct TableBlock: Equatable, Sendable {
 
 /// Turns a note into blocks for reading view.
 public enum ReadingModel {
-    /// With `strictLineBreaks`, Obsidian's Strict line breaks setting, a single line break shows as a space.
-    public static func blocks(for note: String, strictLineBreaks: Bool = false) -> [Block] {
-        blocksWithLines(for: note, strictLineBreaks: strictLineBreaks).blocks
+    /// With `strictLineBreaks`, Obsidian's Strict line breaks setting, a single line break shows as a space. Without
+    /// `readsFootnotes`, as in a table the editor draws, footnote references and inline footnotes stay as written.
+    public static func blocks(for note: String, strictLineBreaks: Bool = false, readsFootnotes: Bool = true) -> [Block] {
+        blocksWithLines(for: note, strictLineBreaks: strictLineBreaks, readsFootnotes: readsFootnotes).blocks
     }
 
     /// `blocks(for:)`, with the zero-based line of the note, frontmatter included, that each block starts on, which
     /// tells reading view which heading a fold is on.
-    public static func blocksWithLines(for note: String, strictLineBreaks: Bool = false) -> (blocks: [Block], lines: [Int]) {
+    public static func blocksWithLines(for note: String, strictLineBreaks: Bool = false, readsFootnotes: Bool = true) -> (blocks: [Block], lines: [Int]) {
         // The parser reads the body, so its lines count from the body's first one.
         let frontmatterLines = Frontmatter.find(in: note)?.lineCount ?? 0
         var found: [Block] = []
@@ -139,7 +140,7 @@ public enum ReadingModel {
         let (body, definitions) = Footnotes.extract(from: String(Frontmatter.body(of: note)))
         let (document, source) = parse(body: body)
         $softBreaksAreSpaces.withValue(strictLineBreaks) {
-            $footnoteLabels.withValue(Set(definitions.map { Footnotes.key(of: $0.label) })) {
+            $footnoteLabels.withValue(readsFootnotes ? Set(definitions.map { Footnotes.key(of: $0.label) }) : nil) {
                 $parsedSource.withValue(SourceMap(text: source)) {
                     for child in document.children {
                         let own = blocks(from: child)
