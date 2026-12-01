@@ -551,6 +551,11 @@ extension LinkSuggester {
         context == nil || shownContext == context
     }
 
+    /// Development only: does what the pointer coming over row `index` does, for `EditorDriver`.
+    func debugHover(over index: Int) {
+        list.hover(over: index)
+    }
+
     /// Development only: the list as the panel shows it, for `EditorDriver`.
     var debugSummary: String {
         guard let context else { return "closed" }

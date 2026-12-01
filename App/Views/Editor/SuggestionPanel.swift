@@ -43,6 +43,11 @@ final class SuggestionListModel {
         let rowsHeight = rows.isEmpty ? Self.rowHeight : CGFloat(rows.count) * Self.rowHeight
         return rowsHeight + 2 * Self.padding + (hints.isEmpty ? 0 : Self.footerHeight)
     }
+
+    /// The pointer came over row `id`.
+    func hover(over id: Int) {
+        selection = id
+    }
 }
 
 /// A borderless window under the caret, like `NSTextView`'s completion window. It never takes the keyboard, so
@@ -117,7 +122,7 @@ private struct SuggestionListView: View {
                         .buttonStyle(.plain)
                         .focusable(false)
                         .onHover { inside in
-                            if inside { model.selection = row.id }
+                            if inside { model.hover(over: row.id) }
                         }
                         .help(row.help)
                         .accessibilityLabel(row.accessibilityLabel)

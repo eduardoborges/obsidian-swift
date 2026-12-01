@@ -6,7 +6,8 @@ extension EditorDriver {
     /// rows to catch up with the text, then prints the list: the context, whether the panel shows, the selected
     /// row, each row's title, detail and badge, the hint keys, the panel's frame on screen and what VoiceOver was
     /// last told, which comes 600 ms after typing pauses. `suggestpick=N`
-    /// clicks row `N`, counted from 0. `key=down`, `key=up`, `key=return`, `key=tab` and `key=escape` reach the list
+    /// clicks row `N`, counted from 0. `suggesthover=N` acts as if the pointer came over row `N`, without moving the
+    /// mouse. `key=down`, `key=up`, `key=return`, `key=tab` and `key=escape` reach the list
     /// through the editor, as the keyboard does.
     static func driveSuggestions(_ command: String, _ argument: String) async -> Bool {
         guard let suggester = (textView?.delegate as? VisualEditor.Coordinator)?.suggester else {
@@ -23,6 +24,9 @@ extension EditorDriver {
             suggester.pick(Int(argument) ?? 0)
             try? await Task.sleep(for: .milliseconds(150))
             print("drive=suggestpick \(suggester.debugSummary)")
+        case "suggesthover":
+            suggester.debugHover(over: Int(argument) ?? 0)
+            print("drive=suggesthover \(suggester.debugSummary)")
         default:
             return false
         }
