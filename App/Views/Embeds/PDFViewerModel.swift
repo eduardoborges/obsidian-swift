@@ -120,7 +120,9 @@ final class PDFViewerModel {
         self.vault = vault
         self.linkSource = linkSource
         openingPage = page ?? 1
-        pendingPage = page
+        // Without #page it still goes to page 1: when autoScales rescales on the first layout, PDFKit keeps the
+        // scroll offset and page 1 ends up partway down.
+        pendingPage = openingPage
         #if DEBUG
         EditorDriver.pdfViewers.add(self)
         #endif
@@ -275,6 +277,7 @@ final class PDFViewerModel {
         view.layoutDocumentView()
         view.go(to: page)
         pageIndex = index
+        pendingPage = nil
     }
 
     var canGoToPreviousPage: Bool { state == .loaded && pageIndex > 0 }
