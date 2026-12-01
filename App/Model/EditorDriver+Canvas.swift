@@ -12,7 +12,8 @@ extension EditorDriver {
     /// as a scroll does. `select:ID` selects a card or group, `open:ID` opens a file card's file as a double-click
     /// does, and `load:ID` loads a link card's page. `click:X,Y` clicks the board at that point of the window,
     /// counted from its top left, and `click:X,Y,2` double-clicks, both through the board's own event handling.
-    /// `wheel:X,Y,DY` scrolls a trackpad's DY points there, and `wheel:X,Y,DY,cmd` holds ⌘ to zoom.
+    /// `wheel:X,Y,DY` scrolls a trackpad's DY points there, and `wheel:X,Y,DY,cmd` holds ⌘ to zoom. A scroll the
+    /// board passes on scrolls the card there.
     /// `key:NAME` sends `tab`, `shift-tab`, `control-tab`, `escape`, `return` or `option-left`, `-right`, `-up`
     /// or `-down` to the window as the keyboard would, to whatever has the keyboard, so `click` the board first.
     /// `stress:COUNT` writes `Stress.canvas` with that many cards and edges at the vault's root and opens it.
@@ -233,16 +234,23 @@ extension EditorDriver {
         }
     }
 
-    /// A trackpad scroll at a point of the window. Scroll events made in code belong to no window, so this goes
-    /// to the board's routing directly.
+    /// A trackpad scroll at a point of the window. The board's routing sees it first, and what the board passes on
+    /// goes to the view under the point, which scrolls the card there as a real scroll would.
     private static func scroll(at point: CGPoint, by delta: Int, command: Bool) {
         guard let board = CanvasInputView.current, let window = board.window,
               let made = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(delta), wheel2: 0, wheel3: 0) else { return }
         made.flags = command ? .maskCommand : []
-        guard let event = NSEvent(cgEvent: made) else { return }
         let height = window.contentView?.frame.height ?? 0
-        let remaining = board.route(event, at: board.convert(NSPoint(x: point.x, y: height - point.y), from: nil))
-        print("drive=canvas wheel \(remaining == nil ? "moved the board" : "went to a card")")
+        let location = NSPoint(x: point.x, y: height - point.y)
+        // An event made in code belongs to no window, so its location in the window is its place on screen.
+        made.location = CGPoint(x: location.x, y: (NSScreen.screens.first?.frame.height ?? 0) - location.y)
+        guard let event = NSEvent(cgEvent: made) else { return }
+        guard let remaining = board.route(event, at: board.convert(location, from: nil)) else {
+            print("drive=canvas wheel moved the board")
+            return
+        }
+        print("drive=canvas wheel went to a card")
+        window.contentView?.hitTest(location)?.scrollWheel(with: remaining)
     }
 
     /// A key press as AppKit delivers it: Shift-Tab, for one, comes as U+0019 rather than a tab.
