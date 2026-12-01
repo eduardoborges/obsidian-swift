@@ -742,6 +742,8 @@ private struct CodeBlockView: View {
     private func copy() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(code, forType: .string)
+        // The button that shows it isn't there for VoiceOver's action or the context menu.
+        AccessibilityNotification.Announcement("Code copied").post()
         copied = true
         Task {
             try? await Task.sleep(for: .seconds(1.5))
