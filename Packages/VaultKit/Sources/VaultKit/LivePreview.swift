@@ -69,6 +69,8 @@ public struct LivePreview: Equatable, Sendable {
         public enum Target: Equatable, Sendable {
             case wiki(WikiLink)
             case markdown(String)
+            /// A footnote reference, which goes to its definition, or a definition's label, which goes back.
+            case footnote(FootnoteLink)
         }
 
         /// The visible text: the alias, the note name, the Markdown label or the URL.
@@ -200,10 +202,10 @@ struct Analyzer {
             defer { dropWhatStartsInComments(since: before) }
             switch markup {
             case let heading as Heading:
-                addHighlights(in: markup, range: range)
+                addHighlightsAndFootnotes(in: markup, range: range)
                 addHeading(level: heading.level, nsRange)
             case is Paragraph, is Markdown.Table.Cell:
-                addHighlights(in: markup, range: range)
+                addHighlightsAndFootnotes(in: markup, range: range)
             case is Strong:
                 hideDelimiters(of: nsRange, length: 2)
             case is Emphasis:
@@ -403,16 +405,20 @@ struct Analyzer {
 
     // MARK: Inline
 
-    /// A highlight's marks hide, with its color's emoji, while the caret is outside it.
-    private mutating func addHighlights(in container: Markup, range: Range<String.Index>) {
-        let pairs = Highlights.pairs(in: container, range: range, text: text, map: map) { [comments, formulas, text] index in
+    /// A highlight's marks hide, with its color's emoji, while the caret is outside it. A footnote label stays as
+    /// written and links to where its footnote's other end is.
+    private mutating func addHighlightsAndFootnotes(in container: Markup, range: Range<String.Index>) {
+        let isExcluded = { [comments, formulas, text] (index: String.Index) in
             let location = text.utf16.distance(from: text.startIndex, to: index)
             return comments.holds(location) || formulas.holds(location)
         }
-        for pair in pairs {
+        for pair in Highlights.pairs(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
             let whole = NSRange(pair.whole, in: text)
             hidden.append(.init(range: NSRange(pair.opening, in: text), revealRange: whole, revealsAtStart: false))
             hidden.append(.init(range: NSRange(pair.closing, in: text), revealRange: whole, revealsAtStart: false))
+        }
+        for label in Footnotes.labels(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
+            links.append(.init(range: NSRange(label.range, in: text), target: .footnote(label.link)))
         }
     }
 

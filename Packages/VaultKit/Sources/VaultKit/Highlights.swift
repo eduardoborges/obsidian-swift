@@ -134,6 +134,15 @@ enum Highlights {
     static func pairs(in container: Markup, range: Range<String.Index>, text: String, map: SourceMap,
                       isExcluded: (String.Index) -> Bool) -> [Pair] {
         guard text[range].contains("==") else { return [] }
+        let opaque = opaqueRanges(in: container, map: map)
+        return pairs(in: text, range: range) { mark in
+            !isExcluded(mark.lowerBound) && !opaque.contains { $0.overlaps(mark) }
+        }
+    }
+
+    /// The code, inline HTML, links and images inside a paragraph, heading or table cell, where Obsidian's own inline
+    /// syntax doesn't apply.
+    static func opaqueRanges(in container: Markup, map: SourceMap) -> [Range<String.Index>] {
         var opaque: [Range<String.Index>] = []
         func collect(_ markup: Markup) {
             switch markup {
@@ -144,8 +153,6 @@ enum Highlights {
             }
         }
         container.children.forEach(collect)
-        return pairs(in: text, range: range) { mark in
-            !isExcluded(mark.lowerBound) && !opaque.contains { $0.overlaps(mark) }
-        }
+        return opaque
     }
 }

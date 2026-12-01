@@ -61,7 +61,7 @@ extension EditorDriver {
         let noteLink: NoteLink? = switch link?.target {
         case .wiki(let wikiLink): .wiki(wikiLink)
         case .markdown(let destination): NoteLink.url(forMarkdownDestination: destination).flatMap(NoteLink.init(url:))
-        case nil: nil
+        case .footnote, nil: nil
         }
         guard found.location != NSNotFound, let noteLink else {
             print("drive=error no link on: \(text)")

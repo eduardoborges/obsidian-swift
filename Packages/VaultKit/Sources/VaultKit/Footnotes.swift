@@ -71,7 +71,7 @@ extension ReadingModel {
 
 /// Obsidian's footnotes, which it reads the way markdown-it-footnote does. A reference whose label nothing defines
 /// stays text, a definition nothing refers to doesn't show, and labels match as written.
-enum Footnotes {
+public enum Footnotes {
     // MARK: Definitions
 
     /// `text` with the lines of its top-level definitions left empty, so the rest keeps its line numbers, and the
@@ -108,7 +108,7 @@ enum Footnotes {
                 index = end
                 continue
             }
-            if fence == nil, let opening = Self.nestedOpening(in: content) {
+            if fence == nil, let opening = Self.definitionOpening(in: content) {
                 kept += String(content[..<opening]) + "\\" + String(content[opening...]) + String(lines.terminator(index))
             } else {
                 kept += lines.full(index)
@@ -124,12 +124,38 @@ enum Footnotes {
         return (String(match.output.label), line[match.range.upperBound...])
     }
 
-    /// Where the `[` is of a definition that opens `line` after quote marks or a list marker.
-    static func nestedOpening(in line: Substring) -> String.Index? {
-        guard line.contains("[^"),
-              let match = line.prefixMatch(of: /(?:[ \t]*>[ \t]?)+|[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/),
-              definition(in: line[match.range.upperBound...]) != nil else { return nil }
-        return match.range.upperBound
+    /// Where the `[` is of a `[^label]:` that opens `line` after nothing but indentation, quote marks, list markers
+    /// and task boxes: anywhere the parser could read a link reference definition. A backslash there keeps it text.
+    static func definitionOpening(in line: Substring) -> String.Index? {
+        guard let opening = line.range(of: "[^")?.lowerBound,
+              line[..<opening].unicodeScalars.allSatisfy(containerMarks.contains),
+              line[opening...].prefixMatch(of: /\[\^[^\[\]\s]+\]:/) != nil else { return nil }
+        return opening
+    }
+
+    /// The same characters `LivePreviewTracker.definitionLabels` lets come before a definition.
+    private static let containerMarks = CharacterSet(charactersIn: " \t>-+*.)0123456789[]xX")
+
+    /// `text` with a backslash in place of the `[` of every `[^label]:` that opens a line, for the parse behind the
+    /// editor, which reads the note's own text and needs every range to stay where it is.
+    static func neutralizingDefinitions(in text: String) -> String {
+        guard text.contains("[^") else { return text }
+        var bytes: [UInt8]?
+        var lineStart = text.startIndex
+        while lineStart < text.endIndex {
+            let end = lineEnd(after: lineStart, in: text)
+            if let opening = definitionOpening(in: text[lineStart..<end]) {
+                bytes = bytes ?? Array(text.utf8)
+                bytes?[text.utf8.distance(from: text.startIndex, to: opening)] = UInt8(ascii: "\\")
+            }
+            guard end < text.endIndex else { break }
+            lineStart = text.unicodeScalars.index(after: end)
+        }
+        return bytes.map { String(decoding: $0, as: UTF8.self) } ?? text
+    }
+
+    private static func lineEnd(after index: String.Index, in text: String) -> String.Index {
+        text.unicodeScalars[index...].firstIndex { $0 == "\n" || $0 == "\r" } ?? text.endIndex
     }
 
     /// The next line that carries on the definition that ended just before `start`: an indented one, after any
@@ -283,7 +309,7 @@ enum Footnotes {
             }
             let opensLine = index == 0 || runs[index - 1].kind == .lineBreak
             var cursor = run.text.startIndex
-            for match in run.text.matches(of: /\[\^(?<label>[^\[\]\s]+)\]/) {
+            for match in run.text.matches(of: referencePattern) {
                 let label = String(match.output.label)
                 let isDefinition = opensLine && match.range.lowerBound == run.text.startIndex
                     && run.text[match.range.upperBound...].hasPrefix(":")
@@ -388,4 +414,54 @@ enum Footnotes {
             }
         }
     }
+
+    // MARK: Editor
+
+    /// A `[^label]` in the editor: a reference, or the label that opens a definition.
+    struct Label: Equatable {
+        let range: Range<String.Index>
+        let label: String
+        let isDefinition: Bool
+
+        /// Where a click on it goes.
+        var link: FootnoteLink {
+            FootnoteLink(isDefinition ? .reference : .definition, label: label)
+        }
+    }
+
+    /// The footnote labels in a paragraph, heading or table cell of a parsed note, outside code, links and the
+    /// places `isExcluded` rules out, as comments and formulas.
+    static func labels(in container: Markup, range: Range<String.Index>, text: String, map: SourceMap,
+                       isExcluded: (String.Index) -> Bool) -> [Label] {
+        guard text[range].contains("[^") else { return [] }
+        let opaque = Highlights.opaqueRanges(in: container, map: map)
+        return text[range].matches(of: referencePattern).compactMap { match in
+            guard !isExcluded(match.range.lowerBound), !opaque.contains(where: { $0.overlaps(match.range) }) else { return nil }
+            let lineStart = map.lineStart(of: match.range.lowerBound)
+            let isDefinition = text[match.range.upperBound...].hasPrefix(":")
+                && text[lineStart..<match.range.lowerBound].unicodeScalars.allSatisfy(containerMarks.contains)
+            return Label(range: match.range, label: String(match.output.label), isDefinition: isDefinition)
+        }
+    }
+
+    /// Where a click on a footnote label in the editor goes: the label of the footnote's definition, or the first
+    /// reference to it. `nil` when the note has none.
+    public static func target(of link: FootnoteLink, in text: String) -> NSRange? {
+        var lineStart = text.startIndex
+        while lineStart < text.endIndex {
+            let end = lineEnd(after: lineStart, in: text)
+            let line = text[lineStart..<end]
+            for match in line.matches(of: referencePattern) where match.output.label == link.label {
+                let isDefinition = definitionOpening(in: line) == match.range.lowerBound
+                if isDefinition == (link.destination == .definition) {
+                    return NSRange(match.range, in: text)
+                }
+            }
+            guard end < text.endIndex else { break }
+            lineStart = text.unicodeScalars.index(after: end)
+        }
+        return nil
+    }
+
+    nonisolated(unsafe) private static let referencePattern = /\[\^(?<label>[^\[\]\s]+)\]/
 }

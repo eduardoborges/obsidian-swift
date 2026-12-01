@@ -20,6 +20,8 @@ public struct SyntaxSpan: Equatable, Sendable {
         case comment
         /// The text between the marks of a `==highlight==`.
         case highlight(HighlightColor)
+        /// A footnote reference, `[^1]`, or the label that opens a footnote's definition.
+        case footnote
     }
 
     public let range: NSRange
@@ -64,10 +66,11 @@ struct ParsedNote {
         // The body starts at the same UTF-8 offset in the text with its formulas blanked out.
         let bodyOffset = frontmatter.map { text.utf8.distance(from: text.startIndex, to: $0.blockRange.upperBound) } ?? 0
         func parse(_ source: String) -> Document {
-            guard let frontmatter else { return Document(parsing: source) }
+            // Footnote definitions stay paragraphs, so `[^1]: https://…` can't define a link (see `Footnotes`).
+            guard let frontmatter else { return Document(parsing: Footnotes.neutralizingDefinitions(in: source)) }
             // Frontmatter lines become empty lines, so the parser's line numbers match the original text.
             let body = source.utf8.index(source.startIndex, offsetBy: bodyOffset)
-            return Document(parsing: String(repeating: "\n", count: frontmatter.lineCount) + source[body...])
+            return Document(parsing: Footnotes.neutralizingDefinitions(in: String(repeating: "\n", count: frontmatter.lineCount) + source[body...]))
         }
         var document = parse(text)
         let bodyStart = frontmatter?.blockRange.upperBound ?? text.startIndex
@@ -125,7 +128,7 @@ struct SpanCollector {
     private mutating func style(_ markup: Markup, in range: Range<String.Index>) {
         switch markup {
         case let heading as Heading:
-            addHighlights(in: markup, range: range)
+            addHighlightsAndFootnotes(in: markup, range: range)
             if text[range].hasPrefix("#") {
                 add(range, .heading(level: heading.level))
                 addMarker(prefixOf: range, length: heading.level)
@@ -162,10 +165,10 @@ struct SpanCollector {
         case is ThematicBreak:
             addMarker(range)
         case is Paragraph:
-            addHighlights(in: markup, range: range)
+            addHighlightsAndFootnotes(in: markup, range: range)
             addBlockIDMarker(onLineEndingAt: range.upperBound, alone: false)
         case is Markdown.Table.Cell:
-            addHighlights(in: markup, range: range)
+            addHighlightsAndFootnotes(in: markup, range: range)
         case is Markdown.Table:
             tables.append(range)
             addBlockIDMarker(onLineEndingAt: range.upperBound, alone: true)
@@ -174,14 +177,16 @@ struct SpanCollector {
         }
     }
 
-    private mutating func addHighlights(in container: Markup, range: Range<String.Index>) {
-        let pairs = Highlights.pairs(in: container, range: range, text: text, map: map) { [comments, formulas] index in
-            comments.holds(index) || formulas.holds(index)
-        }
-        for pair in pairs {
+    /// Highlights and footnote labels, which CommonMark doesn't know.
+    private mutating func addHighlightsAndFootnotes(in container: Markup, range: Range<String.Index>) {
+        let isExcluded = { [comments, formulas] (index: String.Index) in comments.holds(index) || formulas.holds(index) }
+        for pair in Highlights.pairs(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
             add(pair.content, .highlight(pair.color))
             addMarker(pair.opening)
             addMarker(pair.closing)
+        }
+        for label in Footnotes.labels(in: container, range: range, text: text, map: map, isExcluded: isExcluded) {
+            add(label.range, .footnote)
         }
     }
 

@@ -58,6 +58,8 @@ enum MarkdownStyles {
                 storage.addAttribute(.foregroundColor, value: commentColor, range: span.range)
             case .highlight(let color):
                 storage.addAttribute(.backgroundColor, value: highlightColors[color] ?? .clear, range: span.range)
+            case .footnote:
+                storage.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: span.range)
             }
         }
     }

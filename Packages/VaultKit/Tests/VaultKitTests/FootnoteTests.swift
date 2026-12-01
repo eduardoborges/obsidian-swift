@@ -102,3 +102,48 @@ struct FootnoteTests {
         #expect(FootnoteLink(url: URL(string: "https://x.com")!) == nil)
     }
 }
+
+struct EditorFootnoteTests {
+    private func labels(_ text: String) -> [String] {
+        let nsText = text as NSString
+        return SyntaxHighlighter.spans(in: text).filter { $0.role == .footnote }.map { nsText.substring(with: $0.range) }
+    }
+
+    @Test func stylesReferencesAndDefinitionLabels() {
+        let text = "A[^1] and [^note], `[^code]`.\n\n[^1]: https://example.com\n[^note]: Named."
+        #expect(labels(text) == ["[^1]", "[^note]", "[^1]", "[^note]"])
+        let links = LivePreview.analyze(text).links.compactMap { link -> FootnoteLink? in
+            if case .footnote(let footnote) = link.target { footnote } else { nil }
+        }
+        #expect(links == [
+            FootnoteLink(.definition, label: "1"), FootnoteLink(.definition, label: "note"),
+            FootnoteLink(.reference, label: "1"), FootnoteLink(.reference, label: "note"),
+        ])
+    }
+
+    @Test func keepsAURLDefinitionFromTurningReferencesIntoLinks() {
+        let preview = LivePreview.analyze("See [^1].\n\n[^1]: https://example.com")
+        #expect(!preview.links.contains { $0.target == .markdown("https://example.com") && $0.range.location < 10 })
+        #expect(preview.hidden.isEmpty)
+    }
+
+    @Test func neutralizesEveryDefinitionThatOpensALine() {
+        #expect(Footnotes.neutralizingDefinitions(in: "[^1]: a\n> - [ ] [^b]: c\ny [^1]: d\n```\n[^2]: e\n```")
+            == "\\^1]: a\n> - [ ] \\^b]: c\ny [^1]: d\n```\n\\^2]: e\n```")
+        #expect(Footnotes.neutralizingDefinitions(in: "a\r\n[^1]: b") == "a\r\n\\^1]: b")
+    }
+
+    @Test func findsWhereAClickGoes() {
+        let text = "Intro [^a] and [^a] again.\n\n[^a]: The note."
+        let nsText = text as NSString
+        #expect(Footnotes.target(of: FootnoteLink(.definition, label: "a"), in: text) == nsText.range(of: "[^a]:").shifted(length: -1))
+        #expect(Footnotes.target(of: FootnoteLink(.reference, label: "a"), in: text) == nsText.range(of: "[^a]"))
+        #expect(Footnotes.target(of: FootnoteLink(.definition, label: "b"), in: text) == nil)
+    }
+}
+
+private extension NSRange {
+    func shifted(length delta: Int) -> NSRange {
+        NSRange(location: location, length: length + delta)
+    }
+}

@@ -313,6 +313,17 @@ struct VisualEditor: NSViewRepresentable {
             textView?.show(anchor)
         }
 
+        /// Selects the label of a footnote's definition, from a reference to it, or the first reference, from the
+        /// definition's label.
+        private func show(_ footnote: FootnoteLink) {
+            guard let textView, let range = Footnotes.target(of: footnote, in: textView.string) else {
+                NSSound.beep()
+                return
+            }
+            folds.reveal(range)
+            textView.reveal(range)
+        }
+
         /// Hands the View menu's fold commands to this editor.
         func takeFoldCommands(from folding: NoteFolding?) {
             folds.folding = folding
@@ -647,7 +658,9 @@ struct VisualEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             guard let url = link as? URL else { return false }
-            if let noteLink = NoteLink(url: url) {
+            if let footnote = FootnoteLink(url: url) {
+                show(footnote)
+            } else if let noteLink = NoteLink(url: url) {
                 onFollow(noteLink)
             } else {
                 NSWorkspace.shared.open(url)
@@ -902,8 +915,10 @@ enum LiveStyles {
             let url: URL? = switch link.target {
             case .wiki(let wikiLink): NoteLink.wiki(wikiLink).url
             case .markdown(let destination): NoteLink.url(forMarkdownDestination: destination)
+            case .footnote(let footnote): footnote.url
             }
-            var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.linkColor]
+            let color: NSColor = if case .footnote = link.target { .controlAccentColor } else { .linkColor }
+            var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color]
             if let url { attributes[.link] = url }
             // `[[#Heading]]` points into this note, which is there.
             if case .wiki(let wikiLink) = link.target, !wikiLink.target.isEmpty, resolver.resolve(wikiLink) == nil {

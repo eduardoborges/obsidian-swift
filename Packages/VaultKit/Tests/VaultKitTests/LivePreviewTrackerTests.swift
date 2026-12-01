@@ -261,8 +261,11 @@ import Testing
         #expect(labels("[a\\]b]: /url") == [LivePreviewTracker.labelKey("a\\]b")])
         #expect(labels("[two\nlines]: /url") == ["twolines"])
         #expect(labels("[ref]: <a b> 'title'") == ["ref"])
-        #expect(labels("[^1]: https://example.com") == ["^1"])
-        // CommonMark reads these as paragraphs, like an Obsidian footnote of more than one word.
+        // The parse keeps footnote definitions paragraphs, whatever comes after them.
+        #expect(labels("[^1]: https://example.com").isEmpty)
+        #expect(labels("- [ ] [^1]: https://example.com").isEmpty)
+        #expect(labels("[^two words]: https://example.com") == [LivePreviewTracker.labelKey("^two words")])
+        // CommonMark reads these as paragraphs.
         #expect(labels("[^1]: A footnote with a few words.").isEmpty)
         #expect(labels("[ref]: /url and more").isEmpty)
         #expect(labels("[ref]:\n\n/url").isEmpty)
@@ -342,11 +345,15 @@ import Testing
 
         type("x", at: text.range(of: "See").location)
         #expect(tracker.preview == LivePreview.analyze(text as String))
-        // The two links, then the bare URLs in their definitions.
-        #expect(tracker.preview.links.map(\.target) == [.markdown("https://example.com"), .markdown("https://example.org")] + [.markdown("https://example.com"), .markdown("https://example.org")])
+        // The paragraph's footnote reference and link, the footnote definition's label, then the bare URLs in the
+        // two definitions.
+        #expect(tracker.preview.links.map(\.target) == [
+            .footnote(FootnoteLink(.definition, label: "1")), .markdown("https://example.com"), .footnote(FootnoteLink(.reference, label: "1")),
+            .markdown("https://example.com"), .markdown("https://example.org"),
+        ])
 
         type("/docs", at: NSMaxRange(text.range(of: "https://example.com")))
-        #expect(tracker.preview.links.first?.target == .markdown("https://example.com/docs"))
+        #expect(tracker.preview.links[1].target == .markdown("https://example.com/docs"))
         #expect(tracker.preview == LivePreview.analyze(text as String))
     }
 
@@ -418,6 +425,7 @@ enum NoteFuzz {
         "> $$ quoted\n", "- $a_1$ item and `$code$`\n", "a $x\n", "y$ across\n", "\\$5 $$E = mc^2$$\n", "$$ x $$\n",
         "piso **$100K** ou R$ 5\n", "https://g.com/u?$select=a&$top=1\n", "==a $b== c$\n", "    $$\n", "- > $$\n", "  > x\n",
         "Mark ==hi== and ==🟢go==.\n", "==open across\n", "lines== close\n",
+        "Ref[^n] and ^[inline] here.\n", "[^n]: https://x.com\n", "  continued footnote\n", "> [^q]: quoted definition\n",
     ]
     /// Kept apart, since an edit near one, or near a link that may use one, analyzes the whole note.
     static let definitions = [
