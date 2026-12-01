@@ -218,6 +218,12 @@ struct EditorFootnoteTests {
         #expect(Footnotes.target(of: FootnoteLink(.definition, label: "b"), in: text) == nil)
     }
 
+    @Test func passesOverAnEscapedReference() {
+        let text = "y\\[^1] z[^1]\n\n[^1]: d"
+        let nsText = text as NSString
+        #expect(Footnotes.target(of: FootnoteLink(.reference, label: "1"), in: text) == nsText.range(of: "z[^1]").shifted(location: 1))
+    }
+
     @Test func passesOverAnExampleInCode() {
         let text = "```\n[^1]: example in code\n```\n\nReal[^1]\n\n[^1]: real def\n"
         let nsText = text as NSString
@@ -228,5 +234,9 @@ struct EditorFootnoteTests {
 private extension NSRange {
     func shifted(length delta: Int) -> NSRange {
         NSRange(location: location, length: length + delta)
+    }
+
+    func shifted(location delta: Int) -> NSRange {
+        NSRange(location: location + delta, length: length - delta)
     }
 }

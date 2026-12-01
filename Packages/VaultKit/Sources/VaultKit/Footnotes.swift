@@ -458,7 +458,8 @@ public enum Footnotes {
     }
 
     /// Where a click on a footnote label in the editor goes: the label of the footnote's definition, the last one
-    /// when there are two, or the first reference to it, outside code and comments. `nil` when the note has none.
+    /// when there are two, or the first reference to it, outside code and comments and not after a backslash. `nil`
+    /// when the note has none.
     public static func target(of link: FootnoteLink, in text: String) -> NSRange? {
         let literal = LiteralText(text, detectsFrontmatter: true)
         let wanted = key(of: link.label)
@@ -467,7 +468,8 @@ public enum Footnotes {
         while lineStart < text.endIndex {
             let end = lineEnd(after: lineStart, in: text)
             let line = text[lineStart..<end]
-            for match in line.matches(of: referencePattern) where key(of: match.output.label) == wanted && !literal.holds(match.range.lowerBound) {
+            for match in line.matches(of: referencePattern) where key(of: match.output.label) == wanted
+                && !literal.holds(match.range.lowerBound) && !InlineScanner.isEscaped(match.range.lowerBound, in: text) {
                 let isDefinition = definitionOpening(in: line) == match.range.lowerBound
                 guard isDefinition == (link.destination == .definition) else { continue }
                 if link.destination == .reference { return NSRange(match.range, in: text) }
