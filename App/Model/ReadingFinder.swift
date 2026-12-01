@@ -120,8 +120,15 @@ final class ReadingFinder {
         choose(current.map { ($0 + matches.count - 1) % matches.count } ?? matches.count - 1, staysPut: matches.count == 1 && current != nil)
     }
 
-    /// `3 of 12 matches`, as the PDF's find bar says it, or nothing while there's no text to find.
+    /// `3 / 12`, as Obsidian's find bar counts: the current match, or 0 until one is picked, over all of them. Nothing
+    /// while there's no text to find.
     var status: String {
+        if query.isEmpty { return "" }
+        return "\(current.map { $0 + 1 } ?? 0) / \(matches.count)"
+    }
+
+    /// `3 of 12 matches`, the count in words for VoiceOver.
+    var spokenStatus: String {
         if query.isEmpty { return "" }
         if matches.isEmpty { return "No matches" }
         let position = current.map { "\($0 + 1) of " } ?? ""

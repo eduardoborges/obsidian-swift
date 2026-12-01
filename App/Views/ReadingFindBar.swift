@@ -14,6 +14,14 @@ struct ReadingFindBar: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(minWidth: 120, maxWidth: 260)
                     .focused($isFocused)
+                    // Obsidian tints the field red when nothing matches.
+                    .overlay {
+                        if !finder.query.isEmpty, finder.matches.isEmpty {
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(Color.red.opacity(0.2))
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .onSubmit { finder.next() }
                     .onKeyPress(.return, phases: .down) { press in
                         guard press.modifiers.contains(.shift) else { return .ignored }
@@ -27,6 +35,7 @@ struct ReadingFindBar: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
+                    .accessibilityLabel(finder.spokenStatus)
                     .accessibilityAddTraits(.updatesFrequently)
                 ControlGroup {
                     Button("Previous Match", systemImage: "chevron.up") { finder.previous() }
