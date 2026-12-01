@@ -96,6 +96,13 @@ public enum LinkCompletion {
         return LinkCompletionContext(kind: kind(of: inner[...]), range: NSRange(location: 0, length: nsText.length))
     }
 
+    /// Whether the list for a text or list property's field holding `text` starts with its first row selected. As in
+    /// Obsidian, a bare `[[` and a link to a block (`[[^`, `[[^^`) start with no row selected, so Return can't pick
+    /// one nobody chose.
+    public static func propertyLinkListSelectsFirstRow(for text: String) -> Bool {
+        text != "[[" && !text.hasPrefix("[[^")
+    }
+
     /// What the tags property's field asks for: the tag typed so far, with or without its `#`. The context takes in
     /// the whole field.
     public static func propertyTagContext(in text: String) -> LinkCompletionContext? {

@@ -115,7 +115,10 @@ final class LinkSuggester {
         switch key {
         case .up: list.moveSelection(by: -1)
         case .down: list.moveSelection(by: 1)
-        case .return, .tab: pick(list.selection)
+        case .return, .tab:
+            if let selection = list.selection {
+                pick(selection)
+            }
         case .escape: close()
         }
         return true

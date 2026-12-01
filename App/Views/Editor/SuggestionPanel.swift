@@ -26,7 +26,8 @@ struct SuggestionHint: Hashable {
 @Observable
 final class SuggestionListModel {
     var rows: [SuggestionRow] = []
-    var selection = 0
+    /// Nil while no row is selected.
+    var selection: Int? = 0
     var hints: [SuggestionHint] = []
     /// Shows in place of the rows when there are none.
     var message: String?

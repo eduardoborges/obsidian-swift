@@ -280,6 +280,17 @@ private func context(_ text: String) -> LinkCompletionContext? {
         #expect(context("[[^^pla")?.kind == .vaultBlock(query: "pla"))
     }
 
+    @Test func selectsNoRowForABareLinkOrABlockLink() {
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[["))
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[^"))
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[^para"))
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[^^para"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[T"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[#Pla"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[#^ab"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[Treino#^ab"))
+    }
+
     @Test func stopsAtAPipe() {
         #expect(context("[[Treino|Aca") == nil)
         #expect(context("[[Tre[x") == nil)

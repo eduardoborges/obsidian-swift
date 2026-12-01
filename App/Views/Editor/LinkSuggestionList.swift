@@ -63,26 +63,28 @@ final class LinkSuggestionList {
         panel.isVisible
     }
 
-    /// The row Return picks.
-    var selection: Int {
+    /// The row Return picks, or nil while no row is selected.
+    var selection: Int? {
         list.selection
     }
 
     /// Shows `found` under the rectangle `anchor` gives, in `window`, and keeps it there while `clipView` scrolls.
     /// Rows found again for the same text, as once a newer catalog is ready, keep the row the keyboard is on.
+    /// Otherwise the first row is selected, or none when `selectsFirstRow` is false.
     func show(
         _ found: [LinkSuggestion],
         for context: LinkCompletionContext,
+        selectsFirstRow: Bool = true,
         in window: NSWindow?,
         scrollingWith clipView: NSClipView?,
         anchor: @escaping () -> NSRect?
     ) {
-        let selected = self.context == context && suggestions.indices.contains(list.selection) ? suggestions[list.selection] : nil
+        let selected = self.context == context ? selectedSuggestion : nil
         suggestions = found
         self.context = context
         self.anchor = anchor
         list.rows = found.enumerated().map { row(for: $1, at: $0) }
-        list.selection = selected.flatMap(found.firstIndex(of:)) ?? 0
+        list.selection = selected.flatMap(found.firstIndex(of:)) ?? (selectsFirstRow ? 0 : nil)
         list.hints = hints(for: context)
         list.message = message(for: context)
         // A tag nobody uses yet isn't worth a list.
@@ -103,12 +105,20 @@ final class LinkSuggestionList {
         hide()
     }
 
-    /// Wraps around at either end, as Obsidian's list does.
+    /// Wraps around at either end, as Obsidian's list does. With no row selected, Down goes to the first row and Up
+    /// to the last.
     func moveSelection(by offset: Int) {
-        guard !list.rows.isEmpty else { return }
-        list.selection = (list.selection + offset + list.rows.count) % list.rows.count
+        let count = list.rows.count
+        guard count > 0 else { return }
+        let current = list.selection ?? (offset > 0 ? -1 : count)
+        let next = (current + offset + count) % count
+        list.selection = next
         announcement?.cancel()
-        announce(spokenLabel(suggestions[list.selection]))
+        announce(spokenLabel(suggestions[next]))
+    }
+
+    private var selectedSuggestion: LinkSuggestion? {
+        list.selection.flatMap { suggestions.indices.contains($0) ? suggestions[$0] : nil }
     }
 
     /// Also drops a pending announcement, and lets the rows be read again when the panel next shows.
@@ -124,9 +134,13 @@ final class LinkSuggestionList {
     /// Tells VoiceOver how many rows there are and which one Return picks: right away when the list opens, and
     /// after a pause in typing while it filters, as Quick Open does.
     private func announceRows(waiting: Bool) {
-        let message = suggestions.indices.contains(list.selection)
-            ? "\(suggestions.count) suggestions. \(spokenLabel(suggestions[list.selection]))"
-            : list.message ?? ""
+        let message = if suggestions.isEmpty {
+            list.message ?? ""
+        } else if let selected = selectedSuggestion {
+            "\(suggestions.count) suggestions. \(spokenLabel(selected))"
+        } else {
+            "\(suggestions.count) suggestions"
+        }
         announcement?.cancel()
         guard message != lastAnnouncement else { return }
         guard waiting else {
@@ -317,7 +331,7 @@ extension LinkSuggestionList {
             String(row.title.characters) + (row.detail.map { " (\($0))" } ?? "") + (row.badge.map { " [\($0)]" } ?? "")
         }
         let frame = panel.frame
-        return "\(context.kind) shown=\(panel.isVisible) selected=\(list.selection) rows=\(rows.joined(separator: " | "))"
+        return "\(context.kind) shown=\(panel.isVisible) selected=\(list.selection.map(String.init) ?? "none") rows=\(rows.joined(separator: " | "))"
             + " hints=\(list.hints.map(\.key).joined()) message=\(rows.isEmpty ? list.message ?? "" : "")"
             + " spoken=\(lastAnnouncement)"
             + " frame=\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))"

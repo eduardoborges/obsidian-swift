@@ -24,7 +24,8 @@ struct PropertySuggestionField {
 /// Obsidian's link and tag suggestions in the properties panel. A text value, or the field that adds an item to a
 /// list, lists what a link can point to once it starts with `[[`: files, aliases, and with `#` or `^` headings and
 /// blocks. The field that adds a tag lists the vault's tags. Return or a click picks a row: a text value becomes the
-/// link, and a list or the tags property gets it as a new item. Tab writes the row into the field and keeps the list
+/// link, and a list or the tags property gets it as a new item. After a bare `[[` or a block link (`[[^`), no row is
+/// selected until Up or Down moves onto one, so Return does nothing there, as in Obsidian. Tab writes the row into the field and keeps the list
 /// open, so `#` or `^` can go on to a heading or a block, and Escape closes the list and keeps what was typed. As in
 /// Obsidian, a property gets a wikilink whatever the Files and links settings say.
 @MainActor
@@ -94,6 +95,7 @@ final class PropertySuggester {
 
     private func refresh() {
         guard let context, let field else { return }
+        let selectsFirstRow = selectsFirstRow
         let noteText = note?.text ?? ""
         let taken = Set(field.items.map { ($0.hasPrefix("#") ? String($0.dropFirst()) : $0).lowercased() })
         search?.cancel()
@@ -101,10 +103,17 @@ final class PropertySuggester {
             guard let self, let rows = await self.finder.suggestions(for: context, noteText: noteText, caret: nil, leavingOut: taken),
                   !Task.isCancelled, self.context == context else { return }
             let anchor = field.anchor
-            self.list.show(rows, for: context, in: anchor?.window, scrollingWith: anchor?.enclosingScrollView?.contentView) {
+            self.list.show(
+                rows, for: context, selectsFirstRow: selectsFirstRow, in: anchor?.window,
+                scrollingWith: anchor?.enclosingScrollView?.contentView
+            ) {
                 Self.rect(of: anchor)
             }
         }
+    }
+
+    private var selectsFirstRow: Bool {
+        field?.kind == .tags || LinkCompletion.propertyLinkListSelectsFirstRow(for: text)
     }
 
     /// The field on screen, which the list goes under, or nil once it's scrolled out of view.
@@ -146,6 +155,10 @@ final class PropertySuggester {
             return false
         }
         if list.suggestions.isEmpty, press.actsOnRows {
+            // No row can be selected here, so Return does nothing even with nothing found, as in Obsidian.
+            if press == .return, !selectsFirstRow {
+                return true
+            }
             let typed = text
             close()
             // Return with nothing found keeps the typed link and closes it, as Obsidian does.
@@ -156,8 +169,15 @@ final class PropertySuggester {
         switch press {
         case .up: list.moveSelection(by: -1)
         case .down: list.moveSelection(by: 1)
-        case .return: pick(list.selection)
-        case .tab: complete(list.selection)
+        case .return:
+            // With no row selected, Return does nothing, as in Obsidian.
+            if let selection = list.selection {
+                pick(selection)
+            }
+        case .tab:
+            // The field moves on, as it does without the list.
+            guard let selection = list.selection else { return false }
+            complete(selection)
         case .escape: close()
         }
         return true
