@@ -13,8 +13,6 @@ struct BaseKanbanView: View {
     @FocusState private var focusedCard: String?
     /// The column a dragged card or header is over.
     @State private var dropTarget: String?
-    /// How tall the columns are, which an embed takes as its height.
-    @State private var contentHeight: CGFloat = 0
 
     /// These mark the dragged text as a card or a column, so a column ignores other text dropped on it.
     static let cardPrefix = "obsidian-swift-kanban-card:"
@@ -33,9 +31,10 @@ struct BaseKanbanView: View {
             }
             .frame(maxWidth: .infinity, minHeight: document.isEmbedded ? 160 : nil)
         } else if document.isEmbedded {
-            // An embed is as tall as its longest column, and the note around it scrolls.
+            // An embed is as tall as its longest column, plus the scroll bar when the columns overflow. The note around
+            // it scrolls.
             lanes
-                .frame(height: contentHeight)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             lanes
         }
@@ -52,7 +51,6 @@ struct BaseKanbanView: View {
                 }
             }
             .padding(16)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         // Base › Move Card to Column moves the card with the keyboard.
         .onChange(of: focusedCard) { _, path in document.focusedCard = path }
