@@ -79,6 +79,20 @@ extension EditorDriver {
         return true
     }
 
+    /// Ends the event the steps run in, the way the app does after a click or a key press. AppKit closes an undo
+    /// group at the end of each event, so without this every step lands in one group.
+    static func endEvent() async {
+        guard let event = NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            subtype: 0, data1: 0, data2: 0
+        ) else { return }
+        NSApp.postEvent(event, atStart: false)
+        let undoManager = textView?.window != nil ? textView?.undoManager : NSApp.windows.first(where: \.isVisible)?.undoManager
+        for _ in 0..<50 where (undoManager?.groupingLevel ?? 0) > 0 {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     private static func set(_ property: FrontmatterProperty, to text: String, in model: PropertiesPanelModel) {
         let type = model.type(of: property)
         switch model.field(for: property) {

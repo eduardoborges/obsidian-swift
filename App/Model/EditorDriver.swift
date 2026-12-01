@@ -224,7 +224,10 @@ enum EditorDriver {
                 continue
             }
             if ["props", "prop", "propitem", "propdrop", "propadd", "propnew", "propremove", "proprename", "proptype", "propfollow", "menukey"].contains(command) {
+                // The panel's controls act inside a click or a key press, so each edit is its own Edit › Undo step.
+                await endEvent()
                 guard driveProperties(command, argument) else { return }
+                await endEvent()
                 // The panel and the editor catch up on the next turns.
                 try? await Task.sleep(for: .milliseconds(150))
                 continue
