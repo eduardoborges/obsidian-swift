@@ -390,14 +390,51 @@ import Testing
         let note = "---\nstatus: done\n---\nBody"
         let blockEnd = 21
         #expect(Frontmatter.find(in: (note as NSString).replacingCharacters(in: NSRange(location: 20, length: 1), with: "")) == nil)
-        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 20, length: 1), blockEnd: blockEnd))
-        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 17, length: 4), blockEnd: blockEnd))
-        #expect(EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 0), blockEnd: blockEnd))
-        // Typing in the body, replacing the whole block, or replacing the whole note is fine.
-        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 21, length: 0), blockEnd: blockEnd))
-        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 21, length: 4), blockEnd: blockEnd))
-        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 21), blockEnd: blockEnd))
-        #expect(!EditingRules.cutsIntoFrontmatter(NSRange(location: 0, length: 25), blockEnd: blockEnd))
+        #expect(cutsIntoFrontmatter(20, 1, blockEnd: blockEnd))
+        #expect(cutsIntoFrontmatter(17, 4, blockEnd: blockEnd))
+        #expect(cutsIntoFrontmatter(0, 0, blockEnd: blockEnd))
+        // Select All doesn't let an edit cut into the block either.
+        #expect(cutsIntoFrontmatter(20, 1, blockEnd: blockEnd, afterSelectAll: true))
+        // Typing in the body is fine.
+        #expect(!cutsIntoFrontmatter(21, 0, blockEnd: blockEnd))
+        #expect(!cutsIntoFrontmatter(21, 4, blockEnd: blockEnd))
+    }
+
+    /// A selection from the top of the note into the body stays when the block folds, as when Properties in
+    /// document goes from source to visible, or when a composition holds off the selection rules. Typing replaces
+    /// the block only after Select All, along with the whole note.
+    @Test func onlySelectAllReplacesFoldedFrontmatter() {
+        let blockEnd = 21
+        #expect(!cutsIntoFrontmatter(0, 21, blockEnd: blockEnd, afterSelectAll: true))
+        #expect(!cutsIntoFrontmatter(0, 25, blockEnd: blockEnd, afterSelectAll: true))
+        #expect(cutsIntoFrontmatter(0, 21, blockEnd: blockEnd))
+        #expect(cutsIntoFrontmatter(0, 23, blockEnd: blockEnd))
+        #expect(cutsIntoFrontmatter(0, 25, blockEnd: blockEnd))
+    }
+
+    private func cutsIntoFrontmatter(_ location: Int, _ length: Int, blockEnd: Int, afterSelectAll: Bool = false) -> Bool {
+        EditingRules.cutsIntoFrontmatter(NSRange(location: location, length: length), blockEnd: blockEnd, afterSelectAll: afterSelectAll)
+    }
+
+    /// Shift-Up on the body's first line selects from the top of the note.
+    @Test func selectionsFromTheBodyStopAtTheBodyStart() {
+        let note = "---\nstatus: done\n---\n# Title\nBody"
+        let blockEnd = 21
+        #expect(Frontmatter.find(in: note).map { NSRange($0.blockRange, in: note).upperBound } == blockEnd)
+        func clamped(_ location: Int, _ length: Int) -> NSRange {
+            EditingRules.selectionOutsideFrontmatter(NSRange(location: location, length: length), blockEnd: blockEnd)
+        }
+        #expect(clamped(0, 28) == NSRange(location: 21, length: 7))
+        #expect(clamped(17, 11) == NSRange(location: 21, length: 7))
+        #expect(clamped(0, 33) == NSRange(location: 21, length: 12))
+        // From the body start, nothing is left.
+        #expect(clamped(0, 21) == NSRange(location: 21, length: 0))
+        #expect(clamped(20, 1) == NSRange(location: 21, length: 0))
+        // A selection inside the block, like a search match, or in the body stays.
+        #expect(clamped(4, 6) == NSRange(location: 4, length: 6))
+        #expect(clamped(0, 20) == NSRange(location: 0, length: 20))
+        #expect(clamped(21, 7) == NSRange(location: 21, length: 7))
+        #expect(clamped(23, 0) == NSRange(location: 23, length: 0))
     }
 
     @Test func turnsBracketsIntoATask() {

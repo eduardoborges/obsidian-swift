@@ -209,9 +209,19 @@ public enum EditingRules {
 
     /// Whether a change to `range` cuts into the frontmatter block that ends at `blockEnd`, the closing fence's line
     /// break included. Deleting back from the body, or typing in front of the opening fence, would join a fence to
-    /// a line of text, and the properties would become text. Replacing the whole block, as Select All does, is fine.
-    public static func cutsIntoFrontmatter(_ range: NSRange, blockEnd: Int) -> Bool {
-        range.location < blockEnd && !(range.location == 0 && NSMaxRange(range) >= blockEnd)
+    /// a line of text, and the properties would become text. Replacing the whole block is fine after Select All,
+    /// which takes the whole note. Other selections that reach the folded block don't show it as selected, so typing
+    /// over them would remove properties that don't look selected.
+    public static func cutsIntoFrontmatter(_ range: NSRange, blockEnd: Int, afterSelectAll: Bool) -> Bool {
+        range.location < blockEnd && !(afterSelectAll && range.location == 0 && NSMaxRange(range) >= blockEnd)
+    }
+
+    /// `selection` without the part that lies in the frontmatter block, when it runs from the block into the body.
+    /// Shift-Up or a drag up from the body's first line reaches the top of the note, and the folded block would be
+    /// selected without showing it. A selection inside the block or in the body stays as it is.
+    public static func selectionOutsideFrontmatter(_ selection: NSRange, blockEnd: Int) -> NSRange {
+        guard selection.location < blockEnd, NSMaxRange(selection) >= blockEnd else { return selection }
+        return NSRange(location: blockEnd, length: NSMaxRange(selection) - blockEnd)
     }
 
     /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else. Group 2 is a

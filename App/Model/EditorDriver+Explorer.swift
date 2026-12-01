@@ -26,8 +26,9 @@ extension EditorDriver {
     /// `setting=KEY>VALUE` changes an `app.json` setting the way the Settings window does, in the vault's own
     /// file: `readableLineLength`, `strictLineBreaks`, `spellcheck`, `livePreview` and `showUnsupportedFiles` take
     /// `true` or `false`, `defaultViewMode` takes `source` or `preview`, `newFileLocation` takes `root`, `current`
-    /// or `folder`, and `newFileFolderPath` a folder. `viewstate` prints how the open note shows: its mode, source
-    /// or not, whether the editor checks spelling and how wide its side inset is.
+    /// or `folder`, `newFileFolderPath` a folder, and `propertiesInDocument` takes `visible`, `hidden` or `source`.
+    /// `viewstate` prints how the open note shows: its mode, source or not, whether the editor checks spelling and
+    /// how wide its side inset is.
     static func driveExplorer(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -126,6 +127,11 @@ extension EditorDriver {
             vault.changeSettings { $0.newFileLocation = location }
         } else if key == "newFileFolderPath" {
             vault.changeSettings { $0.newFileFolderPath = value }
+        } else if key == "propertiesInDocument", let display = AppSettings.PropertiesInDocument(rawValue: value) {
+            vault.changeSettings { $0.propertiesInDocument = display }
+            // The open note reads it again only on the index's next pass, which a change to app.json doesn't start,
+            // so this reads it now.
+            properties?.settings.readFiles()
         } else {
             return false
         }

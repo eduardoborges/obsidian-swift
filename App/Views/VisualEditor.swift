@@ -474,9 +474,12 @@ struct VisualEditor: NSViewRepresentable {
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
             if !skipsFrontmatterGuard, let frontmatter = tracker.frontmatter,
                isHidden(frontmatter, for: textView.selectedRange()),
-               EditingRules.cutsIntoFrontmatter(range, blockEnd: NSMaxRange(frontmatter.range)),
+               EditingRules.cutsIntoFrontmatter(
+                   range, blockEnd: NSMaxRange(frontmatter.range), afterSelectAll: (textView as? LiveTextView)?.hasSelectedAll == true
+               ),
                textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true {
-                // The panel stands for the folded block, and only its own edits replace it whole.
+                // The panel stands for the folded block. Its own edits change it, and typing replaces it only after
+                // Select All, along with the rest of the note.
                 NSSound.beep()
                 return false
             }
@@ -614,12 +617,12 @@ struct VisualEditor: NSViewRepresentable {
                 let end = NSMaxRange(frontmatter.range)
                 return old.location >= end ? old : NSRange(location: tracker.snappedCaret(end, movingBackward: false), length: 0)
             }
-            if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter {
-                // A selection from the body that reaches into folded frontmatter would let typing break its fence
-                // unseen. One that starts at the very top, like Select All, takes the whole note.
-                let end = NSMaxRange(frontmatter.range)
-                guard new.location > 0, new.location < end, isHidden(frontmatter, for: new) else { return new }
-                return NSRange(location: end, length: max(NSMaxRange(new) - end, 0))
+            if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter, self.textView?.isSelectingAll != true,
+               isHidden(frontmatter, for: old) || isHidden(frontmatter, for: new) {
+                // Folded frontmatter doesn't show as selected, so typing would replace it unseen. Only Select All
+                // takes it, along with the whole note.
+                let clamped = EditingRules.selectionOutsideFrontmatter(new, blockEnd: NSMaxRange(frontmatter.range))
+                return clamped.length > 0 ? clamped : NSRange(location: tracker.snappedCaret(clamped.location, movingBackward: false), length: 0)
             }
             guard new.length == 0, !isEditing, pendingEdit == nil else { return new }
             // Only a step left goes back to the line above. Clicks and up or down arrows land on the content.
@@ -1124,7 +1127,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         }
         for (index, block) in blocks.enumerated() {
             let glyphs = glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
-            guard NSIntersectionRange(glyphs, boxGlyphs).length > 0, let rect = bounds(of: glyphs, in: container) else { continue }
+            // A rule hides its whole line while the caret is away, so its frame starts at the hidden dashes.
+            guard NSIntersectionRange(glyphs, boxGlyphs).length > 0,
+                  let rect = bounds(of: glyphs, in: container, skippingHiddenStart: block.kind != .rule) else { continue }
             let frame = rect.offsetBy(dx: origin.x, dy: origin.y)
 
             switch block.kind {
@@ -1258,10 +1263,10 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         return NSRect(x: x, y: y, width: side, height: side)
     }
 
-    private func bounds(of glyphs: NSRange, in container: NSTextContainer) -> NSRect? {
+    private func bounds(of glyphs: NSRange, in container: NSTextContainer, skippingHiddenStart: Bool = true) -> NSRect? {
         // Start from the first visible glyph, so hidden syntax at the start doesn't stretch the box.
         var start = glyphs.location
-        while start < NSMaxRange(glyphs), isHiddenGlyph(at: start) {
+        while skippingHiddenStart, start < NSMaxRange(glyphs), isHiddenGlyph(at: start) {
             start += 1
         }
         guard start < NSMaxRange(glyphs) else { return nil }
@@ -1309,6 +1314,11 @@ final class LiveTextView: MarkdownTextView {
     var onCompositionWillStart: ((String) -> Void)?
     /// Set while composed text goes in, which the delegate mustn't turn down or replace.
     private(set) var isSettingMarkedText = false
+    /// Set while Select All runs. It's the one selection the delegate lets take folded frontmatter.
+    private(set) var isSelectingAll = false
+    /// Whether Select All made the selection, with no other selection or edit since. Only then may typing replace
+    /// folded frontmatter.
+    private(set) var hasSelectedAll = false
     /// Hears where the pointer is over the text and which modifier keys are down, or nil once it leaves, for page
     /// previews.
     var onPointerMove: ((NSPoint?, NSEvent.ModifierFlags) -> Void)?
@@ -1387,6 +1397,23 @@ final class LiveTextView: MarkdownTextView {
     override func unmarkText() {
         super.unmarkText()
         onCompositionEnd?()
+    }
+
+    override func selectAll(_ sender: Any?) {
+        isSelectingAll = true
+        defer { isSelectingAll = false }
+        super.selectAll(sender)
+        hasSelectedAll = true
+    }
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        hasSelectedAll = false
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+    }
+
+    override func didChangeText() {
+        hasSelectedAll = false
+        super.didChangeText()
     }
 
     override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
