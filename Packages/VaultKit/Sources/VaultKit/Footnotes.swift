@@ -386,7 +386,7 @@ public enum Footnotes {
                 return .table(TableBlock(alignments: table.alignments, header: header, rows: rows))
             case .anchored(let id, let block):
                 return .anchored(id: id, block: walk(block, top: top))
-            case .embed, .code, .rule, .html, .math, .footnotes:
+            case .embed, .code, .rule, .html, .math, .footnotes, .details:
                 return block
             }
         }

@@ -94,19 +94,25 @@ public enum InlineScanner {
     /// The text split into plain runs and matches, in order. A URL inside `html`, as in an attribute, stays text, and
     /// so does a tag or wikilink whose `#` or first `[` is at one of the `escaped` places: a backslash was before it.
     public static func pieces(of text: String, html: [Range<String.Index>] = [], escaped: [String.Index] = []) -> [Piece] {
-        var pieces: [Piece] = []
+        rangedPieces(of: text, html: html, escaped: escaped).map(\.piece)
+    }
+
+    /// `pieces(of:html:escaped:)`, with where each one is in `text`.
+    static func rangedPieces(of text: String, html: [Range<String.Index>] = [], escaped: [String.Index] = [])
+        -> [(range: Range<String.Index>, piece: Piece)] {
+        var pieces: [(range: Range<String.Index>, piece: Piece)] = []
         var cursor = text.startIndex
         for match in matches(in: text, readsEscapes: false) {
             if case .url = match.kind, html.contains(where: { $0.overlaps(match.range) }) { continue }
             if escaped.contains(match.range.lowerBound) { continue }
             if cursor < match.range.lowerBound {
-                pieces.append(.text(String(text[cursor..<match.range.lowerBound])))
+                pieces.append((cursor..<match.range.lowerBound, .text(String(text[cursor..<match.range.lowerBound]))))
             }
-            pieces.append(.match(match.kind))
+            pieces.append((match.range, .match(match.kind)))
             cursor = match.range.upperBound
         }
         if cursor < text.endIndex {
-            pieces.append(.text(String(text[cursor...])))
+            pieces.append((cursor..<text.endIndex, .text(String(text[cursor...]))))
         }
         return pieces
     }

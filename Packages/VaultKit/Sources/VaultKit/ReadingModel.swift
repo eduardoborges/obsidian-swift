@@ -8,6 +8,11 @@ public struct InlineStyle: OptionSet, Hashable, Sendable {
     public static let bold = InlineStyle(rawValue: 1 << 0)
     public static let italic = InlineStyle(rawValue: 1 << 1)
     public static let strikethrough = InlineStyle(rawValue: 1 << 2)
+    /// From HTML: `<u>` and `<ins>`, `<sup>`, `<sub>` and `<kbd>`.
+    public static let underline = InlineStyle(rawValue: 1 << 3)
+    public static let superscript = InlineStyle(rawValue: 1 << 4)
+    public static let `subscript` = InlineStyle(rawValue: 1 << 5)
+    public static let keyboard = InlineStyle(rawValue: 1 << 6)
 }
 
 /// A piece of inline text with a single kind and style. Nested Markdown gets flattened into these.
@@ -30,8 +35,11 @@ public struct InlineRun: Equatable, Sendable {
     public var text: String
     public var kind: Kind
     public var style: InlineStyle
-    /// Set for text between `==` marks.
+    /// Set for text between `==` marks, or in a `<mark>`.
     public var highlight: HighlightColor?
+    /// From the style of a `<span>` around the text.
+    public var color: CSSColor?
+    public var background: CSSColor?
 
     public init(text: String, kind: Kind = .text, style: InlineStyle = [], highlight: HighlightColor? = nil) {
         self.text = text
@@ -73,6 +81,8 @@ public indirect enum Block: Equatable, Sendable {
     case anchored(id: String, block: Block)
     /// The note's footnotes, in the order it refers to them, after everything else.
     case footnotes([Footnote])
+    /// HTML's `<details>`: a disclosure that shows `blocks` under its summary.
+    case details(summary: [InlineRun], blocks: [Block], isOpen: Bool)
 }
 
 public struct ListBlock: Equatable, Sendable {
@@ -231,7 +241,8 @@ public enum ReadingModel {
         case let html as HTMLBlock:
             // An HTML comment hides text from reading view, as Obsidian's help suggests.
             let shown = html.rawHTML.replacing(/<!--[\s\S]*?(?:-->|$)/, with: "")
-            return shown.allSatisfy(\.isWhitespace) ? [] : [.html(shown)]
+            guard !shown.allSatisfy(\.isWhitespace) else { return [] }
+            return HTMLSubset.blocks(from: shown) ?? [.html(shown)]
 
         default:
             return markup.children.flatMap(blocks(from:))
@@ -327,6 +338,8 @@ private struct InlineBuilder {
     private var pendingHTML: [Range<Int>] = []
     /// Where a character a backslash escaped sits in `pendingText`, by UTF-8 offset. cmark drops the backslash.
     private var pendingEscapes: [Int] = []
+    /// The inline HTML tags open so far, like `<b>` or `<span style="color:red">`, each with what it does.
+    private var openTags: [(name: String, decoration: HTMLSubset.Decoration)] = []
 
     mutating func add(_ markup: Markup, style: InlineStyle) {
         switch markup {
@@ -378,7 +391,7 @@ private struct InlineBuilder {
         for part in MathMarkup.parts(of: pendingText) {
             switch part {
             case .math(let source, let isDisplay):
-                runs.append(InlineRun(text: source, kind: .math(isDisplay: isDisplay), style: pendingStyle))
+                emit(InlineRun(text: source, kind: .math(isDisplay: isDisplay), style: pendingStyle))
             case .text(let range):
                 // The HTML and escapes inside the piece, by its own UTF-8 offsets.
                 let start = utf8.distance(from: utf8.startIndex, to: range.lowerBound)
@@ -397,20 +410,58 @@ private struct InlineBuilder {
         let utf8 = text.utf8
         let html = offsets.map { utf8.index(utf8.startIndex, offsetBy: $0.lowerBound)..<utf8.index(utf8.startIndex, offsetBy: $0.upperBound) }
         let escaped = escapes.map { utf8.index(utf8.startIndex, offsetBy: $0) }
-        for piece in InlineScanner.pieces(of: text, html: html, escaped: escaped) {
+        for (range, piece) in InlineScanner.rangedPieces(of: text, html: html, escaped: escaped) {
             switch piece {
-            case .text(let text):
-                runs.append(InlineRun(text: text, style: pendingStyle))
+            case .text:
+                appendSplittingTags(text, range: range, html: html)
             case .match(.wikiLink(let link)) where link.isEmbed:
                 let embed = Embed(link)
-                runs.append(InlineRun(text: embed.displayText, kind: .embed(embed), style: pendingStyle))
+                emit(InlineRun(text: embed.displayText, kind: .embed(embed), style: pendingStyle))
             case .match(.wikiLink(let link)):
-                runs.append(InlineRun(text: link.displayText, kind: .wikiLink(link), style: pendingStyle))
+                // A tag in a link's text, as in `[[Note|<b>x</b>]]`, stays part of it.
+                emit(InlineRun(text: link.displayText, kind: .wikiLink(link), style: pendingStyle))
             case .match(.tag(let name)):
-                runs.append(InlineRun(text: "#" + name, kind: .tag(name), style: pendingStyle))
+                emit(InlineRun(text: "#" + name, kind: .tag(name), style: pendingStyle))
             case .match(.url(let url)):
-                runs.append(InlineRun(text: url.text, kind: .link(destination: url.destination), style: pendingStyle))
+                emit(InlineRun(text: url.text, kind: .link(destination: url.destination), style: pendingStyle))
             }
+        }
+    }
+
+    /// The text in `range`, with the inline tags in it taken out and doing what they do.
+    private mutating func appendSplittingTags(_ text: String, range: Range<String.Index>, html: [Range<String.Index>]) {
+        var cursor = range.lowerBound
+        for tag in html where range.lowerBound <= tag.lowerBound && tag.upperBound <= range.upperBound {
+            if cursor < tag.lowerBound {
+                emit(InlineRun(text: String(text[cursor..<tag.lowerBound]), style: pendingStyle))
+            }
+            cursor = tag.upperBound
+            switch HTMLSubset.inlineEffect(of: String(text[tag])) {
+            case .open(let name, let decoration):
+                openTags.append((name, decoration))
+            case .close(let name):
+                if let index = openTags.lastIndex(where: { $0.name == name }) {
+                    openTags.removeSubrange(index...)
+                }
+            case .run(var run):
+                run.style = pendingStyle
+                emit(run)
+            case .shown:
+                emit(InlineRun(text: String(text[tag]), style: pendingStyle))
+            }
+        }
+        if cursor < range.upperBound {
+            emit(InlineRun(text: String(text[cursor..<range.upperBound]), style: pendingStyle))
+        }
+    }
+
+    /// Adds a run, styled by the HTML tags open around it. Text next to text styled the same joins it.
+    private mutating func emit(_ run: InlineRun) {
+        let run = openTags.reduce(HTMLSubset.Decoration()) { $0.adding($1.decoration) }.applied(to: run)
+        if let last = runs.last, last.kind == .text, run.kind == .text, last.withText(run.text) == run {
+            runs[runs.count - 1].text += run.text
+        } else {
+            runs.append(run)
         }
     }
 
@@ -434,7 +485,7 @@ private struct InlineBuilder {
 
     private mutating func append(_ run: InlineRun) {
         flush()
-        runs.append(run)
+        emit(run)
     }
 }
 

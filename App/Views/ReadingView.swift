@@ -388,6 +388,9 @@ private struct BlockView: View {
         case .footnotes(let footnotes):
             FootnotesView(footnotes: footnotes, context: context)
 
+        case .details(let summary, let blocks, let isOpen):
+            DetailsBlockView(summary: summary, blocks: blocks, isOpen: isOpen, context: context)
+
         case .anchored(let id, let block):
             // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
             BlockView(block: block, isFirst: isFirst, line: line, context: context)
@@ -462,6 +465,19 @@ struct InlineText: View {
                 }
                 piece.link = context.linkURL(for: embed)
             }
+
+            // The styles HTML tags give.
+            if run.style.contains(.underline) { piece.underlineStyle = .single }
+            if run.style.contains(.keyboard) {
+                intent.insert(.code)
+                piece.backgroundColor = Color.secondary.opacity(0.14)
+            }
+            if run.style.contains(.superscript) || run.style.contains(.subscript) {
+                piece.font = .system(size: Typography.bodySize * 0.75)
+                piece.baselineOffset = Typography.bodySize * (run.style.contains(.superscript) ? 0.35 : -0.2)
+            }
+            if let color = run.color { piece.foregroundColor = Color(color) }
+            if let background = run.background { piece.backgroundColor = Color(background) }
 
             if !intent.isEmpty {
                 piece.inlinePresentationIntent = intent

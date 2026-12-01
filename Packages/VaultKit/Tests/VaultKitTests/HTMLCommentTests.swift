@@ -13,6 +13,7 @@ struct HTMLCommentTests {
     }
 
     @Test func keepsTheRestOfAnHTMLBlock() {
-        #expect(ReadingModel.blocks(for: "<div>\n<!-- c -->\nshown\n</div>") == [.html("<div>\n\nshown\n</div>\n")])
+        #expect(ReadingModel.blocks(for: "<table>\n<!-- c -->\n<tr><td>shown</td></tr>\n</table>")
+            == [.html("<table>\n\n<tr><td>shown</td></tr>\n</table>\n")])
     }
 }
