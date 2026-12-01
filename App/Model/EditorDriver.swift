@@ -13,7 +13,8 @@ import VaultKit
 /// typing (as a click does), `mark=´` starts a composition and leaves it open until `unmark` ends it, so other
 /// steps can look at the editor in the middle of one, `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
-/// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
+/// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `scrollto=TEXT` scrolls the
+/// note until the line holding the first `TEXT` is near the top, without moving the caret, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
 /// and the selection's length when text is selected, as after a rename updates links in the open note.
@@ -445,6 +446,26 @@ enum EditorDriver {
                 print("drive=walk text \(textView.string == before ? "unchanged" : "CHANGED"), caret inside a marker \(stuck) times")
             case "dump":
                 dump(around: argument, in: textView)
+            case "scrollto":
+                let found = text.range(of: argument)
+                guard found.location != NSNotFound, let layout = textView.layoutManager, let container = textView.textContainer,
+                      let clipView = textView.enclosingScrollView?.contentView else {
+                    print("drive=error not found: \(argument)")
+                    return
+                }
+                // Widgets above the line can change height once they show, so it scrolls again after they settle.
+                var top: CGFloat = 0
+                for _ in 0..<3 {
+                    layout.ensureLayout(for: container)
+                    let line = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: found.location), effectiveRange: nil)
+                    // The toolbar covers the top of the note.
+                    let lineTop = textView.convert(NSPoint(x: 0, y: line.minY + textView.textContainerOrigin.y), to: clipView).y
+                    top = lineTop - clipView.contentInsets.top - 20
+                    clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: top))
+                    textView.enclosingScrollView?.reflectScrolledClipView(clipView)
+                    try? await Task.sleep(for: .milliseconds(150))
+                }
+                print("drive=scrollto \(Int(top))")
             case "restyled":
                 let mismatch = (textView.delegate as? VisualEditor.Coordinator)?.styleMismatch()
                 print("drive=restyled \(mismatch.map { "differs \($0)" } ?? "same")")
