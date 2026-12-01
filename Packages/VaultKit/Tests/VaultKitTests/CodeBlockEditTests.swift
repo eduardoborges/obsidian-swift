@@ -103,6 +103,19 @@ import Testing
             #expect(LivePreview.renderedCodeBlock(holding: try #require(readingCode), language: "base", nearLine: 0, in: text) == span)
         }
     }
+
+    @Test func countsLinesAsReadingViewDoes() throws {
+        let text = "---\ntitle: x\n---\n\n# Painel\r\n\n```base\nviews: []\n```\n\ntexto\n\n```base\nviews: []\n```\n"
+        let reading = ReadingModel.blocksWithLines(for: text)
+        let readingLines = reading.blocks.indices.compactMap { index -> Int? in
+            if case .code = reading.blocks[index] { reading.lines[index] } else { nil }
+        }
+        let spans = LivePreview.analyze(text).renderedCodeBlocks
+        #expect(readingLines == spans.map { LivePreview.lineNumber(at: $0.range.location, in: text as NSString) })
+        for (line, span) in zip(readingLines, spans) {
+            #expect(LivePreview.renderedCodeBlock(holding: "views: []", language: "base", nearLine: line, in: text) == span)
+        }
+    }
 }
 
 private extension Array {
