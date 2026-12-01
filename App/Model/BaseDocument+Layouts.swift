@@ -21,6 +21,36 @@ extension BaseDocument {
         column.value.isEmpty ? "None" : column.value.text
     }
 
+    // MARK: Settings
+
+    /// Writes a setting of view `view`, the one on screen by default, into the base, as Obsidian's Configure view
+    /// menu does.
+    func setLayout(_ setting: BaseFile.View.Layout.Setting, inView view: Int? = nil) {
+        let index = view ?? viewIndex
+        changeBase(Self.actionName(of: setting), unsaved: "the setting wasn't saved") {
+            try BaseFileWriter.setting(setting, inView: index, of: $0)
+        }
+    }
+
+    private static func actionName(of setting: BaseFile.View.Layout.Setting) -> String {
+        switch setting {
+        case .cardSize: "Change Card Size"
+        case .columnWidth: "Change Column Width"
+        case .imageAspectRatio: "Change Image Aspect Ratio"
+        case .image: "Change Image Property"
+        case .imageFitsInside: "Change Image Fit"
+        case .markers: "Change Markers"
+        case .indentsProperties: "Change Indent Properties"
+        case .separator: "Change Property Separator"
+        }
+    }
+
+    /// The columns the image property can be: the notes' properties, the base's formulas and `file.file`, as Obsidian
+    /// offers them.
+    var imageChoices: [String] {
+        columnChoices.filter { !$0.hasPrefix("file.") } + ["file.file"]
+    }
+
     // MARK: Cards
 
     /// Whether `row`'s card can go to another column: what the board allows, minus the note open in the window,

@@ -226,7 +226,8 @@ struct ViewActions: View {
     }
 }
 
-/// The base's views. A click shows one, dragging reorders them, and the first one is where the base opens.
+/// The base's views. A click shows one, dragging reorders them, and the first one is where the base opens. Under
+/// them are the settings of the view on screen, for a cards, list or kanban view.
 private struct BaseViewsPanel: View {
     let document: BaseDocument
 
@@ -263,12 +264,16 @@ private struct BaseViewsPanel: View {
             }
             .listStyle(.plain)
             .frame(height: min(CGFloat(views.count) * 28 + 8, 280))
+            if document.layoutKind != .table {
+                Divider()
+                BaseLayoutSettings(document: document)
+            }
             Divider()
             ViewActions(document: document)
                 .buttonStyle(.borderless)
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 320)
     }
 }
 
