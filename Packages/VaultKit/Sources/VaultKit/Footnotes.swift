@@ -64,14 +64,21 @@ public struct FootnoteLink: Equatable, Sendable {
 }
 
 extension ReadingModel {
-    /// The labels the note's footnote definitions give, while `blocks(for:strictLineBreaks:)` reads a note. A
-    /// reference to one of them, and an inline footnote, become footnote marks. Without them, both stay text.
+    /// The labels the note's footnote definitions give, by `Footnotes.key(of:)`, while
+    /// `blocks(for:strictLineBreaks:)` reads a note. A reference to one of them, and an inline footnote, become
+    /// footnote marks. Without them, both stay text.
     @TaskLocal static var footnoteLabels: Set<String>?
 }
 
-/// Obsidian's footnotes, which it reads the way markdown-it-footnote does. A reference whose label nothing defines
-/// stays text, a definition nothing refers to doesn't show, and labels match as written.
+/// Obsidian's footnotes, which it reads much as markdown-it-footnote does. A reference whose label nothing defines
+/// stays text, and a definition nothing refers to doesn't show. Labels match whatever their case, and when two
+/// definitions share a label, the last one counts.
 public enum Footnotes {
+    /// What a label matches by: Obsidian lowercases them.
+    static func key(of label: some StringProtocol) -> String {
+        label.lowercased()
+    }
+
     // MARK: Definitions
 
     /// `text` with the lines of its top-level definitions left empty, so the rest keeps its line numbers, and the
@@ -318,7 +325,7 @@ public enum Footnotes {
                 let label = String(match.output.label)
                 let isDefinition = opensLine && match.range.lowerBound == run.text.startIndex
                     && run.text[match.range.upperBound...].hasPrefix(":")
-                guard labels.contains(label), !isDefinition else { continue }
+                guard labels.contains(key(of: label)), !isDefinition else { continue }
                 if cursor < match.range.lowerBound {
                     result.append(piece(of: run, run.text[cursor..<match.range.lowerBound]))
                 }
@@ -363,8 +370,7 @@ public enum Footnotes {
         var footnotes: [Footnote] = []
 
         init(definitions: [FootnoteDefinition], parse: @escaping (FootnoteDefinition) -> [Block]) {
-            // The first definition of a label counts.
-            self.definitions = Dictionary(definitions.map { ($0.label, $0) }, uniquingKeysWith: { first, _ in first })
+            self.definitions = Dictionary(definitions.map { (key(of: $0.label), $0) }, uniquingKeysWith: { _, last in last })
             self.parse = parse
         }
 
@@ -399,16 +405,17 @@ public enum Footnotes {
         private mutating func walk(_ runs: [InlineRun], top: Int) -> [InlineRun] {
             runs.map { run in
                 guard case .footnote(var mark) = run.kind else { return run }
-                if let label = mark.label, let number = numbers[label] {
+                let key = mark.label.map(Footnotes.key(of:))
+                if let key, let number = numbers[key] {
                     mark.number = number
                 } else {
                     mark.number = footnotes.count + 1
-                    let blocks: [Block] = if let label = mark.label {
-                        definitions[label].map(parse) ?? []
+                    let blocks: [Block] = if let key {
+                        definitions[key].map(parse) ?? []
                     } else {
                         ReadingModel.paragraphBlocks(mark.inline ?? [])
                     }
-                    if let label = mark.label { numbers[label] = mark.number }
+                    if let key { numbers[key] = mark.number }
                     footnotes.append(Footnote(number: mark.number, label: mark.label, blocks: blocks, referenceBlock: top))
                 }
                 mark.inline = nil
@@ -450,24 +457,26 @@ public enum Footnotes {
         }
     }
 
-    /// Where a click on a footnote label in the editor goes: the label of the footnote's definition, or the first
-    /// reference to it, outside code and comments. `nil` when the note has none.
+    /// Where a click on a footnote label in the editor goes: the label of the footnote's definition, the last one
+    /// when there are two, or the first reference to it, outside code and comments. `nil` when the note has none.
     public static func target(of link: FootnoteLink, in text: String) -> NSRange? {
         let literal = LiteralText(text, detectsFrontmatter: true)
+        let wanted = key(of: link.label)
+        var found: Range<String.Index>?
         var lineStart = text.startIndex
         while lineStart < text.endIndex {
             let end = lineEnd(after: lineStart, in: text)
             let line = text[lineStart..<end]
-            for match in line.matches(of: referencePattern) where match.output.label == link.label && !literal.holds(match.range.lowerBound) {
+            for match in line.matches(of: referencePattern) where key(of: match.output.label) == wanted && !literal.holds(match.range.lowerBound) {
                 let isDefinition = definitionOpening(in: line) == match.range.lowerBound
-                if isDefinition == (link.destination == .definition) {
-                    return NSRange(match.range, in: text)
-                }
+                guard isDefinition == (link.destination == .definition) else { continue }
+                if link.destination == .reference { return NSRange(match.range, in: text) }
+                found = match.range
             }
             guard end < text.endIndex else { break }
             lineStart = text.unicodeScalars.index(after: end)
         }
-        return nil
+        return found.map { NSRange($0, in: text) }
     }
 
     nonisolated(unsafe) private static let referencePattern = /\[\^(?<label>[^\[\]\s]+)\]/

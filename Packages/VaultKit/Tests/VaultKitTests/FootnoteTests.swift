@@ -73,6 +73,21 @@ struct FootnoteTests {
         #expect(footnotes(ReadingModel.blocks(for: note)).isEmpty)
     }
 
+    @Test func matchesLabelsWhateverTheirCase() {
+        let blocks = ReadingModel.blocks(for: "Text[^A] and[^a]\n\n[^a]: def\n")
+        #expect(blocks.first == .paragraph([InlineRun(text: "Text"), reference(1, "A"), InlineRun(text: " and"), reference(1, "a")]))
+        #expect(footnotes(blocks).map(\.blocks) == [[.paragraph([InlineRun(text: "def")])]])
+    }
+
+    @Test func takesTheLastDefinitionOfALabel() {
+        let blocks = ReadingModel.blocks(for: "x[^1]\n\n[^1]: first\n[^1]: second")
+        #expect(footnotes(blocks).map(\.blocks) == [[.paragraph([InlineRun(text: "second")])]])
+        let text = "x[^1]\n\n[^1]: first\n[^N]: second\nx[^n]"
+        let nsText = text as NSString
+        #expect(Footnotes.target(of: FootnoteLink(.definition, label: "n"), in: text) == nsText.range(of: "[^N]"))
+        #expect(Footnotes.target(of: FootnoteLink(.reference, label: "N"), in: text) == nsText.range(of: "[^n]"))
+    }
+
     @Test func dropsDefinitionsNothingRefersTo() {
         #expect(ReadingModel.blocks(for: "[^1]: Lonely.\n").isEmpty)
     }

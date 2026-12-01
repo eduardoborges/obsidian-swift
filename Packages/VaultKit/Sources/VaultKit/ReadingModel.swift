@@ -139,7 +139,7 @@ public enum ReadingModel {
         let (body, definitions) = Footnotes.extract(from: String(Frontmatter.body(of: note)))
         let (document, source) = parse(body: body)
         $softBreaksAreSpaces.withValue(strictLineBreaks) {
-            $footnoteLabels.withValue(Set(definitions.map(\.label))) {
+            $footnoteLabels.withValue(Set(definitions.map { Footnotes.key(of: $0.label) })) {
                 $parsedSource.withValue(SourceMap(text: source)) {
                     for child in document.children {
                         let own = blocks(from: child)
