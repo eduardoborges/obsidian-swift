@@ -483,9 +483,9 @@ struct VisualEditor: NSViewRepresentable {
                 NSSound.beep()
                 return false
             }
-            // A Format menu command or a paired keystroke makes its own edits, which the rules below would take for
-            // plain typing.
-            if (textView as? MarkdownTextView)?.isPerformingCommand == true {
+            // A Format menu command, a paired keystroke or a table's grid makes its own edits, which the rules below
+            // would take for plain typing.
+            if (textView as? MarkdownTextView)?.isPerformingCommand == true || widgets.isApplyingWidgetEdit {
                 isEditing = true
                 return true
             }
