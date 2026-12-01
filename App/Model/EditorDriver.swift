@@ -101,6 +101,20 @@ enum EditorDriver {
     /// Reading view's writer, which its checkboxes toggle tasks through.
     static weak var readingWriter: ReadingPropertyWriter?
 
+    /// Brings every menu bar item up to date, as AppKit does right before it shows a menu. SwiftUI fills its items in
+    /// only then, and an app that is never active, as under scripts/snapshot.sh, never shows one.
+    static func refreshMenuBar() {
+        func refresh(_ menu: NSMenu) {
+            menu.delegate?.menuNeedsUpdate?(menu)
+            for case let submenu? in menu.items.map(\.submenu) {
+                refresh(submenu)
+            }
+        }
+        if let menu = NSApp.mainMenu {
+            refresh(menu)
+        }
+    }
+
     static func run(_ script: String) async {
         for step in script.split(separator: "|").map(String.init) {
             let (command, argument) = split(step)
