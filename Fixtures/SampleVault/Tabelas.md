@@ -47,6 +47,28 @@ A semana inteira:
 | Uma nota longa | Um texto comprido que não cabe na largura da coluna e precisa quebrar em várias linhas, como os comentários das leituras. |
 ^tabela-longa
 
+Numa lista e numa citação, a tabela fica em Markdown, como no Obsidian:
+
+- Item com uma tabela embaixo
+
+  | Lista | Valor |
+  | --- | --- |
+  | a | 1 |
+
+> | Citação | Valor |
+> | --- | --- |
+> | b | 2 |
+
+Num callout, ela aparece como grade:
+
+> [!note] Callout com tabela
+> | Callout | Valor |
+> | :-- | --: |
+> | c | 3 |
+> | d | 4 |
+>
+> Texto depois da tabela.
+
 Mais larga que a página, rola para o lado:
 
 | Livro | Autor | Editora | Ano | Páginas | Gênero | Situação | Começou | Nota | Onde comprei |
