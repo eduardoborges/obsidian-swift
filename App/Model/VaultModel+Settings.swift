@@ -15,3 +15,20 @@ extension VaultModel {
         reloadConfig()
     }
 }
+
+extension VaultModel {
+    /// Settings › Default file to open. An `autorun` left by an older Obsidian comes out of the Daily notes settings
+    /// first, as Obsidian 1.15 takes it out while the plugin is on, so it can't stand in for an empty choice.
+    func changeOpeningBehavior(to setting: String) {
+        guard let root else { return }
+        if config.dailyNotes.autorun, config.corePlugins.isEnabled(CorePlugins.dailyNotes) {
+            do {
+                try DailyNoteSettings.removeAutorun(inVault: root)
+            } catch {
+                settingsError = "Couldn't change the vault's settings: \(error.localizedDescription)"
+                return
+            }
+        }
+        changeSettings { $0.openBehavior = setting }
+    }
+}

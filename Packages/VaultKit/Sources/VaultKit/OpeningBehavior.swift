@@ -46,13 +46,17 @@ public enum OpeningBehavior: Hashable, Sendable {
         case .dailyNote:
             return corePlugins.isEnabled(CorePlugins.dailyNotes) ? .openDailyNote : .none
         case .file(let setting):
-            let path = Self.filePath(setting)
-            let file = tree.item(atPath: path) ?? tree.allFiles.first {
-                LinkResolver.normalized($0.path) == LinkResolver.normalized(path)
-            }
-            guard let file, file.kind != .folder else { return .none }
-            return .open(file.path)
+            return Self.file(named: setting, in: tree).map { .open($0.path) } ?? .none
         }
+    }
+
+    /// The file a `file:` setting's path names, matched ignoring case. Nil for a folder or a path the vault lacks.
+    public static func file(named setting: String, in tree: [VaultItem]) -> VaultItem? {
+        let path = filePath(setting)
+        let file = tree.item(atPath: path) ?? tree.allFiles.first {
+            LinkResolver.normalized($0.path) == LinkResolver.normalized(path)
+        }
+        return file?.kind == .folder ? nil : file
     }
 
     /// The vault path a `file:` setting names, as Obsidian reads it: backslashes as slashes, repeated slashes as
@@ -96,5 +100,29 @@ extension VaultConfig {
             return .dailyNote
         }
         return OpeningBehavior(setting: app.openBehavior)
+    }
+}
+
+extension DailyNoteSettings {
+    /// Takes `autorun` out of the Daily notes settings of the vault at `root`, as Obsidian 1.15 does once Default
+    /// file to open holds the choice. The other keys stay as they were, and a vault without the key or the file
+    /// is left alone.
+    public static func removeAutorun(inVault root: URL) throws {
+        let url = VaultConfig.folder(inVault: root).appending(path: "daily-notes.json").resolvingSymlinksInPath()
+        var coordinationError: NSError?
+        var result: Result<Void, Error> = .success(())
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { url in
+            result = Result {
+                guard let data = try? Data(contentsOf: url) else { return }
+                guard let text = String(data: data, encoding: .utf8) else { throw JSONObjectTextError.notAnObject }
+                var object = try JSONObjectText(text)
+                try object.remove("autorun")
+                if object.text != text {
+                    try Data(object.text.utf8).write(to: url, options: .atomic)
+                }
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        try result.get()
     }
 }

@@ -91,3 +91,36 @@ import Testing
         #expect(config.openingBehavior == .lastOpened)
     }
 }
+
+@Suite struct DailyNoteAutorunTests {
+    @Test func removesOnlyAutorun() throws {
+        let vault = try vaultWithSettings(["daily-notes.json": """
+            {
+              "folder": "Diário",
+              "autorun": true,
+              "template": "Modelos/Diário"
+            }
+            """])
+        try DailyNoteSettings.removeAutorun(inVault: vault)
+
+        let file = VaultConfig.folder(inVault: vault).appending(path: "daily-notes.json")
+        #expect(try String(contentsOf: file, encoding: .utf8) == """
+            {
+              "folder": "Diário",
+              "template": "Modelos/Diário"
+            }
+            """)
+        #expect(!VaultConfig(vault: vault).dailyNotes.autorun)
+    }
+
+    @Test func leavesAVaultWithoutAutorunAlone() throws {
+        let text = #"{"folder": "Diário"}"#
+        let vault = try vaultWithSettings(["daily-notes.json": text])
+        try DailyNoteSettings.removeAutorun(inVault: vault)
+        #expect(try String(contentsOf: VaultConfig.folder(inVault: vault).appending(path: "daily-notes.json"), encoding: .utf8) == text)
+
+        let empty = try vaultWithSettings([:])
+        try DailyNoteSettings.removeAutorun(inVault: empty)
+        #expect(!FileManager.default.fileExists(atPath: VaultConfig.folder(inVault: empty).appending(path: "daily-notes.json").path(percentEncoded: false)))
+    }
+}

@@ -123,6 +123,8 @@ final class VaultModel {
     var isChoosingVault = false
     /// Shows Insert Template's list of templates.
     var isChoosingTemplate = false
+    /// Shows the list Settings › File to open picks from.
+    var isChoosingOpeningFile = false
     var isShowingQuickOpen = false
     var errorMessage: String?
     /// Why a change in the Settings window didn't reach the vault, which the Settings window shows.
