@@ -79,19 +79,26 @@ final class SuggestionPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     /// Puts the panel under `anchor`, a rectangle on screen. When it doesn't fit there, it goes above if the window has
-    /// more room above, so the list stays inside the window like Obsidian's.
+    /// more room above, so the list stays inside the window like Obsidian's. The screen comes first, though: the list
+    /// takes the other side when only that side fits on screen, and moves onto the screen when neither does.
     func show(below anchor: NSRect, attachedTo parent: NSWindow) {
         let size = NSSize(width: SuggestionListModel.width, height: model.height)
         let screen = (parent.screen ?? NSScreen.main)?.visibleFrame ?? .infinite
         let visible = parent.frame.intersection(screen)
         let bounds = visible.isEmpty ? parent.frame : visible
-        var origin = NSPoint(x: anchor.minX - SuggestionListModel.padding - 12, y: anchor.minY - size.height - 4)
+        let below = anchor.minY - size.height - 4
+        let above = anchor.maxY + 4
         let roomBelow = anchor.minY - 4 - bounds.minY
         let roomAbove = bounds.maxY - (anchor.maxY + 4)
-        if roomBelow < size.height, roomAbove > roomBelow {
-            origin.y = anchor.maxY + 4
+        var goesAbove = roomBelow < size.height && roomAbove > roomBelow
+        func fitsOnScreen(_ y: CGFloat) -> Bool { y >= screen.minY && y + size.height <= screen.maxY }
+        if !fitsOnScreen(goesAbove ? above : below), fitsOnScreen(goesAbove ? below : above) {
+            goesAbove.toggle()
         }
+        var origin = NSPoint(x: anchor.minX - SuggestionListModel.padding - 12, y: goesAbove ? above : below)
         origin.x = min(max(origin.x, bounds.minX), bounds.maxX - size.width)
+        origin.x = min(max(origin.x, screen.minX), screen.maxX - size.width)
+        origin.y = min(max(origin.y, screen.minY), screen.maxY - size.height)
         model.restingPointer = NSEvent.mouseLocation
         setFrame(NSRect(origin: origin, size: size), display: true)
         if self.parent !== parent {
