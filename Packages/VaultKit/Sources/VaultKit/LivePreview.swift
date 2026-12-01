@@ -116,13 +116,18 @@ public struct LivePreview: Equatable, Sendable {
     }
 
     /// Moves a caret out of syntax that never shows, so typing can't land inside a hidden `- [ ] `.
-    /// Going backward it jumps to the end of the previous line; going forward, past the marker.
+    /// Going backward it jumps to the end of the previous line; going forward, past the marker. On the note's first
+    /// line there is no line above, so it goes forward instead.
     public func snappedCaret(_ location: Int, movingBackward: Bool) -> Int {
         var caret = location
+        var backward = movingBackward
         // Markers can nest (`> - [ ] `), so keep snapping until the caret settles.
         for _ in 0..<8 {
             guard let marker = hidden.first(where: { $0.revealRange == nil && $0.range.contains(caret) }) else { break }
-            caret = movingBackward && marker.range.location > 0 ? marker.range.location - 1 : NSMaxRange(marker.range)
+            // A marker at the start of the note has no line above, so from there on the caret goes forward. Turning
+            // back would put it in the marker it just left, as with `> - ` on the first line.
+            backward = backward && marker.range.location > 0
+            caret = backward ? marker.range.location - 1 : NSMaxRange(marker.range)
         }
         return caret
     }
