@@ -15,6 +15,8 @@ public struct FormulaCatalog: Sendable {
         public let summary: String
         /// Empty for a function.
         public let receivers: [Receiver]
+        /// What a function gives, when that doesn't depend on its arguments.
+        public let returns: Receiver?
 
         /// A field is read, like `length`. Functions and methods are called.
         public var isField: Bool { !signature.hasSuffix(")") }
@@ -26,11 +28,12 @@ public struct FormulaCatalog: Sendable {
             return signature.hasSuffix("()") ? name + "()" : name + "("
         }
 
-        init(_ signature: String, _ summary: String, on receivers: [Receiver] = []) {
+        init(_ signature: String, _ summary: String, on receivers: [Receiver] = [], returns: Receiver? = nil) {
             name = String(signature.prefix { $0 != "(" })
             self.signature = signature
             self.summary = summary
             self.receivers = receivers
+            self.returns = returns
         }
     }
 
@@ -43,19 +46,19 @@ public struct FormulaCatalog: Sendable {
     public static let standard = FormulaCatalog(
         functions: [
             Entry("if(condition, then, else)", "The second value when the condition is true, otherwise the third"),
-            Entry("today()", "Today's date"),
-            Entry("now()", "The date and time now"),
-            Entry("date(text)", "The date a text like 2026-11-30, 2026-11-30T14:30 or 20261130 names, or nothing if it names none"),
-            Entry("duration(text)", "A length of time, like \"1 week\" or \"3d\""),
-            Entry("number(value)", "The value as a number. Empty text is 0, and a date gives its milliseconds"),
-            Entry("min(numbers…)", "The smallest of the numbers"),
-            Entry("max(numbers…)", "The largest of the numbers"),
-            Entry("list(value)", "The value as a list"),
+            Entry("today()", "Today's date", returns: .date),
+            Entry("now()", "The date and time now", returns: .date),
+            Entry("date(text)", "The date a text like 2026-11-30, 2026-11-30T14:30 or 20261130 names, or nothing if it names none", returns: .date),
+            Entry("duration(text)", "A length of time, like \"1 week\" or \"3d\"", returns: .duration),
+            Entry("number(value)", "The value as a number. Empty text is 0, and a date gives its milliseconds", returns: .number),
+            Entry("min(numbers…)", "The smallest of the numbers", returns: .number),
+            Entry("max(numbers…)", "The largest of the numbers", returns: .number),
+            Entry("list(value)", "The value as a list", returns: .list),
             Entry("link(path, display)", "A link to the note or file at the path, or a URL for a web address, showing the display text or icon if given"),
-            Entry("file(path)", "The file a path or link names, from the row's note"),
-            Entry("random()", "A random number from 0 up to 1, the same for a note until the view loads again"),
+            Entry("file(path)", "The file a path or link names, from the row's note", returns: .file),
+            Entry("random()", "A random number from 0 up to 1, the same for a note until the view loads again", returns: .number),
             Entry("html(text)", "Shows the text as HTML"),
-            Entry("escapeHTML(text)", "The text with <, >, & and quotes escaped, to show as written inside html()"),
+            Entry("escapeHTML(text)", "The text with <, >, & and quotes escaped, to show as written inside html()", returns: .string),
             Entry("image(path)", "An image from a file, a path, a link or a web address"),
             Entry("icon(name)", "An icon, by its Lucide name, like \"arrow-right\""),
         ],
