@@ -30,7 +30,15 @@ nonisolated extension LiveLayoutManager {
             guard rect.height > 0 else { return }
             let character = self.characterIndexForGlyph(at: glyphs.location)
             guard character == 0 || Self.endsLine(text.character(at: character - 1)) else { return }
-            let baseline = rect.minY + self.location(forGlyphAt: glyphs.location).y + origin.y
+            // An empty line's break glyph sits at the bottom of its fragment, so its number goes on the font's
+            // default baseline instead.
+            let offset = if Self.endsLine(text.character(at: character)),
+                            let lineFont = storage.attribute(.font, at: character, effectiveRange: nil) as? NSFont {
+                self.defaultBaselineOffset(for: lineFont)
+            } else {
+                self.location(forGlyphAt: glyphs.location).y
+            }
+            let baseline = rect.minY + offset + origin.y
             draw(Self.line(at: character, in: starts) + 1, baseline: baseline)
         }
         // The empty line after a last line break has a fragment of its own.
