@@ -76,8 +76,8 @@ import VaultKit
 /// `paste=PATH`, `pasteimage=PATH` and `dropin=PATH` paste or drop a file into the note at the caret, as the
 /// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do (see `driveAttachments`).
 ///
-/// After typing `[[` or `#`, `suggest` prints the link or tag suggestions, `suggestpick=N` picks one and
-/// `suggesthover=N` hovers over one (see `driveSuggestions`). `key=tab` sends Tab too.
+/// After typing `[[` or `#`, in either editor, `suggest` prints the link or tag suggestions, `suggestpick=N` picks
+/// one and `suggesthover=N` hovers over one (see `driveSuggestions`). `key=tab` sends Tab too.
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
@@ -100,6 +100,8 @@ import VaultKit
 /// page preview have steps that print what they show and act on it (see `drivePanes`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
+    /// The source editor, which `after=`, `select=` and `type=` reach while it shows the note instead.
+    static weak var sourceTextView: NSTextView?
     /// The editor's page preview, which the `preview` steps hover.
     static weak var pagePreview: EditorPagePreview?
     static weak var vault: VaultModel?
@@ -370,6 +372,10 @@ enum EditorDriver {
                 // Widgets move once layout is done, a turn after an edit or a caret move.
                 try? await Task.sleep(for: .milliseconds(150))
                 guard driveWidgets(command, argument) else { return }
+                continue
+            }
+            if ["after", "select", "type"].contains(command), textView?.window == nil, let source = sourceTextView, source.window != nil {
+                guard await editSource(source, command, argument) else { return }
                 continue
             }
             guard let textView else {

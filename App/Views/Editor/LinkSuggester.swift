@@ -2,10 +2,10 @@ import AppKit
 import SwiftUI
 import VaultKit
 
-/// Obsidian's link and tag suggestions in the visual editor: typing `[[` lists files and aliases, `[[Note#` the
-/// note's headings, `[[Note#^` its blocks, `[[##` and `[[^^` headings and blocks in every note, and a word that
-/// starts with `#` the vault's tags. The editor keeps the keyboard. Up and Down move through the rows, Return or Tab
-/// picks one, and Escape closes the list and keeps what was typed.
+/// Obsidian's link and tag suggestions in the note editors, visual and source alike: typing `[[` lists files and
+/// aliases, `[[Note#` the note's headings, `[[Note#^` its blocks, `[[##` and `[[^^` headings and blocks in every
+/// note, and a word that starts with `#` the vault's tags. The editor keeps the keyboard. Up and Down move through
+/// the rows, Return or Tab picks one, and Escape closes the list and keeps what was typed.
 @MainActor
 final class LinkSuggester {
     private weak var textView: NSTextView?
