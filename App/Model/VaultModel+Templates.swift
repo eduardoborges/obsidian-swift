@@ -35,7 +35,11 @@ extension VaultModel {
         let original = note.text
         let (merged, body) = Templates.insertion(of: variables.expand(text), into: original)
         let textView = target as? NSTextView
-        let placement = textView.map { Templates.bodyPlacement(of: body, at: $0.selectedRange(), in: original, merged: merged) }
+        let placement = textView.map {
+            Templates.bodyPlacement(
+                of: body, at: $0.selectedRange(), in: original, merged: merged, hidesHeadingMarkers: $0 is LiveTextView
+            )
+        }
 
         let undo = target.undoManager
         undo?.beginUndoGrouping()
