@@ -57,6 +57,24 @@ struct FileItemMenu: View {
     }
 }
 
+/// What a right click on one of several picked rows offers for all of them, as Obsidian's file explorer does: a new
+/// folder to hold them, Move To… and Delete. There's no bulk rename, as in Obsidian.
+struct PickedItemsMenu: View {
+    let items: [VaultItem]
+    let vault: VaultModel
+
+    var body: some View {
+        let grouped = FileOperations.outermost(items).count
+        Button("New Folder with Selection (\(grouped) \(grouped == 1 ? "Item" : "Items"))") {
+            Task { await vault.createFolder(holding: items) }
+        }
+        Button("Move \(items.count) Items To…") { vault.moveRequest = MoveRequest(items: items) }
+            .disabled(!vault.canMove(items))
+        Divider()
+        Button("Delete", role: .destructive) { vault.requestDelete(items) }
+    }
+}
+
 /// The toolbar's More menu: what can be done with the file open in the window.
 struct OpenFileMenu: View {
     let vault: VaultModel

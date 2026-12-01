@@ -5,7 +5,8 @@ import SwiftUI
 /// Folder, Copy Path, Copy Obsidian URL and Delete for the item selected in the sidebar, so a folder's context menu
 /// has a keyboard path too. The New commands create the item in the open file's folder, or in the folder selected
 /// in the sidebar. F2 renames, as in Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while
-/// the file list has the keyboard: the editor and text fields use it to delete to the start of the line.
+/// the file list has the keyboard: the editor and text fields use it to delete to the start of the line. With
+/// several rows picked, Move To… and Delete take them all, and the commands for one item are off.
 struct FileCommands: Commands {
     let vault: VaultModel
     @FocusedValue(\.fileListHasFocus) private var listHasFocus
@@ -26,17 +27,17 @@ struct FileCommands: Commands {
             Section {
                 Button("Rename") { vault.renameSelection() }
                     .keyboardShortcut(Self.f2, modifiers: [])
-                    .disabled(hasNoSelection)
-                Button("Move To…") { vault.moveRequest = vault.selectedItem.map { MoveRequest(items: [$0]) } }
-                    .disabled(hasNoSelection || vault.selectedItem.map(vault.canMove) == false)
+                    .disabled(hasNoSingleItem)
+                Button("Move To…") { vault.moveRequest = MoveRequest(items: vault.pickedItems) }
+                    .disabled(hasNoSelection || !vault.canMove(vault.pickedItems))
                 Button("Duplicate") {
                     if let item = vault.selectedItem { vault.duplicate(item) }
                 }
-                .disabled(hasNoSelection)
+                .disabled(hasNoSingleItem)
                 Button("Search in Folder") {
                     if let item = vault.selectedItem { vault.searchInFolder(item) }
                 }
-                .disabled(hasNoSelection || vault.selectedItem?.kind != .folder)
+                .disabled(hasNoSingleItem || vault.selectedItem?.kind != .folder)
                 Menu("Copy Path") {
                     Button("From Vault Folder") {
                         if let item = vault.selectedItem { vault.copyPath(of: item, fromSystemRoot: false) }
@@ -45,23 +46,26 @@ struct FileCommands: Commands {
                         if let item = vault.selectedItem { vault.copyPath(of: item, fromSystemRoot: true) }
                     }
                 }
-                .disabled(hasNoSelection)
+                .disabled(hasNoSingleItem)
                 Button("Copy Obsidian URL") {
                     if let item = vault.selectedItem { vault.copyObsidianURL(for: item) }
                 }
-                .disabled(hasNoSelection || vault.selectedItem?.kind == .folder)
-                Button("Delete") {
-                    if let item = vault.selectedItem { vault.requestDelete(item) }
-                }
-                .keyboardShortcut(listHasFocus == true && vault.renamingPath == nil ? KeyboardShortcut(.delete, modifiers: .command) : nil)
-                .disabled(hasNoSelection)
+                .disabled(hasNoSingleItem || vault.selectedItem?.kind == .folder)
+                Button("Delete") { vault.requestDelete(vault.pickedItems) }
+                    .keyboardShortcut(listHasFocus == true && vault.renamingPath == nil ? KeyboardShortcut(.delete, modifiers: .command) : nil)
+                    .disabled(hasNoSelection)
             }
         }
     }
 
     /// The quick switcher covers the sidebar, so its selection can't be acted on, as for the Go commands.
     private var hasNoSelection: Bool {
-        vault.selectedItem == nil || vault.isShowingQuickOpen
+        vault.pickedItems.isEmpty || vault.isShowingQuickOpen
+    }
+
+    /// Whether the commands for a single item are off: nothing is selected, or several rows are picked.
+    private var hasNoSingleItem: Bool {
+        vault.selectedItem == nil || vault.picksSeveralRows || vault.isShowingQuickOpen
     }
 
     private static let f2 = KeyEquivalent(Character(Unicode.Scalar(NSF2FunctionKey)!))

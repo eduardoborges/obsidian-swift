@@ -312,6 +312,24 @@ extension VaultModel {
         }
     }
 
+    /// New Folder with Selection: creates `Untitled` in the folder that holds all of `items`, moves them into it and
+    /// starts renaming it, as Obsidian does for the rows picked in its file explorer.
+    func createFolder(holding items: [VaultItem]) async {
+        guard let root else { return }
+        let path: String
+        do {
+            path = try FileOperations.createFolder(in: FileOperations.commonFolder(of: items), inVault: root)
+        } catch {
+            errorMessage = "Couldn't create a folder: \(error.localizedDescription)"
+            return
+        }
+        reloadTree()
+        await move(items, toFolder: path)
+        explorerSelection = []
+        expandFolders(above: path)
+        renamingPath = path
+    }
+
     /// Starts renaming the selected item's sidebar row, the way F2 does, opening the folders around it.
     func renameSelection() {
         guard let item = selectedItem else { return }

@@ -76,7 +76,10 @@ final class VaultModel {
         didSet { UserDefaults.standard.set(inspectorPane.rawValue, forKey: "inspectorPane") }
     }
     var expandedFolders: Set<String> = [] {
-        didSet { saveWorkspace() }
+        didSet {
+            saveWorkspace()
+            keepShownExplorerSelection()
+        }
     }
 
     // MARK: File explorer
@@ -97,12 +100,16 @@ final class VaultModel {
     /// What the filter under the sidebar narrows the tree to: the paths that hold it, or with `-` first, the rest.
     var explorerFilter = "" {
         didSet {
-            if explorerFilter != oldValue { foldersClosedWhileFiltering = [] }
+            guard explorerFilter != oldValue else { return }
+            foldersClosedWhileFiltering = []
+            keepShownExplorerSelection()
         }
     }
     /// Folders closed by hand while the filter has text. Every folder shows open then, or its matches would hide,
     /// and `expandedFolders` stays as it was for when the filter clears.
-    var foldersClosedWhileFiltering: Set<String> = []
+    var foldersClosedWhileFiltering: Set<String> = [] {
+        didSet { keepShownExplorerSelection() }
+    }
     /// Set to put the keyboard in the sidebar's filter field.
     var isFocusingExplorerFilter = false
     /// The vault's tree as the sidebar shows it, in `sortOrder`.
@@ -172,6 +179,11 @@ final class VaultModel {
         }
     }
 
+    /// Sidebar rows picked together with ⌘-click, ⇧-click or ⌥-click, as in Obsidian's file explorer. Delete, Move
+    /// To…, a drag and the rows' context menu act on all of them, while the open file stays open. Empty while only
+    /// one row is picked: then it's `selection`, the open item.
+    var explorerSelection: Set<String> = []
+
     var selectedItem: VaultItem? {
         selection.flatMap { tree.item(atPath: $0) }
     }
@@ -217,6 +229,7 @@ final class VaultModel {
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil
+        explorerSelection = []
         lastFileWasNote = false
         modeIsChosen = false
         expandedFolders = []
@@ -278,6 +291,7 @@ final class VaultModel {
         tree = scanned
         resolver = LinkResolver(tree: scanned)
         arrangeExplorer()
+        keepShownExplorerSelection()
     }
 
     /// Sorts the tree for the sidebar. The scan already sorts it by name.
@@ -384,6 +398,8 @@ final class VaultModel {
     /// the open folders, the history and the recent files. Runs right after the move, before a scan could drop
     /// a selection it no longer finds.
     func follow(_ move: FileMove) {
+        // Before the new tree, which drops the picked rows it can't find.
+        explorerSelection = Set(explorerSelection.map { move.movedPath($0) ?? $0 })
         reloadTree()
         expandedFolders = Set(expandedFolders.map { move.movedPath($0) ?? $0 })
         history.follow(move)

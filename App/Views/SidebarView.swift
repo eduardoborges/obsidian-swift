@@ -5,17 +5,17 @@ import VaultKit
 struct SidebarView: View {
     @Bindable var vault: VaultModel
     let search: String
-    /// The row the tree shows selected, which follows `vault.selection` one update later. A rename or move of the
+    /// The rows the tree shows selected, which follow `vault.pickedRows` a turn later. A rename or move of the
     /// folder around the open note changes the rows and the selection together, and given both at once the list leaves
     /// a copy of the old row drawn over the new one.
-    @State private var shownSelection: String?
+    @State private var shownSelection: Set<String> = []
 
     var body: some View {
         if search.allSatisfy(\.isWhitespace) {
             let isFiltering = vault.isFilteringExplorer
             let items = isFiltering ? FileExplorer.filtered(vault.explorerTree, matching: vault.explorerFilter) : vault.explorerTree
             ScrollViewReader { proxy in
-                List(selection: Binding(get: { shownSelection }, set: { shownSelection = $0; vault.selection = $0 })) {
+                List(selection: Binding(get: { shownSelection }, set: pick)) {
                     if let root = vault.root {
                         Section {
                             FolderContents(items: items, vault: vault)
@@ -28,14 +28,19 @@ struct SidebarView: View {
                         }
                     }
                 }
-                // A right click on a row acts on that row, selected or not.
+                // A right click on a row acts on that row, or on all the picked rows when it's one of them.
                 .contextMenu(forSelectionType: String.self) { paths in
-                    if let path = paths.first, let item = vault.tree.item(atPath: path) {
+                    let items = vault.pickedItems.filter { paths.contains($0.path) }
+                    if paths.count > 1 {
+                        PickedItemsMenu(items: items, vault: vault)
+                    } else if let path = paths.first, let item = vault.tree.item(atPath: path) {
                         FileItemMenu(item: item, vault: vault)
                     } else {
                         NewFileMenuItems(folder: "", vault: vault)
                     }
                 }
+                // Esc lets go of the rows picked together, as in Obsidian.
+                .onExitCommand { vault.explorerSelection = [] }
                 .overlay {
                     if isFiltering, items.isEmpty {
                         ContentUnavailableView(
@@ -44,8 +49,8 @@ struct SidebarView: View {
                         )
                     }
                 }
-                .onChange(of: vault.selection, initial: true) {
-                    shownSelection = vault.selection
+                .onChange(of: vault.pickedRows, initial: true) {
+                    showPickedRows()
                 }
                 .onChange(of: vault.sidebarReveal) {
                     guard let reveal = vault.sidebarReveal else { return }
@@ -67,6 +72,27 @@ struct SidebarView: View {
         } else {
             SearchResultsView(vault: vault, text: search)
         }
+    }
+
+    /// Takes the rows a click or a key picked in the list.
+    private func pick(_ rows: Set<String>) {
+        // When a folder closes over picked rows, the list drops them on its own. That isn't a click, so nothing opens.
+        let hidden = shownSelection.subtracting(rows)
+        let isHiding = rows.isSubset(of: shownSelection) && !hidden.isEmpty && vault.shownRows(hidden).isEmpty
+        shownSelection = rows
+        guard !isHiding else { return }
+        let event = NSApp.currentEvent
+        let isClick = event?.type == .leftMouseDown || event?.type == .leftMouseUp
+        let isOptionClick = isClick && event?.modifierFlags.contains(.option) == true
+        vault.pickRows(rows, toggling: isOptionClick && rows.count == 1)
+        // A ⌘-click on the only picked row leaves none, and the open file's row shows picked again.
+        showPickedRows()
+    }
+
+    /// The list doesn't take a selection that changes while it reports one, as when a ⌥-click adds a row to the
+    /// picked ones, so the rows go to it on the next turn.
+    private func showPickedRows() {
+        Task { shownSelection = vault.pickedRows }
     }
 }
 
