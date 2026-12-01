@@ -194,7 +194,13 @@ public struct AttachmentImporter: Sendable {
         }
         guard location == text.length else { return false }
         let lineStart = text.lineRange(for: NSRange(location: location, length: 0)).location
-        return EditingRules.isInsideFencedCode(text, at: lineStart)
+        var lines = EditingRules.CodeLines(text: text, from: lineStart)
+        if lines.contains(lineStart) {
+            return true
+        }
+        // The caret's own line can open the block, as it does right after typing ```.
+        lines.pass(text.substring(from: lineStart))
+        return lines.contains(location)
     }
 
     /// Where `target` is after `edit`. The target is the place a paste or drop goes once its files are copied. Nil

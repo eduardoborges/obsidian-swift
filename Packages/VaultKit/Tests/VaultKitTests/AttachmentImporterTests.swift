@@ -209,9 +209,15 @@ import UniformTypeIdentifiers
         ("Intro\n\n```swift\nlet x = 1\n‸", true),
         ("Intro\n\n```swift\nlet x = 1‸", true),
         ("Intro\n\n```swift\n\n‸let x = 1\n```\n", true),
+        // Right after typing the opening fence on the note's last line, with or without a language.
+        ("Intro\n\n```‸", true),
+        ("Intro\n\n```swift‸", true),
+        ("Intro\n\n~~~‸", true),
+        ("```‸", true),
         // Past a block that's closed, and in plain text.
         ("Intro\n\n```swift\nlet x = 1\n```\n‸", false),
         ("Intro\n\n```swift\nlet x = 1\n```\n\nDepois‸", false),
+        ("Intro\n\ntexto ```‸", false),
         ("Intro‸", false),
     ])
     func pastesOnlyTextInCode(marked: String, isInCode: Bool) {
