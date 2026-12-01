@@ -19,8 +19,11 @@ enum MarkdownStyles {
     /// A link to a note that doesn't exist yet.
     static let unresolvedLinkColor = translucent(.linkColor, alpha: 0.55, name: "unresolvedLinkColor")
 
+    static let tagBackgroundColor = translucent(.systemPurple, alpha: 0.12, name: "tagBackgroundColor")
+
     /// `color` at `alpha` in whichever appearance draws it. `withAlphaComponent` on its own fixes a system color
     /// to the appearance current when it runs, which outside drawing is the system's, not the window's.
+    /// Colors with the same name compare equal, so each needs its own.
     nonisolated static func translucent(_ color: NSColor, alpha: CGFloat, name: NSColor.Name) -> NSColor {
         NSColor(name: name) { appearance in
             var resolved = color
@@ -61,7 +64,7 @@ enum MarkdownStyles {
             case .tag:
                 storage.addAttributes([
                     .foregroundColor: NSColor.systemPurple,
-                    .backgroundColor: NSColor.systemPurple.withAlphaComponent(0.12),
+                    .backgroundColor: tagBackgroundColor,
                 ], range: span.range)
             case .quote:
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: span.range)
