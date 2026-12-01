@@ -64,10 +64,17 @@ Num callout, ela aparece como grade:
 > [!note] Callout com tabela
 > | Callout | Valor |
 > | :-- | --: |
-> | c | 3 |
-> | d | 4 |
+> | Café | 3 |
+> | Chá | 4 |
 >
 > Texto depois da tabela.
+
+> [!tip]+ Num item de lista do callout
+> - A grade fica no texto do item e rola para o lado:
+>
+>   | Livro | Autor | Editora | Ano | Páginas | Gênero | Situação | Começou | Nota | Onde comprei |
+>   | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+>   | Grande Sertão: Veredas | João Guimarães Rosa | Companhia das Letras | 1956 | 560 | Romance | Relendo | 2026-11-01 | 5 | https://livraria.exemplo.com.br/grande-sertao |
 
 Mais larga que a página, rola para o lado:
 
