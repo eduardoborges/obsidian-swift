@@ -20,7 +20,9 @@ Resumo da semana com um id no fim. ^resumo
 %%
 Rascunho que o modo de leitura não mostra.
 
-- [ ] tarefa escondida #rascunho
+## Pendências escondidas
+
+- [ ] tarefa escondida #rascunho ^tarefa-escondida
 %%
 
 Fim da revisão.
