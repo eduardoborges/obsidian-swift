@@ -162,8 +162,6 @@ struct BaseTableView: View {
     let vault: VaultModel
     private let alignments: [String: Alignment]
     @FocusState private var focus: BaseTableFocus?
-    /// How tall the rows are, which an embed takes as its height.
-    @State private var contentHeight: CGFloat = 0
     /// The width of a column while its header's edge is being dragged.
     @State private var liveWidths: [String: CGFloat] = [:]
     /// The header a dragged header is over.
@@ -180,10 +178,10 @@ struct BaseTableView: View {
 
     var body: some View {
         if document.isEmbedded {
-            // An embed is as tall as its rows, as in Obsidian, so the note around it does the vertical scrolling,
-            // keyboard included.
+            // An embed is as tall as its rows, as in Obsidian, plus the scroll bar when the columns overflow. The note
+            // around it does the vertical scrolling, keyboard included.
             scrollingGrid
-                .frame(height: contentHeight)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             scrollingGrid
                 .baseTableKeyboard(document: document, vault: vault, focus: $focus)
@@ -258,7 +256,6 @@ struct BaseTableView: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, document.isEmbedded ? 4 : 20)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         // The text field shows up in the same update that starts the edit, so focus moves on the next one.
         .onChange(of: document.editing) { _, cell in
