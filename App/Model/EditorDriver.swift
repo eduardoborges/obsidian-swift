@@ -207,9 +207,12 @@ enum EditorDriver {
                 let height = window.contentView?.frame.height ?? 0
                 let start = NSPoint(x: numbers[0], y: height - numbers[1])
                 let end = NSPoint(x: numbers[2], y: height - numbers[3])
-                let steps: [(NSEvent.EventType, NSPoint)] = [(.leftMouseDown, start)]
-                    + (1...10).map { (.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * Double($0) / 10, y: start.y + (end.y - start.y) * Double($0) / 10)) }
-                    + [(.leftMouseUp, end)]
+                var steps: [(NSEvent.EventType, NSPoint)] = [(.leftMouseDown, start)]
+                for step in 1...10 {
+                    let progress = Double(step) / 10
+                    steps.append((.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress)))
+                }
+                steps.append((.leftMouseUp, end))
                 var events = steps.compactMap { type, point in
                     NSEvent.mouseEvent(
                         with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

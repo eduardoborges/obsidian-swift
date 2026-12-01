@@ -92,9 +92,9 @@ final class FoldGutter {
             let header = fold.header.location
             let block = NSMaxRange(fold.header) <= storage.length ? self.block(for: fold, in: tracker) : nil
             // A fold inside another folded one shows nothing.
-            let frames = block.flatMap { layout.isFolded(at: header) ? nil : frames(for: control, block: $0, layout: layout) }
-            place(chevrons[header], at: frames?.chevron, origin: origin)
-            place(chips[header], at: frames?.chip, origin: origin)
+            let controlFrames = block.flatMap { layout.isFolded(at: header) ? nil : frames(for: control, block: $0, layout: layout) }
+            place(chevrons[header], at: controlFrames?.chevron, origin: origin)
+            place(chips[header], at: controlFrames?.chip, origin: origin)
         }
     }
 
