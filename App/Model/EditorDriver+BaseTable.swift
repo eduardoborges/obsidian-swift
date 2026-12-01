@@ -24,8 +24,11 @@ import VaultKit
 ///   holds once it's picked. It leaves the cell without saving.
 /// - `bdate=NOTE/KEY/DATE,DATE/return|escape` edits that date cell, picks each date in turn as its date picker
 ///   does, then saves with Return or lets go with Escape. It prints the cell's value and the Undo action.
+/// - `bclick=X,Y,COUNT` sends COUNT clicks to that point of the window, measured from its top left, through the app's
+///   event queue as real clicks arrive. It prints the selection, the cell being edited and its text. Under
+///   scripts/snapshot.sh the window is never key, and a lone click there doesn't reach the table.
 extension EditorDriver {
-    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey", "bcopy", "bpaste", "bclear", "bsuggest", "bdate"]
+    static let baseTableSteps: Set = ["sumadd", "bwidth", "bdrop", "bsel", "bkey", "bcopy", "bpaste", "bclear", "bsuggest", "bdate", "bclick"]
 
     static func driveBaseTable(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -68,6 +71,23 @@ extension EditorDriver {
             }
             try? await Task.sleep(for: .milliseconds(300))
             print("drive=bsel \(selectionSummary(of: document))")
+        case "bclick":
+            let numbers = argument.split(separator: ",").compactMap { Double($0) }
+            guard numbers.count >= 2, let window else { return unknownTableStep(command, argument) }
+            let height = window.contentView?.frame.height ?? 0
+            let location = NSPoint(x: numbers[0], y: height - numbers[1])
+            for clickCount in 1...max(numbers.count > 2 ? Int(numbers[2]) : 1, 1) {
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let event = NSEvent.mouseEvent(
+                        with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1
+                    ) {
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            print("drive=bclick \(selectionSummary(of: document)) draft=\(document.draft.debugDescription)")
         case "bkey":
             for name in argument.split(separator: ",").map(String.init) {
                 guard sendTableKey(name) else { return unknownTableStep(command, name) }

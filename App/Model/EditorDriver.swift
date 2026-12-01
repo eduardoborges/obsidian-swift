@@ -18,7 +18,8 @@ import VaultKit
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
 /// and the selection's length when text is selected, as after a rename updates links in the open note.
 ///
-/// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does,
+/// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
+/// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
 /// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
 /// removes it) and `view=INDEX` switches views. They all go through `BaseDocument`, as the table does.
 /// `slowload=SECONDS` starts a reload that waits that long after reading the notes, and `value=NOTE/KEY`
@@ -574,14 +575,22 @@ enum EditorDriver {
             return false
         }
         let cell = BaseDocument.Cell(path: row.item.path, key: parts[1])
-        guard document.isEditable(cell) else {
+        // A formula's cell opens on its property, as a double-click opens it.
+        let isFormula = command == "cell" && cell.key.hasPrefix("formula.")
+        guard isFormula || document.isEditable(cell) else {
             print("drive=error read-only: \(argument)")
             return false
         }
         if command == "check" {
             document.toggle(cell)
         } else {
-            document.beginEditing(cell)
+            if !isFormula {
+                document.beginEditing(cell)
+            } else if !document.editSource(of: cell) {
+                print("drive=error read-only: \(argument)")
+                return false
+            }
+            print("drive=editing \(argument) from=\(document.draft.debugDescription)")
             document.draft = parts.count > 2 ? parts[2] : ""
             if !document.commitEdit() {
                 print("drive=rejected \(argument): \(document.editError ?? "")")
