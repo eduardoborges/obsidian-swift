@@ -94,6 +94,33 @@ import Testing
         #expect(filtered.numericColumns == ["paginas"])
     }
 
+    /// A search never changes a column's type, so a number column still edits and sorts as numbers when nothing
+    /// matches. A column the view gives no value goes by the type it has in the vault.
+    @Test func keepsColumnTypesWhateverTheSearchFinds() throws {
+        let base = try BaseFile.parse("""
+            filters: 'file.inFolder("Leituras") && tipo == "livro"'
+            views:
+              - type: table
+                name: T
+                order: [file.name, autor, paginas, lido, inicio, file.size]
+              - type: table
+                name: Empty
+                filters: 'paginas > 10000'
+                order: [file.name, autor, paginas, lido, inicio, file.size]
+            """)
+        let query = BaseQuery(base: base, basePath: "T.base", records: tree.allFiles.map(BaseRecord.load), resolver: LinkResolver(tree: tree))
+        let expected: [String: PropertyType] = [
+            "file.name": .text, "autor": .text, "paginas": .number, "lido": .checkbox, "inicio": .date, "file.size": .number,
+        ]
+        #expect(query.table(for: base.views[0]).columnTypes == expected)
+        let found = query.table(for: base.views[0], search: "zzz")
+        #expect(found.rows.isEmpty)
+        #expect(found.columnTypes == expected)
+        let filtered = query.table(for: base.views[1])
+        #expect(filtered.rows.isEmpty)
+        #expect(filtered.columnTypes == expected)
+    }
+
     @Test func totalsOnlyTheRowsFound() throws {
         let found = try table(search: "herbert")
         #expect(found.summaries[2]?.value == .number(680))
