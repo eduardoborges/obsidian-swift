@@ -35,7 +35,7 @@ public struct LinkUpdate: Sendable {
         changes.reduce(0) { $0 + $1.linkCount }
     }
 
-    /// Plans the update for `rewriter.move`, which already happened on disk.
+    /// Plans the update for `rewriter.moves`, which already happened on disk.
     /// - Parameters:
     ///   - entries: The vault index from before the move, keyed by the old paths. Its links pick the notes to
     ///     read, and each one is read again from disk for the rewrite.
@@ -44,12 +44,11 @@ public struct LinkUpdate: Sendable {
     public init(rewriter: LinkRewriter, entries: [String: VaultIndex.Entry], after: [VaultItem], skipping: Set<String> = []) {
         self.rewriter = rewriter
         let files = Dictionary(after.allFiles.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-        let move = rewriter.move
 
         var changes: [Change] = []
         for (oldPath, entry) in entries where entry.item.kind == .note {
             guard let scan = entry.scan, scan.links.contains(where: { rewriter.breaks($0.link, inNoteAt: oldPath) }) else { continue }
-            let path = move.movedPath(oldPath) ?? oldPath
+            let path = rewriter.movedPath(oldPath) ?? oldPath
             guard !skipping.contains(path), let file = files[path],
                   let snapshot = try? NoteStore.load(file.url),
                   let rewrite = rewriter.rewrite(snapshot.text, notePath: oldPath) else { continue }
@@ -58,7 +57,7 @@ public struct LinkUpdate: Sendable {
         // A vault holds few canvases, and the index keeps no links for them, so each one is read.
         for file in files.values where file.kind == .canvas && !skipping.contains(file.path) {
             guard let snapshot = try? NoteStore.load(file.url), let rewrite = rewriter.rewriteCanvas(snapshot.text) else { continue }
-            let oldPath = move.reversed.movedPath(file.path) ?? file.path
+            let oldPath = rewriter.pathBeforeMoves(file.path)
             changes.append(Change(oldPath: oldPath, file: file, snapshot: snapshot, text: rewrite.text, linkCount: rewrite.linkCount))
         }
         self.changes = changes.sorted { $0.file.path < $1.file.path }

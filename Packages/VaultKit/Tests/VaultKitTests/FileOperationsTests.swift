@@ -148,6 +148,33 @@ import Testing
         #expect(exists("Bem-vindo.md"))
     }
 
+    // MARK: Several items
+
+    @Test func leavesOutTheItemsInsideAFolderAlsoPicked() throws {
+        let picked = try ["Projetos", "Projetos/Roteiro do app.md", "Leituras.base", "Leituras/Duna.md", "Áreas/Saúde/Treino.md", "Áreas"].map(item)
+        // `Leituras.base` starts with the folder's name but isn't inside it.
+        #expect(FileOperations.outermost(picked).map(\.path) == ["Projetos", "Leituras.base", "Leituras/Duna.md", "Áreas"])
+    }
+
+    @Test func offersTheFoldersEveryItemCanGoTo() throws {
+        let folders = ["", "Leituras", "Projetos", "Áreas", "Áreas/Saúde"]
+        let books = try ["Leituras/Duna.md", "Leituras/Sapiens.md"].map(item)
+        #expect(FileOperations.destinations(for: books, among: folders) == ["", "Projetos", "Áreas", "Áreas/Saúde"])
+        // A folder can't go into itself or a folder inside it, and the others then can't go there either.
+        let mixed = try ["Áreas", "Bem-vindo.md", "Leituras/Duna.md"].map(item)
+        #expect(FileOperations.destinations(for: mixed, among: folders) == ["", "Leituras", "Projetos"])
+        #expect(FileOperations.canMove(try item("Bem-vindo.md"), into: "Áreas/Saúde"))
+        #expect(!FileOperations.canMove(try item("Áreas"), into: "Áreas/Saúde"))
+    }
+
+    @Test func groupsItemsInTheFolderThatHoldsThemAll() throws {
+        #expect(FileOperations.commonFolder(of: try ["Leituras/Duna.md", "Leituras/Sapiens.md"].map(item)) == "Leituras")
+        #expect(FileOperations.commonFolder(of: try ["Leituras/Duna.md", "Projetos/Visão geral.md"].map(item)) == "")
+        #expect(FileOperations.commonFolder(of: try ["Áreas/Saúde/Treino.md", "Áreas/Saúde"].map(item)) == "Áreas")
+        // Only the picked folder moves, not the file inside it, so the new folder goes where that folder is.
+        #expect(FileOperations.commonFolder(of: try ["Leituras", "Leituras/Duna.md"].map(item)) == "")
+    }
+
     // MARK: Dropped files
 
     @Test func findsTheVaultPathOfADroppedFile() {

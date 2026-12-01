@@ -44,6 +44,16 @@ struct TemporaryVault {
         let destination = try FileOperations.move(try item(path), toFolder: folder, inVault: root)
         return LinkRewriter(move: FileMove(source: path, destination: destination), before: LinkResolver(tree: before), after: LinkResolver(tree: try tree()), settings: settings)
     }
+
+    /// Moves the items at `paths` into `folder` on disk, as a drag of several rows does, and returns one rewriter
+    /// for all the moves.
+    func move(_ paths: [String], toFolder folder: String) throws -> LinkRewriter {
+        let before = try tree()
+        let moves = try paths.map { path in
+            FileMove(source: path, destination: try FileOperations.move(try item(path), toFolder: folder, inVault: root))
+        }
+        return LinkRewriter(moves: moves, before: LinkResolver(tree: before), after: LinkResolver(tree: try tree()))
+    }
 }
 
 extension LinkRewriter {
@@ -58,14 +68,14 @@ extension LinkRewriter {
             return scan.links.map { ($0.link, $0.link.source == .markdownLink) }
                 + scan.frontmatterLinks.map { (IndexedLink(source: .wikiLink, target: $0.link.target), false) }
         }
-        let newNotePath = move.movedPath(notePath) ?? notePath
+        let newNotePath = movedPath(notePath) ?? notePath
         var reachedBefore: [String] = []
         var reachedAfter: [String] = []
         for (old, new) in zip(links(text), links(rewritten)) {
             guard let file = before.resolve(old.link, from: notePath) else { continue }
             let isRelative = old.link.target.hasPrefix("./") || old.link.target.hasPrefix("../")
-            guard move.movedPath(file.path) != nil || (isRelative && newNotePath != notePath) else { continue }
-            reachedBefore.append(move.movedPath(file.path) ?? file.path)
+            guard movedPath(file.path) != nil || (isRelative && newNotePath != notePath) else { continue }
+            reachedBefore.append(movedPath(file.path) ?? file.path)
             let now = new.isMarkdown
                 ? after.resolve(markdownPath: new.link.target, from: newNotePath, fallingBackToName: false)
                 : after.resolve(new.link, from: newNotePath)
