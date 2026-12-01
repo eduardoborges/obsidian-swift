@@ -545,17 +545,19 @@ struct InlineText: View {
     /// The runs as one `Text`, with the find bar's matches marked for `findRings`.
     static func text(_ runs: [InlineRun], context: BlockContext, typography: Typography) -> Text {
         guard runs.hasFindMarks else { return Text(attributed(runs, context: context, typography: typography)) }
-        var text = Text(verbatim: "")
+        var pieces: [Text] = []
         var plain: [InlineRun] = []
         for run in runs {
             guard let mark = run.findMark else {
                 plain.append(run)
                 continue
             }
-            text = Text("\(text)\(attributed(plain, context: context, typography: typography))\(Text(attributed([run], context: context, typography: typography)).findMatch(mark))")
+            pieces.append(Text(attributed(plain, context: context, typography: typography)))
+            pieces.append(Text(attributed([run], context: context, typography: typography)).findMatch(mark))
             plain = []
         }
-        return Text("\(text)\(attributed(plain, context: context, typography: typography))")
+        pieces.append(Text(attributed(plain, context: context, typography: typography)))
+        return Text(joining: pieces)
     }
 
     /// Also used for the text around images in a line. Footnote marks, superscript and subscript are sized from

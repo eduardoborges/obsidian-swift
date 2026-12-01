@@ -18,14 +18,11 @@ extension InlineText {
     /// link has one, so the paragraph stays a plain `Text`.
     static func previewable(_ runs: [InlineRun], context: BlockContext, typography: Typography) -> (text: Text, links: [NoteLink])? {
         var links: [NoteLink] = []
-        var text: Text?
+        var pieces: [Text] = []
         var plain = AttributedString()
-        func append(_ next: Text) {
-            text = text.map { Text("\($0)\(next)") } ?? next
-        }
         func flushPlain() {
             guard !plain.characters.isEmpty else { return }
-            append(Text(plain))
+            pieces.append(Text(plain))
             plain = AttributedString()
         }
 
@@ -35,18 +32,18 @@ extension InlineText {
                PagePreviewTarget(link, from: context.notePath, resolver: context.resolver) != nil {
                 flushPlain()
                 let text = Text(piece).customAttribute(PreviewLinkMarker(index: links.count))
-                append(run.findMark.map(text.findMatch) ?? text)
+                pieces.append(run.findMark.map(text.findMatch) ?? text)
                 links.append(link)
             } else if let mark = run.findMark {
                 flushPlain()
-                append(Text(piece).findMatch(mark))
+                pieces.append(Text(piece).findMatch(mark))
             } else {
                 plain += piece
             }
         }
         guard !links.isEmpty else { return nil }
         flushPlain()
-        return text.map { ($0, links) }
+        return (Text(joining: pieces), links)
     }
 }
 

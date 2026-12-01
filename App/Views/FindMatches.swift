@@ -43,16 +43,30 @@ extension Text {
             return
         }
         let characters = String(string.characters)
-        var text = Text(verbatim: "")
+        var pieces: [Text] = []
         var start = string.startIndex
         for found in ranges {
             guard let range = Range(found.range, in: characters) else { continue }
             let lower = AttributedString.Index(range.lowerBound, within: string) ?? start
             let upper = AttributedString.Index(range.upperBound, within: string) ?? lower
-            text = Text("\(text)\(Text(AttributedString(string[start..<lower])))\(Text(AttributedString(string[lower..<upper])).findMatch(found.mark))")
+            pieces.append(Text(AttributedString(string[start..<lower])))
+            pieces.append(Text(AttributedString(string[lower..<upper])).findMatch(found.mark))
             start = upper
         }
-        self = Text("\(text)\(Text(AttributedString(string[start...])))")
+        pieces.append(Text(AttributedString(string[start...])))
+        self.init(joining: pieces)
+    }
+
+    /// The pieces as one `Text`, joined in pairs, then pairs of pairs. Each join nests a level, and joining them one by
+    /// one would nest a block with thousands of matches thousands deep, which overflows the stack when it's laid out.
+    init(joining pieces: [Text]) {
+        var level = pieces
+        while level.count > 1 {
+            level = stride(from: 0, to: level.count, by: 2).map { index in
+                index + 1 < level.count ? Text("\(level[index])\(level[index + 1])") : level[index]
+            }
+        }
+        self = level.first ?? Text(verbatim: "")
     }
 }
 

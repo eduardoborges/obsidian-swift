@@ -92,11 +92,11 @@ struct InlineImageText: View {
     }
 
     private var composed: Text {
-        var text = Text(verbatim: "")
+        var pieces: [Text] = []
         var pending: [InlineRun] = []
         func flushText() {
             guard !pending.isEmpty else { return }
-            text = Text("\(text)\(InlineText.text(pending, context: context, typography: typography))")
+            pieces.append(InlineText.text(pending, context: context, typography: typography))
             pending = []
         }
 
@@ -106,11 +106,11 @@ struct InlineImageText: View {
                 switch formulas[request] ?? WebRenderer.shared.cachedFormula(request) {
                 case .success(let formula)?:
                     flushText()
-                    text = Text("\(text)\(Text(Image(nsImage: formula.image)).baselineOffset(-formula.depth))")
+                    pieces.append(Text(Image(nsImage: formula.image)).baselineOffset(-formula.depth))
                 case .failure?:
                     flushText()
                     let source = Text(run.text).font(.system(size: fontSize * 0.9, design: .monospaced)).foregroundStyle(.red)
-                    text = Text("\(text)\(source)")
+                    pieces.append(source)
                 case nil:
                     // A picture can't wait for one, so it shows the TeX.
                     if rendersStill { pending.append(run) }
@@ -124,7 +124,7 @@ struct InlineImageText: View {
             switch images[location] {
             case .loaded(let image):
                 flushText()
-                text = Text("\(text)\(Image(nsImage: scaled(image, for: embed)))")
+                pieces.append(Text(Image(nsImage: scaled(image, for: embed))))
             case .failed:
                 pending.append(run)
             case nil:
@@ -133,7 +133,7 @@ struct InlineImageText: View {
             }
         }
         flushText()
-        return text
+        return Text(joining: pieces)
     }
 
     private func scaled(_ image: LoadedImage, for embed: Embed) -> NSImage {
