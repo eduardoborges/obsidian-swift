@@ -117,6 +117,7 @@ struct VisualEditor: NSViewRepresentable {
             // The scroll view keeps the text as wide as the card at any zoom.
             scrollView = card.makeScrollView()
             textView.margins = CardEditing.margins
+            textView.setAccessibilityLabel("Card text")
             context.coordinator.card = card
         } else {
             scrollView = NSScrollView()

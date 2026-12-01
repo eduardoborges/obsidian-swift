@@ -69,6 +69,7 @@ struct MarkdownEditor: NSViewRepresentable {
             // The scroll view keeps the text as wide as the card at any zoom.
             scrollView = card.makeScrollView()
             textView.margins = CardEditing.margins
+            textView.setAccessibilityLabel("Card text")
             context.coordinator.card = card
             textView.onResignFirstResponder = { [weak coordinator = context.coordinator, weak textView] in
                 if let textView { coordinator?.card?.textViewDidResign(textView) }
