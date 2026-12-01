@@ -49,6 +49,8 @@ final class BaseDocument {
     /// The property each formula is worked out from, for the formulas that read only one. A double-click on such a
     /// formula's cell edits that property. See `BaseDocument+FormulaSources`.
     private(set) var formulaSources: [String: String] = [:]
+    /// The type of each property in `formulaSources`, worked out with the table.
+    private(set) var sourceTypes: [String: PropertyType] = [:]
     private(set) var table: BaseTable?
     /// The board a kanban view shows, worked out with the table. See `BaseDocument+Layouts`.
     private(set) var kanban: BaseKanban?
@@ -231,6 +233,9 @@ final class BaseDocument {
         let table = query.table(for: view, search: searchText)
         kanban = view.type == BaseViewKind.kanban.rawValue ? board(for: view, table: table, query: query) : nil
         self.table = table
+        // Worked out here and not in each cell: a property with no column and no entry in `types.json` gets its type
+        // by reading every note.
+        sourceTypes = Dictionary(uniqueKeysWithValues: Set(formulaSources.values).compactMap { key in propertyType(of: key).map { (key, $0) } })
         // The keyboard stays where it was, as in Obsidian, even when an edit moves the row it was on.
         selection = selection.flatMap { $0.fitted(to: tableShape) }
     }

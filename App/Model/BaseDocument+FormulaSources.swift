@@ -9,7 +9,7 @@ extension BaseDocument {
     /// text to edit, so it's left out.
     func sourceProperty(of row: BaseTable.Row, column: BaseTable.Column) -> String? {
         guard let formula = column.formulaKey, let key = formulaSources[formula], canWrite(row, property: key),
-              propertyType(of: key) != .checkbox,
+              sourceTypes[key] != .checkbox,
               query?.property(key, ofFile: row.item.path).survivesEditing(forKey: key) == true else { return nil }
         return key
     }
