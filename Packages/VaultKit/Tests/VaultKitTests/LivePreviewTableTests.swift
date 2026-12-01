@@ -88,7 +88,6 @@ import Testing
         let result = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
         #expect(result == text + ">\n> \n")
         #expect(edit.caret == (result as NSString).length - 1)
-        #expect(span.separation(forTyping: "x", at: (text as NSString).length, in: text as NSString) == nil)
 
         let inList = "> [!note]\n> - item\n>\n>   | a |\n>   | - |\n"
         let listSpan = try #require(LivePreview.analyze(inList).renderedTables.first)
@@ -123,6 +122,11 @@ import Testing
         ("| a | b |\n| - | - |\n| 1 | 2 |\n‸", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx"),
         ("| a | b |\n| - | - |\n| 1 | 2 |\n‸\n\nDepois\n", "x", "| a | b |\n| - | - |\n| 1 | 2 |\n\nx\n\nDepois\n"),
         ("| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n  ‸\r\nDepois", "x", "| a | b |\r\n| - | - |\r\n| 1 | 2 |\r\n  \r\nx\r\n\r\nDepois"),
+        // In a callout, on the line with only its marks, where Esc in a cell leaves the caret. Each line keeps the
+        // marks of the quote it's in, with or without pipes around the table.
+        ("> [!note]\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n>‸\n> Depois\n", "x", "> [!note]\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n>\n> x\n>\n> Depois\n"),
+        ("> [!note]\n> a | b\n> -- | --\n> 1 | 2\n> ‸\n", "x", "> [!note]\n> a | b\n> -- | --\n> 1 | 2\n> \n> x\n"),
+        ("> [!note]\n> - item\n>\n>   | a | b |\n>   | - | - |\n>   | 1 | 2 |\n>‸\nFora\n", "x", "> [!note]\n> - item\n>\n>   | a | b |\n>   | - | - |\n>   | 1 | 2 |\n>\n>   x\n\nFora\n"),
     ])
     func keepsTypingUnderATableOutOfIt(before: String, typed: String, after: String) throws {
         let caret = (before as NSString).range(of: "‸").location
@@ -154,6 +158,14 @@ import Testing
         let bare = "a | b\n--- | ---\n1 | 2\n\n"
         let bareSpan = try #require(LivePreview.analyze(bare).renderedTables.first)
         #expect(bareSpan.separation(forTyping: "x", at: NSMaxRange(bareSpan.range), in: bare as NSString) == nil)
+        // A blank line ends the callout, so text typed there is a paragraph after it.
+        let callout = "> [!note]\n> | a |\n> | - |\n> | 1 |\n\nDepois\n"
+        let calloutSpan = try #require(LivePreview.analyze(callout).renderedTables.first)
+        #expect(calloutSpan.separation(forTyping: "x", at: NSMaxRange(calloutSpan.range), in: callout as NSString) == nil)
+        let quoted = "> [!note]\n> | a |\n> | - |\n> | 1 |\n>\n"
+        let quotedSpan = try #require(LivePreview.analyze(quoted).renderedTables.first)
+        #expect(quotedSpan.separation(forTyping: "| 2 |", at: NSMaxRange(quotedSpan.range) + 1, in: quoted as NSString) == nil)
+        #expect(quotedSpan.separation(forTyping: "x", at: NSMaxRange(quotedSpan.range) + 1, in: quoted as NSString) != nil)
     }
 
     @Test func placesTheCaretAroundTheTable() throws {

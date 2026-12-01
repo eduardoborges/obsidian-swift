@@ -74,26 +74,48 @@ extension LivePreview {
         /// Preview carries a table with outer pipes on only to lines that start with one. So the text gets a blank
         /// line above it, and one below when a paragraph follows, as typing with the table selected does. `nil` for
         /// text that starts a row with a pipe, for a table without outer pipes, whose rows Obsidian reads by their
-        /// pipes, for a table in a callout, which Obsidian reads as cmark does, and anywhere else.
+        /// pipes, and anywhere else.
+        ///
+        /// In a callout, the blank line under the table holds only the callout's marks. Obsidian reads any text
+        /// there as a row, as cmark does, whatever pipes the table has. Esc in a cell leaves the caret on that line,
+        /// so text typed there gets the same blank lines, each with the callout's marks.
         public func separation(forTyping typed: String, at location: Int, in text: NSString) -> (before: String, after: String)? {
             let end = NSMaxRange(range)
             guard location >= end, location <= text.length, end > 0, end <= text.length, Self.isLineBreak(text.character(at: end - 1)),
                   let first = typed.first(where: { $0 != " " && $0 != "\t" }), first != "|", !first.isNewline,
-                  text.substring(with: header).first(where: { $0 != " " && $0 != "\t" }) == "|" else { return nil }
+                  let table = table(in: text) else { return nil }
+            let depth = table.quoteDepth
+            guard depth > 0 || text.substring(with: header).first(where: { $0 != " " && $0 != "\t" }) == "|" else { return nil }
             var lineStart = 0
             var lineEnd = 0
             var contentsEnd = 0
             text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
-            guard lineStart == end,
-                  text.substring(with: NSRange(location: lineStart, length: contentsEnd - lineStart)).allSatisfy({ $0 == " " || $0 == "\t" })
-            else { return nil }
+            let line = Self.quoteLine(from: lineStart, to: contentsEnd, quoteDepth: depth, in: text)
+            guard lineStart == end, line.depth == depth, line.isBlank else { return nil }
 
             var breakStart = 0
             text.getLineStart(nil, end: nil, contentsEnd: &breakStart, for: NSRange(location: end - 1, length: 0))
             let lineBreak = text.substring(with: NSRange(location: breakStart, length: end - breakStart))
-            let paragraphFollows = lineEnd < text.length
-                && !text.substring(with: text.lineRange(for: NSRange(location: lineEnd, length: 0))).allSatisfy(\.isWhitespace)
-            return (lineBreak, paragraphFollows ? lineBreak : "")
+            var after = ""
+            if lineEnd < text.length {
+                var nextEnd = 0
+                text.getLineStart(nil, end: nil, contentsEnd: &nextEnd, for: NSRange(location: lineEnd, length: 0))
+                // The blank line keeps the marks of the line after it, so that line stays in the quote it was in.
+                let next = Self.quoteLine(from: lineEnd, to: nextEnd, quoteDepth: depth, in: text)
+                if !next.isBlank {
+                    after = lineBreak + next.marks
+                }
+            }
+            return (lineBreak + (depth > 0 ? table.lines[0].prefix : ""), after)
+        }
+
+        /// The quote marks, up to `quoteDepth`, that open the line from `start` to `end`, without the spaces after the
+        /// last one, and whether nothing but spaces follows them.
+        private static func quoteLine(from start: Int, to end: Int, quoteDepth: Int, in text: NSString) -> (depth: Int, marks: String, isBlank: Bool) {
+            let (depth, marksEnd) = MarkdownTable.quoteMarks(in: text, from: start, to: end, upTo: quoteDepth)
+            let marks = text.substring(with: NSRange(location: start, length: marksEnd - start))
+            let isBlank = text.substring(with: NSRange(location: marksEnd, length: end - marksEnd)).allSatisfy { $0 == " " || $0 == "\t" }
+            return (depth, String(marks.reversed().drop { $0 == " " || $0 == "\t" }.reversed()), isBlank)
         }
 
         /// `typed` at `location` with `separation(forTyping:at:in:)`'s line breaks around it, as one edit with the caret

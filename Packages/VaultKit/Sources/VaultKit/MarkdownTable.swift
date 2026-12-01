@@ -148,12 +148,8 @@ public struct MarkdownTable: Equatable, Sendable {
 
     private static func row(in text: NSString, line: NSRange, lineBreak: String, quoteDepth: Int) -> Row {
         let end = NSMaxRange(line)
-        var start = line.location
-        var quoteMarks = 0
-        while quoteMarks < quoteDepth, let next = quoteMarkEnd(in: text, from: start, to: end) {
-            start = next
-            quoteMarks += 1
-        }
+        let (quoteMarks, marksEnd) = Self.quoteMarks(in: text, from: line.location, to: end, upTo: quoteDepth)
+        var start = marksEnd
         while start < end, isSpace(text.character(at: start)) {
             start += 1
         }
@@ -188,6 +184,17 @@ public struct MarkdownTable: Equatable, Sendable {
             trailing: text.substring(with: NSRange(location: contentEnd, length: end - contentEnd)),
             cells: cells
         )
+    }
+
+    /// How many quote marks, up to `depth`, open the text from `start` to `end`, and where the last one ends.
+    static func quoteMarks(in text: NSString, from start: Int, to end: Int, upTo depth: Int) -> (count: Int, end: Int) {
+        var count = 0
+        var location = start
+        while count < depth, let next = quoteMarkEnd(in: text, from: location, to: end) {
+            location = next
+            count += 1
+        }
+        return (count, location)
     }
 
     /// Where a quote mark that starts at `location` ends: up to three spaces, the `>` and a space or tab after it.
