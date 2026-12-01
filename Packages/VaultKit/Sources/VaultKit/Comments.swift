@@ -193,8 +193,13 @@ struct CommentRanges<Bound: Comparable> {
 
     /// Whether a comment holds the character at `location`.
     func holds(_ location: Bound) -> Bool {
-        guard let comment = last(startingAtOrBefore: location) else { return false }
-        return location < comment.upperBound
+        comment(holding: location) != nil
+    }
+
+    /// The comment that holds the character at `location`.
+    func comment(holding location: Bound) -> Range<Bound>? {
+        guard let comment = last(startingAtOrBefore: location), location < comment.upperBound else { return nil }
+        return comment
     }
 
     /// Whether `location` is inside a comment, past its first character.

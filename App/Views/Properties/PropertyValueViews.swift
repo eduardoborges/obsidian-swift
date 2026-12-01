@@ -45,13 +45,14 @@ struct PropertyValue: View {
             .accessibilityLabel("Nested properties, edit them in the Markdown source")
         case .mismatch(let text):
             HStack(spacing: 6) {
-                DraftTextField(text: text, prompt: "Empty", key: key, model: model, focus: focus) {
-                    model.set(key, text: $0, as: type)
-                }
+                // Before the field, which takes the rest of the row, so the icon sits next to the value.
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.yellow)
                     .help("This value isn't a \(type.title.lowercased()), the type of “\(key)”. Type one to replace it.")
                     .accessibilityLabel("Not a \(type.title.lowercased())")
+                DraftTextField(text: text, prompt: "Empty", key: key, model: model, focus: focus) {
+                    model.set(key, text: $0, as: type)
+                }
             }
         }
     }

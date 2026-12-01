@@ -15,8 +15,8 @@ import VaultKit
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
-/// `backtab`, `undo`, `redo` do what they say. `undostate` prints the editor's next Undo, the caret, and the
-/// selection's length when text is selected, as after a rename updates links in the open note.
+/// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
+/// and the selection's length when text is selected, as after a rename updates links in the open note.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does,
 /// `check=NOTE/KEY` clicks a checkbox cell, `sum=KEY/NAME` picks the summary under a column (no `NAME`
@@ -36,6 +36,8 @@ import VaultKit
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
 /// `return`, `escape`, `delete`) sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
+/// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
+/// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
 /// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
 /// `back` and `forward` move through the history, and `top` prints the editor's top line (see
@@ -71,8 +73,8 @@ import VaultKit
 /// `paste=PATH`, `pasteimage=PATH` and `dropin=PATH` paste or drop a file into the note at the caret, as the
 /// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do (see `driveAttachments`).
 ///
-/// After typing `[[` or `#`, `suggest` prints the link or tag suggestions and `suggestpick=N` picks one (see
-/// `driveSuggestions`). `key=tab` sends Tab too.
+/// After typing `[[` or `#`, `suggest` prints the link or tag suggestions, `suggestpick=N` picks one and
+/// `suggesthover=N` hovers over one (see `driveSuggestions`). `key=tab` sends Tab too.
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
@@ -101,6 +103,20 @@ enum EditorDriver {
     /// Reading view's writer, which its checkboxes toggle tasks through.
     static weak var readingWriter: ReadingPropertyWriter?
 
+    /// Brings every menu bar item up to date, as AppKit does right before it shows a menu. SwiftUI fills its items in
+    /// only then, and an app that is never active, as under scripts/snapshot.sh, never shows one.
+    static func refreshMenuBar() {
+        func refresh(_ menu: NSMenu) {
+            menu.delegate?.menuNeedsUpdate?(menu)
+            for case let submenu? in menu.items.map(\.submenu) {
+                refresh(submenu)
+            }
+        }
+        if let menu = NSApp.mainMenu {
+            refresh(menu)
+        }
+    }
+
     static func run(_ script: String) async {
         for step in script.split(separator: "|").map(String.init) {
             let (command, argument) = split(step)
@@ -116,6 +132,24 @@ enum EditorDriver {
                 // The panel closes itself before it opens the file.
                 vault.isShowingQuickOpen = false
                 vault.openFromQuickOpen(item)
+                continue
+            }
+            if command == "windowframe" {
+                guard let window = textView?.window ?? NSApp.windows.first(where: \.isVisible) else {
+                    print("drive=error no window")
+                    return
+                }
+                let screen = window.screen?.visibleFrame ?? .zero
+                let values = argument.split(separator: ",").compactMap { Double($0) }
+                if values.count == 4 {
+                    window.setFrame(NSRect(x: screen.minX + values[0], y: screen.minY + values[1], width: values[2], height: values[3]), display: true)
+                    // The editor lays out again for the new size.
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                func describe(_ rect: NSRect) -> String {
+                    "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
+                }
+                print("drive=windowframe window=\(describe(window.frame)) screen=\(describe(screen))")
                 continue
             }
             if command == "key" {
@@ -223,8 +257,11 @@ enum EditorDriver {
                 guard await driveNavigation(command, argument) else { return }
                 continue
             }
-            if ["props", "prop", "propitem", "propdrop", "propadd", "propnew", "propremove", "proprename", "proptype", "propfollow", "menukey"].contains(command) {
+            if ["props", "prop", "propitem", "propdrop", "propadd", "propnew", "propremove", "proprename", "proptype", "propfocus", "propfollow", "menukey"].contains(command) {
+                // The panel's controls act inside a click or a key press, so each edit is its own Edit › Undo step.
+                await endEvent()
                 guard driveProperties(command, argument) else { return }
+                await endEvent()
                 // The panel and the editor catch up on the next turns.
                 try? await Task.sleep(for: .milliseconds(150))
                 continue
@@ -257,7 +294,7 @@ enum EditorDriver {
                 guard await driveFormatting(command, argument) else { return }
                 continue
             }
-            if command == "suggest" || command == "suggestpick" {
+            if ["suggest", "suggestpick", "suggesthover"].contains(command) {
                 guard await driveSuggestions(command, argument) else { return }
                 continue
             }
@@ -383,6 +420,7 @@ enum EditorDriver {
             case "backtab": textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
             case "undo": textView.undoManager?.undo()
             case "redo": textView.undoManager?.redo()
+            case "selectall": textView.selectAll(nil)
             case "undostate":
                 let undoManager = textView.undoManager
                 let selection = textView.selectedRange()

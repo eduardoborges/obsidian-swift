@@ -12,7 +12,8 @@ import Markdown
 ///
 /// Link reference definitions (`[label]: url`) reach further: a link anywhere in the note can use one. An edit
 /// that re-analyzes a region that may hold one, or a link that may use one from elsewhere, analyzes the whole
-/// note again.
+/// note again. So does an edit that defines a footnote label the note didn't define before, or removes the last
+/// definition of one: a reference links to its footnote only while something defines it.
 public final class LivePreviewTracker {
     /// Characters that changed between two versions of a text.
     public struct Edit: Equatable, Sendable {
@@ -51,6 +52,8 @@ public final class LivePreviewTracker {
     private var regions: [Region] = []
     /// How many times each label may be defined, by `labelKey`.
     private var definedLabels: [String: Int] = [:]
+    /// How many times each footnote label is defined, by `Footnotes.key(of:)`.
+    private var definedFootnotes: [String: Int] = [:]
     /// False when the last analysis of the whole note found formulas that may hang on text far from them (see
     /// `MathScanner.spans`), so its regions don't stand alone and the next edit analyzes the whole note again.
     private var mathSettled = true
@@ -61,13 +64,14 @@ public final class LivePreviewTracker {
 
     /// Analyzes all of `text`.
     public func reset(_ text: NSString) {
-        let window = Self.analyze(text, in: NSRange(location: 0, length: text.length))
+        let window = Self.analyze(text, in: NSRange(location: 0, length: text.length), footnotes: nil)
         regions = window.regions
         mathSettled = window.mathSettled
         definedLabels = [:]
         for label in regions.flatMap(\.definitions) {
             definedLabels[label, default: 0] += 1
         }
+        definedFootnotes = Self.recount([:], removing: [], adding: regions.flatMap(\.footnotes))
         length = text.length
     }
 
@@ -98,9 +102,11 @@ public final class LivePreviewTracker {
         while true {
             let start = regions[first].start
             let end = regions[last].end + edit.changeInLength
-            let window = Self.analyze(text, in: NSRange(location: start, length: end - start))
-
             let reachesEnd = last == regions.count - 1
+            let isWholeNote = first == 0 && reachesEnd
+            let footnotes = isWholeNote ? nil : Set(definedFootnotes.keys)
+            let window = Self.analyze(text, in: NSRange(location: start, length: end - start), footnotes: footnotes)
+
             if !reachesEnd {
                 if window.frontmatterRunsPast, let fence = Self.frontmatterFence(in: text, from: end) {
                     // The frontmatter now closes at that fence, so the window takes it in and the region after it.
@@ -127,7 +133,8 @@ public final class LivePreviewTracker {
                 last += 1
                 continue
             }
-            if !(first == 0 && reachesEnd), !window.mathSettled || !standsAlone(window, at: start, replacing: first...last, in: text) {
+            if !isWholeNote, !window.mathSettled || !standsAlone(window, at: start, replacing: first...last, in: text)
+                || redefinesFootnotes(window, replacing: first...last) {
                 first = 0
                 last = regions.count - 1
                 continue
@@ -140,6 +147,7 @@ public final class LivePreviewTracker {
             for label in window.regions.flatMap(\.definitions) {
                 definedLabels[label, default: 0] += 1
             }
+            definedFootnotes = Self.recount(definedFootnotes, removing: regions[first...last].flatMap(\.footnotes), adding: window.regions.flatMap(\.footnotes))
             mathSettled = window.mathSettled
             regions.replaceSubrange(first...last, with: window.regions.map { region in
                 var region = region
@@ -219,6 +227,27 @@ public final class LivePreviewTracker {
         guard !definedLabels.isEmpty else { return true }
         let end = start + (window.regions.last?.end ?? 0)
         return Self.referenceLabels(in: text, range: NSRange(location: start, length: end - start)).isDisjoint(with: definedLabels.keys)
+    }
+
+    /// Whether the window defines a footnote label that the rest of the note doesn't, or drops the last definition of
+    /// one. The window was analyzed with the labels the note defined before the edit.
+    private func redefinesFootnotes(_ window: Window, replacing old: ClosedRange<Int>) -> Bool {
+        let removed = regions[old].flatMap(\.footnotes)
+        let added = window.regions.flatMap(\.footnotes)
+        guard removed != added else { return false }
+        return Set(Self.recount(definedFootnotes, removing: removed, adding: added).keys) != Set(definedFootnotes.keys)
+    }
+
+    private static func recount(_ counts: [String: Int], removing removed: [String], adding added: [String]) -> [String: Int] {
+        var counts = counts
+        for key in removed {
+            counts[key, default: 0] -= 1
+            if counts[key] == 0 { counts[key] = nil }
+        }
+        for key in added {
+            counts[key, default: 0] += 1
+        }
+        return counts
     }
 
     // MARK: Results
@@ -346,6 +375,8 @@ public final class LivePreviewTracker {
         var inlineEmbeds: [LivePreview.EmbedSpan] = []
         /// The labels of what may be link reference definitions, by `labelKey`.
         var definitions: [String] = []
+        /// The footnote labels it defines, by `Footnotes.key(of:)`.
+        var footnotes: [String] = []
         /// The formulas, and the syntax they hide, which `LivePreview.analyze` lists after everything else.
         var math: [LivePreview.MathSpan] = []
         var mathHidden: [LivePreview.HiddenSyntax] = []
@@ -442,8 +473,9 @@ public final class LivePreviewTracker {
         var mathSettled: Bool
     }
 
-    /// Parses `range`, which has to start where a block starts, and splits it into regions.
-    private static func analyze(_ text: NSString, in range: NSRange) -> Window {
+    /// Parses `range`, which has to start where a block starts, and splits it into regions. `footnotes` are the
+    /// footnote labels the note defines, or `nil` to take the ones `range` defines, when it holds the whole note.
+    private static func analyze(_ text: NSString, in range: NSRange, footnotes: Set<String>?) -> Window {
         var string = text.substring(with: range)
         // A native string, since the parse and the source map walk it character by character.
         string.makeContiguousUTF8()
@@ -514,6 +546,10 @@ public final class LivePreviewTracker {
             }
         }
 
+        let footnoteLabels = Footnotes.DefinitionLabels(in: note, comments: comments)
+        let definedFootnotes = merged.map { footnoteLabels.keys(in: $0.markups) }
+        let footnotes = footnotes ?? Set(definedFootnotes.joined())
+
         var regions: [Region] = []
         var matchIndex = 0
         var commentIndex = 0
@@ -536,8 +572,8 @@ public final class LivePreviewTracker {
                 mathIndex += 1
             }
 
-            var analyzer = Analyzer(note: note, comments: commentRanges)
-            var collector = SpanCollector(text: string, map: note.map, comments: comments, math: note.math)
+            var analyzer = Analyzer(note: note, comments: commentRanges, footnotes: footnotes)
+            var collector = SpanCollector(text: string, map: note.map, comments: comments, math: note.math, footnotes: footnotes)
             if index == 0, let frontmatter = note.frontmatter {
                 analyzer.addFrontmatter(frontmatter)
                 collector.addFrontmatter(frontmatter)
@@ -579,6 +615,7 @@ public final class LivePreviewTracker {
                 collectCodeAndHTML(in: markup, map: note.map, text: nsString, into: &excluded)
             }
             region.definitions = definitionLabels(in: nsString, range: NSRange(location: segment.start, length: end - segment.start), excluding: excluded)
+            region.footnotes = definedFootnotes[index]
             regions.append(region)
         }
 

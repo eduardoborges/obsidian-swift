@@ -19,6 +19,7 @@ struct DetailsBlockView: View {
         DisclosureGroup(isExpanded: $isExpanded) {
             BlockStack(blocks: blocks, context: context, spacing: 10)
                 .padding(.top, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
             if summary.isEmpty {
                 // What a browser shows for a `<details>` without a summary.

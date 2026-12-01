@@ -11,6 +11,11 @@ extension EditorDriver {
         "previous": .previousMatch, "selection": .setSearchString,
     ]
 
+    /// The note editor's window. NSApp.keyWindow is nil while the app isn't active, as under scripts/snapshot.sh.
+    private static var editorWindow: NSWindow? {
+        NSApp.keyWindow ?? (MarkdownTextView.lastFocused ?? textView)?.window
+    }
+
     /// The Format and Edit menu commands `format=NAME` sends, by name.
     private static let formatActions: [String: (Selector, Int)] = [
         "bold": (#selector(MarkdownTextView.formatBold(_:)), 0),
@@ -40,24 +45,30 @@ extension EditorDriver {
     /// Steps for tasks, lists and formatting. `rtoggle=TEXT` toggles the task on the first line holding `TEXT`
     /// through reading view's writer, as a click on its box does. `line=TEXT` prints the line of the open note that
     /// holds `TEXT`, as the note's text has it, and the editor's selection. `format=NAME` sends a Format or Edit menu
-    /// command down the responder chain, as the menu does, and prints the caret's line and the selection afterwards:
-    /// `bold`, `italic`, `strikethrough`, `highlight`, `code`, `link`, `h1` to `h6`, `body`, `bullet`, `numbered`,
-    /// `checklist`, `quote`, `callout`, `rule`, `deleteline`, `copy` and `cut`. `pasteboard` prints the pasteboard's
-    /// text. Put the caret or selection first with `after=` or `select=`, which also give the editor the keyboard.
-    /// `find=NAME` runs Edit › Find's `show`, `replace`, `next`, `previous` or `selection` and prints whether the find
-    /// bar is showing, its frame, the selection and what has the keyboard; `find=state` only prints, and
-    /// `find=type:TEXT` types into whatever has the keyboard, as the find bar's field after `find=show`.
-    /// `cmdkey=KEYS` presses ⌘ with a key and optional `shift+`, `opt+` or `ctrl+`, through the menu bar as the
-    /// keyboard does, as in `cmdkey=b` or `cmdkey=shift+g`.
+    /// command down the responder chain of the note's window, as the menu does from the key window, and prints the
+    /// caret's line and the selection afterwards: `bold`, `italic`, `strikethrough`, `highlight`, `code`, `link`, `h1`
+    /// to `h6`, `body`, `bullet`, `numbered`, `checklist`, `quote`, `callout`, `rule`, `deleteline`, `copy` and `cut`.
+    /// `pasteboard` prints the pasteboard's text. Put the caret or selection first with `after=` or `select=`, which
+    /// also give the editor the keyboard. `find=NAME` runs Edit › Find's `show`, `replace`, `next`, `previous` or
+    /// `selection` in the note's window and prints whether the find bar is showing, its frame, the selection and what
+    /// has the keyboard; `find=state` only prints, and `find=type:TEXT` types into whatever has the keyboard, as the
+    /// find bar's field after `find=show`. `cmdkey=KEYS` presses ⌘ with a key and optional `shift+`, `opt+` or `ctrl+`
+    /// on the menu bar, as the keyboard does (`cmdkey=b`, `cmdkey=shift+g`), and prints whether a menu item took it.
+    /// Under scripts/snapshot.sh the app is never active and has no key window, so a Format or Find command reached
+    /// through `cmdkey=` beeps. `format=` and `find=` act on the note's window instead.
     static func driveFormatting(_ command: String, _ argument: String) async -> Bool {
         if command == "format" {
             guard let (action, tag) = formatActions[argument] else {
                 print("drive=error unknown format: \(argument)")
                 return false
             }
-            FormatCommands.send(action, tag: tag)
+            let sender = NSMenuItem()
+            sender.tag = tag
+            if editorWindow?.firstResponder?.tryToPerform(action, with: sender) != true {
+                print("drive=error nothing took format: \(argument)")
+            }
             try? await Task.sleep(for: .milliseconds(100))
-            let editor = (NSApp.keyWindow?.firstResponder as? MarkdownTextView) ?? textView
+            let editor = (editorWindow?.firstResponder as? MarkdownTextView) ?? textView
             guard let editor else {
                 print("drive=error no editor")
                 return false
@@ -70,7 +81,7 @@ extension EditorDriver {
         }
         if command == "find" {
             if argument.hasPrefix("type:") {
-                let responder = NSApp.keyWindow?.firstResponder as? NSTextView
+                let responder = editorWindow?.firstResponder as? NSTextView
                 responder?.insertText(String(argument.dropFirst(5)), replacementRange: NSRange(location: NSNotFound, length: 0))
                 try? await Task.sleep(for: .milliseconds(300))
             } else if argument != "state" {
@@ -78,19 +89,19 @@ extension EditorDriver {
                     print("drive=error unknown find: \(argument)")
                     return false
                 }
-                EditorFindButtons.perform(action)
+                EditorFindButtons.perform(action, in: editorWindow)
                 try? await Task.sleep(for: .milliseconds(300))
             }
-            let editor = (NSApp.keyWindow?.firstResponder as? MarkdownTextView) ?? MarkdownTextView.lastFocused
+            let editor = (editorWindow?.firstResponder as? MarkdownTextView) ?? MarkdownTextView.lastFocused
             let scrollView = editor?.enclosingScrollView
             let bar = scrollView?.findBarView.map { "\($0.frame)" } ?? "none"
-            let responder = NSApp.keyWindow?.firstResponder.map { "\(type(of: $0))" } ?? "none"
+            let responder = editorWindow?.firstResponder.map { "\(type(of: $0))" } ?? "none"
             print("drive=find \(argument) bar=\(scrollView?.isFindBarVisible == true ? "shown" : "hidden") frame=\(bar) selection=\(editor.map { "\($0.selectedRange())" } ?? "none") responder=\(responder)")
             return true
         }
         if command == "cmdkey" {
-            // `shift+g`, `opt+f` or `b`: ⌘ plus those modifiers and the key, sent through the app like a key press,
-            // so the menu bar's shortcuts get it first.
+            // `shift+g`, `opt+f` or `b`: ⌘ plus those modifiers and the key, handed to the menu bar, which gets a ⌘ key
+            // before the window does.
             var modifiers: NSEvent.ModifierFlags = [.command]
             let parts = argument.split(separator: "+").map(String.init)
             for part in parts.dropLast() {
@@ -103,18 +114,18 @@ extension EditorDriver {
             }
             let key = parts.last ?? ""
             let characters = modifiers.contains(.shift) ? key.uppercased() : key
-            guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible),
-                  let event = NSEvent.keyEvent(
+            guard let event = NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    windowNumber: editorWindow?.windowNumber ?? 0, context: nil, characters: characters,
                     charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0
                   ) else {
                 print("drive=error no key: \(argument)")
                 return false
             }
-            NSApp.sendEvent(event)
+            refreshMenuBar()
+            let handled = NSApp.mainMenu?.performKeyEquivalent(with: event) == true
             try? await Task.sleep(for: .milliseconds(300))
-            print("drive=cmdkey \(argument)")
+            print("drive=cmdkey \(argument) handled=\(handled)")
             return true
         }
         if command == "pasteboard" {

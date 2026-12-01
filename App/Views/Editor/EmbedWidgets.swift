@@ -227,7 +227,7 @@ final class MissingEmbedWidget: NSView, EditorWidgetContent {
     override var isFlipped: Bool { true }
 
     private var attributes: [NSAttributedString.Key: Any] {
-        [.font: MarkdownStyles.baseFont, .foregroundColor: NSColor.linkColor.withAlphaComponent(0.55)]
+        [.font: MarkdownStyles.baseFont, .foregroundColor: MarkdownStyles.unresolvedLinkColor]
     }
 
     /// As tall as the font's ascent and descent, so the text's baseline lands on the line's.

@@ -51,7 +51,7 @@ public struct SectionMove: Equatable, Sendable {
 /// moves its section.
 public enum NoteOutline {
     /// The headings at the top level of the note. Like Obsidian's Outline, it leaves out the ones inside quotes,
-    /// callouts and lists, which belong to the section they sit in.
+    /// callouts and lists, which belong to the section they sit in, and the ones in comments.
     public static func headings(in text: String) -> [OutlineHeading] {
         let note = ParsedNote(text)
         let found = parsedHeadings(in: note)
@@ -167,9 +167,14 @@ public enum NoteOutline {
     }
 
     private static func parsedHeadings(in note: ParsedNote) -> [ParsedHeading] {
-        note.document.children.compactMap { child -> ParsedHeading? in
+        // A `%%` inside a formula is text, and only a parse that reads formulas knows where they are. That parse
+        // masks them, though, so the headings come from the plain one.
+        let readsFormulas = note.text.contains("%%") && note.text.contains("$")
+        let comments = CommentRanges(ranges: (readsFormulas ? ParsedNote(note.text, readsMath: true) : note).comments())
+        return note.document.children.compactMap { child -> ParsedHeading? in
             guard let heading = child as? Markdown.Heading,
-                  let range = heading.range.flatMap(note.map.range(of:)) else { return nil }
+                  let range = heading.range.flatMap(note.map.range(of:)),
+                  !comments.holds(range.lowerBound) else { return nil }
             let first = note.map.line(of: range.lowerBound)
             let last = AnchorLocator.lastLine(ofHeadingOn: first, in: note.map)
             let lineStart = note.map.contentRange(ofLine: first).lowerBound

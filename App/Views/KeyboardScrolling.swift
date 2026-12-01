@@ -16,6 +16,7 @@ private struct KeyboardScrolling: ViewModifier {
     @State private var position = ScrollPosition()
     @State private var geometry: ScrollGeometry?
     @FocusState private var isFocused: Bool
+    @State private var host = HostWindow()
 
     /// About one line of text, close to what Safari's arrow keys scroll.
     private static let lineStep: CGFloat = 40
@@ -27,9 +28,10 @@ private struct KeyboardScrolling: ViewModifier {
             .focusable()
             .focusEffectDisabled()
             .focused($isFocused)
+            .background(HostWindowReader(host: host))
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .pageUp, .pageDown, .space, .home, .end]) { press in
                 // A text field inside, like a property's value, keeps its keys.
-                if (NSApp.keyWindow?.firstResponder as? NSTextView)?.isFieldEditor == true { return .ignored }
+                if (host.window?.firstResponder as? NSTextView)?.isFieldEditor == true { return .ignored }
                 guard let target = target(for: press), let insets = geometry?.contentInsets else { return .ignored }
                 // `scrollTo(point:)` counts from below the insets, where `contentOffset` counts from above them.
                 let point = CGPoint(x: target.x + insets.leading, y: target.y + insets.top)
@@ -85,5 +87,41 @@ private struct KeyboardScrolling: ViewModifier {
         if target.x != geometry.contentOffset.x, !scrollsSideways { return nil }
         if target.y != geometry.contentOffset.y, !scrollsDown { return nil }
         return CGPoint(x: min(max(target.x, lowest.x), highest.x), y: min(max(target.y, lowest.y), highest.y))
+    }
+}
+
+/// The window the scroll view is in. Its first responder tells whether a field inside has the keyboard. The key
+/// window can be a different window, or none at all while the app runs in the background.
+@MainActor
+private final class HostWindow {
+    weak var window: NSWindow?
+}
+
+private struct HostWindowReader: NSViewRepresentable {
+    let host: HostWindow
+
+    func makeNSView(context: Context) -> ReaderView {
+        ReaderView(host: host)
+    }
+
+    func updateNSView(_ view: ReaderView, context: Context) {}
+
+    final class ReaderView: NSView {
+        private let host: HostWindow
+
+        init(host: HostWindow) {
+            self.host = host
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            host.window = window
+        }
     }
 }

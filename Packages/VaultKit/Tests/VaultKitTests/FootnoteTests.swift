@@ -198,6 +198,17 @@ struct EditorFootnoteTests {
         ])
     }
 
+    @Test func leavesAReferenceNothingDefinesAsText() {
+        let text = "Ref[^nada], [^r] and [^R].\n\n[^r]: Defined."
+        #expect(labels(text) == ["[^r]", "[^R]", "[^r]"])
+        let links = LivePreview.analyze(text).links.compactMap { link -> FootnoteLink? in
+            if case .footnote(let footnote) = link.target { footnote } else { nil }
+        }
+        #expect(links == [FootnoteLink(.definition, label: "r"), FootnoteLink(.definition, label: "R"), FootnoteLink(.reference, label: "r")])
+        // A definition in code or a comment defines nothing.
+        #expect(labels("Ref[^1] and [^2].\n\n```\n[^1]: example\n```\n\n%%\n[^2]: hidden\n%%").isEmpty)
+    }
+
     @Test func keepsAURLDefinitionFromTurningReferencesIntoLinks() {
         let preview = LivePreview.analyze("See [^1].\n\n[^1]: https://example.com")
         #expect(!preview.links.contains { $0.target == .markdown("https://example.com") && $0.range.location < 10 })

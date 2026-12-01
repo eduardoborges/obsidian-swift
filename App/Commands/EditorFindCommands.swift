@@ -21,18 +21,18 @@ struct EditorFindButtons: View {
             .disabled(!isEnabled)
     }
 
-    /// Sends the action to the editor with the keyboard, or to the note's editor when the keyboard is in the sidebar
-    /// or a field, as Obsidian's ⌘F searches the open note from anywhere in the window.
-    static func perform(_ action: NSTextFinder.Action) {
+    /// Sends the action to the editor with the keyboard in `window`, or to the note's editor there when the keyboard is
+    /// in the sidebar or a field, as Obsidian's ⌘F searches the open note from anywhere in the window.
+    static func perform(_ action: NSTextFinder.Action, in window: NSWindow? = NSApp.keyWindow) {
         // The text view reads the action from the sender's tag.
         let sender = NSMenuItem()
         sender.tag = action.rawValue
-        let firstResponder = NSApp.keyWindow?.firstResponder
+        let firstResponder = window?.firstResponder
         if let editor = firstResponder as? MarkdownTextView ?? editor(withBarHolding: firstResponder) {
             editor.performTextFinderAction(sender)
             return
         }
-        guard let editor = MarkdownTextView.lastFocused, let window = editor.window, window === NSApp.keyWindow else {
+        guard let editor = MarkdownTextView.lastFocused, let window, editor.window === window else {
             NSSound.beep()
             return
         }

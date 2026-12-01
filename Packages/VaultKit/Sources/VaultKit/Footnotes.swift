@@ -442,9 +442,10 @@ public enum Footnotes {
     }
 
     /// The footnote labels in a paragraph, heading or table cell of a parsed note, outside code, links and the
-    /// places `isExcluded` rules out, as comments and formulas. A backslash before one keeps it text.
+    /// places `isExcluded` rules out, as comments and formulas. A backslash before one keeps it text, and so does a
+    /// reference whose key isn't in `defined`.
     static func labels(in container: Markup, range: Range<String.Index>, text: String, map: SourceMap,
-                       isExcluded: (String.Index) -> Bool) -> [Label] {
+                       defined: Set<String>, isExcluded: (String.Index) -> Bool) -> [Label] {
         guard text[range].contains("[^") else { return [] }
         let opaque = Highlights.opaqueRanges(in: container, map: map)
         return text[range].matches(of: referencePattern).compactMap { match in
@@ -453,7 +454,44 @@ public enum Footnotes {
             let lineStart = map.lineStart(of: match.range.lowerBound)
             let isDefinition = text[match.range.upperBound...].hasPrefix(":")
                 && text[lineStart..<match.range.lowerBound].unicodeScalars.allSatisfy(containerMarks.contains)
+            guard isDefinition || defined.contains(key(of: match.output.label)) else { return nil }
             return Label(range: match.range, label: String(match.output.label), isDefinition: isDefinition)
+        }
+    }
+
+    /// The labels that open a definition in a parsed note, as `labels(in:…)` finds them in the editor. It looks the
+    /// whole note over once, so the live preview can ask about each of its regions in turn.
+    struct DefinitionLabels {
+        private let note: ParsedNote
+        private let comments: CommentRanges<String.Index>
+        private let formulas: CommentRanges<String.Index>
+        private let noteHasLabels: Bool
+
+        init(in note: ParsedNote, comments: [Range<String.Index>]) {
+            self.note = note
+            self.comments = CommentRanges(ranges: comments)
+            formulas = CommentRanges(ranges: note.math.map(\.range))
+            noteHasLabels = note.text.contains("[^")
+        }
+
+        /// The keys of the ones in `markups`.
+        func keys(in markups: [Markup]) -> [String] {
+            guard noteHasLabels else { return [] }
+            return markups.flatMap(keys(in:))
+        }
+
+        private func keys(in markup: Markup) -> [String] {
+            switch markup {
+            case is Heading, is Paragraph, is Markdown.Table.Cell:
+                guard let range = markup.range.flatMap(note.map.range(of:)) else { return [] }
+                let labels = Footnotes.labels(in: markup, range: range, text: note.text, map: note.map, defined: []) { index in
+                    comments.holds(index) || formulas.holds(index)
+                }
+                return labels.map { Footnotes.key(of: $0.label) }
+            default:
+                guard markup.childrenHaveSourceRanges else { return [] }
+                return markup.children.flatMap(keys(in:))
+            }
         }
     }
 

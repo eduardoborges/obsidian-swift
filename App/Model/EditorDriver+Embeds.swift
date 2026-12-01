@@ -15,6 +15,7 @@ extension EditorDriver {
             func find(in menu: NSMenu) -> NSMenuItem? {
                 menu.items.lazy.compactMap { $0.title == argument ? $0 : $0.submenu.flatMap(find) }.first
             }
+            refreshMenuBar()
             guard let menu = NSApp.mainMenu, let item = find(in: menu) else {
                 print("drive=error no menu item: \(argument)")
                 return false

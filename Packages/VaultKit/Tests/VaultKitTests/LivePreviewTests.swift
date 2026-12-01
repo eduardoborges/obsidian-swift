@@ -166,6 +166,14 @@ import Testing
         #expect(comments == ["%%**b** [[L]] #t https://x.com [c](d)%%", "%%\n# h\n\n- [ ] t\n> q\n%%"])
     }
 
+    @Test func hidesTheQuoteMarksOfTheLinesACommentCovers() {
+        #expect(visible("> [!note] Bloco\n> %%\n> comentário\n> %%\n> fim", caret: 0) == "Bloco\n%%\ncomentário\n%%\nfim")
+        // As many `>` as the comment's first line has before `%%`. The others are the comment's text.
+        #expect(visible("> %%\n> > mais fundo\n> %%\n> visível", caret: 0) == "%%\n> mais fundo\n%%\nvisível")
+        #expect(visible("> a\n%%\n> b\n%%", caret: 0) == "a\n%%\n> b\n%%")
+        #expect(visible("- %%\n  > q\n  %%\n  > r", caret: 0).hasPrefix("%%\n  > q\n"))
+    }
+
     @Test func leavesACommentInALinkLabelOutOfTheLink() {
         let text = "[a %%b%% c](https://x.com)"
         let links = LivePreview.analyze(text).links
