@@ -15,7 +15,7 @@ import VaultKit
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
-/// `backtab`, `undo` do what they say. `undostate` prints the editor's next Undo and the caret, as after a
+/// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo and the caret, as after a
 /// rename updates links in the open note.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does,
@@ -385,6 +385,8 @@ enum EditorDriver {
             case "tab": textView.doCommand(by: #selector(NSResponder.insertTab(_:)))
             case "backtab": textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
             case "undo": textView.undoManager?.undo()
+            case "redo": textView.undoManager?.redo()
+            case "selectall": textView.selectAll(nil)
             case "undostate":
                 let undoManager = textView.undoManager
                 print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(textView.selectedRange().location)")
