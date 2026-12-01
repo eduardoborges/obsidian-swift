@@ -100,4 +100,34 @@ extension VaultModel {
         guard let view, let document = openBase, document.item.path == base.path else { return }
         document.showView(named: view)
     }
+
+    /// Points the links to view `oldName` of `base`, like `![[Guias.base#Pendentes]]`, at `newName`, as Obsidian does
+    /// once a view is renamed: in every note, without asking. The open note changes in its editor right away, as a step
+    /// for Edit › Undo, so an embed there never shows the old name as missing. The others change on disk.
+    func updateLinks(toView oldName: String, of base: VaultItem, renamedTo newName: String) {
+        let rewriter = ViewLinkRewriter(base: base, renaming: oldName, to: newName, resolver: resolver)
+        let note = openNote
+        if let note, let rewrite = rewriter.rewrite(note.text, notePath: note.item.path) {
+            note.replace(rewrite.edits, actionName: "Update Links")
+        }
+        Task {
+            let entries = await index.currentEntries(for: tree.allFiles)
+            var failed: [String] = []
+            for entry in entries.values where entry.item.kind == .note && entry.item.path != note?.item.path
+                && entry.metadata?.links.contains(where: { rewriter.names($0, from: entry.item.path) }) == true {
+                do {
+                    let snapshot = try NoteStore.load(entry.item.url)
+                    if let rewrite = rewriter.rewrite(snapshot.text, notePath: entry.item.path) {
+                        _ = try NoteStore.save(rewrite.text, to: entry.item.url, replacing: snapshot)
+                    }
+                } catch {
+                    failed.append(entry.item.name)
+                }
+            }
+            didWriteFile()
+            if !failed.isEmpty {
+                errorMessage = "The links to the view in these notes weren't updated, because they couldn't be saved: \(failed.sorted().map { "“\($0)”" }.joined(separator: ", "))."
+            }
+        }
+    }
 }
