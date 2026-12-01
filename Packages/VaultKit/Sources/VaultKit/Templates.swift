@@ -83,10 +83,31 @@ public enum Templates {
         (PropertyMerge.merging(template, into: note), String(Frontmatter.body(of: template)))
     }
 
-    /// Where the template's body goes once its properties are in `merged`: the selection the user had in `note`,
-    /// moved with the text, in UTF-16 units. A selection in or before the properties moves to just after them, so
-    /// the body never lands above a block the merge put at the top, or inside the YAML.
-    public static func bodySelection(_ selection: NSRange, in note: String, merged: String) -> NSRange {
+    /// Where the template's body goes once its properties are in `merged`, and the body to insert there. The
+    /// selection is the user's selection in `note`, moved with the text, in UTF-16 units. A selection in or before
+    /// the properties moves to just after them, so the body never lands above a block the merge put at the top, or
+    /// inside the YAML. A caret at the start of a heading's text (the editor keeps it past the hidden `#`) moves to
+    /// the start of the line, so the body goes above the heading instead of into it.
+    public static func bodyPlacement(
+        of body: String, at selection: NSRange, in note: String, merged: String
+    ) -> (body: String, selection: NSRange) {
+        var placed = movedSelection(selection, in: note, merged: merged)
+        guard placed.length == 0 else { return (body, placed) }
+        let headings = LivePreview.analyze(merged).blocks.filter {
+            if case .heading = $0.kind { true } else { false }
+        }
+        if let heading = headings.first(where: { $0.markerRange.length > 0 && NSMaxRange($0.markerRange) == placed.location }) {
+            placed.location = heading.range.location
+        }
+        // The heading after the body keeps its own line.
+        let endsLine = body.isEmpty || body.last?.isNewline == true
+        if !endsLine, headings.contains(where: { $0.range.location == placed.location }) {
+            return (body + "\n", placed)
+        }
+        return (body, placed)
+    }
+
+    private static func movedSelection(_ selection: NSRange, in note: String, merged: String) -> NSRange {
         let oldBodyStart = bodyStart(of: note)
         let newBodyStart = bodyStart(of: merged)
         guard selection.location >= oldBodyStart else {

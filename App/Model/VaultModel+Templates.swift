@@ -35,19 +35,23 @@ extension VaultModel {
         let original = note.text
         let (merged, body) = Templates.insertion(of: variables.expand(text), into: original)
         let textView = target as? NSTextView
-        let selection = textView.map { Templates.bodySelection($0.selectedRange(), in: original, merged: merged) }
+        let placement = textView.map { Templates.bodyPlacement(of: body, at: $0.selectedRange(), in: original, merged: merged) }
 
         let undo = target.undoManager
         undo?.beginUndoGrouping()
         if let edit = TextEdit.change(from: original, to: merged) {
             note.replace([edit], actionName: "Insert Template")
         }
-        // Otherwise a caret at the start of the note stays in front of the properties the merge put there, or a
-        // caret inside the properties stays there, and the body lands above or inside the YAML.
-        if let textView, let selection {
-            textView.setSelectedRange(selection)
+        if let textView, let placement, textView.string == merged {
+            // By range, not by moving the caret: the editor would snap a caret at a heading's line start back
+            // past its hidden `#`.
+            if !placement.body.isEmpty {
+                textView.insertText(placement.body, replacementRange: placement.selection)
+                textView.breakUndoCoalescing()
+            }
+        } else {
+            EditorInsertion.insert(body, into: target)
         }
-        EditorInsertion.insert(body, into: target)
         undo?.setActionName("Insert Template")
         undo?.endUndoGrouping()
     }
