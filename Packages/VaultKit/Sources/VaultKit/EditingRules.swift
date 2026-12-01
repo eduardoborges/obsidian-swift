@@ -209,9 +209,11 @@ public enum EditingRules {
 
     /// Whether a change to `range` cuts into the frontmatter block that ends at `blockEnd`, the closing fence's line
     /// break included. Deleting back from the body, or typing in front of the opening fence, would join a fence to
-    /// a line of text, and the properties would become text. Replacing the whole block, as Select All does, is fine.
-    public static func cutsIntoFrontmatter(_ range: NSRange, blockEnd: Int) -> Bool {
-        range.location < blockEnd && !(range.location == 0 && NSMaxRange(range) >= blockEnd)
+    /// a line of text, and the properties would become text. Replacing the whole block is fine after Select All,
+    /// which takes the whole note. Other selections that reach the folded block don't show it as selected, so typing
+    /// over them would remove properties that don't look selected.
+    public static func cutsIntoFrontmatter(_ range: NSRange, blockEnd: Int, afterSelectAll: Bool) -> Bool {
+        range.location < blockEnd && !(afterSelectAll && range.location == 0 && NSMaxRange(range) >= blockEnd)
     }
 
     /// `selection` without the part that lies in the frontmatter block, when it runs from the block into the body.

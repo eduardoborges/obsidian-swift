@@ -474,9 +474,12 @@ struct VisualEditor: NSViewRepresentable {
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
             if !skipsFrontmatterGuard, let frontmatter = tracker.frontmatter,
                isHidden(frontmatter, for: textView.selectedRange()),
-               EditingRules.cutsIntoFrontmatter(range, blockEnd: NSMaxRange(frontmatter.range)),
+               EditingRules.cutsIntoFrontmatter(
+                   range, blockEnd: NSMaxRange(frontmatter.range), afterSelectAll: (textView as? LiveTextView)?.hasSelectedAll == true
+               ),
                textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true {
-                // The panel stands for the folded block, and only its own edits replace it whole.
+                // The panel stands for the folded block. Its own edits change it, and typing replaces it only after
+                // Select All, along with the rest of the note.
                 NSSound.beep()
                 return false
             }
@@ -1313,6 +1316,9 @@ final class LiveTextView: MarkdownTextView {
     private(set) var isSettingMarkedText = false
     /// Set while Select All runs. It's the one selection the delegate lets take folded frontmatter.
     private(set) var isSelectingAll = false
+    /// Whether Select All made the selection, with no other selection or edit since. Only then may typing replace
+    /// folded frontmatter.
+    private(set) var hasSelectedAll = false
     /// Hears where the pointer is over the text and which modifier keys are down, or nil once it leaves, for page
     /// previews.
     var onPointerMove: ((NSPoint?, NSEvent.ModifierFlags) -> Void)?
@@ -1397,6 +1403,17 @@ final class LiveTextView: MarkdownTextView {
         isSelectingAll = true
         defer { isSelectingAll = false }
         super.selectAll(sender)
+        hasSelectedAll = true
+    }
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        hasSelectedAll = false
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+    }
+
+    override func didChangeText() {
+        hasSelectedAll = false
+        super.didChangeText()
     }
 
     override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
