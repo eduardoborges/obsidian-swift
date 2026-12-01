@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  pull_request:
+    paths-ignore: ['**.md']
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      # The image's default Xcode can be older than the SDK the app is written against.
+      - name: Use the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          xcodebuild -version
+      - name: VaultKit tests
+        working-directory: Packages/VaultKit
+        run: swift test
+      - name: Build the app
+        run: |
+          brew install xcodegen
+          xcodegen generate --quiet
+          xcodebuild -project ObsidianSwift.xcodeproj -scheme ObsidianSwift -configuration Debug \
+            -derivedDataPath build/DerivedData -quiet build
