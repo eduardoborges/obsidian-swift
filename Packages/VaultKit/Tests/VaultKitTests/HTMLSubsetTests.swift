@@ -82,6 +82,11 @@ struct HTMLSubsetTests {
         #expect(runs("see <img src=\"assets/pic.png\" alt=\"Pic\" width=\"200\" onerror=\"alert(1)\"> here") == [
             InlineRun(text: "see "), InlineRun(text: embed.displayText, kind: .embed(embed)), InlineRun(text: " here"),
         ])
+        #expect(ReadingModel.blocks(for: "<img src=\"pic.png\" height=\"50\">\n") == [.embed(Embed(markdownDestination: "pic.png", alt: ""))])
+        #expect(Embed(markdownDestination: "pic.png", alt: "").size == nil)
+        #expect(ReadingModel.blocks(for: "<img src=\"pic.png\" width=\"80\" height=\"50\">\n")
+            == [.embed(Embed(markdownDestination: "pic.png", alt: "|80x50"))])
+        #expect(Embed(markdownDestination: "pic.png", alt: "|80x50").size == EmbedSize(width: 80, height: 50))
         #expect(runs("<img src=\"http://x.com/a.png\"> <img src=\"data:image/png;base64,AA\">")
             == [InlineRun(text: "<img src=\"http://x.com/a.png\"> <img src=\"data:image/png;base64,AA\">")])
     }

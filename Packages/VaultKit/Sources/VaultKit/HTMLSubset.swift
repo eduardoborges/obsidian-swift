@@ -225,11 +225,14 @@ enum HTMLSubset {
         return ["http", "https", "mailto", "obsidian"].contains(scheme) ? href : nil
     }
 
-    /// An image from the vault, by its path, or from the web over https.
+    /// An image from the vault, by its path, or from the web over https. An embed's size can't be a height alone,
+    /// so an image with only a height keeps its own size.
     static func imageEmbed(for tag: Tag) -> Embed? {
         guard let source = tag.attributes["src"]?.trimmingCharacters(in: .whitespaces), !source.isEmpty else { return nil }
         if let scheme = scheme(of: source), scheme != "https" { return nil }
-        let size = [tag.attributes["width"], tag.attributes["height"]].compactMap { $0.flatMap { Int($0) } }.map(String.init).joined(separator: "x")
+        let width = tag.attributes["width"].flatMap { Int($0) }
+        let height = tag.attributes["height"].flatMap { Int($0) }
+        let size = width.map { width in height.map { "\(width)x\($0)" } ?? String(width) } ?? ""
         let alt = tag.attributes["alt"] ?? ""
         return Embed(markdownDestination: source, alt: size.isEmpty ? alt : "\(alt)|\(size)")
     }
