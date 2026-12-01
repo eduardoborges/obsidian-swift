@@ -64,8 +64,12 @@ struct CanvasStillContent {
             guard let text = await viewer.text(of: file) else {
                 return .chip(name: name, kind: "Can't read this note", symbol: "doc.badge.ellipsis", isMissing: true)
             }
-            let blocks = viewer.blocks(ofNote: file.path, text: text)
-            return .markdown(section(of: blocks, subpath: subpath, in: text), notePath: file.path)
+            switch viewer.noteCard(file.path, subpath: subpath, text: text) {
+            case .blocks(let blocks):
+                return .markdown(blocks, notePath: file.path)
+            case .missing(let part):
+                return .chip(name: name, kind: part.missingMessage, symbol: "exclamationmark.triangle", isMissing: true)
+            }
         case .image:
             guard let image = await EmbedImageLoader.shared.image(at: file.url) else {
                 return .chip(name: name, kind: "This image can't be shown", symbol: "photo.badge.exclamationmark", isMissing: true)
@@ -83,23 +87,6 @@ struct CanvasStillContent {
             }
         default:
             return .chip(name: name, kind: kind.title, symbol: kind.symbol, isMissing: false)
-        }
-    }
-
-    /// The part of a note the board scrolls a card to, from its heading or block to the end, since a picture can't
-    /// scroll.
-    static func section(of blocks: [Block], subpath: String?, in text: String) -> [Block] {
-        switch CanvasNoteContent.anchor(for: subpath, in: text) {
-        case .heading(let heading):
-            let id = HeadingID(heading)
-            let start = blocks.firstIndex { block in
-                if case .heading(_, let runs) = block { HeadingID(runs.plainText) == id } else { false }
-            }
-            return start.map { Array(blocks[$0...]) } ?? blocks
-        case .block(let index):
-            return blocks.indices.contains(index) ? Array(blocks[index...]) : blocks
-        case nil:
-            return blocks
         }
     }
 

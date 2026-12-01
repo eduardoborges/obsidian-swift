@@ -211,45 +211,28 @@ extension CanvasNode {
     }
 }
 
-/// Markdown in a card, drawn with reading view's blocks and scrolled inside the card. `anchor` scrolls to a
-/// heading or a block when the card appears, and `onOverflowChange` hears whether the text is taller than the
-/// card.
+/// Markdown in a card, drawn with reading view's blocks and scrolled inside the card. `onOverflowChange` hears
+/// whether the text is taller than the card.
 struct CanvasMarkdown: View {
-    enum Anchor: Equatable {
-        case heading(String)
-        /// The top-level block, by its index in `ReadingModel.blocks(for:)`.
-        case block(Int)
-    }
-
     let blocks: [Block]
     let context: BlockContext
-    var anchor: Anchor?
     var onOverflowChange: (Bool) -> Void = { _ in }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
-                    .font(.system(size: Typography.bodySize))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-            }
-            .task(id: anchor) {
-                switch anchor {
-                case .heading(let heading): proxy.scrollTo(HeadingID(heading), anchor: .top)
-                case .block(let index): proxy.scrollTo(BlockID(index: index), anchor: .top)
-                case nil: break
-                }
-            }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
-                    > geometry.containerSize.height + 0.5
-            } action: { _, overflows in
-                onOverflowChange(overflows)
-            }
-            .onDisappear { onOverflowChange(false) }
+        ScrollView {
+            BlockStack(blocks: blocks, context: context)
+                .font(.system(size: Typography.bodySize))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
         }
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                > geometry.containerSize.height + 0.5
+        } action: { _, overflows in
+            onOverflowChange(overflows)
+        }
+        .onDisappear { onOverflowChange(false) }
         .environment(\.openURL, OpenURLAction { url in
             guard let link = NoteLink(url: url) else { return .systemAction }
             open(link)
@@ -322,18 +305,15 @@ struct CanvasFileContent: View {
     }
 }
 
-/// A note in a card, kept current as the note changes. A `#heading` or `#^block` subpath scrolls there: the
-/// whole note shows, since the app can't cut out a section yet.
+/// A note in a card, kept current as the note changes. A card narrowed to a `#heading` or `#^block` shows only that
+/// part of the note, as in Obsidian.
 struct CanvasNoteContent: View {
     let id: String
     let file: VaultItem
     let subpath: String?
     let viewer: CanvasViewer
     let vault: VaultModel
-    @State private var blocks: [Block]?
-    @State private var anchor: CanvasMarkdown.Anchor?
-    /// The subpath `anchor` was worked out for, so narrowing the card to another heading scrolls there.
-    @State private var anchoredSubpath: String??
+    @State private var card: CanvasNoteCard?
     @State private var failed = false
 
     private struct Reload: Hashable {
@@ -344,19 +324,25 @@ struct CanvasNoteContent: View {
 
     var body: some View {
         Group {
-            if let blocks {
+            switch card {
+            case .blocks(let blocks):
                 CanvasMarkdown(
                     blocks: blocks,
                     context: BlockContext(resolver: vault.resolver, notePath: file.path, vault: vault),
-                    anchor: anchor,
                     onOverflowChange: { viewer.setOverflows(id, $0) }
                 )
-            } else if failed {
-                CanvasFileChip(name: file.url.lastPathComponent, kind: "Can't read this note", symbol: "doc.badge.ellipsis", isMissing: true)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // A card narrowed to another part starts again at the top.
+                .id(subpath)
+            case .missing(let part):
+                CanvasFileChip(name: file.url.lastPathComponent, kind: part.missingMessage, symbol: "exclamationmark.triangle", isMissing: true)
+            case nil:
+                if failed {
+                    CanvasFileChip(name: file.url.lastPathComponent, kind: "Can't read this note", symbol: "doc.badge.ellipsis", isMissing: true)
+                } else {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .task(id: Reload(path: file.path, subpath: subpath, generation: vault.indexGeneration)) {
@@ -364,27 +350,11 @@ struct CanvasNoteContent: View {
                 failed = true
                 return
             }
-            let parsed = viewer.blocks(ofNote: file.path, text: text)
-            if parsed != blocks {
-                blocks = parsed
-            }
-            if anchor == nil || anchoredSubpath != .some(subpath) {
-                anchor = Self.anchor(for: subpath, in: text)
-                anchoredSubpath = .some(subpath)
+            let shown = viewer.noteCard(file.path, subpath: subpath, text: text)
+            if shown != card {
+                card = shown
             }
             failed = false
-        }
-    }
-
-    /// Where a subpath points in the note. A heading scrolls by its text, a block by the top-level block its
-    /// `^id` names.
-    static func anchor(for subpath: String?, in text: String) -> CanvasMarkdown.Anchor? {
-        guard let subpath, let parsed = LinkSubpath(CanvasViewer.withoutHash(subpath)) else { return nil }
-        switch parsed {
-        case .headings(let headings):
-            return headings.last.map(CanvasMarkdown.Anchor.heading)
-        case .block(let id):
-            return ReadingModel.blockIndex(ofBlockID: id, in: text).map(CanvasMarkdown.Anchor.block)
         }
     }
 }
@@ -449,6 +419,6 @@ struct CanvasFileChip: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .help(isMissing ? "\(name): \(kind.lowercased())" : "Double-click to open “\(name)”")
+        .help(isMissing ? "\(name): \(kind.prefix(1).lowercased() + kind.dropFirst())" : "Double-click to open “\(name)”")
     }
 }

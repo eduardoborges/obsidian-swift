@@ -140,11 +140,7 @@ private struct NoteEmbedContent: View {
     }
 
     private var missingText: String {
-        switch subpath {
-        case .block(let id): "There's no block “^\(id)” in this note."
-        case .headings(let path): "There's no heading “\(path.joined(separator: " › "))” in this note."
-        case nil: "This note is empty."
-        }
+        subpath.map { $0.missingMessage + "." } ?? "This note is empty."
     }
 
     private func message(_ text: String, symbol: String?) -> some View {
@@ -157,6 +153,16 @@ private struct NoteEmbedContent: View {
         .foregroundStyle(.secondary)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension LinkSubpath {
+    /// What an embed or a canvas card says when the note has no such heading or block.
+    var missingMessage: String {
+        switch self {
+        case .block: "There's no block “\(displayText)” in this note"
+        case .headings: "There's no heading “\(displayText)” in this note"
+        }
     }
 }
 

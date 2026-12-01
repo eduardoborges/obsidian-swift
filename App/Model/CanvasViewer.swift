@@ -103,9 +103,9 @@ final class CanvasViewer {
     /// Text cards' Markdown already parsed, by its text, so a card that scrolls back into view doesn't parse it
     /// again. The file sets these texts, so they last until it reloads.
     @ObservationIgnored private var parsedText: [String: [Block]] = [:]
-    /// Each note card's latest text and its blocks, by the note's path. A note that changes while the canvas is
-    /// open replaces its entry rather than adding one per version.
-    @ObservationIgnored private var parsedNotes: [String: (text: String, blocks: [Block])] = [:]
+    /// What each note card shows, keyed by the note's path and the card's subpath, with the text it came from. A note
+    /// that changes while the canvas is open replaces its entries instead of adding one per version.
+    @ObservationIgnored private var parsedNotes: [NotePart: (text: String, card: CanvasNoteCard)] = [:]
     /// The Strict line breaks setting both caches were parsed with.
     @ObservationIgnored private var parsedWithStrictLineBreaks = false
     /// Where each canvas was last left in this session, so switching away and back keeps the place.
@@ -488,14 +488,21 @@ final class CanvasViewer {
         vault?.tree.item(atPath: path)
     }
 
-    func blocks(ofNote path: String, text: String) -> [Block] {
+    private struct NotePart: Hashable {
+        let path: String
+        let subpath: String?
+    }
+
+    /// What a note card shows: the whole note, or only the heading's section or the block its subpath names.
+    func noteCard(_ path: String, subpath: String?, text: String) -> CanvasNoteCard {
         let strict = currentStrictLineBreaks()
-        if let parsed = parsedNotes[path], parsed.text == text {
-            return parsed.blocks
+        let part = NotePart(path: path, subpath: subpath)
+        if let parsed = parsedNotes[part], parsed.text == text {
+            return parsed.card
         }
-        let blocks = ReadingModel.blocks(for: text, strictLineBreaks: strict)
-        parsedNotes[path] = (text, blocks)
-        return blocks
+        let card = CanvasNoteCard(note: text, subpath: subpath, strictLineBreaks: strict)
+        parsedNotes[part] = (text, card)
+        return card
     }
 
     func blocks(forMarkdown text: String) -> [Block] {
