@@ -108,8 +108,14 @@ final class LinkSuggester {
         case .vaultHeading(let query):
             return await Task.detached { source.catalog.headings(matching: query, limit: limit) }.value
         case .vaultBlock(let query):
-            guard let blocks = await vaultBlockCatalog(excluded: source.settings.excludedFiles) else { return nil }
-            return await Task.detached { blocks.blocks(matching: query, limit: limit) }.value
+            guard let saved = await vaultBlockCatalog(excluded: source.settings.excludedFiles) else { return nil }
+            // The note being edited can be ahead of the index, so its blocks come from the editor.
+            let file = vault.tree.item(atPath: notePath)
+            let text = textView?.string
+            return await Task.detached {
+                let catalog = if let file, let text { saved.editing(file, text: text, caret: context.range.location) } else { saved }
+                return catalog.blocks(matching: query, limit: limit)
+            }.value
         case .heading(let target, let query):
             guard let items = await noteItems(target: target, for: context) else { return [] }
             return LinkCompletionCatalog.headings(items.headings, in: items.file, matching: query, limit: limit)

@@ -311,8 +311,12 @@ public struct VaultBlockCatalog: Sendable {
         fileprivate let blocks: [(block: NoteBlock, text: FuzzyText)]
 
         public init(file: VaultItem, text: String) {
+            self.init(file: file, blocks: NoteBlocks.blocks(in: text))
+        }
+
+        fileprivate init(file: VaultItem, blocks: [NoteBlock]) {
             self.file = file
-            blocks = NoteBlocks.blocks(in: text).map { ($0, FuzzyText($0.text)) }
+            self.blocks = blocks.map { ($0, FuzzyText($0.text)) }
         }
 
         /// Reads many notes on every core, since a few hundred take a few hundred milliseconds one after another.
@@ -321,12 +325,30 @@ public struct VaultBlockCatalog: Sendable {
         }
     }
 
-    private let notes: [(note: Note, isExcluded: Bool)]
+    private var notes: [(note: Note, isExcluded: Bool)]
+    private let excluded: ExcludedFiles
 
     public init(notes: [Note], excluded: ExcludedFiles = ExcludedFiles([])) {
         self.notes = notes
             .sorted { $0.file.path.localizedStandardCompare($1.file.path) == .orderedAscending }
             .map { ($0, excluded.contains($0.file.path)) }
+        self.excluded = excluded
+    }
+
+    /// The catalog as it reads while `file` is open in the editor. Its blocks come from `text`, which can be ahead of
+    /// the saved file, and the block holding `caret` is left out, since a link can't usefully point at the block it
+    /// sits in.
+    public func editing(_ file: VaultItem, text: String, caret: Int) -> VaultBlockCatalog {
+        let blocks = NoteBlocks.blocks(in: text).filter { !NSLocationInRange(caret, $0.range) }
+        let note = Note(file: file, blocks: blocks)
+        var catalog = self
+        if let index = notes.firstIndex(where: { $0.note.file.path == file.path }) {
+            catalog.notes[index].note = note
+        } else {
+            let index = notes.firstIndex { file.path.localizedStandardCompare($0.note.file.path) == .orderedAscending }
+            catalog.notes.insert((note, excluded.contains(file.path)), at: index ?? notes.endIndex)
+        }
+        return catalog
     }
 
     /// The blocks that match `query`, best first, excluded files last. An empty query lists none, since a vault has

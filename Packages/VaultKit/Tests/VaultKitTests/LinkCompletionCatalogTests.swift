@@ -84,6 +84,30 @@ import Testing
         #expect(blocks.blocks(matching: "", limit: 10).isEmpty)
     }
 
+    @Test func readsTheNoteBeingEditedFromTheEditor() {
+        let saved = VaultBlockCatalog(notes: [
+            VaultBlockCatalog.Note(file: Self.files[6], text: "Plano de treino\n\nTreino na sexta."),
+            VaultBlockCatalog.Note(file: Self.files[2], text: "Treino de força"),
+        ])
+        let text = "Plano de treino novo\n\nTreino na sexta. [[^^treino"
+        let caret = (text as NSString).range(of: "[[").location
+
+        // The editor's text stands in for the saved one, and the block the link is typed in is left out.
+        let rows = saved.editing(Self.files[6], text: text, caret: caret).blocks(matching: "treino", limit: 10)
+        #expect(Set(rows.map(\.title)) == ["Plano de treino novo", "Treino de força"])
+        let picked = rows.first { $0.title == "Plano de treino novo" }
+        guard case .block(let block, let file) = picked?.kind else {
+            Issue.record("no block row")
+            return
+        }
+        #expect(file == Self.files[6])
+        #expect(NoteBlocks.locate(block, in: text) == block)
+
+        // A note the index doesn't have yet is searched too.
+        let unsaved = saved.editing(Self.files[0], text: "Treino novo\n\n[[^^treino", caret: 13)
+        #expect(Set(unsaved.blocks(matching: "treino", limit: 10).map(\.title)) == ["Treino novo", "Plano de treino", "Treino na sexta.", "Treino de força"])
+    }
+
     @Test func ranksTagsByHowManyNotesHaveThem() {
         let rows = catalog.tags(matching: "e", limit: 10)
         // `ideia` counts the notes with `ideia/visual` too, in any case.
