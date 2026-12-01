@@ -418,7 +418,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     private func placeField() {
         guard let cell = editing, let frame = frames.frames[cell] else { return }
         // The field's text lines up with the cell's, and the field grows down for text that wraps.
-        var rect = frame.insetBy(dx: 9, dy: 4)
+        var rect = frame.insetBy(dx: TableCells.horizontalPadding - TableCellFieldCell.textPadding, dy: TableCells.verticalPadding)
         let needed = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: rect.width, height: .greatestFiniteMagnitude)).height ?? rect.height
         rect.size.height = max(rect.height, ceil(needed))
         if field.frame != rect {
@@ -517,6 +517,11 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
 
 /// A cell's field: plain text that wraps, on the text's background, with a focus ring.
 final class TableCellField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { TableCellFieldCell.self }
+        set {}
+    }
+
     init() {
         super.init(frame: .zero)
         isBordered = false
@@ -536,6 +541,66 @@ final class TableCellField: NSTextField {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Text typed into an emptied field arrives without the line spacing, so each change puts it back.
+    override func textDidChange(_ notification: Notification) {
+        if let editor = currentEditor() {
+            (cell as? TableCellFieldCell)?.spaceLines(in: editor)
+        }
+        super.textDidChange(notification)
+    }
+}
+
+/// Edits with the grid's line spacing, in a field editor of its own, since the window's shared one would keep the
+/// spacing for every other field.
+final class TableCellFieldCell: NSTextFieldCell {
+    /// Between the field's edge and its text, as the field editor lays it out.
+    static let textPadding: CGFloat = 2
+
+    private let editor: NSTextView = {
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        return editor
+    }()
+
+    private var paragraphStyle: NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.alignment = alignment
+        style.lineSpacing = Typography.lineSpacing
+        return style
+    }
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? {
+        editor
+    }
+
+    override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, start selStart: Int, length selLength: Int) {
+        super.select(withFrame: rect, in: controlView, editor: textObj, delegate: delegate, start: selStart, length: selLength)
+        spaceLines(in: textObj)
+    }
+
+    override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: rect, in: controlView, editor: textObj, delegate: delegate, event: event)
+        spaceLines(in: textObj)
+    }
+
+    /// Gives the field editor's text the grid's line spacing.
+    func spaceLines(in text: NSText) {
+        guard let view = text as? NSTextView, let storage = view.textStorage else { return }
+        let style = paragraphStyle
+        view.defaultParagraphStyle = style
+        view.typingAttributes[.paragraphStyle] = style
+        storage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: storage.length))
+    }
+
+    override func cellSize(forBounds rect: NSRect) -> NSSize {
+        let size = super.cellSize(forBounds: rect)
+        guard let font else { return size }
+        let text = NSAttributedString(string: stringValue.isEmpty ? " " : stringValue, attributes: [.font: font, .paragraphStyle: paragraphStyle])
+        let width = rect.width - 2 * Self.textPadding
+        let height = text.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin).height
+        return NSSize(width: size.width, height: max(size.height, ceil(height)))
     }
 }
 
