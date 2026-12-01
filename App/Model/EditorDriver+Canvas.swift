@@ -332,9 +332,10 @@ extension EditorDriver {
     /// Paste call on the board, and `paste` waits for a pasted picture to be saved. `cliptext:TEXT` puts text on the
     /// pasteboard, `clipimage:PATH` a file's picture as a screenshot leaves one, `clipfile:PATH` a file as the
     /// Finder's Copy does (a vault path, or an absolute one), and `clipcanvas:JSON` cards as Obsidian's Copy leaves
-    /// them. `clip` prints what the pasteboard holds, and `cliproute` prints which responder Cut, Copy and Paste
-    /// reach from what has the keyboard and whether their menu items are on, without running them. `nil` for a step
-    /// that isn't one of them.
+    /// them. `clipaddtext:TEXT` adds text to what the pasteboard already holds, as a browser's Copy Image leaves the
+    /// picture's address beside it. `clip` prints what the pasteboard holds, and `cliproute` prints which responder
+    /// Cut, Copy and Paste reach from what has the keyboard and whether their menu items are on, without running
+    /// them. `nil` for a step that isn't one of them.
     private static func driveCanvasClipboard(_ viewer: CanvasViewer, action: String, value: String) async -> Bool? {
         let pasteboard = canvasPasteboard
         switch action {
@@ -347,6 +348,8 @@ extension EditorDriver {
             await viewer.pictureImport?.value
         case "cliptext":
             pasteboard.clearContents()
+            pasteboard.setString(value, forType: .string)
+        case "clipaddtext":
             pasteboard.setString(value, forType: .string)
         case "clipcanvas":
             pasteboard.clearContents()
