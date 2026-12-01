@@ -27,7 +27,7 @@ final class AttachmentInserter {
         /// The ones among `paths` that were copied or written into the vault, which are embedded whatever they are.
         var copied: Set<String> = []
         var folders: [String] = []
-        /// What went wrong with each file that couldn't be copied or written.
+        /// What went wrong with each file that couldn't be copied or written, or that's gone from the vault.
         var failures: [String] = []
     }
 
@@ -191,7 +191,12 @@ final class AttachmentInserter {
             for item in items {
                 switch item {
                 case .vaultFile(let path):
-                    outcome.paths.append(path)
+                    // A file the vault doesn't list can still get a link, so this makes sure it exists.
+                    if FileManager.default.fileExists(atPath: root.appending(path: path).path(percentEncoded: false)) {
+                        outcome.paths.append(path)
+                    } else {
+                        outcome.failures.append("“\(path)” isn’t in the vault anymore.")
+                    }
                 case .outsideFile(let url):
                     do {
                         let path = try importer.copy(url, forNoteAt: notePath)
@@ -210,15 +215,25 @@ final class AttachmentInserter {
 
     private func finish(_ outcome: Outcome, id: UUID, vault: VaultModel, notePath: String, actionName: String) {
         let target = targets.removeValue(forKey: id)
-        // The links are written once the tree has the new files, so a name no other file has gets no folder.
-        if !outcome.copied.isEmpty {
+        // The links are written once the tree has the new files, so a name no other file has gets no folder. A file
+        // that was in the vault already may be newer than the tree too.
+        let isListed = { (path: String) in vault.tree.item(atPath: vault.tree.spelledOnDisk(path)) != nil }
+        if !outcome.copied.isEmpty || !outcome.paths.allSatisfy(isListed) {
             vault.reloadTree()
         }
-        let found = outcome.paths.compactMap { path in
-            vault.tree.item(atPath: vault.tree.spelledOnDisk(path)).map { (path: path, file: $0) }
+        let found = outcome.paths.compactMap { path -> (path: String, file: VaultItem)? in
+            let spelled = vault.tree.spelledOnDisk(path)
+            if let file = vault.tree.item(atPath: spelled) {
+                return (path, file)
+            }
+            // A file the vault leaves out for its format still gets a link, whether it was copied in or was there
+            // already. Any other file it leaves out is hidden, like one whose name starts with a period, and gets none.
+            guard let root = vault.root,
+                  let file = AttachmentImporter.unlistedFile(atPath: spelled, in: root, showsUnsupportedFiles: vault.config.showUnsupportedFiles)
+            else { return nil }
+            return (path, file)
         }
-        // The vault leaves out hidden files, such as a copy whose name starts with a period, so they get no link.
-        let unlisted = outcome.paths.filter { path in outcome.copied.contains(path) && !found.contains { $0.path == path } }
+        let unlisted = outcome.paths.filter { path in !found.contains { $0.path == path } }
         let formatter = LinkFormatter(resolver: vault.resolver, settings: outcome.settings)
         let copied = Set(found.filter { outcome.copied.contains($0.path) }.map(\.file.path))
         let text = AttachmentImporter.markdown(for: found.map(\.file), copied: copied, from: notePath, formatter: formatter)
@@ -255,7 +270,7 @@ final class AttachmentInserter {
     }
 
     /// An alert for what wasn't added: folders, copies that failed, files copied in whose links couldn't go in the
-    /// note (`unlinked`), as when it was reloaded from disk in the meantime, and copies the vault doesn't list
+    /// note (`unlinked`), as when it was reloaded from disk in the meantime, and hidden files, copied in or not
     /// (`unlisted`, by vault path).
     private func report(_ outcome: Outcome, unlinked: [String], unlisted: [String], vault: VaultModel) {
         let quoted = { (names: [String]) in names.map { "“\($0)”" }.formatted(.list(type: .and)) }
@@ -270,8 +285,19 @@ final class AttachmentInserter {
             reasons.append("\(quoted(unlinked)) \(files) couldn’t go in the note, which changed in the meantime.")
         }
         if !unlisted.isEmpty {
-            let files = unlisted.count == 1 ? "was copied into the vault, but it’s hidden there, so it" : "were copied into the vault, but they’re hidden there, so they"
-            reasons.append("\(quoted(unlisted)) \(files) got no link. Files and folders whose names start with a period are hidden.")
+            let copies = unlisted.filter(outcome.copied.contains)
+            let others = unlisted.filter { !outcome.copied.contains($0) }
+            var sentences: [String] = []
+            if !copies.isEmpty {
+                let files = copies.count == 1 ? "was copied into the vault, but it’s hidden there, so it" : "were copied into the vault, but they’re hidden there, so they"
+                sentences.append("\(quoted(copies)) \(files) got no link.")
+            }
+            if !others.isEmpty {
+                let files = others.count == 1 ? "is hidden in the vault, so it" : "are hidden in the vault, so they"
+                sentences.append("\(quoted(others)) \(files) got no link.")
+            }
+            sentences.append("Files and folders whose names start with a period are hidden.")
+            reasons.append(sentences.joined(separator: " "))
         }
         guard !reasons.isEmpty else { return }
         let count = outcome.folders.count + outcome.failures.count + unlinked.count + unlisted.count

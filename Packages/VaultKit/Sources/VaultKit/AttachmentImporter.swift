@@ -194,7 +194,13 @@ public struct AttachmentImporter: Sendable {
         }
         guard location == text.length else { return false }
         let lineStart = text.lineRange(for: NSRange(location: location, length: 0)).location
-        return EditingRules.isInsideFencedCode(text, at: lineStart)
+        var lines = EditingRules.CodeLines(text: text, from: lineStart)
+        if lines.contains(lineStart) {
+            return true
+        }
+        // The caret's own line can open the block, as it does right after typing ```.
+        lines.pass(text.substring(from: lineStart))
+        return lines.contains(location)
     }
 
     /// Where `target` is after `edit`. The target is the place a paste or drop goes once its files are copied. Nil
@@ -218,6 +224,16 @@ public struct AttachmentImporter: Sendable {
             return edit
         }
         return TextEdit(range: target, replacement: links, caret: target.location + (links as NSString).length)
+    }
+
+    /// The file to link for a pasted or dropped file at `path` that the vault doesn't list, or nil when it gets no
+    /// link. While Show all file types is off, the vault leaves out formats Obsidian can't open. Obsidian links such
+    /// a file anyway, copied in or not, and the link resolves once the setting is on. A name that starts with a
+    /// period stays hidden whatever the setting, so that file gets no link.
+    public static func unlistedFile(atPath path: String, in root: URL, showsUnsupportedFiles: Bool) -> VaultItem? {
+        guard !showsUnsupportedFiles, !FileFormat.isAccepted(path),
+              !path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return nil }
+        return VaultItem(url: root.appending(path: path), path: path, kind: .attachment, children: nil)
     }
 
     /// What goes in the note at `notePath` for `files`, one per line. A file copied in gets an embed, as Obsidian

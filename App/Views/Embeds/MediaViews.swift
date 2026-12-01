@@ -105,7 +105,7 @@ struct MediaPane: View {
                         vault.pendingFocus = nil
                     }
                 }
-                .background(.black)
+                .background(.black, ignoresSafeAreaEdges: [])
                 .accessibilityLabel("Video \(item.name)")
             case .audio:
                 VStack(spacing: 16) {
@@ -273,7 +273,7 @@ struct AudioPlayerBar: View {
 
     /// `1:05`, or `1:02:05` past an hour.
     static func time(_ seconds: Double) -> String {
-        let total = Int(seconds.isFinite ? max(seconds, 0) : 0)
+        let total = Int(seconds.isFinite ? max(seconds, 0).rounded() : 0)
         let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60)
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, rest)

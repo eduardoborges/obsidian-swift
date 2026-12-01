@@ -4,7 +4,7 @@ import PDFKit
 import VaultKit
 
 /// How a PDF lays out its pages: one under the other, or two side by side with odd pages on the left (1 and 2,
-/// then 3 and 4) or even pages on the left (1 alone on the right, then 2 and 3).
+/// then 3 and 4) or even pages on the left (1 alone in the middle of its row, as Obsidian shows it, then 2 and 3).
 enum PDFPageLayout: String, CaseIterable, Identifiable {
     case single, oddPagesLeft, evenPagesLeft
 
@@ -120,7 +120,9 @@ final class PDFViewerModel {
         self.vault = vault
         self.linkSource = linkSource
         openingPage = page ?? 1
-        pendingPage = page
+        // Without #page it still goes to page 1: when autoScales rescales on the first layout, PDFKit keeps the
+        // scroll offset and page 1 ends up partway down.
+        pendingPage = openingPage
         #if DEBUG
         EditorDriver.pdfViewers.add(self)
         #endif
@@ -275,6 +277,7 @@ final class PDFViewerModel {
         view.layoutDocumentView()
         view.go(to: page)
         pageIndex = index
+        pendingPage = nil
     }
 
     var canGoToPreviousPage: Bool { state == .loaded && pageIndex > 0 }

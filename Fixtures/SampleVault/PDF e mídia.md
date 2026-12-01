@@ -38,3 +38,5 @@ Um formato que o AVFoundation não abre:
 ## Outros arquivos
 
 Uma planilha no meio da frase, ![[dados.csv]], e um PDF que não existe: ![[sumiu.pdf]]
+
+A planilha só vira um chip com Show all file types ligado, em Files and Links. Desligado, como vem no Obsidian, o CSV fica fora da barra lateral e o embed não acha o arquivo.
