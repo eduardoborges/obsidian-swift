@@ -128,8 +128,8 @@ import Testing
     @Test func drawsEveryTableInTheSampleVault() throws {
         let text = try String(contentsOf: sampleVault.appending(path: "Tabelas.md"), encoding: .utf8)
         let tables = LivePreview.analyze(text).renderedTables.compactMap { $0.table(in: text as NSString) }
-        #expect(tables.map(\.columnCount) == [3, 2, 2, 2, 3, 7, 2, 1])
-        #expect(tables.map(\.rowCount) == [4, 3, 3, 3, 3, 2, 2, 2])
+        #expect(tables.map(\.columnCount) == [3, 2, 2, 2, 3, 7, 2, 10, 1])
+        #expect(tables.map(\.rowCount) == [4, 3, 3, 3, 3, 2, 2, 3, 2])
         #expect(tables[0].alignments == [.left, .center, .right])
         #expect(tables[3].text(at: .init(row: 1, column: 0)) == "`a \\| b`")
         #expect(tables[4].text(at: .init(row: 1, column: 1)) == "")

@@ -47,6 +47,13 @@ A semana inteira:
 | Uma nota longa | Um texto comprido que não cabe na largura da coluna e precisa quebrar em várias linhas, como os comentários das leituras. |
 ^tabela-longa
 
+Mais larga que a página, rola para o lado:
+
+| Livro | Autor | Editora | Ano | Páginas | Gênero | Situação | Começou | Nota | Onde comprei |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Grande Sertão: Veredas | João Guimarães Rosa | Companhia das Letras | 1956 | 560 | Romance | Relendo | 2026-11-01 | 5 | https://livraria.exemplo.com.br/grande-sertao |
+| Memórias Póstumas de Brás Cubas | Machado de Assis | Penguin-Companhia | 1881 | 368 | Romance | Lido | 2026-09-15 | 5 | Sebo do Centro |
+
 | Fim |
 | --- |
 | A última tabela da nota |
