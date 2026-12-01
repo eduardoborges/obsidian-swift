@@ -11,6 +11,7 @@ struct EmbedImageView: View {
 
     let source: Source
     @Environment(\.openURL) private var openURL
+    @Environment(\.typography) private var typography
     @State private var phase = Phase.loading
 
     init(request: EmbedRequest) {
@@ -95,7 +96,7 @@ struct EmbedImageView: View {
                 .foregroundStyle(.secondary)
         case (.failed, .web(let url, let embed, let context)):
             // A link, since there's no file to show in a chip.
-            Text(InlineText.attributed([InlineRun(text: embed.displayText, kind: .embed(embed))], context: context))
+            Text(InlineText.attributed([InlineRun(text: embed.displayText, kind: .embed(embed))], context: context, typography: typography))
                 .help(url.isInsecureWebAddress
                       ? "Couldn't load the image from \(url.host() ?? "the web"). The app can't load most http addresses, since the connection isn't secure. Click to open it in the browser."
                       : "Couldn't load the image from \(url.host() ?? "the web"). Click to open it in the browser.")

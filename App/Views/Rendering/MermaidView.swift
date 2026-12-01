@@ -8,6 +8,7 @@ struct MermaidView: View {
     let source: String
     let context: BlockContext
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.typography) private var typography
     @State private var rendered: (request: WebRenderer.DiagramRequest, result: WebRenderer.Rendered<WebRenderer.Diagram>)?
 
     var body: some View {
@@ -44,7 +45,7 @@ struct MermaidView: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
             Text(source)
-                .font(.system(size: Typography.codeSize, design: .monospaced))
+                .font(.system(size: typography.codeSize, design: .monospaced))
                 .textSelection(.enabled)
         }
         .padding(14)

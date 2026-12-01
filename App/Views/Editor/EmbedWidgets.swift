@@ -20,6 +20,7 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
     private var phase = Phase.loading
     private let imageView = PassiveImageView()
     private var failureChip: EmbedChipWidget?
+    private var typography = Typography()
     private var loading: Task<Void, Never>?
     nonisolated(unsafe) private var settingsObserver: NSObjectProtocol?
 
@@ -61,6 +62,15 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
         load()
     }
 
+    /// For the chip that stands in for an image that can't load.
+    func setTypography(_ typography: Typography) {
+        self.typography = typography
+        failureChip?.setTypography(typography)
+        if failureChip != nil {
+            sizeDidChange?()
+        }
+    }
+
     private func load() {
         loading?.cancel()
         loading = Task { [weak self, location] in
@@ -82,6 +92,7 @@ final class EmbedImageWidget: NSView, EditorWidgetContent {
             phase = .failed
             imageView.image = nil
             let chip = EmbedChipWidget(symbol: "photo.badge.exclamationmark", title: name, placement: placement)
+            chip.setTypography(typography)
             chip.frame = bounds
             chip.autoresizingMask = [.width, .height]
             addSubview(chip)
@@ -158,6 +169,7 @@ final class EmbedChipWidget: NSView, EditorWidgetContent {
     let title: String
     let placement: LiveWidgetAnchor.Placement
     var sizeDidChange: (() -> Void)?
+    private var typography = Typography()
 
     init(symbol: String, title: String, placement: LiveWidgetAnchor.Placement) {
         self.symbol = symbol
@@ -173,12 +185,19 @@ final class EmbedChipWidget: NSView, EditorWidgetContent {
 
     override var isFlipped: Bool { true }
 
+    func setTypography(_ typography: Typography) {
+        guard typography != self.typography else { return }
+        self.typography = typography
+        needsDisplay = true
+        sizeDidChange?()
+    }
+
     // In a line the chip fits the line's height, so its text is a little smaller than the note's.
-    private var font: NSFont { placement == .inline ? .systemFont(ofSize: 13) : MarkdownStyles.baseFont }
-    private var height: CGFloat { placement == .inline ? 20 : 34 }
-    private var padding: CGFloat { placement == .inline ? 6 : 12 }
-    private var iconWidth: CGFloat { placement == .inline ? 14 : 18 }
-    private let gap: CGFloat = 6
+    private var font: NSFont { placement == .inline ? .systemFont(ofSize: typography.scaled(13)) : typography.bodyFont }
+    private var height: CGFloat { typography.scaled(placement == .inline ? 20 : 34) }
+    private var padding: CGFloat { typography.scaled(placement == .inline ? 6 : 12) }
+    private var iconWidth: CGFloat { typography.scaled(placement == .inline ? 14 : 18) }
+    private var gap: CGFloat { typography.scaled(6) }
 
     func preferredSize(maxWidth: CGFloat) -> CGSize {
         let textWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
@@ -213,6 +232,7 @@ final class EmbedChipWidget: NSView, EditorWidgetContent {
 final class MissingEmbedWidget: NSView, EditorWidgetContent {
     let text: String
     var sizeDidChange: (() -> Void)?
+    private var font = Typography().bodyFont
 
     init(embed: Embed) {
         text = embed.linkText
@@ -226,13 +246,19 @@ final class MissingEmbedWidget: NSView, EditorWidgetContent {
 
     override var isFlipped: Bool { true }
 
+    func setTypography(_ typography: Typography) {
+        guard typography.bodyFont != font else { return }
+        font = typography.bodyFont
+        needsDisplay = true
+        sizeDidChange?()
+    }
+
     private var attributes: [NSAttributedString.Key: Any] {
-        [.font: MarkdownStyles.baseFont, .foregroundColor: MarkdownStyles.unresolvedLinkColor]
+        [.font: font, .foregroundColor: MarkdownStyles.unresolvedLinkColor]
     }
 
     /// As tall as the font's ascent and descent, so the text's baseline lands on the line's.
     func preferredSize(maxWidth: CGFloat) -> CGSize {
-        let font = MarkdownStyles.baseFont
         let width = ceil((text as NSString).size(withAttributes: attributes).width)
         return CGSize(width: min(width, maxWidth), height: ceil(font.ascender - font.descender))
     }

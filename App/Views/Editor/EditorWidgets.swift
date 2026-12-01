@@ -49,7 +49,7 @@ nonisolated extension LiveLayoutManager {
 
     /// How far an inline widget reaches below the baseline: as far as the text around it.
     func inlineDescent(at index: Int) -> CGFloat {
-        let font = textStorage?.attribute(.font, at: index, effectiveRange: nil) as? NSFont ?? .systemFont(ofSize: Typography.bodySize)
+        let font = textStorage?.attribute(.font, at: index, effectiveRange: nil) as? NSFont ?? typography.bodyFont
         return -font.descender
     }
 
@@ -154,15 +154,16 @@ extension LiveTextView {
     /// The room under the text for widgets below the line doesn't count.
     func insertionRect(fitting rect: NSRect) -> NSRect {
         var rect = rect
-        if let layout = layoutManager as? LiveLayoutManager, let container = textContainer {
+        guard let layout = layoutManager as? LiveLayoutManager else { return rect }
+        if let container = textContainer {
             let point = NSPoint(x: rect.midX - textContainerOrigin.x, y: rect.minY - textContainerOrigin.y + 1)
             let below = layout.belowLineWidgets(onLineOf: layout.glyphIndex(for: point, in: container)).reduce(0) { $0 + $1.room }
             if below > 0, rect.height > below {
                 rect.size.height -= below
             }
         }
-        let font = typingAttributes[.font] as? NSFont ?? MarkdownStyles.baseFont
-        let height = ceil(font.ascender - font.descender + font.leading) + Typography.lineSpacing
+        let font = typingAttributes[.font] as? NSFont ?? layout.typography.bodyFont
+        let height = ceil(font.ascender - font.descender + font.leading) + layout.typography.lineSpacing
         guard rect.height > height + 4 else { return rect }
         return NSRect(x: rect.minX, y: rect.maxY - height, width: rect.width, height: height)
     }
@@ -219,6 +220,9 @@ protocol EditorWidgetContent: NSView {
     /// VoiceOver's press, in place of opening the widget's file, as a table edits its first cell. Returns false when
     /// the view has nothing of its own to do.
     func activate() -> Bool
+    /// The vault's font size, set as the view is made and again when it changes. A view whose size follows it calls
+    /// `sizeDidChange`.
+    func setTypography(_ typography: Typography)
     /// The note's text changed some other way than through the view, as by Undo or a reload, before the restyle
     /// that hands the view its new text. A table closes the cell it edits, which may hold another cell's text now.
     func textDidChangeElsewhere()
@@ -232,6 +236,7 @@ extension EditorWidgetContent {
     var embeds: [Embed] { [] }
     func activate() -> Bool { false }
     func textDidChangeElsewhere() {}
+    func setTypography(_ typography: Typography) {}
 }
 
 /// A SwiftUI view in an editor widget. It handles its own clicks, and tells the host when its size changes, as
@@ -264,6 +269,11 @@ final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
         let size = controller.sizeThatFits(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
         return CGSize(width: min(ceil(size.width), maxWidth), height: ceil(size.height))
     }
+
+    /// The view is outside the window's SwiftUI tree, so it gets the font size through its root.
+    func setTypography(_ typography: Typography) {
+        controller.rootView.typography = typography
+    }
 }
 
 /// Holds the host's callback for the hosted view, which exists before the host can set one.
@@ -278,9 +288,11 @@ final class SizeRelay {
 struct SizeReporting<Content: View>: View {
     let content: Content
     let relay: SizeRelay
+    var typography = Typography()
 
     var body: some View {
         content
+            .environment(\.typography, typography)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in relay.action?() }
     }
@@ -327,6 +339,18 @@ final class EditorWidgetHost {
     var isApplyingWidgetEdit = false
     /// The table cell the caret is in, in the table's Markdown, as last sent to the menus.
     var tableCaret: TableCaret?
+    /// The vault's font size, which the widgets' text follows.
+    var typography = Typography() {
+        didSet {
+            guard typography != oldValue else { return }
+            for widget in widgets {
+                widget.view.content.setTypography(typography)
+            }
+            resized.formUnion(widgets.map(\.id))
+            // Hosted views lay out at the new size on their next pass.
+            DispatchQueue.main.async { [weak self] in self?.updateSizes() }
+        }
+    }
 
     final class Widget {
         let id: Int
@@ -465,7 +489,9 @@ final class EditorWidgetHost {
                 }
             } else {
                 nextID += 1
-                let view = EditorWidgetView(content: plan.makeContent(), host: self, widgetID: nextID)
+                let content = plan.makeContent()
+                content.setTypography(typography)
+                let view = EditorWidgetView(content: content, host: self, widgetID: nextID)
                 view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu)
                 widget = Widget(id: nextID, identity: plan.identity, span: span, placement: plan.placement,
                                 view: view, indent: plan.indent, open: plan.open, openFailed: plan.openFailed)

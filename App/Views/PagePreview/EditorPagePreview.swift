@@ -113,7 +113,9 @@ final class EditorPagePreview: NSObject, NSPopoverDelegate {
                 self.react(to: self.hover.pointerInPreview(isInside))
             }
         )
-        let host = NSHostingController(rootView: preview)
+        // The popover is outside the window's SwiftUI tree, so it gets the editor's font size through its root.
+        let typography = (textView.layoutManager as? LiveLayoutManager)?.typography ?? Typography()
+        let host = NSHostingController(rootView: preview.environment(\.typography, typography))
         host.sizingOptions = NSHostingSizingOptions.preferredContentSize
 
         if let old = popover {

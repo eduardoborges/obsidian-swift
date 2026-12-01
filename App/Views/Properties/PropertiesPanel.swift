@@ -7,6 +7,7 @@ import VaultKit
 struct PropertiesPanel: View {
     @Bindable var model: PropertiesPanelModel
     @FocusState private var focus: PropertyFocus?
+    @Environment(\.typography) private var typography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -43,7 +44,7 @@ struct PropertiesPanel: View {
                     .padding(.horizontal, 6)
             }
         }
-        .font(.system(size: Typography.bodySize - 2))
+        .font(.system(size: typography.scaled(13)))
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)

@@ -24,6 +24,7 @@ struct NoteEmbedView: View {
 private struct NoteEmbedContent: View {
     let request: EmbedRequest
     @Environment(\.embedChain) private var chain
+    @Environment(\.typography) private var typography
     @State private var model = NoteEmbedModel()
 
     private struct Reload: Hashable {
@@ -115,7 +116,7 @@ private struct NoteEmbedContent: View {
                 message("This note is empty.", symbol: nil)
             case .shown(let blocks):
                 BlockStack(blocks: blocks, context: context)
-                    .font(.system(size: Typography.bodySize))
+                    .font(.system(size: typography.bodySize))
                     .environment(\.embedChain, chain)
                     .environment(\.openURL, OpenURLAction { url in
                         guard let vault, let link = NoteLink(url: url) else { return .systemAction }

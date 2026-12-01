@@ -132,7 +132,7 @@ extension EditorWidgetHost {
     /// shows its TeX.
     func plan(for math: LivePreview.MathSpan, in storage: NSTextStorage) -> EmbedWidgetPlan {
         let attributes = math.range.location < storage.length ? storage.attributes(at: math.range.location, effectiveRange: nil) : [:]
-        let font = attributes[.font] as? NSFont ?? MarkdownStyles.baseFont
+        let font = attributes[.font] as? NSFont ?? typography.bodyFont
         // A block lines up with the text of the list item or quote it's in.
         let indent = math.isAlone ? (attributes[.paragraphStyle] as? NSParagraphStyle)?.firstLineHeadIndent ?? 0 : 0
         return EmbedWidgetPlan(

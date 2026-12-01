@@ -44,7 +44,7 @@ nonisolated extension LiveLayoutManager {
         // The empty line after a last line break has a fragment of its own.
         let extra = extraLineFragmentRect
         if extraLineFragmentTextContainer != nil, extra.height > 0, NSMaxRange(glyphsToShow) >= numberOfGlyphs {
-            draw(starts.count, baseline: extra.minY + origin.y + NSFont.systemFont(ofSize: Typography.bodySize).ascender)
+            draw(starts.count, baseline: extra.minY + origin.y + typography.bodyFont.ascender)
         }
     }
 

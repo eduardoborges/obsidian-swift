@@ -35,6 +35,7 @@ struct InlineImageText: View {
     @Environment(\.mathFontSize) private var mathFontSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.rendersStill) private var rendersStill
+    @Environment(\.typography) private var typography
     @State private var images: [ImageLocation: Phase] = [:]
     @State private var formulas: [WebRenderer.FormulaRequest: WebRenderer.Rendered<WebRenderer.Formula>] = [:]
     @State private var columnWidth: CGFloat?
@@ -54,7 +55,7 @@ struct InlineImageText: View {
     var body: some View {
         let locations = runs.compactMap(context.imageLocation(for:))
         composed
-            .lineSpacing(Typography.lineSpacing)
+            .lineSpacing(typography.lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: widthLimit == nil ? .infinity : nil, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
@@ -81,8 +82,13 @@ struct InlineImageText: View {
         }
     }
 
+    /// The size of the text the formulas sit in.
+    private var fontSize: CGFloat {
+        mathFontSize ?? typography.bodySize
+    }
+
     private func formulaRequest(_ tex: String, display: Bool) -> WebRenderer.FormulaRequest {
-        WebRenderer.FormulaRequest(tex: tex, display: display, fontSize: mathFontSize, appearance: .init(colorScheme))
+        WebRenderer.FormulaRequest(tex: tex, display: display, fontSize: fontSize, appearance: .init(colorScheme))
     }
 
     private var composed: Text {
@@ -90,7 +96,7 @@ struct InlineImageText: View {
         var pending: [InlineRun] = []
         func flushText() {
             guard !pending.isEmpty else { return }
-            text = Text("\(text)\(InlineText.text(pending, context: context))")
+            text = Text("\(text)\(InlineText.text(pending, context: context, typography: typography))")
             pending = []
         }
 
@@ -103,7 +109,7 @@ struct InlineImageText: View {
                     text = Text("\(text)\(Text(Image(nsImage: formula.image)).baselineOffset(-formula.depth))")
                 case .failure?:
                     flushText()
-                    let source = Text(run.text).font(.system(size: mathFontSize * 0.9, design: .monospaced)).foregroundStyle(.red)
+                    let source = Text(run.text).font(.system(size: fontSize * 0.9, design: .monospaced)).foregroundStyle(.red)
                     text = Text("\(text)\(source)")
                 case nil:
                     // A picture can't wait for one, so it shows the TeX.

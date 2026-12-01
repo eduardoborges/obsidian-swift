@@ -13,6 +13,7 @@ struct ReadingView: View {
     @State private var footnoteJump: FootnoteJump?
     @State private var finder = ReadingFinder()
     @State private var scrollPosition = ScrollPosition()
+    @Environment(\.typography) private var typography
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
@@ -25,7 +26,7 @@ struct ReadingView: View {
                     BlockStack(blocks: shown, lines: lines, context: context, identifiesBlocks: true)
                         .environment(\.readingFolds, readingFolds)
                 }
-                    .font(.system(size: Typography.bodySize))
+                    .font(.system(size: typography.bodySize))
                     .frame(maxWidth: Typography.lineWidth(readable: vault.config.readableLineLength), alignment: .leading)
                     .padding(.horizontal, Typography.horizontalMargin)
                     .padding(.vertical, 28)
@@ -434,13 +435,14 @@ private struct BlockView: View {
     /// A code block's view, like a base's table, can't go in a picture, so a still shows the code.
     @Environment(\.rendersStill) private var rendersStill
     @Environment(\.findRanges) private var findRanges
+    @Environment(\.typography) private var typography
 
     var body: some View {
         switch block {
         case .heading(let level, let runs):
             inline(runs)
-                .font(.system(size: Typography.headingSize(level: level), weight: .bold))
-                .environment(\.mathFontSize, Typography.headingSize(level: level))
+                .font(.system(size: typography.headingSize(level: level), weight: .bold))
+                .environment(\.mathFontSize, typography.headingSize(level: level))
                 .foregroundStyle(level >= 6 ? .secondary : .primary)
                 .accessibilityAddTraits(.isHeader)
                 .foldable(line: line, title: runs.plainText)
@@ -488,7 +490,7 @@ private struct BlockView: View {
 
         case .html(let html):
             Text(AttributedString(html), marking: findRanges)
-                .font(.system(size: Typography.codeSize, design: .monospaced))
+                .font(.system(size: typography.codeSize, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .findRings(!findRanges.isEmpty)
 
@@ -522,17 +524,18 @@ struct InlineText: View {
     let context: BlockContext
     @Environment(\.showsPagePreviews) private var showsPagePreviews
     @Environment(\.rendersStill) private var rendersStill
+    @Environment(\.typography) private var typography
 
     var body: some View {
         Group {
             if runs.contains(where: { context.imageLocation(for: $0) != nil || $0.isMath }) {
                 InlineImageText(runs: runs, context: context)
             } else if showsPagePreviews, !rendersStill, context.vault?.showsPagePreviews == true,
-                      let previewable = Self.previewable(runs, context: context) {
+                      let previewable = Self.previewable(runs, context: context, typography: typography) {
                 PreviewableText(text: previewable.text, links: previewable.links, context: context)
             } else {
-                Self.text(runs, context: context)
-                    .lineSpacing(Typography.lineSpacing)
+                Self.text(runs, context: context, typography: typography)
+                    .lineSpacing(typography.lineSpacing)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -540,8 +543,8 @@ struct InlineText: View {
     }
 
     /// The runs as one `Text`, with the find bar's matches marked for `findRings`.
-    static func text(_ runs: [InlineRun], context: BlockContext) -> Text {
-        guard runs.hasFindMarks else { return Text(attributed(runs, context: context)) }
+    static func text(_ runs: [InlineRun], context: BlockContext, typography: Typography) -> Text {
+        guard runs.hasFindMarks else { return Text(attributed(runs, context: context, typography: typography)) }
         var text = Text(verbatim: "")
         var plain: [InlineRun] = []
         for run in runs {
@@ -549,14 +552,15 @@ struct InlineText: View {
                 plain.append(run)
                 continue
             }
-            text = Text("\(text)\(attributed(plain, context: context))\(Text(attributed([run], context: context)).findMatch(mark))")
+            text = Text("\(text)\(attributed(plain, context: context, typography: typography))\(Text(attributed([run], context: context, typography: typography)).findMatch(mark))")
             plain = []
         }
-        return Text("\(text)\(attributed(plain, context: context))")
+        return Text("\(text)\(attributed(plain, context: context, typography: typography))")
     }
 
-    /// Also used for the text around images in a line.
-    static func attributed(_ runs: [InlineRun], context: BlockContext) -> AttributedString {
+    /// Also used for the text around images in a line. Footnote marks, superscript and subscript are sized from
+    /// `typography`.
+    static func attributed(_ runs: [InlineRun], context: BlockContext, typography: Typography) -> AttributedString {
         runs.reduce(into: AttributedString()) { result, run in
             var piece = AttributedString(run.text)
             var intent: InlinePresentationIntent = []
@@ -585,8 +589,8 @@ struct InlineText: View {
                 piece.backgroundColor = Color.purple.opacity(0.12)
                 piece.link = NoteLink.tag(name).url
             case .footnote(let mark):
-                piece.font = .system(size: Typography.bodySize * 0.72, weight: .medium)
-                piece.baselineOffset = Typography.bodySize * 0.4
+                piece.font = .system(size: typography.bodySize * 0.72, weight: .medium)
+                piece.baselineOffset = typography.bodySize * 0.4
                 piece.foregroundColor = .accentColor
                 if context.linksFootnotes {
                     piece.link = FootnoteLink(.definition, label: String(mark.number)).url
@@ -608,8 +612,8 @@ struct InlineText: View {
                 piece.backgroundColor = Color.secondary.opacity(0.14)
             }
             if run.style.contains(.superscript) || run.style.contains(.subscript) {
-                piece.font = .system(size: Typography.bodySize * 0.75)
-                piece.baselineOffset = Typography.bodySize * (run.style.contains(.superscript) ? 0.35 : -0.2)
+                piece.font = .system(size: typography.bodySize * 0.75)
+                piece.baselineOffset = typography.bodySize * (run.style.contains(.superscript) ? 0.35 : -0.2)
             }
             if let color = run.color { piece.foregroundColor = Color(color) }
             if let background = run.background { piece.backgroundColor = Color(background) }
@@ -723,6 +727,7 @@ private struct CalloutView: View {
     let callout: Callout
     let context: BlockContext
     @Environment(\.readingFolds) private var folds
+    @Environment(\.typography) private var typography
 
     var body: some View {
         let style = CalloutStyle(kind: callout.kind)
@@ -745,7 +750,7 @@ private struct CalloutView: View {
             } icon: {
                 Image(systemName: style.symbol)
             }
-            .font(.system(size: Typography.bodySize, weight: .semibold))
+            .font(.system(size: typography.bodySize, weight: .semibold))
             .foregroundStyle(style.color)
             .contextMenu {
                 if let setType = context.setCalloutType, let line = callout.line {
@@ -803,6 +808,7 @@ private struct CodeBlockView: View {
     let code: String
     @Environment(\.rendersStill) private var rendersStill
     @Environment(\.findRanges) private var findRanges
+    @Environment(\.typography) private var typography
     @State private var isHovering = false
     @State private var copied = false
 
@@ -847,7 +853,7 @@ private struct CodeBlockView: View {
 
     private var codeText: some View {
         Text(CodeHighlighter.shared.attributed(code, language: language), marking: findRanges)
-            .font(.system(size: Typography.codeSize, design: .monospaced))
+            .font(.system(size: typography.codeSize, design: .monospaced))
             .lineSpacing(3)
             .findRings(!findRanges.isEmpty)
             .padding(14)
@@ -929,6 +935,7 @@ private struct FootnotesView: View {
     let footnotes: [Footnote]
     let context: BlockContext
     @Environment(\.openURL) private var openURL
+    @Environment(\.typography) private var typography
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -962,7 +969,7 @@ private struct FootnotesView: View {
                 }
             }
         }
-        .font(.system(size: Typography.bodySize - 1))
+        .font(.system(size: typography.scaled(14)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Footnotes")
     }

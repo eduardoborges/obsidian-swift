@@ -26,6 +26,7 @@ struct MarkdownEditor: NSViewRepresentable {
     var spellcheck = true
     /// The vault's Auto pair settings. A base's YAML pairs nothing.
     var pairing = EditingRules.Pairing.off
+    @Environment(\.typography) private var typography
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -54,7 +55,8 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.drawsBackground = false
-        textView.typingAttributes = MarkdownStyles.baseAttributes
+        textView.typingAttributes = typography.baseAttributes
+        context.coordinator.typography = typography
 
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -80,6 +82,7 @@ struct MarkdownEditor: NSViewRepresentable {
         guard let textView = scrollView.documentView as? ReadableTextView else { return }
         textView.readableLineLength = readableLineLength
         textView.pairing = pairing
+        context.coordinator.setTypography(typography)
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
         if spellcheck != context.coordinator.appliedSpellcheck {
             context.coordinator.appliedSpellcheck = spellcheck
@@ -125,6 +128,10 @@ struct MarkdownEditor: NSViewRepresentable {
         var tabInsertsSpaces = false
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
+        /// The vault's font size, which the text is styled at.
+        var typography = Typography()
+        /// The font size changed during a composition, so the whole text gets restyled once it ends.
+        private var needsRestyleAll = false
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
@@ -178,7 +185,31 @@ struct MarkdownEditor: NSViewRepresentable {
             guard let edit = pendingEdit else { return }
             pendingEdit = nil
             let range = tracker.update(storage.mutableString, after: edit)
-            MarkdownStyles.apply(tracker.preview(in: range).styles, to: storage, in: range)
+            MarkdownStyles.apply(tracker.preview(in: range).styles, typography: typography, to: storage, in: range)
+            if needsRestyleAll {
+                restyleAll()
+            }
+        }
+
+        func setTypography(_ typography: Typography) {
+            guard typography != self.typography else { return }
+            self.typography = typography
+            restyleAll()
+        }
+
+        /// Styles the whole text at the font size. During a composition, it waits until the composition ends.
+        private func restyleAll() {
+            guard let textView, let storage = textView.textStorage else { return }
+            guard !textView.hasMarkedText(), pendingEdit == nil else {
+                needsRestyleAll = true
+                return
+            }
+            needsRestyleAll = false
+            MarkdownStyles.apply(tracker.preview.styles, typography: typography, to: storage)
+            let caret = textView.selectedRange().location
+            textView.typingAttributes = storage.length > 0
+                ? storage.attributes(at: max(min(caret, storage.length) - 1, 0), effectiveRange: nil)
+                : typography.baseAttributes
         }
     }
 }

@@ -76,6 +76,7 @@ struct VisualEditor: NSViewRepresentable {
     /// The vault's Line numbers and Indentation guides settings.
     var gutter = GutterOptions()
     let onFollow: (NoteLink) -> Void
+    @Environment(\.typography) private var typography
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing, panel: properties, onFollow: onFollow)
@@ -104,7 +105,7 @@ struct VisualEditor: NSViewRepresentable {
         // Links keep their own color, so unresolved ones stay dimmed, and get no underline, as in Obsidian.
         textView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         textView.drawsBackground = false
-        textView.typingAttributes = MarkdownStyles.baseAttributes
+        textView.typingAttributes = typography.baseAttributes
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -120,6 +121,7 @@ struct VisualEditor: NSViewRepresentable {
         context.coordinator.widgets.onEmbedsChange = onEmbedsChange
         context.coordinator.widgets.onSelectionChange = onEmbedSelection
         context.coordinator.attach(textView, layout: layout, resolver: resolver)
+        context.coordinator.setTypography(typography)
         context.coordinator.suggester.vault = vault
         context.coordinator.suggester.notePath = notePath
         context.coordinator.folds.update(foldKinds)
@@ -146,6 +148,7 @@ struct VisualEditor: NSViewRepresentable {
             textView.pairing = vault.map { EditingRules.Pairing($0.config.app) } ?? .off
         }
         coordinator.update(resolver)
+        coordinator.setTypography(typography)
         coordinator.updateDisplay()
         coordinator.folds.update(foldKinds)
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
@@ -216,6 +219,10 @@ struct VisualEditor: NSViewRepresentable {
         var shownAnchor: EditorAnchor?
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
+        /// The vault's font size, which the text is styled at.
+        private(set) var typography = Typography()
+        /// The font size changed during a composition, so the whole note gets restyled once it ends.
+        private var needsRestyleAll = false
 
         private weak var textView: LiveTextView?
         private var layout: LiveLayoutManager?
@@ -361,7 +368,7 @@ struct VisualEditor: NSViewRepresentable {
             let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection) } ?? false
             let shows = panel.isVisible && panel.properties.problem == nil && !showsYAML
             if shows, header == nil {
-                let host = PropertiesHeaderHost(model: panel)
+                let host = PropertiesHeaderHost(model: panel, typography: typography)
                 host.onResize = { [weak textView] in
                     // After the layout pass that changed the size, which this can't start again.
                     DispatchQueue.main.async { textView?.layoutHeader() }
@@ -704,7 +711,7 @@ struct VisualEditor: NSViewRepresentable {
             let reopened = folds.textDidChange(edit)
 
             storage.beginEditing()
-            LiveStyles.apply(changed, resolver: resolver, to: storage, in: range)
+            LiveStyles.apply(changed, resolver: resolver, typography: typography, to: storage, in: range)
             for syntax in changed.hidden where isHidden(syntax, for: selection) {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
@@ -717,6 +724,9 @@ struct VisualEditor: NSViewRepresentable {
             folds.reveal(NSRange(location: textView.selectedRange().location, length: 0))
             updateHeader()
             colorLinks()
+            if needsRestyleAll {
+                restyleAll()
+            }
         }
 
         /// Shows the syntax in `range` again as the caret has it, after a fold there opened, and puts back the folds
@@ -748,6 +758,44 @@ struct VisualEditor: NSViewRepresentable {
             widgets.context = BlockContext(resolver: resolver, notePath: widgets.context.notePath, vault: widgets.context.vault)
             linksNeedColor = true
             colorLinks()
+        }
+
+        /// Styles the text at a new font size. Before the first `load`, it only takes the size.
+        func setTypography(_ typography: Typography) {
+            guard typography != self.typography else { return }
+            self.typography = typography
+            layout?.typography = typography
+            widgets.typography = typography
+            header?.typography = typography
+            restyleAll()
+            // The panel's height follows the font size, and so does the room above the text.
+            textView?.layoutHeader()
+        }
+
+        /// Styles the whole note from scratch and keeps the caret, the folds and the widgets, as after a font size
+        /// change. During a composition, it waits until the composition ends.
+        private func restyleAll() {
+            guard let textView, let storage = textView.textStorage, storage.length > 0 else { return }
+            guard !isEditing, pendingEdit == nil else {
+                needsRestyleAll = true
+                return
+            }
+            needsRestyleAll = false
+            let whole = NSRange(location: 0, length: storage.length)
+            let preview = tracker.preview
+            let selection = textView.selectedRange()
+            storage.beginEditing()
+            LiveStyles.apply(preview, resolver: resolver, typography: typography, to: storage, in: whole)
+            for syntax in preview.hidden where isHidden(syntax, for: selection) {
+                storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
+            }
+            appliedSelection = selection
+            folds.applyAttributes(in: whole, to: storage)
+            widgets.restyle(preview, in: whole, after: nil, storage: storage)
+            storage.endEditing()
+            // Typed text takes the new font, as it would after the caret moves.
+            textView.typingAttributes = storage.attributes(at: max(min(selection.location, storage.length) - 1, 0), effectiveRange: nil)
+            updateHeader()
         }
 
         /// Colors every link for the current resolver, once the analysis has caught up with the text. It lags
@@ -817,7 +865,7 @@ extension VisualEditor.Coordinator {
         let copy = NSTextStorage(string: storage.string)
         let preview = LivePreview.analyze(storage.string)
         copy.beginEditing()
-        LiveStyles.apply(preview, resolver: resolver, to: copy, in: NSRange(location: 0, length: copy.length))
+        LiveStyles.apply(preview, resolver: resolver, typography: typography, to: copy, in: NSRange(location: 0, length: copy.length))
         for syntax in preview.hidden where isHidden(syntax, for: textView.selectedRange()) {
             copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
         }
@@ -859,8 +907,8 @@ enum LiveStyles {
     static let listInsetInQuote: CGFloat = 8
 
     /// Restyles `range`, which has to hold whole blocks: everything in `preview` falls inside it.
-    static func apply(_ preview: LivePreview, resolver: LinkResolver, to storage: NSTextStorage, in range: NSRange) {
-        MarkdownStyles.apply(preview.styles, to: storage, in: range)
+    static func apply(_ preview: LivePreview, resolver: LinkResolver, typography: Typography, to storage: NSTextStorage, in range: NSRange) {
+        MarkdownStyles.apply(preview.styles, typography: typography, to: storage, in: range)
         let text = storage.mutableString
         let nesting = BlockNesting(preview.blocks)
 
@@ -888,14 +936,14 @@ enum LiveStyles {
                 let titleLine = text.lineRange(for: NSRange(location: block.range.location, length: 0))
                 storage.addAttributes([
                     .foregroundColor: CalloutAppearance(kind: kind).color,
-                    .font: NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold),
+                    .font: NSFont.systemFont(ofSize: typography.bodySize, weight: .semibold),
                 ], range: titleLine)
             case .codeBlock(let language):
                 setIndent(16, on: block.range, in: storage, trailing: -16)
-                storage.addAttributes([.font: MarkdownStyles.codeFont, .backgroundColor: NSColor.clear], range: block.range)
+                storage.addAttributes([.font: typography.codeFont, .backgroundColor: NSColor.clear], range: block.range)
                 colorCode(of: block, language: language, in: storage)
             case .table:
-                storage.addAttribute(.font, value: MarkdownStyles.codeFont, range: block.range)
+                storage.addAttribute(.font, value: typography.codeFont, range: block.range)
             case .heading(let level):
                 let paragraph = paragraphStyle(at: block.range.location, in: storage)
                 paragraph.paragraphSpacingBefore = level <= 2 ? 10 : 4
@@ -981,6 +1029,8 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     var onLayout: (@MainActor () -> Void)?
     /// Line numbers and indentation guides.
     var gutter = GutterOptions()
+    /// The vault's font size, for the text that has no font of its own.
+    var typography = Typography()
     /// Where each line starts, for the line numbers, until the text changes.
     var cachedLineStarts: [Int]?
 
@@ -1099,7 +1149,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         else { return nil }
         let attributes = storage.attributes(at: index, effectiveRange: nil)
         return NSAttributedString(string: LinkSubpath.separator, attributes: [
-            .font: attributes[.font] ?? NSFont.systemFont(ofSize: Typography.bodySize),
+            .font: attributes[.font] ?? typography.bodyFont,
             .foregroundColor: attributes[.foregroundColor] ?? NSColor.linkColor,
         ])
     }
@@ -1256,7 +1306,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         guard glyph < numberOfGlyphs else { return nil }
 
         let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        let font = storage.attribute(.font, at: contentStart, effectiveRange: nil) as? NSFont ?? NSFont.systemFont(ofSize: Typography.bodySize)
+        let font = storage.attribute(.font, at: contentStart, effectiveRange: nil) as? NSFont ?? typography.bodyFont
         let side: CGFloat = 16
         let x = line.minX + location(forGlyphAt: glyph).x - side - 8
         let y = line.minY + widgetGrowth(atGlyph: glyph, font: font) + (font.ascender - font.descender + font.leading) / 2 - side / 2 + 1

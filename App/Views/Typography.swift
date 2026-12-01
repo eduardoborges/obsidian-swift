@@ -1,11 +1,37 @@
 import CoreGraphics
+import SwiftUI
 
-/// Sizes shared by the editor and reading view, so switching modes doesn't make the text jump.
-nonisolated enum Typography {
-    static let bodySize: CGFloat = 15
-    static let codeSize: CGFloat = 13.5
-    static let lineSpacing: CGFloat = 4
-    /// Obsidian's "readable line length".
+/// Sizes shared by the editor and reading view, so switching modes doesn't make the text jump. They follow
+/// Appearance › Font size, the size of the body text.
+nonisolated struct Typography: Equatable, Sendable {
+    /// Appearance › Font size, in points.
+    let bodySize: CGFloat
+
+    init(fontSize: Double = 15) {
+        bodySize = CGFloat(fontSize)
+    }
+
+    /// `size` scaled to this font size. The sizes below were picked for 15-point text.
+    func scaled(_ size: CGFloat) -> CGFloat {
+        size * bodySize / 15
+    }
+
+    var codeSize: CGFloat { scaled(13.5) }
+    var lineSpacing: CGFloat { scaled(4) }
+
+    func headingSize(level: Int) -> CGFloat {
+        switch level {
+        case 1: scaled(28)
+        case 2: scaled(23)
+        case 3: scaled(19)
+        case 4: scaled(17)
+        default: bodySize
+        }
+    }
+
+    // MARK: Line width
+
+    /// Obsidian's "readable line length". Like Obsidian's, it doesn't change with the font size.
     static let readableWidth: CGFloat = 720
     static let horizontalMargin: CGFloat = 40
 
@@ -18,14 +44,10 @@ nonisolated enum Typography {
     static func sideInset(forWidth width: CGFloat, readable: Bool) -> CGFloat {
         readable ? max(horizontalMargin, (width - readableWidth) / 2) : horizontalMargin
     }
+}
 
-    static func headingSize(level: Int) -> CGFloat {
-        switch level {
-        case 1: 28
-        case 2: 23
-        case 3: 19
-        case 4: 17
-        default: 15
-        }
-    }
+extension EnvironmentValues {
+    /// The open vault's font size. Views hosted outside the window's SwiftUI tree, like the editor's widgets, get it
+    /// from the editor.
+    @Entry var typography = Typography()
 }
