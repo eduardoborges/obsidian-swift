@@ -75,25 +75,19 @@ public enum Footnotes {
     // MARK: Definitions
 
     /// `text` with the lines of its top-level definitions left empty, so the rest keeps its line numbers, and the
-    /// definitions. Code fences are skipped. A definition inside a quote or a list item stays where it is, with a
-    /// backslash before its `[`, so the parser can't take `[^1]: https://…` for a link reference definition.
+    /// definitions. A definition inside a quote or a list item stays where it is, with a backslash before its `[`, so
+    /// the parser can't take `[^1]: https://…` for a link reference definition. Code, HTML blocks and comments keep
+    /// what they hold as written.
     static func extract(from text: String) -> (text: String, definitions: [FootnoteDefinition]) {
         guard text.contains("[^") else { return (text, []) }
         let lines = Lines(text)
+        let literal = LiteralText(text, detectsFrontmatter: false)
         var kept = ""
         var definitions: [FootnoteDefinition] = []
-        var fence: (mark: Character, length: Int)?
         var index = 0
         while index < lines.count {
             let content = lines.content(index)
-            if let open = fence {
-                if Self.closes(content, open) { fence = nil }
-                kept += lines.full(index)
-                index += 1
-                continue
-            }
-            fence = Self.opening(content)
-            if fence == nil, let (label, first) = Self.definition(in: content) {
+            if let (label, first) = Self.definition(in: content), !literal.holds(content.firstIndex(of: "[")) {
                 var body = [String(first)]
                 var end = index + 1
                 while let next = continuation(after: end, in: lines) {
@@ -108,7 +102,7 @@ public enum Footnotes {
                 index = end
                 continue
             }
-            if fence == nil, let opening = Self.definitionOpening(in: content) {
+            if let opening = Self.definitionOpening(in: content), !literal.holds(opening) {
                 kept += String(content[..<opening]) + "\\" + String(content[opening...]) + String(lines.terminator(index))
             } else {
                 kept += lines.full(index)
@@ -177,18 +171,29 @@ public enum Footnotes {
         return String(line.dropFirst(min(4, line.prefix { $0 == " " }.count)))
     }
 
-    private static func opening(_ line: Substring) -> (mark: Character, length: Int)? {
-        let trimmed = line.drop { $0 == " " }
-        guard line.count - trimmed.count <= 3, let mark = trimmed.first, mark == "`" || mark == "~" else { return nil }
-        let length = trimmed.prefix { $0 == mark }.count
-        guard length >= 3, mark == "~" || !trimmed.dropFirst(length).contains("`") else { return nil }
-        return (mark, length)
-    }
+    /// The places in a text where footnote syntax is only text: code, HTML blocks and comments, at any depth.
+    private struct LiteralText {
+        private let blocks: CommentRanges<String.Index>
+        private let comments: CommentRanges<String.Index>
 
-    private static func closes(_ line: Substring, _ fence: (mark: Character, length: Int)) -> Bool {
-        let trimmed = line.drop { $0 == " " }
-        let marks = trimmed.prefix { $0 == fence.mark }.count
-        return line.count - trimmed.count <= 3 && marks >= fence.length && trimmed.dropFirst(marks).allSatisfy(\.isWhitespace)
+        init(_ text: String, detectsFrontmatter: Bool) {
+            let note = ParsedNote(text, detectsFrontmatter: detectsFrontmatter)
+            blocks = CommentRanges(ranges: Self.ranges(in: note.document, map: note.map))
+            comments = CommentRanges(ranges: note.comments())
+        }
+
+        func holds(_ index: String.Index?) -> Bool {
+            guard let index else { return false }
+            return blocks.holds(index) || comments.holds(index)
+        }
+
+        private static func ranges(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
+            if markup is CodeBlock || markup is HTMLBlock || markup is InlineCode {
+                return markup.range.flatMap(map.range(of:)).map { [$0] } ?? []
+            }
+            guard markup.childrenHaveSourceRanges else { return [] }
+            return markup.children.flatMap { ranges(in: $0, map: map) }
+        }
     }
 
     /// A text's lines, each with the line break that ends it, which is LF, CR or CRLF as the parser counts them.
@@ -445,13 +450,14 @@ public enum Footnotes {
     }
 
     /// Where a click on a footnote label in the editor goes: the label of the footnote's definition, or the first
-    /// reference to it. `nil` when the note has none.
+    /// reference to it, outside code and comments. `nil` when the note has none.
     public static func target(of link: FootnoteLink, in text: String) -> NSRange? {
+        let literal = LiteralText(text, detectsFrontmatter: true)
         var lineStart = text.startIndex
         while lineStart < text.endIndex {
             let end = lineEnd(after: lineStart, in: text)
             let line = text[lineStart..<end]
-            for match in line.matches(of: referencePattern) where match.output.label == link.label {
+            for match in line.matches(of: referencePattern) where match.output.label == link.label && !literal.holds(match.range.lowerBound) {
                 let isDefinition = definitionOpening(in: line) == match.range.lowerBound
                 if isDefinition == (link.destination == .definition) {
                     return NSRange(match.range, in: text)

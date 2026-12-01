@@ -90,6 +90,31 @@ struct FootnoteTests {
         #expect(ReadingModel.blockIndex(containingLine: 7, in: "---\na: 1\n---\nx[^1]\n\n[^1]: y\n\nz") == 1)
     }
 
+    private func code(in blocks: [Block]) -> [String] {
+        blocks.flatMap { block -> [String] in
+            switch block {
+            case .code(_, let code): [code]
+            case .quote(let blocks): self.code(in: blocks)
+            case .callout(let callout): self.code(in: callout.blocks)
+            case .list(let list): list.items.flatMap { self.code(in: $0.blocks) }
+            default: []
+            }
+        }
+    }
+
+    @Test(arguments: [
+        "> ```\n> [^1]: code\n> ```", "> [!note]\n> ```\n> [^1]: code\n> ```", "Text\n\n    [^1]: code",
+        "10. Step\n    ```\n    [^1]: code\n    ```", "x[^1]\n\n```\n[^1]: code\n```",
+    ])
+    func leavesDefinitionsInCodeAsWritten(_ note: String) {
+        #expect(code(in: ReadingModel.blocks(for: note)) == ["[^1]: code"])
+    }
+
+    @Test func skipsADefinitionInAComment() {
+        let blocks = ReadingModel.blocks(for: "Text[^1]\n\n%%\n[^1]: secret\n%%\n")
+        #expect(blocks == [.paragraph([InlineRun(text: "Text[^1]")])])
+    }
+
     @Test func extractsDefinitionsLineByLine() {
         let (text, definitions) = Footnotes.extract(from: "a\r\n[^x]: one\r\n  two\r\n- [^y]: nested\nb")
         #expect(text == "a\r\n\r\n\r\n- \\[^y]: nested\nb")
@@ -139,6 +164,12 @@ struct EditorFootnoteTests {
         #expect(Footnotes.target(of: FootnoteLink(.definition, label: "a"), in: text) == nsText.range(of: "[^a]:").shifted(length: -1))
         #expect(Footnotes.target(of: FootnoteLink(.reference, label: "a"), in: text) == nsText.range(of: "[^a]"))
         #expect(Footnotes.target(of: FootnoteLink(.definition, label: "b"), in: text) == nil)
+    }
+
+    @Test func passesOverAnExampleInCode() {
+        let text = "```\n[^1]: example in code\n```\n\nReal[^1]\n\n[^1]: real def\n"
+        let nsText = text as NSString
+        #expect(Footnotes.target(of: FootnoteLink(.definition, label: "1"), in: text) == nsText.range(of: "[^1]: real").shifted(length: -6))
     }
 }
 
