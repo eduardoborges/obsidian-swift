@@ -87,6 +87,9 @@ public enum NoteOutline {
     /// Moves the section of `headings[index]` to just before `headings[destination]`, or to the end of the note
     /// when `destination` is `headings.count`, as dragging a heading in the outline does.
     ///
+    /// Only the sections' text moves. The line breaks and blank lines between sections stay put, so sections stay
+    /// apart and the note keeps its ending.
+    ///
     /// Nil when nothing would move: the destination is inside the section or right at either end of it.
     public static func moveSection(_ index: Int, before destination: Int, in headings: [OutlineHeading], text: String) -> SectionMove? {
         guard headings.indices.contains(index), (0...headings.count).contains(destination) else { return nil }
@@ -95,29 +98,33 @@ public enum NoteOutline {
         let target = destination < headings.count ? headings[destination].section.location : nsText.length
         guard target < section.location || target > NSMaxRange(section) else { return nil }
 
-        let lineBreak = text.contains("\r\n") ? "\r\n" : "\n"
-        var moved = nsText.substring(with: section)
-        var removed = section
-        var leadingLineBreak = 0
-        if !endsWithLineBreak(nsText, before: NSMaxRange(section)) {
-            // The note's last section, with no line break after it. It takes the one that ended the line before it,
-            // so the note still ends without one.
-            moved += lineBreak
-            let before = lineBreakLength(nsText, endingAt: section.location)
-            removed = NSRange(location: section.location - before, length: section.length + before)
-        } else if target == nsText.length, !endsWithLineBreak(nsText, before: nsText.length) {
-            // The section becomes the last one, so its line break goes in front of it instead.
-            moved = lineBreak + moved.dropLast(moved.hasSuffix("\r\n") || moved.hasSuffix("\n") ? 1 : 0)
-            leadingLineBreak = (lineBreak as NSString).length
+        let content = withoutTrailingBlankLines(section, in: nsText)
+        let moved = nsText.substring(with: content)
+
+        if target < section.location {
+            // The section takes the separator that was before it and leaves its own behind, after the text it passes.
+            let passed = withoutTrailingBlankLines(NSRange(target..<section.location), in: nsText)
+            let separatorBefore = NSRange(NSMaxRange(passed)..<section.location)
+            return SectionMove(
+                edits: [
+                    TextEdit(range: NSRange(location: target, length: 0), replacement: moved + nsText.substring(with: separatorBefore)),
+                    TextEdit(range: NSRange(separatorBefore.location..<NSMaxRange(content)), replacement: ""),
+                ],
+                section: section,
+                newLocation: target
+            )
         }
 
-        let insertion = TextEdit(range: NSRange(location: target, length: 0), replacement: moved)
-        let deletion = TextEdit(range: removed, replacement: "")
-        let movesUp = target < removed.location
+        // The section goes in just before the separator that ends the text it passes, with its own separator in front.
+        let passed = withoutTrailingBlankLines(NSRange(NSMaxRange(section)..<target), in: nsText)
+        let separatorAfter = nsText.substring(with: NSRange(NSMaxRange(content)..<NSMaxRange(section)))
         return SectionMove(
-            edits: movesUp ? [insertion, deletion] : [deletion, insertion],
+            edits: [
+                TextEdit(range: section, replacement: ""),
+                TextEdit(range: NSRange(location: NSMaxRange(passed), length: 0), replacement: separatorAfter + moved),
+            ],
             section: section,
-            newLocation: (movesUp ? target : target - removed.length) + leadingLineBreak
+            newLocation: NSMaxRange(passed) - section.length + (separatorAfter as NSString).length
         )
     }
 
@@ -137,14 +144,18 @@ public enum NoteOutline {
         return bounds.first { $0 > next } ?? headings.count
     }
 
-    private static func endsWithLineBreak(_ text: NSString, before end: Int) -> Bool {
-        end > 0 && [0x0A, 0x0D].contains(text.character(at: end - 1))
-    }
-
-    /// 2 for `\r\n`, 1 for `\n`, 0 when `location` doesn't follow a line break.
-    private static func lineBreakLength(_ text: NSString, endingAt location: Int) -> Int {
-        guard location > 0, text.character(at: location - 1) == 0x0A else { return 0 }
-        return location > 1 && text.character(at: location - 2) == 0x0D ? 2 : 1
+    /// `range` up to the end of its last line that isn't blank, without that line's break.
+    private static func withoutTrailingBlankLines(_ range: NSRange, in text: NSString) -> NSRange {
+        let spaces: Set<unichar> = [0x20, 0x09, 0x0A, 0x0D]
+        var end = NSMaxRange(range)
+        while end > range.location, spaces.contains(text.character(at: end - 1)) {
+            end -= 1
+        }
+        // Trailing spaces on that line, like a hard line break, stay with it.
+        while end < NSMaxRange(range), ![0x0A, 0x0D].contains(text.character(at: end)) {
+            end += 1
+        }
+        return NSRange(location: range.location, length: end - range.location)
     }
 
     private struct ParsedHeading {
