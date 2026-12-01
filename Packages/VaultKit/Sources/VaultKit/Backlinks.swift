@@ -3,7 +3,9 @@ import Markdown
 
 /// A place in a note that points to another file: a link, or a note's name written as plain text.
 public struct Mention: Hashable, Sendable {
-    /// Where it sits in the source note, in UTF-16 units, the way `NSTextView` counts.
+    /// The id of the canvas text card it sits in. `nil` in a note.
+    public let card: String?
+    /// Where it sits in the source note or card, in UTF-16 units, the way `NSTextView` counts.
     public let range: NSRange
     /// The zero-based line it starts on.
     public let line: Int
@@ -59,7 +61,8 @@ extension Mention {
 /// The mentions found in one note.
 public struct MentionGroup: Equatable, Sendable, Identifiable {
     public let source: VaultItem
-    /// In the order they appear.
+    /// In the order they appear, in a canvas card by card. Empty for a canvas that points to the file only
+    /// through a file card or a group's background, which have no text to show.
     public let mentions: [Mention]
 
     public var id: String { source.path }
@@ -69,7 +72,8 @@ public struct MentionGroup: Equatable, Sendable, Identifiable {
 public struct Backlinks: Equatable, Sendable {
     /// Notes with wikilinks, Markdown links, embeds or property links that `LinkResolver` resolves to the
     /// file, the same way a click on the link does. Links to its headings and blocks count, and so do links
-    /// that show other text, like `[[Bem-vindo|Obsidian]]`.
+    /// that show other text, like `[[Bem-vindo|Obsidian]]`. As in Obsidian, canvases count too: the links and
+    /// embeds in their text cards, and the file cards and group backgrounds that show the file.
     public let linked: [MentionGroup]
     /// For a note: its name or one of its aliases written as plain text, ignoring case, as a whole word.
     /// Links and reference definitions, web addresses, tags, block ids, a callout's type, code, HTML blocks,
@@ -83,17 +87,22 @@ public struct Backlinks: Equatable, Sendable {
         self.unlinked = unlinked
     }
 
-    /// Looks through every note in `entries` but `file` itself.
+    /// Looks through every note and canvas in `entries` but `file` itself.
     public init(to file: VaultItem, in entries: [String: VaultIndex.Entry], resolver: LinkResolver) {
         let sources = entries.values.filter { $0.item.kind == .note && $0.item.path != file.path }
-        linked = sources.compactMap { entry in
+        let notes = sources.compactMap { entry -> MentionGroup? in
             guard let scan = entry.scan else { return nil }
             let mentions = scan.links
                 .filter { resolver.resolve($0.link, from: entry.item.path)?.path == file.path }
                 .map { scan.mention(at: $0.range) }
             return mentions.isEmpty ? nil : MentionGroup(source: entry.item, mentions: mentions)
         }
-        .sorted(by: MentionGroup.byName)
+        let canvases = entries.values.compactMap { entry -> MentionGroup? in
+            guard entry.item.path != file.path, let canvas = entry.canvas,
+                  let mentions = canvas.mentions(of: file, from: entry.item, resolver: resolver) else { return nil }
+            return MentionGroup(source: entry.item, mentions: mentions)
+        }
+        linked = (notes + canvases).sorted(by: MentionGroup.byName)
 
         guard file.kind == .note else {
             unlinked = []
@@ -223,7 +232,7 @@ struct NoteScan {
                 found.append(range)
             }
         }
-        return found.sorted { $0.lowerBound < $1.lowerBound }.map(mention(at:))
+        return found.sorted { $0.lowerBound < $1.lowerBound }.map { mention(at: $0) }
     }
 
     /// Whether `name`, found at `range`, is a whole word in the note's prose.
@@ -253,12 +262,14 @@ struct NoteScan {
         return text[start..<end].contains("://")
     }
 
-    func mention(at range: Range<String.Index>) -> Mention {
+    /// `card` is the canvas text card the scan is of.
+    func mention(at range: Range<String.Index>, card: String? = nil) -> Mention {
         let line = lines.line(of: range.lowerBound)
         let lineStart = lines.contentRange(ofLine: line).lowerBound
         // A Markdown link can run onto the next line. The context then goes on to the end of that line.
         let lineEnd = lines.contentRange(ofLine: lines.line(of: range.upperBound)).upperBound
         return Mention(
+            card: card,
             range: NSRange(range, in: text),
             line: line,
             text: String(text[range]),
@@ -333,6 +344,21 @@ private extension Substring {
             result.removeLast()
         }
         return result
+    }
+}
+
+extension CanvasContents {
+    /// The links and embeds in text cards that point to `file`, or `nil` when nothing in the canvas does. A file
+    /// card or a group background that shows `file` brings the canvas in without a mention.
+    func mentions(of file: VaultItem, from canvas: VaultItem, resolver: LinkResolver) -> [Mention]? {
+        let mentions = textCards.flatMap { card in
+            card.scan.links
+                .filter { resolver.resolve($0.link, from: canvas.path)?.path == file.path }
+                .map { card.scan.mention(at: $0.range, card: card.id) }
+        }
+        guard mentions.isEmpty else { return mentions }
+        let shown = filePaths.contains { resolver.resolve(WikiLink(target: $0), from: canvas.path)?.path == file.path }
+        return shown ? [] : nil
     }
 }
 

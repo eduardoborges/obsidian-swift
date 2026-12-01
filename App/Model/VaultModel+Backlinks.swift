@@ -8,6 +8,11 @@ extension VaultModel {
         set { showsBacklinks = newValue }
     }
 
+    /// Opens the note or canvas that holds `mention`, at the mention.
+    func reveal(_ source: VaultItem, at mention: Mention) {
+        reveal(source, selecting: mention.range, line: mention.line, inCard: mention.card)
+    }
+
     /// Turns a plain mention of `note` in `source` into a link and saves `source`. The file is read again
     /// first, and nothing is written if the mention moved or the file changes before the save.
     /// Returns whether it saved.

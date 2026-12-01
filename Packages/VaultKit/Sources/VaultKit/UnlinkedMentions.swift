@@ -65,7 +65,7 @@ public enum UnlinkedMentions {
         return mentionsByPath.values
             .map { entry in
                 let ranges = entry.ranges.sorted { $0.lowerBound < $1.lowerBound }
-                return UnlinkedMentionGroup(note: entry.note, mentions: ranges.map(scan.mention(at:)))
+                return UnlinkedMentionGroup(note: entry.note, mentions: ranges.map { scan.mention(at: $0) })
             }
             .sorted { lhs, rhs in
                 switch lhs.note.name.localizedStandardCompare(rhs.note.name) {
