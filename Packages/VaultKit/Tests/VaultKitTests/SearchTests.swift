@@ -314,9 +314,11 @@ import Testing
         }
     }
 
-    @Test func aSlowRegularExpressionStopsWhenTheTaskIsCancelled() async throws {
-        // `(a+)+$` tries every way to split the a's before it gives up at the `!`, which takes seconds.
-        let documents = [SearchDocument(item: item("Note.md"), text: String(repeating: "a", count: 28) + "!")]
+    @Test(.timeLimit(.minutes(1)))
+    func aSlowRegularExpressionStopsWhenTheTaskIsCancelled() async throws {
+        // `(a+)+$` tries every way to split the a's before it gives up at the `!`. With 40 a's that would outlast any
+        // test run, so the search only ends if the cancel stops it, however late a busy machine delivers the cancel.
+        let documents = [SearchDocument(item: item("Note.md"), text: String(repeating: "a", count: 40) + "!")]
         let task = Task.detached {
             try VaultSearch.run(SearchQuery(parsing: "/(a+)+$/"), in: documents)
         }
