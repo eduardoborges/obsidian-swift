@@ -44,7 +44,7 @@ extension EditorDriver {
                 }
             }
             print("drive=attachment canpaste=\(inserter.canPaste(from: pasteboard))")
-            guard inserter.paste(from: pasteboard) else {
+            guard inserter.paste(textView.pasteKind(on: pasteboard), from: pasteboard) else {
                 print("drive=attachment left to the text view")
                 return true
             }

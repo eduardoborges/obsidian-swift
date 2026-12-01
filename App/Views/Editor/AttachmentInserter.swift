@@ -54,9 +54,10 @@ final class AttachmentInserter {
 
     // MARK: Paste
 
-    /// Edit › Paste. Returns false to leave the paste to the text view: for text, and for anything inside code.
-    func paste(from pasteboard: NSPasteboard) -> Bool {
-        guard let textView, let payload = Self.payload(on: pasteboard, convertingHTML: textView.convertsPastedHTML) else { return false }
+    /// Edit › Paste of what `kind` says `pasteboard` holds. Returns false to leave the paste to the text view: for
+    /// text, and for anything inside code.
+    func paste(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard) -> Bool {
+        guard let textView, let payload = Self.payload(kind, on: pasteboard) else { return false }
         let target = textView.selectedRange()
         guard !isInsideCode(target.location) else { return false }
         start(payload, at: target, actionName: "Paste")
@@ -66,14 +67,16 @@ final class AttachmentInserter {
     /// Whether Paste adds what's on the pasteboard as a file, so the menu item is on even with no text to paste.
     func canPaste(from pasteboard: NSPasteboard) -> Bool {
         guard let textView, !isInsideCode(textView.selectedRange().location) else { return false }
-        switch Self.paste(from: pasteboard, convertingHTML: textView.convertsPastedHTML) {
+        // Whether Paste is on doesn't depend on converting HTML, so the conversion is skipped here, where every menu
+        // validation would run it.
+        switch Self.paste(from: pasteboard, convertingHTML: false) {
         case .files, .picture: return true
         case .markdown, .text, nil: return false
         }
     }
 
-    private static func payload(on pasteboard: NSPasteboard, convertingHTML: Bool) -> Payload? {
-        switch paste(from: pasteboard, convertingHTML: convertingHTML) {
+    private static func payload(_ kind: AttachmentImporter.Paste?, on pasteboard: NSPasteboard) -> Payload? {
+        switch kind {
         case .files:
             return fileURLs(on: pasteboard).map(Payload.files)
         case .picture:
@@ -339,8 +342,9 @@ extension LiveTextView {
     }
 
     override func paste(from pasteboard: NSPasteboard) {
-        if attachments?.paste(from: pasteboard) != true {
-            super.paste(from: pasteboard)
+        let kind = pasteKind(on: pasteboard)
+        if attachments?.paste(kind, from: pasteboard) != true {
+            pasteText(kind, from: pasteboard)
         }
     }
 

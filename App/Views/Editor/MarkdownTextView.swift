@@ -213,10 +213,20 @@ class MarkdownTextView: NSTextView {
         pasteAsPlainText(from: .general)
     }
 
-    /// Edit › Paste from any pasteboard, so the debug driver can paste without touching the clipboard. With the
-    /// setting on, HTML goes in as Markdown. Anything else goes in as the text view's own Paste puts it.
+    /// Edit › Paste from any pasteboard, so the debug driver can paste without touching the clipboard.
     @objc(pasteFromPasteboard:) dynamic func paste(from pasteboard: NSPasteboard) {
-        if case .markdown(let markdown) = AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML) {
+        pasteText(pasteKind(on: pasteboard), from: pasteboard)
+    }
+
+    /// What Paste adds from `pasteboard`, with any HTML on it converted when the setting is on.
+    func pasteKind(on pasteboard: NSPasteboard) -> AttachmentImporter.Paste? {
+        AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML)
+    }
+
+    /// Pastes the text from `pasteboard` that `kind` stands for. With the setting on, HTML goes in as Markdown.
+    /// Anything else goes in as the text view's own Paste puts it.
+    func pasteText(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard) {
+        if case .markdown(let markdown) = kind {
             insertPasted(markdown)
         } else if readSelection(from: pasteboard) {
             undoManager?.setActionName("Paste")
