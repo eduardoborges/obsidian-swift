@@ -5,7 +5,7 @@ import VaultKit
 extension EditorDriver {
     static let explorerSteps: Set = [
         "explorer", "sort", "filter", "expandall", "collapseall", "reveal", "autoreveal",
-        "newnote", "newcanvas", "newbase", "duplicate", "copypath", "searchfolder", "setting", "viewstate",
+        "newnote", "newcanvas", "newbase", "duplicate", "copypath", "searchfolder", "setting", "openingfile", "viewstate",
         "rows", "cmdclick", "rowpick", "rowmenu", "dragrows", "filemenu",
     ]
 
@@ -27,7 +27,9 @@ extension EditorDriver {
     /// `setting=KEY>VALUE` changes an `app.json` setting the way the Settings window does, in the vault's own
     /// file: `readableLineLength`, `strictLineBreaks`, `spellcheck`, `livePreview` and `showUnsupportedFiles` take
     /// `true` or `false`, `defaultViewMode` takes `source` or `preview`, `newFileLocation` takes `root`, `current`
-    /// or `folder`, `newFileFolderPath` a folder, and `propertiesInDocument` takes `visible`, `hidden` or `source`.
+    /// or `folder`, `newFileFolderPath` a folder, `propertiesInDocument` takes `visible`, `hidden` or `source`, and
+    /// `openBehavior` takes what Default file to open writes, like `new` or `file:Leituras/Duna.md`, through the
+    /// picker's own method. `openingfile` shows the list File to open picks from, in the Settings window.
     /// `viewstate` prints how the open note shows: its mode, source or not, whether the editor checks spelling and
     /// how wide its side inset is.
     ///
@@ -93,7 +95,12 @@ extension EditorDriver {
             // The editors pick the change up on the next update.
             try? await Task.sleep(for: .milliseconds(300))
             let app = vault.config.app
-            print("drive=settings readableLineLength=\(app.readableLineLength) strictLineBreaks=\(app.strictLineBreaks) spellcheck=\(app.spellcheck) livePreview=\(app.livePreview) defaultViewMode=\(app.defaultViewMode.rawValue) showUnsupportedFiles=\(app.showUnsupportedFiles) newFileLocation=\(app.newFileLocation.rawValue) newFileFolderPath=\(app.newFileFolderPath) error=\(vault.settingsError ?? "none")")
+            print("drive=settings readableLineLength=\(app.readableLineLength) strictLineBreaks=\(app.strictLineBreaks) spellcheck=\(app.spellcheck) livePreview=\(app.livePreview) defaultViewMode=\(app.defaultViewMode.rawValue) showUnsupportedFiles=\(app.showUnsupportedFiles) newFileLocation=\(app.newFileLocation.rawValue) newFileFolderPath=\(app.newFileFolderPath) openBehavior=\(app.openBehavior) opens=\(vault.config.openingBehavior.setting) autorun=\(vault.config.dailyNotes.autorun) error=\(vault.settingsError ?? "none")")
+            return true
+        case "openingfile":
+            vault.isChoosingOpeningFile = true
+            try? await Task.sleep(for: .milliseconds(500))
+            print("drive=openingfile showing=\(vault.isChoosingOpeningFile)")
             return true
         case "viewstate":
             printViewState(vault)
@@ -154,6 +161,8 @@ extension EditorDriver {
             vault.changeSettings { $0.newFileLocation = location }
         } else if key == "newFileFolderPath" {
             vault.changeSettings { $0.newFileFolderPath = value }
+        } else if key == "openBehavior" {
+            vault.changeOpeningBehavior(to: value)
         } else if key == "propertiesInDocument", let display = AppSettings.PropertiesInDocument(rawValue: value) {
             vault.changeSettings { $0.propertiesInDocument = display }
             // The open note reads it again only on the index's next pass, which a change to app.json doesn't start,
