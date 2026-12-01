@@ -39,12 +39,8 @@ struct ReadingView: View {
                 scrollToPendingSelection(with: proxy)
             }
             .onChange(of: footnoteJump) {
-                guard let jump = footnoteJump else { return }
-                withAnimation {
-                    switch jump.target {
-                    case .footnote(let number): proxy.scrollTo(FootnoteID(number: number), anchor: .top)
-                    case .block(let index): proxy.scrollTo(BlockID(index: index), anchor: .center)
-                    }
+                if let footnoteJump {
+                    scroll(to: footnoteJump, with: proxy)
                 }
             }
             // A link to the note already open changes only the anchor.
@@ -204,6 +200,24 @@ struct ReadingView: View {
         AccessibilityNotification.Announcement("Scrolled to \(line)").post()
     }
 
+    /// Scrolls to a footnote, or back to the block that refers to it, which a folded heading may hide. VoiceOver
+    /// hears where it went, since its cursor stays on the link.
+    private func scroll(to jump: FootnoteJump, with proxy: ScrollViewProxy) {
+        let revealed = if case .block(let index) = jump.target { reveal(blockAt: index) } else { false }
+        Task {
+            if revealed {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            withAnimation {
+                switch jump.target {
+                case .footnote(let number): proxy.scrollTo(FootnoteID(number: number), anchor: .top)
+                case .block(let index): proxy.scrollTo(BlockID(index: index), anchor: .center)
+                }
+            }
+        }
+        AccessibilityNotification.Announcement(jump.announcement).post()
+    }
+
     private func scrollToPendingSelection(with proxy: ScrollViewProxy) {
         guard let selection = vault.pendingSelection, selection.path == note.item.path else { return }
         vault.pendingSelection = nil
@@ -272,18 +286,25 @@ struct FootnoteJump: Equatable {
     }
 
     let target: Target
+    /// What VoiceOver says once it's there.
+    let announcement: String
     private let id = UUID()
 
     /// Reading view's links name the footnote by its number.
     init?(_ link: FootnoteLink, in blocks: [Block]) {
-        guard let number = Int(link.label) else { return nil }
+        guard let number = Int(link.label), case .footnotes(let footnotes)? = blocks.last,
+              let footnote = footnotes.first(where: { $0.number == number }) else { return nil }
         switch link.destination {
         case .definition:
             target = .footnote(number)
+            let text = footnote.blocks.compactMap { block in
+                if case .paragraph(let runs) = block { runs.plainText } else { nil }
+            }.joined(separator: " ")
+            announcement = text.isEmpty ? "Footnote \(number)" : "Footnote \(number): \(text)"
         case .reference:
-            guard case .footnotes(let footnotes)? = blocks.last,
-                  let index = footnotes.first(where: { $0.number == number })?.referenceBlock else { return nil }
+            guard let index = footnote.referenceBlock else { return nil }
             target = .block(index)
+            announcement = "Back to reference \(number)"
         }
     }
 }
@@ -787,7 +808,10 @@ private struct FootnotesView: View {
                         Button {
                             openURL(url)
                         } label: {
+                            // At least the 20-point square the HIG asks of a control.
                             Image(systemName: "arrow.uturn.backward")
+                                .frame(minWidth: 20, minHeight: 20)
+                                .contentShape(.rect)
                         }
                         .buttonStyle(.borderless)
                         .help("Back to Reference")
