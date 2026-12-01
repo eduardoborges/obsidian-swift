@@ -26,6 +26,8 @@ struct MarkdownEditor: NSViewRepresentable {
     var spellcheck = true
     /// The vault's Auto pair settings. A base's YAML pairs nothing.
     var pairing = EditingRules.Pairing.off
+    /// Set when the editor edits a canvas text card in place.
+    var card: CardEditing?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -60,15 +62,27 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
 
-        let scrollView = NSScrollView()
+        let scrollView: NSScrollView
+        if let card {
+            // The scroll view keeps the text as wide as the card at any zoom.
+            scrollView = card.makeScrollView()
+            textView.margins = CardEditing.margins
+            context.coordinator.card = card
+            textView.onResignFirstResponder = { [weak coordinator = context.coordinator, weak textView] in
+                if let textView { coordinator?.card?.textViewDidResign(textView) }
+            }
+        } else {
+            scrollView = NSScrollView()
+            scrollView.hasVerticalScroller = true
+            scrollView.drawsBackground = false
+            textView.autoresizingMask = [.width]
+        }
         scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.drawsBackground = false
 
         textView.string = text
+        card?.focus(textView)
         return scrollView
     }
 
@@ -77,6 +91,11 @@ struct MarkdownEditor: NSViewRepresentable {
         context.coordinator.isComposing = $isComposing
         context.coordinator.tabInsertsSpaces = editsYAML
         session?.editor = context.coordinator
+        if let card {
+            context.coordinator.card = card
+            card.onAttach(context.coordinator)
+            card.update(scrollView)
+        }
         guard let textView = scrollView.documentView as? ReadableTextView else { return }
         textView.readableLineLength = readableLineLength
         textView.pairing = pairing
@@ -125,6 +144,9 @@ struct MarkdownEditor: NSViewRepresentable {
         var tabInsertsSpaces = false
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
+        /// Set while the editor edits a canvas text card.
+        var card: CardEditing?
+        private lazy var cardUndoManager = UndoManager()
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
@@ -142,7 +164,16 @@ struct MarkdownEditor: NSViewRepresentable {
             }
         }
 
+        /// A card's typing undoes on a stack of its own. Nil, for a note, leaves the text view on the window's.
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            card == nil ? nil : cardUndoManager
+        }
+
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)), let card {
+                card.onEnd(true)
+                return true
+            }
             guard tabInsertsSpaces, commandSelector == #selector(NSResponder.insertTab(_:)) else { return false }
             textView.insertText("  ", replacementRange: textView.selectedRange())
             return true
@@ -193,6 +224,13 @@ private final class ReadableTextView: MarkdownTextView {
             if readableLineLength != oldValue { updateInsets() }
         }
     }
+    /// Margins that stay put, in place of the ones the readable line length gives, as a canvas card's editor keeps
+    /// the card's own.
+    var margins: NSSize? {
+        didSet {
+            if margins != oldValue { updateInsets() }
+        }
+    }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
@@ -215,7 +253,8 @@ private final class ReadableTextView: MarkdownTextView {
     }
 
     private func updateInsets() {
-        let inset = NSSize(width: Typography.sideInset(forWidth: frame.width, readable: readableLineLength), height: 28)
+        let readable = NSSize(width: Typography.sideInset(forWidth: frame.width, readable: readableLineLength), height: 28)
+        let inset = margins ?? readable
         if textContainerInset != inset {
             textContainerInset = inset
         }

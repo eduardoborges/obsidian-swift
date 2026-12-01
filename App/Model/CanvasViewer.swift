@@ -67,6 +67,8 @@ final class CanvasViewer {
     @ObservationIgnored weak var undoManager: UndoManager?
     /// What's being edited in place: a card's text, a connection's label or a group's name.
     var editing: CanvasEditTarget?
+    /// The note editor over the text card being edited, which may hold text in a table cell the card doesn't have yet.
+    @ObservationIgnored weak var cardEditor: NoteTextEditor?
     /// The text of a label or group name being edited, which only reaches the canvas when the edit ends.
     var labelDraft = ""
     /// The canvas as it was when an edit in place began, so the whole edit takes one step to undo.

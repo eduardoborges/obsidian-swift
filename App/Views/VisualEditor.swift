@@ -75,6 +75,8 @@ struct VisualEditor: NSViewRepresentable {
     var foldKinds = FoldRanges.Kinds.all
     /// The vault's Line numbers and Indentation guides settings.
     var gutter = GutterOptions()
+    /// Set when the editor edits a canvas text card in place.
+    var card: CardEditing?
     let onFollow: (NoteLink) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -109,12 +111,20 @@ struct VisualEditor: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
 
-        let scrollView = NSScrollView()
+        let scrollView: NSScrollView
+        if let card {
+            // The scroll view keeps the text as wide as the card at any zoom.
+            scrollView = card.makeScrollView()
+            textView.margins = CardEditing.margins
+            context.coordinator.card = card
+        } else {
+            scrollView = NSScrollView()
+            scrollView.hasVerticalScroller = true
+            scrollView.drawsBackground = false
+            textView.autoresizingMask = [.width]
+        }
         scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.drawsBackground = false
 
         context.coordinator.widgets.context = BlockContext(resolver: resolver, notePath: notePath, vault: vault)
         context.coordinator.widgets.onEmbedsChange = onEmbedsChange
@@ -127,6 +137,7 @@ struct VisualEditor: NSViewRepresentable {
         layout.gutter = gutter
         textView.showsLineNumbers = gutter.showsLineNumbers
         context.coordinator.load(text)
+        card?.focus(textView)
         #if DEBUG
         EditorDriver.textView = textView
         EditorDriver.pagePreview = context.coordinator.pagePreview
@@ -137,6 +148,11 @@ struct VisualEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         session?.editor = coordinator
+        if let card {
+            coordinator.card = card
+            card.onAttach(coordinator)
+            card.update(scrollView)
+        }
         coordinator.text = $text
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
@@ -216,6 +232,10 @@ struct VisualEditor: NSViewRepresentable {
         var shownAnchor: EditorAnchor?
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
+        /// Set while the editor edits a canvas text card. A card has no properties panel: its frontmatter folds away
+        /// as Obsidian's canvas folds it, and `---` typed at the top stays a rule.
+        var card: CardEditing?
+        private lazy var cardUndoManager = UndoManager()
 
         private weak var textView: LiveTextView?
         private var layout: LiveLayoutManager?
@@ -277,9 +297,10 @@ struct VisualEditor: NSViewRepresentable {
             pagePreview.attach(textView)
             pagePreview.context = { [weak self] in self?.widgets.context }
             pagePreview.onFollow = { [weak self] link in self?.onFollow(link) }
-            textView.onResignFirstResponder = { [weak self] in
+            textView.onResignFirstResponder = { [weak self, weak textView] in
                 self?.suggester.close()
                 self?.pagePreview.close()
+                if let textView { self?.card?.textViewDidResign(textView) }
             }
             textView.textStorage?.delegate = self
             // Text typed under a table moves to its own line first, and pairs from the next keystroke on.
@@ -359,7 +380,7 @@ struct VisualEditor: NSViewRepresentable {
         private func updateHeader() {
             guard let textView else { return }
             let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection) } ?? false
-            let shows = panel.isVisible && panel.properties.problem == nil && !showsYAML
+            let shows = card == nil && panel.isVisible && panel.properties.problem == nil && !showsYAML
             if shows, header == nil {
                 let host = PropertiesHeaderHost(model: panel)
                 host.onResize = { [weak textView] in
@@ -489,7 +510,7 @@ struct VisualEditor: NSViewRepresentable {
                 isEditing = true
                 return true
             }
-            if range.length == 0, let typed = replacementString, panel.settings.display == .visible,
+            if range.length == 0, let typed = replacementString, panel.settings.display == .visible, card == nil,
                let edit = EditingRules.startsProperties(in: textView.string, at: range.location, typing: typed) {
                 DispatchQueue.main.async { [weak self] in
                     self?.apply(edit)
@@ -537,11 +558,20 @@ struct VisualEditor: NSViewRepresentable {
             attachments.textDidChange(edit)
         }
 
+        /// A card's typing undoes on a stack of its own. Nil, for a note, leaves the text view on the window's.
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            card == nil ? nil : cardUndoManager
+        }
+
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             if suggester.handle(selector) {
                 return true
             }
             if selector == #selector(NSResponder.cancelOperation(_:)), pagePreview.close() {
+                return true
+            }
+            if selector == #selector(NSResponder.cancelOperation(_:)), let card {
+                card.onEnd(true)
                 return true
             }
             let selection = textView.selectedRange()
@@ -1309,7 +1339,6 @@ final class LiveTextView: MarkdownTextView {
     }
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
-    var onResignFirstResponder: (() -> Void)?
     /// Gets a composition's first text before it goes in.
     var onCompositionWillStart: ((String) -> Void)?
     /// Set while composed text goes in, which the delegate mustn't turn down or replace.
@@ -1371,14 +1400,6 @@ final class LiveTextView: MarkdownTextView {
         super.viewWillMove(toWindow: newWindow)
     }
 
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned {
-            onResignFirstResponder?()
-        }
-        return resigned
-    }
-
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         if !hasMarkedText(), replacementRange.location == NSNotFound {
             onCompositionWillStart?((string as? NSAttributedString)?.string ?? (string as? String) ?? "")
@@ -1436,6 +1457,14 @@ final class LiveTextView: MarkdownTextView {
         }
     }
 
+    /// Margins that stay put, in place of the ones the readable line length gives, as a canvas card's editor keeps
+    /// the card's own.
+    var margins: NSSize? {
+        didSet {
+            if margins != oldValue { layoutHeader() }
+        }
+    }
+
     /// Sits above the first line and scrolls with the text.
     var header: NSView? {
         didSet {
@@ -1455,18 +1484,20 @@ final class LiveTextView: MarkdownTextView {
     /// The inset is the same at the top and the bottom, so the header's room also shows up as extra space
     /// after the last line. Harmless, and simpler than moving the text container by hand.
     func layoutHeader() {
-        let side = max(Typography.sideInset(forWidth: bounds.width, readable: readableLineLength), showsLineNumbers ? 72 : 0)
+        let readableSide = max(Typography.sideInset(forWidth: bounds.width, readable: readableLineLength), showsLineNumbers ? 72 : 0)
+        let side = margins?.width ?? readableSide
+        let top = margins?.height ?? Self.topMargin
         let padding = textContainer?.lineFragmentPadding ?? 0
         var headerHeight: CGFloat = 0
         if let header {
             let width = max(bounds.width - 2 * (side + padding), 100)
             header.frame.size.width = width
             headerHeight = (header as? PropertiesHeaderHost)?.height(forWidth: width) ?? header.fittingSize.height
-            header.frame = NSRect(x: side + padding, y: Self.topMargin, width: width, height: headerHeight)
+            header.frame = NSRect(x: side + padding, y: top, width: width, height: headerHeight)
             headerHeight += 20
         }
 
-        let inset = NSSize(width: side, height: Self.topMargin + headerHeight)
+        let inset = NSSize(width: side, height: top + headerHeight)
         if textContainerInset != inset {
             textContainerInset = inset
         }

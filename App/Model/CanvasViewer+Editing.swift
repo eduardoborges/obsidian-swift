@@ -434,6 +434,10 @@ extension CanvasViewer {
     /// elsewhere, like the sidebar, leaves where it went.
     func endEditing(committing: Bool = true, returningFocus: Bool = true) {
         guard let target = editing else { return }
+        if case .card = target {
+            // Text left in a table cell goes in while the card still takes edits.
+            cardEditor?.commitPendingEdits()
+        }
         editing = nil
         let before = canvasBeforeEditing
         canvasBeforeEditing = nil

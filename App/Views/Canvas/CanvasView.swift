@@ -261,27 +261,18 @@ struct CanvasBoard: View {
             switch editing {
             case .card(let id):
                 let node = scene.node(withID: id)
-                CanvasTextEditor(
-                    text: viewer.textOfCard(id),
-                    zoom: viewer.viewport.zoom,
-                    tint: node?.tint,
-                    onChange: { viewer.updateEditingText($0) },
-                    onEnd: { returningFocus in
-                        // An editor going away for another card's says so too, after that edit has begun.
-                        if viewer.editing == .card(id) { viewer.endEditing(returningFocus: returningFocus) }
-                    }
-                )
-                // A text view of its own for each card, so typing in one never undoes into another's text.
-                .id(id)
-                .background((node?.tint?.opacity(0.08) ?? .clear))
-                .background(CanvasMetrics.background)
-                .clipShape(.rect(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom))
-                .overlay(
-                    RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom)
-                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                )
-                .frame(width: frame.width, height: frame.height)
-                .offset(x: frame.minX, y: frame.minY)
+                CanvasTextEditor(id: id, viewer: viewer, vault: vault)
+                    // A text view of its own for each card, so typing in one never undoes into another's text.
+                    .id(id)
+                    .background((node?.tint?.opacity(0.08) ?? .clear))
+                    .background(CanvasMetrics.background)
+                    .clipShape(.rect(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom)
+                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                    )
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
             case .edgeLabel:
                 CanvasLabelField(viewer: viewer, prompt: "Label", keepsOnEscape: true)
                     .frame(width: frame.width)
