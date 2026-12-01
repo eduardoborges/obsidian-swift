@@ -5,9 +5,9 @@ import Markdown
 enum Comments {
     /// Every comment in `text` from `start`, which has to be where a line starts, with its `%%` marks.
     /// `%%inline%%` closes on its own line, or it's just text. A line that starts with `%%`, after any
-    /// indentation, quote marks and list marker, opens a block that ends at the next `%%`, blank lines and
-    /// all, and runs to the end when nothing closes it. A `%%` that starts inside `code` is literal, and so
-    /// is one after a backslash.
+    /// indentation, quote marks and list marker, and holds no other `%`, opens a block that ends at the next
+    /// `%%`, blank lines and all, and runs to the end when nothing closes it. A `%%` that starts inside `code`
+    /// is literal, and so is one after a backslash.
     static func ranges(in text: String, from start: String.Index, code: [Range<String.Index>]) -> [Range<String.Index>] {
         let scalars = text.unicodeScalars
         var comments: [Range<String.Index>] = []
@@ -28,7 +28,7 @@ enum Comments {
         var lineStart = start
         while lineStart < scalars.endIndex {
             var index = contentStart(ofLineAt: lineStart, in: scalars)
-            if opensComment(at: index) {
+            if opensComment(at: index), opensBlock(at: index, in: scalars) {
                 guard let end = closingEnd(in: scalars, after: index, withinLine: false) else {
                     comments.append(index..<scalars.endIndex)
                     break
@@ -110,6 +110,17 @@ enum Comments {
     }
 
     // MARK: Lines
+
+    /// Whether the `%%` at `opening`, where a line's text starts, opens a block comment. As in Obsidian, it doesn't
+    /// when the rest of its line holds another `%`, as `%%note%%` or `%% 50% done` do.
+    static func opensBlock(at opening: String.Index, in scalars: String.UnicodeScalarView) -> Bool {
+        var index = scalars.index(opening, offsetBy: 2)
+        while index < scalars.endIndex, !isLineBreak(scalars[index]) {
+            if scalars[index] == "%" { return false }
+            index = scalars.index(after: index)
+        }
+        return true
+    }
 
     /// Past the `%%` that closes a comment opened at `opening`, or nil when there's none.
     private static func closingEnd(in scalars: String.UnicodeScalarView, after opening: String.Index, withinLine: Bool) -> String.Index? {

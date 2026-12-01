@@ -106,6 +106,12 @@ import Testing
         #expect(metadata.links.map(\.target) == ["Ligada"])
     }
 
+    @Test func aLineWithAnotherPercentSignOpensNoBlockComment() {
+        let metadata = NoteMetadata(text: "%% 50% pronto\n# Título\n[[Ligada]] ^blk\n\ntexto\n%%\n# Escondido\n")
+        #expect(metadata.headings.map(\.text) == ["Título"])
+        #expect(metadata.blockIDs == ["blk"])
+    }
+
     @Test func readsAPercentPairInAFormulaAsText() {
         let metadata = NoteMetadata(text: "$$\n%% a\n$$\n\n# Depois\n\nfim ^fim\n")
         #expect(metadata.headings.map(\.text) == ["Depois"])

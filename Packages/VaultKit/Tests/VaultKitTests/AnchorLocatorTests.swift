@@ -89,6 +89,13 @@ import Testing
         #expect(text[section] == "antes\n%%\n## Escondido\n%%\ndepois\n")
     }
 
+    @Test func aLineWithAnotherPercentSignOpensNoBlockComment() {
+        let text = "%% 50% pronto\n# Título\n[[Ligada]] ^blk\n\ntexto\n%%\n# Escondido\n"
+        #expect(locate("Título", in: text)?.line == 1)
+        #expect(locate("^blk", in: text)?.text == "[[Ligada]] ^blk")
+        #expect(locate("Escondido", in: text) == nil)
+    }
+
     @Test func readsAPercentPairInAFormulaAsText() {
         let text = "$$\n%% a\n$$\n\n# Depois\n\nfim ^fim\n"
         #expect(locate("Depois", in: text)?.line == 4)

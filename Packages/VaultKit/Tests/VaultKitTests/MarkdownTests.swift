@@ -174,6 +174,15 @@ import Testing
         ])
     }
 
+    @Test func aLineWithAnotherPercentSignOpensNoBlockComment() {
+        let note = "%% 50% pronto\n# Título\n\n%%\noculto\n%%\nfim"
+        #expect(ReadingModel.blocks(for: note) == [
+            .paragraph([InlineRun(text: "%% 50% pronto")]),
+            .heading(level: 1, runs: [InlineRun(text: "Título")]),
+            .paragraph([InlineRun(text: "fim")]),
+        ])
+    }
+
     @Test(arguments: ["> %% nota\n> mais %%\n> texto", "- %% nota\n  mais %% texto", "1. %%nota\n%% texto"])
     func aCommentCanOpenAfterAQuoteOrListMarker(note: String) {
         let shown = "\(ReadingModel.blocks(for: note))"

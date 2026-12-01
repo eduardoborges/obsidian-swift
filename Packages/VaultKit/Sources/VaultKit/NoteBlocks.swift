@@ -91,10 +91,9 @@ public enum NoteBlocks {
         return range.lowerBound..<(text[last..<range.upperBound].firstIndex(where: \.isNewline) ?? range.upperBound)
     }
 
-    /// Whether a comment that opens a line is a block comment, by Obsidian's rule: it is when that line holds no other
-    /// `%`. A `%%note%%` that closes on the same line stays part of the paragraph above it.
+    /// A `%%note%%` that closes on its line stays part of the paragraph around it.
     private static func isBlockComment(_ comment: Range<String.Index>, in text: String) -> Bool {
-        !text[comment].dropFirst(2).prefix { !$0.isNewline }.contains("%")
+        Comments.opensBlock(at: comment.lowerBound, in: text.unicodeScalars)
     }
 
     /// `source` without its comments, which Obsidian leaves out of a block's text.
