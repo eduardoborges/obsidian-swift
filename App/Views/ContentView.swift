@@ -155,7 +155,7 @@ private struct DetailView: View {
                     Button("Delete", role: .destructive) { vault.requestDelete(item) }
                 }
             }
-            .popover(isPresented: $vault.isRenamingTitle, attachmentAnchor: .point(.top), arrowEdge: .top) {
+            .titlePopover(isPresented: $vault.isRenamingTitle) {
                 if let item = vault.selectedItem {
                     // Another file selected while it's open starts from that file's name.
                     RenamePopover(item: item, vault: vault)
