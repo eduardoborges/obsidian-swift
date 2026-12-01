@@ -224,7 +224,7 @@ struct CanvasBoard: View {
         if case .group(let label, let background, let style) = group.content {
             CanvasGroupView(
                 node: group,
-                label: label,
+                label: viewer.editing == .groupLabel(group.id) ? nil : label,
                 background: background.flatMap(viewer.file(atPath:)),
                 backgroundStyle: style ?? .cover,
                 zoom: zoom,
@@ -434,6 +434,7 @@ struct CanvasProblemList: View {
             ForEach(Array(problems.prefix(shown).enumerated()), id: \.offset) { _, problem in
                 Label(problem.description, systemImage: problem.preventsSaving ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(problem.preventsSaving ? .red : .orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if problems.count > shown {
                 Text("^[\(problems.count - shown) more problem](inflect: true)")

@@ -134,16 +134,26 @@ struct CanvasCardChrome: ViewModifier {
 struct CanvasUnknownContent: View {
     let type: String
 
+    private var message: String {
+        type.isEmpty ? "This card has no type." : "This app can't show cards of type “\(type)”."
+    }
+
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "questionmark.square.dashed")
-                .font(.system(size: 28))
-            Text(type.isEmpty ? "This card has no type." : "This app can't show cards of type “\(type)”.")
-                .multilineTextAlignment(.center)
+        // A small card drops the icon, then shrinks the text, so the whole message still fits.
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 8) {
+                Image(systemName: "questionmark.square.dashed")
+                    .font(.system(size: 28))
+                Text(message)
+            }
+            Text(message)
+                .minimumScaleFactor(0.5)
         }
+        .multilineTextAlignment(.center)
         .foregroundStyle(.secondary)
-        .padding(16)
+        .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .help(message)
     }
 }
 
