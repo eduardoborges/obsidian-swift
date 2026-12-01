@@ -939,7 +939,7 @@ enum LiveStyles {
             if let url { attributes[.link] = url }
             // `[[#Heading]]` points into this note, which is there.
             if case .wiki(let wikiLink) = link.target, !wikiLink.target.isEmpty, resolver.resolve(wikiLink) == nil {
-                attributes[.foregroundColor] = NSColor.linkColor.withAlphaComponent(0.55)
+                attributes[.foregroundColor] = MarkdownStyles.unresolvedLinkColor
             }
             storage.addAttributes(attributes, range: link.range)
         }
