@@ -197,14 +197,14 @@ extension BaseFileWriter {
 
     // MARK: Helpers
 
-    private static func settingViewKey(_ key: String, of index: Int, to value: Node, in original: String) throws(BaseError) -> String {
+    static func settingViewKey(_ key: String, of index: Int, to value: Node, in original: String) throws(BaseError) -> String {
         try write(original) { root throws(BaseError) in
             _ = try root.view(index)
             return SetChange(["views", .index(index), .key(key)], to: value, in: root)
         }.text
     }
 
-    private static func viewSettings(_ index: Int, of original: String) throws(BaseError) -> BaseFile.View {
+    static func viewSettings(_ index: Int, of original: String) throws(BaseError) -> BaseFile.View {
         let base = try BaseFile.parse(original)
         guard base.views.indices.contains(index) else { throw .invalidFile("This base has no view \(index + 1) to change.") }
         return base.views[index]

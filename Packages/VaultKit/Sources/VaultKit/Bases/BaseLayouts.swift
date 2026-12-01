@@ -2,12 +2,29 @@ import Foundation
 
 extension BaseFile.View {
     /// The settings of the cards, list and kanban layouts, under the keys Obsidian's View settings menu writes and
-    /// read the way Obsidian 1.15 reads them. The help pages don't list these keys, so the app reads them and never
-    /// writes them.
+    /// read the way Obsidian 1.15 reads them. `BaseFileWriter.setting(_:inView:of:)` writes them as that menu does.
     public struct Layout: Equatable, Sendable {
-        public enum ListMarkers: String, Sendable {
+        public enum ListMarkers: String, CaseIterable, Sendable {
             case bullet, number, none
         }
+
+        /// The values one of Obsidian's sliders for these settings can take.
+        public struct Slider: Sendable {
+            public let range: ClosedRange<Double>
+            public let step: Double
+
+            /// `value` kept in the range and moved to the nearest step from its start, as the slider would give it.
+            /// Rounded to hundredths, so a step like 0.05 doesn't leave `0.30000000000000004`.
+            public func snapped(_ value: Double) -> Double {
+                let clamped = min(max(value, range.lowerBound), range.upperBound)
+                let stepped = range.lowerBound + ((clamped - range.lowerBound) / step).rounded() * step
+                return (min(stepped, range.upperBound) * 100).rounded() / 100
+            }
+        }
+
+        public static let cardSizeSlider = Slider(range: 50...800, step: 10)
+        public static let columnWidthSlider = Slider(range: 200...500, step: 10)
+        public static let imageAspectRatioSlider = Slider(range: 0.25...2.5, step: 0.05)
 
         /// The column whose value is a card's cover, like `cover`, `formula.capa` or `file.file`.
         public var image: String?
