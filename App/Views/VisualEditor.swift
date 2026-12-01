@@ -137,6 +137,7 @@ struct VisualEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         session?.editor = coordinator
+        session?.placeSource = coordinator
         coordinator.text = $text
         coordinator.isComposing = $isComposing
         coordinator.onFollow = onFollow
@@ -205,7 +206,7 @@ struct VisualEditor: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate, NotePlaceSource {
         var text: Binding<String>
         var isComposing: Binding<Bool>
         var onFollow: (NoteLink) -> Void
@@ -214,6 +215,8 @@ struct VisualEditor: NSViewRepresentable {
         var shownSelection: NSRange?
         /// The last `anchor` handled, the same way.
         var shownAnchor: EditorAnchor?
+        /// A place Back or Forward is bringing back. It counts as the editor's place until the editor gets there.
+        private var restoringPlace: NotePlace?
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
 
@@ -316,11 +319,41 @@ struct VisualEditor: NSViewRepresentable {
         }
 
         /// Scrolls the anchor's first line to the top and flashes its lines, or scrolls to the top of the note.
+        /// An anchor from Back or Forward brings back its place instead.
         func show(_ anchor: EditorAnchor) {
+            if let place = anchor.place {
+                restore(place)
+                return
+            }
             if let range = anchor.range {
                 folds.reveal(range)
             }
             textView?.show(anchor)
+        }
+
+        var place: NotePlace? {
+            restoringPlace ?? textView?.notePlace
+        }
+
+        /// Puts back the selection, then the line at the top, as Obsidian does.
+        private func restore(_ place: NotePlace) {
+            guard let textView else { return }
+            if let selection = place.selection {
+                textView.setSelectedRange(outsideHiddenFrontmatter(selection.range(in: textView.string as NSString)))
+            }
+            restoringPlace = place
+            textView.scroll(toTopLine: place.topLine) { [weak self] in
+                self?.restoringPlace = nil
+            }
+        }
+
+        /// The source editor can leave the caret in the frontmatter, which would show here as YAML. The caret goes
+        /// below the properties instead, where it is when the note opens.
+        private func outsideHiddenFrontmatter(_ range: NSRange) -> NSRange {
+            guard let frontmatter = tracker.frontmatter else { return range }
+            let body = NSMaxRange(frontmatter.range)
+            guard range.location < body, isHidden(frontmatter, for: NSRange(location: body, length: 0)) else { return range }
+            return NSRange(location: tracker.snappedCaret(body, movingBackward: false), length: 0)
         }
 
         /// Selects the label of a footnote's definition, from a reference to it, or the first reference, from the

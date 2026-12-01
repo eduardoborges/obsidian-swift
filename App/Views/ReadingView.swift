@@ -11,6 +11,9 @@ struct ReadingView: View {
     @State private var foldsOnScreen = FoldLinesOnScreen()
     /// Where a click on a footnote reference, or on a footnote's back link, scrolls to.
     @State private var footnoteJump: FootnoteJump?
+    /// Where the view is in the note, for Back and Forward.
+    @State private var place = ReadingPlace()
+    @State private var scroller = Scroller()
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
@@ -19,7 +22,7 @@ struct ReadingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     propertiesSection
-                    BlockStack(blocks: blocks, lines: lines, context: context, identifiesBlocks: true)
+                    BlockStack(blocks: blocks, lines: lines, context: context, identifiesBlocks: true, place: place)
                         .environment(\.readingFolds, readingFolds)
                 }
                     .font(.system(size: Typography.bodySize))
@@ -29,8 +32,12 @@ struct ReadingView: View {
                     .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
                     .environment(\.showsPagePreviews, true)
+                    .coordinateSpace(.named(ReadingPlace.space))
             }
-            .scrollsWithKeyboard(takingFocusFor: note.item.path, in: vault)
+            .scrollsWithKeyboard(takingFocusFor: note.item.path, in: vault, scroller: scroller)
+            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
+                place.scrolled(geometry)
+            }
             .onAppear {
                 scrollToPendingAnchor(with: proxy)
                 scrollToPendingSelection(with: proxy)
@@ -57,7 +64,12 @@ struct ReadingView: View {
         .onChange(of: vault.tree, initial: true) {
             properties.resolver = vault.resolver
         }
+        .onChange(of: vault.config.strictLineBreaks, initial: true) {
+            place.strictLineBreaks = vault.config.strictLineBreaks
+        }
         .onAppear {
+            place.note = note
+            note.placeSource = place
             // Edits here change the note's text, which saves itself like the editor's does.
             let writer = ReadingPropertyWriter(note: note, undoManager: undoManager)
             propertyWriter = writer
@@ -74,6 +86,9 @@ struct ReadingView: View {
             propertyWriter?.undoManager = undoManager
         }
         .onDisappear {
+            if note.placeSource === place {
+                note.placeSource = nil
+            }
             // The steps would change a note that isn't showing anymore.
             if let propertyWriter {
                 undoManager?.removeAllActions(withTarget: propertyWriter)
@@ -166,10 +181,14 @@ struct ReadingView: View {
 
     /// Scrolls to the top-level block that holds the heading or block the anchor names, which tells apart two
     /// headings with the same name. A heading inside a callout or list scrolls to that callout or list. Without
-    /// an anchor the note shows from the top.
+    /// an anchor the note shows from the top. An anchor from Back or Forward brings back its place instead.
     private func scrollToPendingAnchor(with proxy: ScrollViewProxy) {
         guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return }
         vault.pendingAnchor = nil
+        if let restored = anchor.place {
+            place.restore(restored) { [scroller] y in scroller.scroll(toY: y) }
+            return
+        }
         let located = anchor.line.flatMap { AnchorLocator.locate(headingOnLine: $0, in: note.text) }
             ?? anchor.subpath.flatMap { AnchorLocator.locate($0, in: note.text) }
         let found = located.flatMap { ReadingModel.blockIndex(containingLine: $0.line, in: note.text) }
@@ -321,6 +340,8 @@ struct BlockStack: View {
     var spacing: CGFloat = 14
     /// Tags each block with a `BlockID`, for the top level of a note.
     var identifiesBlocks = false
+    /// Gets the top of each block, for the top level of a note in reading view.
+    var place: ReadingPlace?
     @Environment(\.readingFolds) private var folds
 
     var body: some View {
@@ -334,6 +355,7 @@ struct BlockStack: View {
                     // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
                     BlockView(block: block, isFirst: index == 0, line: line, context: context)
                         .background { Color.clear.id(BlockID(index: index)) }
+                        .reportsTop(ofBlock: index, to: place)
                 } else {
                     BlockView(block: block, isFirst: index == 0, line: line, context: context)
                 }

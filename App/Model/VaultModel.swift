@@ -16,6 +16,8 @@ struct NoteAnchor: Equatable {
     var line: Int?
     /// Whether the editor takes the keyboard there. The outline keeps it while the arrow keys move through headings.
     var takesFocus = true
+    /// Where Back or Forward returns to in the note, which wins over `subpath`.
+    var place: NotePlace?
 }
 
 /// Text to select in a note once it shows, like a mention picked in the backlinks inspector.
@@ -390,7 +392,7 @@ final class VaultModel {
             recentFiles.store(for: root)
         }
         if let anchor = pendingAnchor, let path = move.movedPath(anchor.path) {
-            pendingAnchor = NoteAnchor(path: path, subpath: anchor.subpath)
+            pendingAnchor = NoteAnchor(path: path, subpath: anchor.subpath, line: anchor.line, takesFocus: anchor.takesFocus, place: anchor.place)
         }
         if let selected = pendingSelection, let path = move.movedPath(selected.path) {
             pendingSelection = NoteSelection(path: path, range: selected.range, line: selected.line)
@@ -462,9 +464,6 @@ final class VaultModel {
         openBase?.close()
         openBase = nil
 
-        if pendingAnchor?.path != selection {
-            pendingAnchor = nil
-        }
         if let root, let item = selectedItem, item.kind != .folder {
             recentFiles.add(item.path)
             recentFiles.store(for: root)
@@ -478,7 +477,12 @@ final class VaultModel {
             lastFileWasNote = item.kind == .note
         } else if !isMovingThroughHistory {
             // A folder or nothing shows now, so Back returns to the file that showed.
+            rememberPlace()
             history.leave()
+        }
+        // Cleared only now, so `rememberPlace` still sees the place a pending anchor is bringing back.
+        if pendingAnchor?.path != selection {
+            pendingAnchor = nil
         }
         modeIsChosen = false
         saveWorkspace()

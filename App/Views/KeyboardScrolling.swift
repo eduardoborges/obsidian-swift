@@ -4,15 +4,29 @@ import SwiftUI
 extension View {
     /// Lets the arrow keys, Page Up, Page Down, Space, Home and End scroll this scroll view while it has the
     /// keyboard. A SwiftUI scroll view doesn't do that on its own. The view takes the keyboard when it appears
-    /// while `vault.pendingFocus` names `path`, as after the quick switcher opens the file.
-    func scrollsWithKeyboard(takingFocusFor path: String, in vault: VaultModel) -> some View {
-        modifier(KeyboardScrolling(path: path, vault: vault))
+    /// while `vault.pendingFocus` names `path`, as after the quick switcher opens the file. `scroller` lets code
+    /// outside the views scroll it too.
+    func scrollsWithKeyboard(takingFocusFor path: String, in vault: VaultModel, scroller: Scroller? = nil) -> some View {
+        modifier(KeyboardScrolling(path: path, vault: vault, scroller: scroller))
+    }
+}
+
+/// Scrolls a scroll view that `scrollsWithKeyboard` manages, as reading view does on Back. The scroll position stays
+/// in the modifier, so scrolling doesn't redraw the view that owns the scroll view.
+@MainActor
+final class Scroller {
+    fileprivate var scrollToY: ((CGFloat) -> Void)?
+
+    /// Puts the content's `y` at the top of what shows, below the toolbar.
+    func scroll(toY y: CGFloat) {
+        scrollToY?(y)
     }
 }
 
 private struct KeyboardScrolling: ViewModifier {
     let path: String
     let vault: VaultModel
+    let scroller: Scroller?
     @State private var position = ScrollPosition()
     @State private var geometry: ScrollGeometry?
     @FocusState private var isFocused: Bool
@@ -38,7 +52,11 @@ private struct KeyboardScrolling: ViewModifier {
                 withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(point: point) }
                 return .handled
             }
-            .onAppear(perform: takePendingFocus)
+            .onAppear {
+                // `scrollTo(y:)` counts from below the insets, so `y` lands right under the toolbar.
+                scroller?.scrollToY = { y in position.scrollTo(y: y) }
+                takePendingFocus()
+            }
             .onChange(of: vault.pendingFocus, takePendingFocus)
     }
 

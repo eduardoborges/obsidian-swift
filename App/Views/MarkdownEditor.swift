@@ -15,6 +15,10 @@ struct MarkdownEditor: NSViewRepresentable {
     var takesFocus = false
     /// Runs once the editor has the keyboard, so `takesFocus` can be cleared.
     var onFocus: () -> Void = {}
+    /// Where the editor was when the window left the note, which Back and Forward bring back.
+    var place: NotePlace?
+    /// Runs once `place` is handled, so it can be cleared.
+    var onPlace: () -> Void = {}
     /// The note shown, which sends changes made elsewhere through the editor so they can be undone.
     var session: NoteSession?
     /// The text is a `.base` file's YAML: no spell checking, and Tab types spaces, since YAML doesn't allow tabs
@@ -77,6 +81,7 @@ struct MarkdownEditor: NSViewRepresentable {
         context.coordinator.isComposing = $isComposing
         context.coordinator.tabInsertsSpaces = editsYAML
         session?.editor = context.coordinator
+        session?.placeSource = context.coordinator
         guard let textView = scrollView.documentView as? ReadableTextView else { return }
         textView.readableLineLength = readableLineLength
         textView.pairing = pairing
@@ -106,6 +111,15 @@ struct MarkdownEditor: NSViewRepresentable {
                 onFocus()
             }
         }
+        if place != context.coordinator.shownPlace {
+            context.coordinator.shownPlace = place
+            if let place {
+                Task { [onPlace, coordinator = context.coordinator] in
+                    coordinator.restore(place)
+                    onPlace()
+                }
+            }
+        }
     }
 
     /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
@@ -113,12 +127,16 @@ struct MarkdownEditor: NSViewRepresentable {
         coordinator.isComposing.wrappedValue = false
     }
 
-    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate, NotePlaceSource {
         var text: Binding<String>
         var isComposing: Binding<Bool>
         weak var textView: NSTextView?
         /// The last `selection` handled, so each one is shown once.
         var shownSelection: NSRange?
+        /// The last `place` handled, the same way.
+        var shownPlace: NotePlace?
+        /// A place Back or Forward is bringing back. It counts as the editor's place until the editor gets there.
+        private var restoringPlace: NotePlace?
         private let tracker = LivePreviewTracker("")
         /// Edits not styled yet, because an accent was being composed.
         private var pendingEdit: LivePreviewTracker.Edit?
@@ -129,6 +147,22 @@ struct MarkdownEditor: NSViewRepresentable {
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
             self.isComposing = isComposing
+        }
+
+        var place: NotePlace? {
+            restoringPlace ?? textView?.notePlace
+        }
+
+        /// Puts back the selection, then the line at the top, as Obsidian does.
+        func restore(_ place: NotePlace) {
+            guard let textView else { return }
+            if let selection = place.selection {
+                textView.setSelectedRange(selection.range(in: textView.string as NSString))
+            }
+            restoringPlace = place
+            textView.scroll(toTopLine: place.topLine) { [weak self] in
+                self?.restoringPlace = nil
+            }
         }
 
         func textDidChange(_ notification: Notification) {

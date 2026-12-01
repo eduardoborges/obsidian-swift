@@ -28,11 +28,10 @@ struct NoteView: View {
         Group {
             switch vault.mode {
             case .editing where vault.showsMarkdownSource:
-                // The source editor puts the caret at an anchor without selecting it, so typing can't replace it.
                 MarkdownEditor(
-                    text: $note.text, isComposing: $note.isComposing,
-                    selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
+                    text: $note.text, isComposing: $note.isComposing, selection: selection ?? anchorCaret,
                     onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus,
+                    place: anchor?.place, onPlace: clearAnchor,
                     session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck,
                     pairing: EditingRules.Pairing(vault.config.app)
                 )
@@ -123,6 +122,12 @@ struct NoteView: View {
     private var anchor: EditorAnchor? {
         guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return nil }
         return EditorAnchor(anchor, in: note.text)
+    }
+
+    /// The source editor puts the caret at an anchor without selecting it, so typing can't replace it.
+    private var anchorCaret: NSRange? {
+        guard let anchor, anchor.place == nil else { return nil }
+        return NSRange(location: anchor.range?.location ?? 0, length: 0)
     }
 
     private func clearAnchor() {

@@ -59,11 +59,14 @@ extension VaultModel {
     }
 
     /// Opens `file`, scrolled to `subpath` when it's a note, or at the page a PDF link names (`#page=3`). A file
-    /// that's already open scrolls there, or to its top without a subpath.
-    func open(_ file: VaultItem, at subpath: LinkSubpath?) {
+    /// that's already open scrolls there, or to its top without a subpath. A note's `place`, from the history, wins
+    /// over the subpath and leaves the keyboard where it is.
+    func open(_ file: VaultItem, at subpath: LinkSubpath?, place: NotePlace? = nil) {
         let isOpen = file.path == selection
         let takesAnchor = file.kind == .note || EmbedKind(file: file) == .pdf
-        pendingAnchor = takesAnchor && (subpath != nil || isOpen) ? NoteAnchor(path: file.path, subpath: subpath) : nil
+        pendingAnchor = takesAnchor && (subpath != nil || isOpen || place != nil)
+            ? NoteAnchor(path: file.path, subpath: subpath, takesFocus: place == nil, place: place)
+            : nil
         if isOpen {
             // The selection stays, so `openSelection` won't record this.
             recordVisit(to: file)
@@ -102,11 +105,13 @@ extension VaultModel {
     }
 
     func goBack() {
+        rememberPlace()
         let isAvailable = isAvailable
         show(history.goBack(where: isAvailable))
     }
 
     func goForward() {
+        rememberPlace()
         let isAvailable = isAvailable
         show(history.goForward(where: isAvailable))
     }
@@ -114,8 +119,20 @@ extension VaultModel {
     /// Adds the file the window shows now to the history, unless Back or Forward opened it.
     func recordVisit(to file: VaultItem) {
         guard !isMovingThroughHistory else { return }
+        rememberPlace()
         let subpath = pendingAnchor?.path == file.path ? pendingAnchor?.subpath : nil
         history.visit(NavigationHistory.Entry(path: file.path, subpath: subpath))
+    }
+
+    /// Saves the open note's place in the history's current entry, right before the window moves on. The view on
+    /// screen is still the one being left.
+    func rememberPlace() {
+        guard let current = history.current else { return }
+        // Back or Forward hasn't finished bringing this entry's place back, so the view may not be there yet, or not on
+        // screen at all.
+        if let anchor = pendingAnchor, anchor.path == current.path, anchor.place != nil { return }
+        let note = openNote.flatMap { $0.item.path == current.path ? $0 : nil }
+        history.remember(note?.placeSource?.place)
     }
 
     /// Files deleted or moved since they were opened drop out of the history.
@@ -136,7 +153,7 @@ extension VaultModel {
         }
         isMovingThroughHistory = true
         defer { isMovingThroughHistory = false }
-        open(file, at: entry.subpath)
+        open(file, at: entry.subpath, place: entry.place)
     }
 
     /// Whether the keyboard is in the file's view or nowhere. The sidebar, the inspector and a search field in

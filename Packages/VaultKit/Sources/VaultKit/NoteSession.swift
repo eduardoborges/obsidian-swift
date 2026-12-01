@@ -44,6 +44,9 @@ public final class NoteSession {
     /// The editor showing the note, if one does.
     @ObservationIgnored public weak var editor: NoteTextEditor?
 
+    /// The editor or reading view showing the note, which tells the history where in the note it is.
+    @ObservationIgnored public weak var placeSource: NotePlaceSource?
+
     /// Set by the editor while it composes an accent or IME text it hasn't passed to `text` yet. A reload
     /// then would leave the composition built on the old text, and the editor would write that text back
     /// when the composition ends. So a reload waits until the editor has passed its text on.
