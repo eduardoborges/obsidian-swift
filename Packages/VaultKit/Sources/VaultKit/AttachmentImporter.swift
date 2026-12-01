@@ -226,6 +226,16 @@ public struct AttachmentImporter: Sendable {
         return TextEdit(range: target, replacement: links, caret: target.location + (links as NSString).length)
     }
 
+    /// The file to link for a copy at `path` that the vault doesn't list, or nil when the copy gets no link. While
+    /// Show all file types is off, the vault leaves out formats Obsidian can't open. Obsidian links such a copy
+    /// anyway, and the link resolves once the setting is on. A name that starts with a period stays hidden whatever
+    /// the setting, so that copy gets no link.
+    public static func unlistedCopy(atPath path: String, in root: URL, showsUnsupportedFiles: Bool) -> VaultItem? {
+        guard !showsUnsupportedFiles, !FileFormat.isAccepted(path),
+              !path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { return nil }
+        return VaultItem(url: root.appending(path: path), path: path, kind: .attachment, children: nil)
+    }
+
     /// What goes in the note at `notePath` for `files`, one per line. A file copied in gets an embed, as Obsidian
     /// embeds whatever is pasted or dropped from outside the vault. A file that was in the vault already gets an embed
     /// when it's an attachment, like a picture or a PDF, and a link when it's a note, base or canvas, as dragging it

@@ -214,10 +214,18 @@ final class AttachmentInserter {
         if !outcome.copied.isEmpty {
             vault.reloadTree()
         }
-        let found = outcome.paths.compactMap { path in
-            vault.tree.item(atPath: vault.tree.spelledOnDisk(path)).map { (path: path, file: $0) }
+        let found = outcome.paths.compactMap { path -> (path: String, file: VaultItem)? in
+            let spelled = vault.tree.spelledOnDisk(path)
+            if let file = vault.tree.item(atPath: spelled) {
+                return (path, file)
+            }
+            // A copy the vault leaves out for its format still gets a link. Any other copy it leaves out is hidden,
+            // like one whose name starts with a period, and gets none.
+            guard outcome.copied.contains(path), let root = vault.root,
+                  let file = AttachmentImporter.unlistedCopy(atPath: spelled, in: root, showsUnsupportedFiles: vault.config.showUnsupportedFiles)
+            else { return nil }
+            return (path, file)
         }
-        // The vault leaves out hidden files, such as a copy whose name starts with a period, so they get no link.
         let unlisted = outcome.paths.filter { path in outcome.copied.contains(path) && !found.contains { $0.path == path } }
         let formatter = LinkFormatter(resolver: vault.resolver, settings: outcome.settings)
         let copied = Set(found.filter { outcome.copied.contains($0.path) }.map(\.file.path))
