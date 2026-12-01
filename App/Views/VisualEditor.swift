@@ -683,6 +683,12 @@ struct VisualEditor: NSViewRepresentable {
             } else if let noteLink = NoteLink(url: url) {
                 onFollow(noteLink)
             } else {
+                #if DEBUG
+                if let open = EditorDriver.openWebLink {
+                    open(url)
+                    return true
+                }
+                #endif
                 NSWorkspace.shared.open(url)
             }
             return true

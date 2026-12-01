@@ -7,8 +7,8 @@ import VaultKit
 ///
 /// `OS_DRIVE` holds steps separated by `|`: `after=TEXT` puts the caret after the first `TEXT`,
 /// `select=TEXT` selects it, `type=TEXT` types it one character at a time, `toggle=TEXT` clicks the
-/// checkbox on the line holding `TEXT`, `link=TEXT` prints the link and color on `TEXT` without clicking
-/// (a bare URL would open the browser), `compose=´é` types `é`
+/// checkbox on the line holding `TEXT`, `link=TEXT` prints the link and color on `TEXT` without clicking,
+/// `compose=´é` types `é`
 /// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
 /// typing (as a click does), `mark=´` starts a composition and leaves it open until `unmark` ends it, so other
 /// steps can look at the editor in the middle of one, `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
@@ -17,7 +17,8 @@ import VaultKit
 /// note until the line holding the first `TEXT` is near the top, without moving the caret, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
-/// and the selection's length when text is selected, as after a rename updates links in the open note.
+/// and the selection's length when text is selected, as after a rename updates links in the open note. While the
+/// steps run, a web link clicked in the editor prints `drive=open URL` instead of opening in the browser.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
 /// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
@@ -106,6 +107,8 @@ enum EditorDriver {
     static weak var vault: VaultModel?
     /// Reading view's writer, which its checkboxes toggle tasks through.
     static weak var readingWriter: ReadingPropertyWriter?
+    /// Gets the web links clicked in the editor while the driver runs, so the browser never opens.
+    static var openWebLink: ((URL) -> Void)?
 
     /// Brings every menu bar item up to date, as AppKit does right before it shows a menu. SwiftUI fills its items in
     /// only then, and an app that is never active, as under scripts/snapshot.sh, never shows one.
@@ -122,6 +125,7 @@ enum EditorDriver {
     }
 
     static func run(_ script: String) async {
+        openWebLink = { print("drive=open \($0.absoluteString)") }
         for step in script.split(separator: "|").map(String.init) {
             let (command, argument) = split(step)
             if command == "wait" {
