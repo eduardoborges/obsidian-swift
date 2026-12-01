@@ -1394,9 +1394,12 @@ final class LiveTextView: MarkdownTextView {
     }
 
     /// The line numbers sit in the margin, outside the text container, where a redraw of just the margin wouldn't
-    /// reach them through the layout manager's own drawing.
+    /// reach them through the layout manager's own drawing. NSTextView leaves the context clipped to its text
+    /// container after drawing, so the numbers draw once that clip is undone.
     override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
         super.draw(dirtyRect)
+        NSGraphicsContext.restoreGraphicsState()
         guard let layout = layoutManager as? LiveLayoutManager, layout.gutter.showsLineNumbers, let container = textContainer else { return }
         let origin = textContainerOrigin
         let band = NSRect(x: 0, y: dirtyRect.minY - origin.y, width: container.size.width, height: dirtyRect.height)
