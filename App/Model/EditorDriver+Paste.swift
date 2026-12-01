@@ -11,6 +11,7 @@ extension EditorDriver {
     /// Text instead. A PATH that starts with `/` can be any file the app can read, such as one in its container. Any
     /// other PATH is a vault file. Both print `drive=paste` with what went into the note and Edit › Undo's name.
     /// `editmenu` prints the Edit menu's items and their shortcuts, one `drive=editmenu` line each, and runs none.
+    /// A last line gives the editor the keyboard and names the view that Paste and Match Style would reach.
     static func drivePaste(_ command: String, _ argument: String) async -> Bool {
         if command == "editmenu" {
             refreshMenuBar()
@@ -21,6 +22,14 @@ extension EditorDriver {
             for item in menu.items where !item.isSeparatorItem {
                 print("drive=editmenu \(item.title.debugDescription) key=\(shortcut(of: item)) action=\(item.action.map(NSStringFromSelector) ?? "none")")
             }
+            // Where Paste and Match Style's action goes once the editor has the keyboard, found without running it.
+            let editor = [textView, sourceTextView].lazy.compactMap({ $0 }).first(where: { $0.window != nil })
+            editor?.window?.makeFirstResponder(editor)
+            var target = editor?.window?.firstResponder
+            while let responder = target, !responder.responds(to: #selector(NSTextView.pasteAsPlainText(_:))) {
+                target = responder.nextResponder
+            }
+            print("drive=editmenu pasteAsPlainText target=\(target.map { String(describing: type(of: $0)) } ?? "none")")
             return true
         }
         guard let editor = [textView, sourceTextView].lazy.compactMap({ $0 }).first(where: { $0.window != nil }), let root = vault?.root else {

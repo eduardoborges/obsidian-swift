@@ -12,9 +12,10 @@ struct ObsidianSwiftApp: App {
         }
         .defaultSize(width: 1240, height: 800)
         .commands {
-            // SDKs before macOS 27 take at most ten commands per block, so the list is split in two.
+            // SDKs before macOS 27 take at most ten commands per block, so the list is split up.
             Group {
                 VaultCommands(vault: vault)
+                PasteCommands(vault: vault)
                 PaneCommands(vault: vault)
                 OutlineCommands()
                 GoCommands(vault: vault)
@@ -23,9 +24,9 @@ struct ObsidianSwiftApp: App {
                 CoreNoteCommands(vault: vault)
                 TemplateCommands(vault: vault)
                 BaseCommands(vault: vault)
-                BacklinksCommands()
             }
             Group {
+                BacklinksCommands()
                 SearchCommands(vault: vault)
                 EmbedCommands()
                 CanvasCommands()
@@ -35,6 +36,8 @@ struct ObsidianSwiftApp: App {
                 AttachmentCommands(vault: vault)
                 URICommands(vault: vault, links: ObsidianLinks.shared)
                 FormatCommands(vault: vault)
+            }
+            Group {
                 TableCommands(vault: vault)
             }
         }
