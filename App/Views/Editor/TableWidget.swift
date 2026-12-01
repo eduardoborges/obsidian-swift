@@ -764,7 +764,8 @@ struct TableCells {
             default:
                 break
             }
-            var runFont = run.kind == .code ? NSFont.monospacedSystemFont(ofSize: Typography.codeSize, weight: .regular) : font
+            // The grid draws code at the size of the text around it.
+            var runFont = run.kind == .code ? NSFont.monospacedSystemFont(ofSize: Typography.bodySize, weight: .regular) : font
             if run.style.contains(.bold) {
                 runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask)
             }
