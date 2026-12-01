@@ -264,6 +264,11 @@ final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
         let size = controller.sizeThatFits(in: CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
         return CGSize(width: min(ceil(size.width), maxWidth), height: ceil(size.height))
     }
+
+    /// Shows `rootView` in place of the current one. SwiftUI keeps the state of any view it finds in the same place.
+    func update(rootView: Content) {
+        controller.rootView = SizeReporting(content: rootView, relay: relay)
+    }
 }
 
 /// Holds the host's callback for the hosted view, which exists before the host can set one.

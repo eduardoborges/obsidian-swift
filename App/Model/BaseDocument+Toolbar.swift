@@ -34,8 +34,14 @@ extension BaseDocument {
     /// Whether the toolbar can change the base: it loaded, it parses, and it has somewhere to be written.
     var canChangeBase: Bool { canWriteBase && base != nil && loadError == nil }
 
-    /// Whether a change has somewhere to go: a `.base` file, open on its own or embedded.
-    var canWriteBase: Bool { source == .file }
+    /// Whether a change has somewhere to go: a `.base` file, open on its own or embedded, or a ```base block in a note
+    /// that the editor or reading view shows.
+    var canWriteBase: Bool {
+        switch source {
+        case .file: true
+        case .codeBlock: codeBlockWriter != nil
+        }
+    }
 
     var currentView: BaseFile.View? {
         base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex] : nil }
@@ -226,12 +232,14 @@ extension BaseDocument {
         return try? BaseFilterItem.filters(in: text, scope: scope)
     }
 
-    /// The base's YAML as it is now: the file's, or the code block's.
+    /// The base's YAML as it is now, from the file or the code block. A base without views gets the view an embed shows
+    /// for it, which a change writes first.
     private var baseText: String? {
-        switch source {
+        let text = switch source {
         case .file: try? String(contentsOf: item.url, encoding: .utf8)
         case .codeBlock(let code): BaseFile.yaml(ofCodeBlock: code)
         }
+        return text.flatMap { try? withShownViews($0) }
     }
 
     func addFilter(_ expression: String, toGroup group: [Int], scope: BaseFilterScope) {

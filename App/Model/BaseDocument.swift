@@ -6,8 +6,8 @@ import VaultKit
 /// the note's frontmatter, where Obsidian keeps properties, so Obsidian sees the same change.
 ///
 /// A base can also show inside a note, embedded as `![[Guias.base#Pendentes]]` or written out in a ```base
-/// block. As in Obsidian, the embed of a file changes the `.base` file the way the base's own window does. A code
-/// block has no file of its own to write.
+/// block. As in Obsidian, an embed changes its base the way the base's own window does. The embed of a file writes the
+/// `.base` file. A code block writes its code into the note, through the editor or reading view that shows the note.
 @Observable
 final class BaseDocument {
     struct Cell: Hashable {
@@ -19,13 +19,16 @@ final class BaseDocument {
     enum Source: Equatable {
         /// The `.base` file `item` names.
         case file
-        /// The text of a ```base block in `item`, the note around it.
+        /// The text of a ```base block in `item`, the note around it, as the note holds it now.
         case codeBlock(String)
     }
 
     /// The `.base` file, or the note that holds the code block.
     let item: VaultItem
-    let source: Source
+    private(set) var source: Source
+    /// Writes a code block's changes into the note around it. `nil` where the note can't take them, as in an embedded
+    /// note, and then the block can't change.
+    var codeBlockWriter: CodeBlockWriter?
     /// The file `this` stands for in formulas and filters: the base itself when it's open on its own, or the
     /// note it shows in.
     let thisPath: String
@@ -128,16 +131,17 @@ final class BaseDocument {
         self.init(item: item, source: .file, thisPath: notePath, viewName: view, vault: vault)
     }
 
-    /// A ```base block in `note`.
-    convenience init(codeBlock yaml: String, in note: VaultItem, vault: VaultModel) {
-        self.init(item: note, source: .codeBlock(yaml), thisPath: note.path, viewName: nil, vault: vault)
+    /// A ```base block in `note` that changes through `writer`.
+    convenience init(codeBlock yaml: String, in note: VaultItem, writer: CodeBlockWriter?, vault: VaultModel) {
+        self.init(item: note, source: .codeBlock(yaml), thisPath: note.path, viewName: nil, codeBlockWriter: writer, vault: vault)
     }
 
-    private init(item: VaultItem, source: Source, thisPath: String, viewName: String?, vault: VaultModel) {
+    private init(item: VaultItem, source: Source, thisPath: String, viewName: String?, codeBlockWriter: CodeBlockWriter? = nil, vault: VaultModel) {
         self.item = item
         self.source = source
         self.thisPath = thisPath
         self.viewName = viewName
+        self.codeBlockWriter = codeBlockWriter
         self.vault = vault
     }
 
@@ -204,6 +208,14 @@ final class BaseDocument {
         }
         loadError = nil
         updateTable()
+    }
+
+    /// The block's code changed in the note, by Undo or by typing in the block, so the base loads again on the view it
+    /// shows. A change this document wrote is already on screen.
+    func codeDidChange(_ code: String) {
+        guard case .codeBlock(let current) = source, current.trimmingTrailingLineBreaks != code.trimmingTrailingLineBreaks else { return }
+        source = .codeBlock(code)
+        Task { await load() }
     }
 
     /// Shows the view named `name`, as opening a base from an embed does. Before the base has loaded, it shows once
@@ -658,14 +670,16 @@ final class BaseDocument {
         undoManager?.removeAllActions(withTarget: self)
     }
 
-    /// Reads the `.base` file, writes `change` into it and shows the base as written. When the file
-    /// changes, Undo can put it back, under `actionName`. Gives back the new base, or `nil` with
-    /// `editError` saying why; `unsaved` ends the message for a file that changed on disk meanwhile.
-    /// `view` is the view to show afterwards, when the change decides it, as adding a view does.
+    /// Reads the base, writes `change` into it and shows the base as written. A `.base` file is saved to disk, and Undo
+    /// can put it back under `actionName`. A code block is changed in the note, and the note's Undo takes it back.
+    /// Returns the new base, or `nil` with `editError` saying why. `unsaved` ends the message when the base changed in
+    /// the meantime. `view` is the view to show afterwards when the change decides it, as adding a view does.
     @discardableResult
     func changeBase(_ actionName: String, unsaved: String, showing view: Int? = nil, _ change: (String) throws -> String) -> BaseFile? {
-        // For a code block, `item` is the note around it, which this must never write.
-        guard query != nil, source == .file else { return nil }
+        guard query != nil, canWriteBase else { return nil }
+        if case .codeBlock(let code) = source {
+            return changeCodeBlock(code, actionName, unsaved: unsaved, showing: view, change)
+        }
         let shownBefore = viewIndex
         do {
             let snapshot = try NoteStore.load(item.url)
@@ -691,8 +705,37 @@ final class BaseDocument {
         return nil
     }
 
+    /// Writes `change` into a ```base block's code through the note around it, so the note's Undo takes it back along
+    /// with its typing. For a code block, `item` is that note, and only the editor or reading view showing it writes it.
+    private func changeCodeBlock(
+        _ code: String, _ actionName: String, unsaved: String, showing view: Int?, _ change: (String) throws -> String
+    ) -> BaseFile? {
+        do {
+            let yaml = BaseFile.yaml(ofCodeBlock: code)
+            let text = try change(try withShownViews(yaml))
+            let base = try BaseFile.parse(text)
+            if text != yaml {
+                // Set first, so that when the block's view gets its new code from this write, this document already holds it.
+                source = .codeBlock(text)
+                guard codeBlockWriter?(code, text, actionName) == true else {
+                    source = .codeBlock(code)
+                    editError = "The code block changed in the note, so \(unsaved)."
+                    return nil
+                }
+            }
+            show(base, in: view ?? (try? BaseFile.parse(yaml))?.location(ofChangeTo: base, preferring: viewIndex)?.view)
+            editError = nil
+            return base
+        } catch let error as BaseError {
+            editError = error.message
+        } catch {
+            editError = "Couldn't change the base: \(error.localizedDescription)"
+        }
+        return nil
+    }
+
     /// An embed shows a base without views as one table, so a change to it writes that view first.
-    private func withShownViews(_ text: String) throws -> String {
+    func withShownViews(_ text: String) throws -> String {
         isEmbedded ? try BaseFileWriter.addingDefaultView(to: text) : text
     }
 

@@ -146,6 +146,9 @@ struct ReadingView: View {
         if let propertyWriter {
             context.toggleTask = { line in propertyWriter.toggleTask(atLine: line) }
             context.setCalloutType = { type, line in propertyWriter.setCalloutType(type, onLine: line) }
+            context.replaceCodeBlock = { language, line in
+                { old, new, actionName in propertyWriter.replaceCode(ofBlock: language, nearLine: line, from: old, to: new, actionName: actionName) }
+            }
         }
         return context
     }
@@ -253,7 +256,17 @@ struct BlockContext {
     /// Whether a footnote's number links to the footnote, and the footnote back to it. Only reading view scrolls to
     /// them, so in an embed, a page preview or a canvas card the numbers only show.
     var linksFootnotes = false
+    /// Makes the writer for the code of a ```language block in this note, given the zero-based line the block starts on.
+    /// Set where `toggleTask` is.
+    var replaceCodeBlock: ((_ language: String, _ line: Int) -> CodeBlockWriter)?
+    /// Writes new code into the block being drawn. Set for a ```base block whose note can take it, as in the note's own
+    /// editor and reading view. Elsewhere, as in an embedded note or on a canvas card, it's `nil`.
+    var codeBlockWriter: CodeBlockWriter?
 }
+
+/// Puts `new` in place of a code block's code in the note, if the block still holds `old`, as one Edit › Undo step named
+/// `actionName`. Returns false when the block isn't there anymore.
+typealias CodeBlockWriter = (_ old: String, _ new: String, _ actionName: String) -> Bool
 
 /// Matches `[[Note#Heading]]` to a heading the way Obsidian does: by text, ignoring case.
 struct HeadingID: Hashable {
@@ -390,8 +403,8 @@ private struct BlockView: View {
             CalloutView(callout: callout, context: context)
 
         case .code(let language, let code):
-            if !rendersStill, let view = language.flatMap({ CodeBlockViews.registered[$0] }) {
-                view(code, context)
+            if !rendersStill, let language, let view = CodeBlockViews.registered[language] {
+                view(code, codeContext(for: language))
             } else {
                 CodeBlockView(language: language, code: code)
             }
@@ -421,6 +434,14 @@ private struct BlockView: View {
             BlockView(block: block, isFirst: isFirst, line: line, context: context)
                 .background { Color.clear.id(BlockAnchorID(id)) }
         }
+    }
+
+    /// The context a code block's view gets: the note's, plus a writer for the block's code when the block is at the top
+    /// level of reading view, where its line is known.
+    private func codeContext(for language: String) -> BlockContext {
+        var context = context
+        if let line { context.codeBlockWriter = context.replaceCodeBlock?(language, line) }
+        return context
     }
 
     private func inline(_ runs: [InlineRun]) -> some View {

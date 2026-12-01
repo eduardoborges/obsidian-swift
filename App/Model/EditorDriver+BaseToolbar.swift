@@ -23,7 +23,7 @@ import VaultKit
 ///   `bpanel=` closes it
 /// - `bsource=on` shows the base's YAML source, as View › Show Base Source does, and `bsource=off` goes back to
 ///   the table. `bsource=append:TEXT` types TEXT at the end of the source, which `bsource=off` saves at once
-/// - `bfile` prints the `.base` file, `bstate` the view on screen
+/// - `bfile` prints the `.base` file, or a ```base block's code and whether it can change, `bstate` the view on screen
 extension EditorDriver {
     static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopyresults", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
 
@@ -133,6 +133,10 @@ extension EditorDriver {
             print("drive=bsource \(vault?.showsBaseSource == true ? "on" : "off")")
             return true
         case "bfile":
+            if case .codeBlock(let code) = document.source {
+                print("drive=bfile block=\(code.debugDescription) writes=\(document.canWriteBase)")
+                return true
+            }
             print("drive=bfile \(((try? String(contentsOf: document.item.url, encoding: .utf8)) ?? "unreadable").debugDescription)")
             return true
         case "bstate":

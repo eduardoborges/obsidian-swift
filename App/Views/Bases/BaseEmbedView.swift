@@ -2,8 +2,9 @@ import SwiftUI
 import VaultKit
 
 /// A base inside a note: `![[Guias.base#Pendentes]]`, or a ```base block. As in Obsidian, the base's toolbar sits
-/// above the table, and the embed changes its base the way the base's own window does. A ```base block, which has no
-/// file to write, gets a compact header that names the view and counts its rows instead.
+/// above the table, and the embed changes its base the way the base's own window does. A ```base block with nowhere to
+/// write, as in an embedded note or on a canvas card, shows a compact header with the view's name and row count
+/// instead.
 struct BaseEmbedView: View {
     @State private var document: BaseDocument
     let vault: VaultModel
@@ -12,17 +13,25 @@ struct BaseEmbedView: View {
     /// The embed of a `.base` file, for its Open button and context menu. `nil` for a code block, which has no
     /// file to open.
     private let request: EmbedRequest?
+    /// A code block's code as the note holds it now. `nil` for the embed of a file.
+    private let code: String?
+    /// Writes a code block's changes into the note. Reading view only has one after it appears.
+    private let writer: CodeBlockWriter?
 
     init(request: EmbedRequest, vault: VaultModel) {
         _document = State(initialValue: BaseDocument(embedding: request.file, view: request.subpath, in: request.context.notePath, vault: vault))
         self.vault = vault
         self.request = request
+        code = nil
+        writer = nil
     }
 
-    init(codeBlock yaml: String, in note: VaultItem, vault: VaultModel) {
-        _document = State(initialValue: BaseDocument(codeBlock: yaml, in: note, vault: vault))
+    init(codeBlock yaml: String, in note: VaultItem, writer: CodeBlockWriter?, vault: VaultModel) {
+        _document = State(initialValue: BaseDocument(codeBlock: yaml, in: note, writer: writer, vault: vault))
         self.vault = vault
         request = nil
+        code = yaml
+        self.writer = writer
     }
 
     var body: some View {
@@ -77,6 +86,12 @@ struct BaseEmbedView: View {
         // A file changed on disk, in this app or another, which includes each save of the note around the embed.
         .onChange(of: vault.indexGeneration) {
             Task { await document.load() }
+        }
+        .onChange(of: code) { _, code in
+            if let code { document.codeDidChange(code) }
+        }
+        .onChange(of: writer != nil) {
+            document.codeBlockWriter = writer
         }
         .onChange(of: document.editError) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
@@ -206,11 +221,12 @@ extension BaseEmbedView {
 
 extension BaseEmbedView {
     /// What a ```base block shows: the base its YAML describes, with the note around it, or the canvas whose card
-    /// holds it, as `this`. A block whose text changes starts a new table.
+    /// holds it, as `this`. When the block's text changes, the base loads again on the view it shows, so the toolbar's
+    /// popover stays open when the toolbar writes into the block.
     @ViewBuilder static func view(forCodeBlock yaml: String, context: BlockContext) -> some View {
         if let vault = context.vault, let note = vault.tree.item(atPath: context.notePath) {
-            BaseEmbedView(codeBlock: yaml, in: note, vault: vault)
-                .id([yaml, note.path])
+            BaseEmbedView(codeBlock: yaml, in: note, writer: context.codeBlockWriter, vault: vault)
+                .id(note.path)
         } else {
             Text(yaml)
                 .font(.system(size: Typography.codeSize, design: .monospaced))
