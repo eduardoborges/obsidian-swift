@@ -9,8 +9,9 @@ extension FocusedValues {
 /// File › Canvas Card, with the selected card's context menu, File › Export Canvas as Image, View › Zoom In, Zoom Out, Reset Zoom, Zoom to
 /// Fit, Zoom to Selection and Show Canvas Problems, and the Canvas menu, which adds cards, edits the selection,
 /// jumps to a group and holds Read-Only and snapping, for the canvas on screen. Zoom In and Zoom Out work on a PDF
-/// when no canvas shows. With neither, and a note open, Zoom In, Zoom Out and Reset Zoom change the vault's font
-/// size, like Obsidian's Increase font size and Decrease font size commands.
+/// when no canvas shows. With neither, and a note open, Zoom In, Zoom Out and Reset Zoom zoom the note's text, the
+/// part of Obsidian's window zoom the app has, and leave the font size alone. View › Increase Font Size and Decrease
+/// Font Size change it, like Obsidian's commands of those names, which have no shortcut either.
 ///
 /// Zoom to Fit (⇧1) and Zoom to Selection (⇧2) have no menu shortcut: a menu matches Shift and a digit by the
 /// character typed, which on some layouts is a plain digit, and would take it from text fields. The board handles
@@ -37,27 +38,33 @@ struct CanvasCommands: Commands {
         CommandGroup(after: .toolbar) {
             Section {
                 Button("Zoom In") {
-                    if let viewer { viewer.zoomIn() } else if let pdf { pdf.zoomIn() } else { vault.increaseFontSize() }
+                    if let viewer { viewer.zoomIn() } else if let pdf { pdf.zoomIn() } else { vault.zoomIn() }
                 }
                 .keyboardShortcut("+")
                 .disabled(!canZoom(in: true))
                 Button("Zoom Out") {
-                    if let viewer { viewer.zoomOut() } else if let pdf { pdf.zoomOut() } else { vault.decreaseFontSize() }
+                    if let viewer { viewer.zoomOut() } else if let pdf { pdf.zoomOut() } else { vault.zoomOut() }
                 }
                 .keyboardShortcut("-")
                 .disabled(!canZoom(in: false))
                 Button("Reset Zoom") {
-                    if let viewer { viewer.resetZoom() } else { vault.resetFontSize() }
+                    if let viewer { viewer.resetZoom() } else { vault.resetZoom() }
                 }
                 .keyboardShortcut("0")
                 // A PDF has no zoom to go back to.
-                .disabled(viewer == nil && !(zoomsFontSize && vault.canResetFontSize))
+                .disabled(viewer == nil && !(zoomsNote && vault.canResetZoom))
                 Button("Zoom to Fit") { viewer?.zoomToFit() }
                     .disabled(viewer == nil)
                 Button("Zoom to Selection") { viewer?.zoomToSelection() }
                     .disabled(!(viewer?.hasSelection ?? false))
                 Button("Show Canvas Problems") { viewer?.showsProblems = true }
                     .disabled(viewer?.scene?.canvas.problems.isEmpty ?? true)
+            }
+            Section {
+                Button("Increase Font Size") { vault.increaseFontSize() }
+                    .disabled(!vault.canIncreaseFontSize)
+                Button("Decrease Font Size") { vault.decreaseFontSize() }
+                    .disabled(!vault.canDecreaseFontSize)
             }
         }
         CommandMenu("Canvas") {
@@ -76,12 +83,12 @@ struct CanvasCommands: Commands {
         if let pdf {
             return pdf.state == .loaded && (zoomsIn ? pdf.canZoomIn : pdf.canZoomOut)
         }
-        return zoomsFontSize && (zoomsIn ? vault.canIncreaseFontSize : vault.canDecreaseFontSize)
+        return zoomsNote && (zoomsIn ? vault.canZoomIn : vault.canZoomOut)
     }
 
-    /// True when a note is open and there's no canvas or PDF to zoom, so Zoom In, Zoom Out and Reset Zoom change the
-    /// font size.
-    private var zoomsFontSize: Bool {
+    /// True when a note is open and there's no canvas or PDF to zoom, so Zoom In, Zoom Out and Reset Zoom zoom the
+    /// note.
+    private var zoomsNote: Bool {
         viewer == nil && pdf == nil && vault.openNote != nil
     }
 }

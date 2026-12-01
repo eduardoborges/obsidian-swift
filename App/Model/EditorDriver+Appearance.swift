@@ -5,13 +5,14 @@ import VaultKit
 extension EditorDriver {
     static let appearanceSteps: Set<String> = ["fontsize", "fontat", "zoomkey"]
 
-    /// Steps for Appearance › Font size. `fontsize` prints the vault's size, the one this Mac stores for the vault
-    /// (`none` when it stores none) and the size the editor styles its text at. `fontsize=N` sets it the way the
-    /// Settings window's slider does, `fontsize=in`, `out` and `reset` the way View › Zoom In, Zoom Out and Reset
-    /// Zoom do on a note, and `fontsize=forget` drops the stored size, so the next run starts from the default. Each
-    /// prints as `fontsize` does. `fontat=TEXT` prints the size of the editor's font at the first `TEXT`.
-    /// `zoomkey=in`, `out` and `reset` run the menu bar item that ⌘+, ⌘- or ⌘0 reaches, and print its title and
-    /// whether it was enabled, and `zoomkey=equals` sends ⌘= through the app's event queue, as the keyboard does.
+    /// Steps for Appearance › Font size and the note zoom. `fontsize` prints the vault's size, the one this Mac stores
+    /// for the vault (`none` when it stores none), the zoom level and the one stored, and the size the editor styles
+    /// its text at. `fontsize=N` sets the size the way the Settings window's slider does, `fontsize=in` and `out` the
+    /// way View › Increase Font Size and Decrease Font Size do, and `fontsize=forget` drops the stored size and zoom
+    /// level, so the next run starts from the defaults. Each prints as `fontsize` does. `fontat=TEXT` prints the size
+    /// of the editor's font at the first `TEXT`. `zoomkey=in`, `out` and `reset` run the menu bar item that ⌘+, ⌘- or
+    /// ⌘0 reaches, and print its title and whether it was enabled, and `zoomkey=equals` sends ⌘= through the app's
+    /// event queue, as the keyboard does.
     static func driveAppearance(_ command: String, _ argument: String) async -> Bool {
         guard let vault, let root = vault.root else {
             print("drive=error no vault")
@@ -23,11 +24,12 @@ extension EditorDriver {
             case "": break
             case "in": vault.increaseFontSize()
             case "out": vault.decreaseFontSize()
-            case "reset": vault.resetFontSize()
             case "forget":
-                var byVault = UserDefaults.standard.dictionary(forKey: "fontSize") ?? [:]
-                byVault[root.path(percentEncoded: false)] = nil
-                UserDefaults.standard.set(byVault, forKey: "fontSize")
+                for key in ["fontSize", "zoomLevel"] {
+                    var byVault = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+                    byVault[root.path(percentEncoded: false)] = nil
+                    UserDefaults.standard.set(byVault, forKey: key)
+                }
             default:
                 guard let size = Double(argument) else {
                     print("drive=error bad font size: \(argument)")
@@ -93,9 +95,11 @@ extension EditorDriver {
     }
 
     private static func printFontSize(_ vault: VaultModel, root: URL) {
-        let stored = (UserDefaults.standard.dictionary(forKey: "fontSize")?[root.path(percentEncoded: false)] as? NSNumber).map { "\($0.doubleValue)" }
+        func stored(_ key: String) -> String {
+            (UserDefaults.standard.dictionary(forKey: key)?[root.path(percentEncoded: false)] as? NSNumber).map { "\($0.doubleValue)" } ?? "none"
+        }
         let editor = (textView?.layoutManager as? LiveLayoutManager)?.typography.bodySize
-        print("drive=fontsize size=\(vault.fontSize) stored=\(stored ?? "none") editor=\(editor.map { "\($0)" } ?? "none")")
+        print("drive=fontsize size=\(vault.fontSize) stored=\(stored("fontSize")) zoom=\(vault.zoomLevel) storedzoom=\(stored("zoomLevel")) editor=\(editor.map { "\($0)" } ?? "none")")
     }
 }
 #endif

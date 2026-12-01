@@ -13,8 +13,8 @@ import VaultKit
 /// properties panes), `OS_PANE_FLAT` (`1` lists tags flat), `OS_SEARCH` (types a query in the sidebar search), `OS_SORT` (an
 /// `ExplorerSortOrder` raw value, like `byModifiedTime`), `OS_FILTER` (types in the file explorer's filter),
 /// `OS_SETTINGS` (`editor`, `files` or `appearance` opens the Settings window on that tab, and its window is the
-/// one printed), `OS_KEEP_FONT_SIZE` (`1` reads and keeps the font size this Mac stores for the vault, as for a
-/// vault the user opened, so a run sees what the run before it stored), `OS_DRIVE` (edits to replay, see
+/// one printed), `OS_KEEP_FONT_SIZE` (`1` reads and keeps the font size and zoom level this Mac stores for the vault,
+/// as for a vault the user opened, so a run sees what the run before it stored), `OS_DRIVE` (edits to replay, see
 /// `EditorDriver`) and `OS_PRINT_WINDOW` (prints the window number for `screencapture -l`). Empty values count as
 /// unset.
 enum Snapshot {
@@ -32,7 +32,7 @@ enum Snapshot {
             // A directory URL, ending in a slash like the one the vault's bookmark gives at launch.
             vault.open(URL(filePath: vaultPath, directoryHint: .isDirectory))
             if environment["OS_KEEP_FONT_SIZE"] == "1" {
-                vault.restoreFontSize()
+                vault.restoreAppearance()
             }
         }
         if environment["OS_EXPAND"] == "all" {

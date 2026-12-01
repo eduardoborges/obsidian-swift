@@ -29,7 +29,7 @@ struct ContentView: View {
         }
         .focusedSceneValue(\.searchInVault, vault.root == nil ? nil : SearchInVaultAction(perform: focusSearch))
         .obsidianNavigationKeys(vault)
-        .fontSizeKeys(vault)
+        .zoomKeys(vault)
         #if DEBUG
         .task {
             // `scripts/snapshot.sh` types a query with OS_SEARCH, once the vault has loaded.
@@ -233,6 +233,7 @@ private struct DetailView: View {
             }
         } else if let note = vault.openNote {
             NoteView(note: note, vault: vault)
+                .environment(\.typography, vault.noteTypography)
                 // Each note gets its own properties panel and settings.
                 .id(note.item.path)
         } else if let base = vault.openBase {

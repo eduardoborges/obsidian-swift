@@ -55,6 +55,12 @@ final class VaultModel {
     }
     /// Saves `fontSize` for the next launch, for a vault the user opened. The window `Snapshot` sets up has none.
     @ObservationIgnored var fontSizeStore: FontSizeStore?
+    /// View › Zoom In and Zoom Out's level for notes, which Obsidian keeps with each vault's window (see `ZoomLevel`).
+    var zoomLevel = ZoomLevel.standard {
+        didSet { zoomLevelStore?.save(zoomLevel) }
+    }
+    /// Saves `zoomLevel` for the next launch, as `fontSizeStore` does.
+    @ObservationIgnored var zoomLevelStore: ZoomLevelStore?
 
     var mode: NoteMode = .editing {
         didSet {
@@ -189,7 +195,7 @@ final class VaultModel {
         #endif
         if let url = VaultBookmark.restore() {
             open(url)
-            restoreFontSize()
+            restoreAppearance()
             restoreWorkspace()
         }
     }
@@ -208,7 +214,7 @@ final class VaultModel {
             errorMessage = "The vault opened, but it won't reopen at launch: \(error.localizedDescription)"
         }
         open(url)
-        restoreFontSize()
+        restoreAppearance()
         restoreWorkspace()
     }
 
@@ -224,6 +230,8 @@ final class VaultModel {
         config = VaultConfig(vault: url)
         fontSizeStore = nil
         fontSize = FontSize.clamped(FontSize.written(inVault: url) ?? FontSize.standard)
+        zoomLevelStore = nil
+        zoomLevel = ZoomLevel.standard
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil

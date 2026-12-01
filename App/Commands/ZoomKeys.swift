@@ -3,14 +3,14 @@ import PDFKit
 import SwiftUI
 
 extension View {
-    /// On a note, ⌘= does what View › Zoom In (⌘+) does, as in Safari: ⌘+ takes Shift on most layouts, and a
-    /// menu item holds only one shortcut. A canvas handles the key itself.
-    func fontSizeKeys(_ vault: VaultModel) -> some View {
-        modifier(FontSizeKeys(vault: vault))
+    /// On a note, ⌘= does what View › Zoom In (⌘+) does, as in Obsidian and Safari: ⌘+ takes Shift on most layouts,
+    /// and a menu item holds only one shortcut. A canvas handles the key itself.
+    func zoomKeys(_ vault: VaultModel) -> some View {
+        modifier(ZoomKeys(vault: vault))
     }
 }
 
-private struct FontSizeKeys: ViewModifier {
+private struct ZoomKeys: ViewModifier {
     let vault: VaultModel
     @State private var monitor: Any?
 
@@ -27,12 +27,12 @@ private struct FontSizeKeys: ViewModifier {
             }
     }
 
-    /// Whether the key changed the font size. Otherwise it goes on as usual.
+    /// Whether the key zoomed the note. Otherwise it goes on as usual.
     private func handle(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard modifiers == .command, event.charactersIgnoringModifiers == "=", vault.openNote != nil,
               vault.openCanvas == nil, !vault.isShowingQuickOpen, !Self.isInPDF(event.window?.firstResponder) else { return false }
-        vault.increaseFontSize()
+        vault.zoomIn()
         return true
     }
 

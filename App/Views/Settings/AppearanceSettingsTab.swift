@@ -22,7 +22,7 @@ struct AppearanceSettingsTab: View {
                     .frame(width: 220)
                 } label: {
                     Text("Font size")
-                    Text("The size of the text in the editor and reading view. View › Zoom In (⌘+), Zoom Out (⌘-) and Reset Zoom (⌘0) also change it. Each vault has its own size on this Mac, as Obsidian keeps it on each device.")
+                    Text("The size of the text in the editor and reading view. View › Increase Font Size and Decrease Font Size also change it. Each vault has its own size on this Mac, as Obsidian keeps it on each device.")
                 }
             }
         }
