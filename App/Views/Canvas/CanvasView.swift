@@ -434,6 +434,7 @@ struct CanvasProblemList: View {
             ForEach(Array(problems.prefix(shown).enumerated()), id: \.offset) { _, problem in
                 Label(problem.description, systemImage: problem.preventsSaving ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(problem.preventsSaving ? .red : .orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if problems.count > shown {
                 Text("^[\(problems.count - shown) more problem](inflect: true)")
