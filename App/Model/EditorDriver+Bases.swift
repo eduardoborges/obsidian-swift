@@ -41,12 +41,17 @@ extension EditorDriver {
             baseTarget = document
             return true
         case "insertbase":
-            vault?.insertNewBase()
-            try? await Task.sleep(for: .milliseconds(200))
             guard let textView else {
                 print("drive=error no editor")
                 return false
             }
+            // snapshot.sh opens the app in the background, where no window is key, so the step hands the command the
+            // window's first responder, which `after=` made the editor.
+            guard vault?.insertNewBase(into: textView.window?.firstResponder as? NSTextView) == true else {
+                print("drive=error insertbase inserted nothing")
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(200))
             // The embed goes on a line of its own, and the caret ends up on the line under it.
             let text = textView.string as NSString
             let above = max(min(textView.selectedRange().location, text.length) - 1, 0)
