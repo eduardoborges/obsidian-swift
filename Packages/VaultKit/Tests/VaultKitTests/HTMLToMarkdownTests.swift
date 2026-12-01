@@ -106,6 +106,17 @@ import Testing
             == "keep")
     }
 
+    @Test func attributeValuesAreCleanedAsDOMPurifyDoes() {
+        #expect(markdown(#"<a href="  https://x.y/  " title="  t  ">l</a> <img src=" p.png " alt=" A "> <code class=" language-js ">c</code>"#)
+            == #"[l](https://x.y/ "t") ![A](p.png) `c`"#)
+        #expect(markdown(#"<img src="a.png" alt="x-->y"> <a href="u" title="a</title>b">t</a>"#) == "![](a.png) [t](u)")
+    }
+
+    @Test func iframeHoldingMarkupGoesWithIt() {
+        #expect(markdown("<p>a</p><iframe><p>x</p></iframe><p>b</p>") == "a\n\nb")
+        #expect(markdown("<p>a</p><iframe>plain words</iframe><p>b</p>") == "a\n\nplain words\n\nb")
+    }
+
     @Test func unknownTagsLeaveTheirText() {
         #expect(markdown(#"<p><span>span</span> <font color="red">font</font> <x-widget>widget</x-widget></p><section>section</section>"#)
             == "span font widget\n\nsection")

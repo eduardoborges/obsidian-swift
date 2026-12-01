@@ -42,18 +42,31 @@ public enum HTMLToMarkdown {
     private static let dataAddressElements: Set<String> = ["img", "audio", "video", "source", "track"]
 
     /// Takes out what DOMPurify takes out under Obsidian's settings, where that changes the Markdown: the elements
-    /// above, links and sources that run a script, and `data:` addresses outside media.
+    /// above, an `iframe` whose text looks like markup, links and sources that run a script, `data:` addresses
+    /// outside media, and attribute values that could close a comment or a raw text element. Like DOMPurify, it
+    /// trims the spaces around every attribute value except `value`.
     private static func sanitize(_ node: HTMLNode) {
-        node.removeChildren { $0.isElement && removedElements.contains($0.name) }
+        node.removeChildren { child in
+            child.isElement && (removedElements.contains(child.name)
+                || child.name == "iframe" && child.textContent.contains(markupInText))
+        }
         for child in node.children where child.isElement {
-            for attribute in ["href", "src"] {
-                if let address = child.attributes[attribute], !isAllowed(address, as: attribute, on: child.name) {
-                    child.attributes[attribute] = nil
+            for (name, value) in child.attributes {
+                let value = name == "value" ? value : value.trimmingJSWhitespace
+                let isAddress = name == "href" || name == "src"
+                if value.contains(markupInAttribute) || isAddress && !isAllowed(value, as: name, on: child.name) {
+                    child.attributes[name] = nil
+                } else {
+                    child.attributes[name] = value
                 }
             }
             sanitize(child)
         }
     }
+
+    nonisolated(unsafe) private static let markupInText = /<[\/A-Za-z0-9_!]/
+    nonisolated(unsafe) private static let markupInAttribute =
+        /((--!?|\])>)|<\/(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)/.ignoresCase()
 
     /// DOMPurify's test for an address, with unknown schemes allowed, as Obsidian sets it.
     private static func isAllowed(_ address: String, as attribute: String, on element: String) -> Bool {
