@@ -49,6 +49,19 @@ struct HighlightTests {
         #expect(highlighted(note).isEmpty)
     }
 
+    @Test(arguments: ["==🔴== e \\==esc== fim", "==🔴== x==", "a ==🟢== b ==c"])
+    func leavesTheMarksOfAnEmojiAloneUnpaired(_ note: String) {
+        #expect(runs(note).allSatisfy { $0.highlight == nil })
+        #expect(highlighted(note).isEmpty)
+        #expect(visible(note, caret: 0) == note)
+    }
+
+    @Test func highlightsWhatComesAfterAnEmojiAlone() {
+        let text = "==🔴== e `==não==` e \\==escapado== e ==🟦quadrado=="
+        #expect(highlighted(text) == ["quadrado"])
+        #expect(runs(text).filter { $0.highlight != nil } == [InlineRun(text: "quadrado", highlight: .blue)])
+    }
+
     @Test func pairsEachClosingMarkWithTheNearestOpening() {
         #expect(runs("==a ==b==") == [InlineRun(text: "==a "), InlineRun(text: "b", highlight: .plain)])
         #expect(runs("a==b==c==d") == [InlineRun(text: "a"), InlineRun(text: "b", highlight: .plain), InlineRun(text: "c==d")])

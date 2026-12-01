@@ -51,6 +51,8 @@ enum Highlights {
                     open = nil
                     continue
                 }
+                // `==🔴==` stays text, and its opening mark can't pair with a later one.
+                open = nil
             }
             if let after, !after.isWhitespace {
                 open = mark
