@@ -86,6 +86,7 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.readableLineLength = readableLineLength
         textView.pairing = pairing
         textView.convertsPastedHTML = convertsPastedHTML
+        textView.dropsPlainText = editsYAML
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
         if spellcheck != context.coordinator.appliedSpellcheck {
             context.coordinator.appliedSpellcheck = spellcheck

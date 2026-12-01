@@ -112,7 +112,7 @@ final class AttachmentInserter {
     func dragOperation(for info: NSDraggingInfo) -> NSDragOperation? {
         guard let textView, info.draggingSource as? NSTextView !== textView,
               Self.fileURLs(on: info.draggingPasteboard)?.contains(where: { !Self.isFolder($0) }) == true,
-              let index = dropIndex(at: textView.convert(info.draggingLocation, from: nil)), !isInsideCode(index) else { return nil }
+              let index = textView.dropIndex(at: textView.convert(info.draggingLocation, from: nil)), !isInsideCode(index) else { return nil }
         // A move is fine from the sidebar, but another app could delete its file once told it moved.
         let allowed = info.draggingSourceOperationMask
         let operations: [NSDragOperation] = info.draggingSource == nil ? [.copy, .generic, .link] : [.copy, .generic, .link, .move]
@@ -128,26 +128,10 @@ final class AttachmentInserter {
 
     /// `point` is in the text view's coordinates.
     func drop(_ urls: [URL], at point: NSPoint) -> Bool {
-        guard let textView, let index = dropIndex(at: point), !isInsideCode(index) else { return false }
+        guard let textView, let index = textView.dropIndex(at: point), !isInsideCode(index) else { return false }
         textView.window?.makeFirstResponder(textView)
         start(.files(urls), at: NSRange(location: index, length: 0), actionName: "Drop")
         return true
-    }
-
-    /// Where text dropped at `point` goes. It skips past hidden syntax, which a drop would cut in two, such as an
-    /// embed's Markdown or the folded frontmatter (which takes no typing either), and past a list item's marker.
-    private func dropIndex(at point: NSPoint) -> Int? {
-        guard let textView, let storage = textView.textStorage else { return nil }
-        var index = textView.characterIndexForInsertion(at: point)
-        guard index != NSNotFound else { return nil }
-        index = min(index, storage.length)
-        var run = NSRange()
-        while index > 0, index < storage.length,
-              storage.attribute(.liveHidden, at: index - 1, effectiveRange: nil) != nil,
-              storage.attribute(.liveHidden, at: index, effectiveRange: &run) != nil {
-            index = NSMaxRange(run)
-        }
-        return tracker?.snappedCaret(index, movingBackward: false) ?? index
     }
 
     // MARK: Adding
@@ -362,18 +346,23 @@ extension LiveTextView {
         updateDragTypeRegistration()
     }
 
-    /// Files only. The text view would drop text at the raw drop point, which can fall inside hidden syntax, such as
-    /// an embed's Markdown, and cut it in two. The text view picks a drag's type among the types it can read, and
-    /// `.fileURL` isn't one of them, so the list also has the pasteboard's older name for file URLs.
+    /// Files and the text types a drop reads. The text view picks a drag's type among the types it can read, and
+    /// `.fileURL` isn't one of them, so the list also has the pasteboard's older name for file URLs. No other types,
+    /// so the text view never drops anything itself at the raw drop point, which can fall inside hidden syntax (such
+    /// as an embed's Markdown) and cut it in two.
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        [.fileURL, .init("NSFilenamesPboardType")]
+        [.fileURL, .init("NSFilenamesPboardType")] + Self.textDragTypes
     }
 
+    /// A drag that holds files belongs to the inserter, even where it adds nothing, as in code. Text goes in as
+    /// `MarkdownTextView` drops it.
     override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
-        attachments?.dragOperation(for: dragInfo) ?? []
+        guard Self.holdsFileURLs(dragInfo.draggingPasteboard) else { return super.dragOperation(for: dragInfo, type: type) }
+        return attachments?.dragOperation(for: dragInfo) ?? []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        attachments?.drop(sender) == true
+        guard Self.holdsFileURLs(sender.draggingPasteboard) else { return super.performDragOperation(sender) }
+        return attachments?.drop(sender) == true
     }
 }

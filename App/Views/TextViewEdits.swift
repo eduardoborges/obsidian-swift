@@ -4,12 +4,12 @@ import VaultKit
 extension NSTextView {
     /// Makes `edits` from outside the editor, like a link update after a rename, as one step the user can undo.
     /// Each goes through `shouldChangeText` and `didChangeText`, like typing, so the editor's delegate sees it.
-    /// The selection stays with the text around it. Returns false, changing nothing, when the view doesn't show
-    /// `base`, or holds a half-typed accent.
-    func applyEdits(_ edits: [TextEdit], to base: String, actionName: String) -> Bool {
+    /// The selection stays with the text around it, or becomes `newSelection`. Returns false, changing nothing,
+    /// when the view doesn't show `base`, or holds a half-typed accent.
+    func applyEdits(_ edits: [TextEdit], to base: String, actionName: String, selecting newSelection: [NSRange]? = nil) -> Bool {
         guard string == base, !hasMarkedText() else { return false }
         let selection = selectedRanges.map(\.rangeValue)
-        let moved = selection.map { range in
+        let moved = newSelection ?? selection.map { range in
             let start = TextEdit.location(range.location, after: edits)
             let end = TextEdit.location(NSMaxRange(range), after: edits)
             return NSRange(location: start, length: max(end - start, 0))

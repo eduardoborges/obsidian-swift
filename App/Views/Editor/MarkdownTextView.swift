@@ -256,6 +256,133 @@ class MarkdownTextView: NSTextView {
         }
     }
 
+    // MARK: Drag and drop
+
+    /// Set for a base's YAML, which takes dropped text as it comes.
+    var dropsPlainText = false
+
+    /// The text types a drop reads, each under its modern and its older pasteboard name, since the text view picks a
+    /// drag's type among the older names. Rich text is read as HTML, which is how Obsidian gets it on a Mac.
+    static let textDragTypes: [NSPasteboard.PasteboardType] = [
+        .string, .init("NSStringPboardType"), .URL, .init("Apple URL pasteboard type"), .html, .init("Apple HTML pasteboard type"),
+        .rtf, .init("NeXT Rich Text Format v1.0 pasteboard type"), markdownType,
+    ]
+    private static let markdownType = NSPasteboard.PasteboardType("net.daringfireball.markdown")
+
+    static func holdsFileURLs(_ pasteboard: NSPasteboard) -> Bool {
+        pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    }
+
+    /// Where something dropped at `point`, in this view's coordinates, goes. Nil where nothing can go.
+    func dropIndex(at point: NSPoint) -> Int? {
+        let index = characterIndexForInsertion(at: point)
+        return index == NSNotFound ? nil : min(index, (string as NSString).length)
+    }
+
+    /// The tables drawn as grids. Dropped text under one goes on a line of its own.
+    var drawnTables: [LivePreview.TableSpan] { [] }
+
+    /// Text goes in where it's dropped (see `dropText`). Drags of files are left to the text view.
+    override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
+        guard !Self.holdsFileURLs(dragInfo.draggingPasteboard) else { return super.dragOperation(for: dragInfo, type: type) }
+        return textDrop(for: dragInfo)?.operation ?? []
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard !Self.holdsFileURLs(sender.draggingPasteboard) else { return super.performDragOperation(sender) }
+        return dropText(sender, asPlainText: NSEvent.modifierFlags.contains(.shift))
+    }
+
+    /// When a drag ends in a move, the text view deletes the text it dragged. A drop here already moved it in the same
+    /// Undo step, and a drop anywhere else copies it, as in Obsidian.
+    override func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        super.draggingSession(session, endedAt: screenPoint, operation: operation.isEmpty ? [] : .copy)
+    }
+
+    /// What dropping the drag's text would do: the operation, where the text goes and the selected ranges it moves.
+    private struct TextDropPlan {
+        let operation: NSDragOperation
+        let index: Int
+        let moved: [NSRange]
+    }
+
+    /// Nil where the drag's text can't go. Text dragged from this view moves, unless Option narrows the drag to Copy. A
+    /// drop on the moved text would change nothing, so it's refused and the drag slides back. Text from another app or
+    /// another text view is copied. Drags from the app's other views, such as a kanban card, carry the app's own
+    /// markers and are refused.
+    private func textDrop(for info: NSDraggingInfo) -> TextDropPlan? {
+        let pasteboard = info.draggingPasteboard
+        guard isEditable, pasteboard.availableType(from: Self.textDragTypes) != nil,
+              let index = dropIndex(at: convert(info.draggingLocation, from: nil)) else { return nil }
+        let allowed = info.draggingSourceOperationMask
+        switch info.draggingSource {
+        case let source as NSTextView where source === self:
+            // A link dragged from here carries its address rather than the selection.
+            guard let moved = draggedRanges(on: pasteboard), let text = pasteboard.string(forType: .string) else { return nil }
+            // The text view's own drag allows Copy and Generic, and Option leaves only Copy.
+            if allowed.contains(.generic) {
+                guard TextDrop.edit(inserting: text, at: index, moving: moved, in: string as NSString) != nil else { return nil }
+                return TextDropPlan(operation: .generic, index: index, moved: moved)
+            }
+            return allowed.contains(.copy) ? TextDropPlan(operation: .copy, index: index, moved: []) : nil
+        case nil, is NSTextView:
+            let operation = [NSDragOperation.copy, .generic].first { allowed.contains($0) }
+            return operation.map { TextDropPlan(operation: $0, index: index, moved: []) }
+        default:
+            return nil
+        }
+    }
+
+    /// The selection, when the drag holds its text, as the text view's own drag of it does.
+    private func draggedRanges(on pasteboard: NSPasteboard) -> [NSRange]? {
+        let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }
+        let text = string as NSString
+        guard !ranges.isEmpty, pasteboard.string(forType: .string) == ranges.map(text.substring(with:)).joined() else { return nil }
+        return ranges
+    }
+
+    /// Puts the drag's text where it was dropped, as one Undo step, and gives this view the keyboard. Text dragged
+    /// within the view moves. Anything else goes in as `TextDrop.content` reads it: Markdown, HTML as Markdown while
+    /// the setting is on, a web address as a link, or the plain text. `asPlainText` takes the plain text whatever else
+    /// the drag holds. Returns false when nothing went in.
+    func dropText(_ info: NSDraggingInfo, asPlainText: Bool) -> Bool {
+        guard let plan = textDrop(for: info) else { return false }
+        let pasteboard = info.draggingPasteboard
+        let content = TextDrop.content(
+            plainText: pasteboard.string(forType: .string), markdown: pasteboard.string(forType: Self.markdownType),
+            html: Self.html(on: pasteboard), url: Self.webAddress(on: pasteboard),
+            convertsHTML: convertsPastedHTML, asPlainText: asPlainText || dropsPlainText
+        )
+        guard let content, !hasMarkedText(),
+              let drop = TextDrop.edit(inserting: content.string, at: plan.index, moving: plan.moved, in: string as NSString, tables: drawnTables)
+        else { return false }
+        window?.makeFirstResponder(self)
+        // Plain text stays selected, as CodeMirror leaves it, and Markdown leaves the caret after it, like a paste.
+        let selection = if case .text = content { drop.dropped } else { NSRange(location: NSMaxRange(drop.dropped), length: 0) }
+        isPerformingCommand = true
+        defer { isPerformingCommand = false }
+        guard applyEdits(drop.edits, to: string, actionName: plan.moved.isEmpty ? "Drop" : "Move", selecting: [selection]) else { return false }
+        scrollRangeToVisible(selection)
+        return true
+    }
+
+    /// The drag's HTML, or else its rich text as HTML. Chromium hands a drop to Obsidian this way on a Mac.
+    private static func html(on pasteboard: NSPasteboard) -> String? {
+        if let html = pasteboard.string(forType: .html) {
+            return html
+        }
+        guard let rtf = pasteboard.data(forType: .rtf), let text = NSAttributedString(rtf: rtf, documentAttributes: nil),
+              let data = try? text.data(from: NSRange(location: 0, length: text.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.html])
+        else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The web address a browser's link drag carries. A file's address makes it a file drag.
+    private static func webAddress(on pasteboard: NSPasteboard) -> String? {
+        guard let address = pasteboard.string(forType: .URL), URL(string: address)?.isFileURL != true else { return nil }
+        return address
+    }
+
     // MARK: Copy and Cut
 
     /// With nothing selected, Copy takes the caret's line, as in Obsidian.
