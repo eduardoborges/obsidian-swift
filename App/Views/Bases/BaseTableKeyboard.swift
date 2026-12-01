@@ -173,6 +173,9 @@ private struct SelectableCell: ViewModifier {
         let isInBlock = selection.map { !$0.isSingleCell && $0.contains(position) } ?? false
         let isActive = selection?.active == position
         content
+            // As tall as the row, which a taller cell beside it can stretch. An embed shows no selection and takes
+            // its height from its rows, so its cells keep their own.
+            .frame(maxHeight: document.isEmbedded ? nil : .infinity)
             .background(isInBlock ? Color.accentColor.opacity(0.14) : .clear)
             .overlay {
                 if isActive {
