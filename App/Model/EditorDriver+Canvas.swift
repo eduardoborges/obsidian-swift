@@ -9,9 +9,10 @@ extension EditorDriver {
 
     /// Steps for the canvas board, as `canvas=ACTION`. `fit`, `selection`, `in`, `out` and `reset` zoom as the
     /// View menu does, and `zoom:PERCENT` zooms to that level. `pan:DX,DY` moves the board by that many points,
-    /// as a scroll does. `select:ID` selects a card or group, `open:ID` opens a file card's file as a double-click
-    /// does, and `load:ID` loads a link card's page. `click:X,Y` clicks the board at that point of the window,
-    /// counted from its top left, and `click:X,Y,2` double-clicks, both through the board's own event handling.
+    /// as a scroll does. `select:ID` selects a card, group or connection, and `select:ID,ID` several of them.
+    /// `open:ID` opens a file card's file as a double-click does, and `load:ID` loads a link card's page.
+    /// `click:X,Y` clicks the board at that point of the window, counted from its top left, and `click:X,Y,2`
+    /// double-clicks, both through the board's own event handling.
     /// `wheel:X,Y,DY` scrolls a trackpad's DY points there, and `wheel:X,Y,DY,cmd` holds ⌘ to zoom. A scroll the
     /// board passes on scrolls the card there.
     /// `key:NAME` sends `tab`, `shift-tab`, `control-tab`, `escape`, `return` or `option-left`, `-right`, `-up`
@@ -42,6 +43,8 @@ extension EditorDriver {
     /// `narrow:ID,SUBPATH` points a note card at `#Heading` or `#^id`, as Narrow to Heading or Block… does, or at
     /// the whole note when SUBPATH is empty. `card:ID` prints what a note card shows: its top-level blocks, or the
     /// message for a heading or block the note doesn't have.
+    /// `copy`, `cut` and `paste` do what Edit › Cut, Copy and Paste do on the board, through a pasteboard of the
+    /// driver's own (see `driveCanvasClipboard`).
     /// Every step prints `drive=canvas` with the zoom, the board's size next to the window's size and minimum
     /// size, the center, the cards on screen, the selection and what has the keyboard (`page` for a web page
     /// in a card, `KeyViewProxy` for the board).
@@ -62,6 +65,11 @@ extension EditorDriver {
         if action == "card" {
             return await printNoteCard(viewer, id: value)
         }
+        if let handled = await driveCanvasClipboard(viewer, action: action, value: value) {
+            guard handled else { return fail(argument) }
+            printCanvasState()
+            return true
+        }
         if let handled = driveCanvasEditing(viewer, action: action, value: value) {
             guard handled else { return fail(argument) }
             try? await Task.sleep(for: .milliseconds(300))
@@ -81,12 +89,19 @@ extension EditorDriver {
             let numbers = value.split(separator: ",").compactMap { Double($0) }
             guard numbers.count == 2 else { return fail(argument) }
             viewer.pan(by: CGSize(width: numbers[0], height: numbers[1]))
-        case "select", "open", "load":
+        case "select":
+            let ids = value.split(separator: ",").map(String.init)
+            let nodes = ids.filter { scene.node(withID: $0) != nil }
+            let edges = ids.filter { scene.canvas.edge(withID: $0) != nil }
+            guard !ids.isEmpty, nodes.count + edges.count == ids.count else { return fail(argument) }
+            viewer.selectedNodes = Set(nodes)
+            viewer.selectedEdges = Set(edges)
+        case "open", "load":
             guard let node = scene.node(withID: value) else { return fail(argument) }
-            switch action {
-            case "select": viewer.selection = node.id
-            case "open": viewer.open(node)
-            default: viewer.setLive(node.id, true)
+            if action == "open" {
+                viewer.open(node)
+            } else {
+                viewer.setLive(node.id, true)
             }
         case "click":
             let numbers = value.split(separator: ",").compactMap { Int($0) }
@@ -274,6 +289,80 @@ extension EditorDriver {
                 charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
             ) else { return false }
             window.sendEvent(event)
+        }
+        return true
+    }
+
+    /// The pasteboard the clipboard steps use instead of the user's. A named pasteboard outlives the app, so each run
+    /// starts with it empty.
+    private static let canvasPasteboard: NSPasteboard = {
+        let pasteboard = NSPasteboard(name: .init("obsidian-swift-test-canvas"))
+        pasteboard.clearContents()
+        return pasteboard
+    }()
+
+    /// The clipboard steps, on the driver's own pasteboard. `copy`, `cut` and `paste` call what Edit › Copy, Cut and
+    /// Paste call on the board, and `paste` waits for a pasted picture to be saved. `cliptext:TEXT` puts text on the
+    /// pasteboard, `clipimage:PATH` a file's picture as a screenshot leaves one, `clipfile:PATH` a file as the
+    /// Finder's Copy does (a vault path, or an absolute one), and `clipcanvas:JSON` cards as Obsidian's Copy leaves
+    /// them. `clip` prints what the pasteboard holds, and `cliproute` prints which responder Cut, Copy and Paste
+    /// reach from what has the keyboard and whether their menu items are on, without running them. `nil` for a step
+    /// that isn't one of them.
+    private static func driveCanvasClipboard(_ viewer: CanvasViewer, action: String, value: String) async -> Bool? {
+        let pasteboard = canvasPasteboard
+        switch action {
+        case "copy":
+            viewer.copySelection(to: pasteboard)
+        case "cut":
+            viewer.cutSelection(to: pasteboard)
+        case "paste":
+            viewer.paste(from: pasteboard)
+            await viewer.pictureImport?.value
+        case "cliptext":
+            pasteboard.clearContents()
+            pasteboard.setString(value, forType: .string)
+        case "clipcanvas":
+            pasteboard.clearContents()
+            pasteboard.setData(ChromiumCustomData.encode([(type: CanvasClipboard.type, data: value)]), forType: CanvasViewer.customDataType)
+        case "clipimage", "clipfile":
+            guard let root = vault?.root else { return false }
+            let url = value.hasPrefix("/") ? URL(filePath: value) : root.appending(path: value)
+            pasteboard.clearContents()
+            if action == "clipfile" {
+                let item = NSPasteboardItem()
+                item.setString(url.absoluteString, forType: .fileURL)
+                item.setString(url.lastPathComponent, forType: .string)
+                pasteboard.writeObjects([item])
+            } else {
+                guard let data = try? Data(contentsOf: url) else { return false }
+                if url.pathExtension.lowercased() == "png" {
+                    pasteboard.setData(data, forType: .png)
+                } else if let tiff = NSImage(data: data)?.tiffRepresentation {
+                    pasteboard.setData(tiff, forType: .tiff)
+                }
+            }
+        case "clip":
+            let types = pasteboard.types?.map(\.rawValue).joined(separator: ",") ?? "none"
+            let canvas = pasteboard.data(forType: CanvasViewer.customDataType).flatMap(ChromiumCustomData.decode)?[CanvasClipboard.type]
+            print("drive=clip types=\(types)")
+            print("drive=clip canvas=\(canvas ?? "none")")
+            print("drive=clip text=\(pasteboard.string(forType: .string)?.debugDescription ?? "none")")
+        case "cliproute":
+            let window = CanvasInputView.current?.window
+            for (name, selector) in [("cut", #selector(NSText.cut(_:))), ("copy", #selector(NSText.copy(_:))), ("paste", #selector(NSText.paste(_:)))] {
+                var responder = window?.firstResponder
+                while let current = responder, !current.responds(to: selector) {
+                    responder = current.nextResponder
+                }
+                // Validating the menu item doesn't run the command.
+                let item = NSMenuItem(title: name, action: selector, keyEquivalent: "")
+                let enabled = (responder as? NSUserInterfaceValidations)?.validateUserInterfaceItem(item)
+                    ?? (responder as? NSMenuItemValidation)?.validateMenuItem(item)
+                let owner = responder.map { String(describing: type(of: $0)).prefix { $0 != "<" } } ?? "none"
+                print("drive=cliproute \(name) -> \(owner) enabled=\(enabled.map(String.init) ?? "unknown")")
+            }
+        default:
+            return nil
         }
         return true
     }
