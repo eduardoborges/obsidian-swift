@@ -127,8 +127,6 @@ struct BaseCommands: Commands {
                     Menu("Kanban Columns") {}
                     Menu("Move Card to Column") {}
                     Button("Search Rows") {}
-                        // Edit › Find › Find and Replace takes ⌥⌘F while a note is open.
-                        .keyboardShortcut(vault.openNote == nil ? KeyboardShortcut("f", modifiers: [.command, .option]) : nil)
                     Divider()
                     Button("New Note in View") {}
                         .keyboardShortcut("n", modifiers: [.command, .control])
