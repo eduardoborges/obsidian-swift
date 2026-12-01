@@ -83,6 +83,15 @@ Mais larga que a página, rola para o lado:
 | Grande Sertão: Veredas | João Guimarães Rosa | Companhia das Letras | 1956 | 560 | Romance | Relendo | 2026-11-01 | 5 | https://livraria.exemplo.com.br/grande-sertao |
 | Memórias Póstumas de Brás Cubas | Machado de Assis | Penguin-Companhia | 1881 | 368 | Romance | Lido | 2026-09-15 | 5 | Sebo do Centro |
 
+Links nas células:
+
+| Célula | O que tem |
+| --- | --- |
+| Leia [[Sintaxe]] antes | Texto em volta do link |
+| [Plano de estudos](Plano%20de%20estudos.md) | Link Markdown |
+| https://obsidian.md | Endereço solto |
+| ![[icone.png\|16]] [[Navegação]] | Ícone e link |
+
 | Fim |
 | --- |
 | A última tabela da nota |
