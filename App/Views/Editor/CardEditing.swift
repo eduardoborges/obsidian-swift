@@ -85,8 +85,10 @@ final class MagnifiedTextScrollView: NSScrollView {
         guard let documentView else { return }
         // The card's legacy scroller shrinks with the board, so the text gives up only that much room here. The
         // scroller lies over the text's right margin for the rest, when the margin is wide enough.
-        if scrollerStyle == .legacy, let scroller = verticalScroller, !scroller.isHidden, let textView = documentView as? NSTextView {
-            let margin = (textView.textContainerInset.width + (textView.textContainer?.lineFragmentPadding ?? 0)) * magnification
+        if scrollerStyle == .legacy, let scroller = verticalScroller, !scroller.isHidden, let textView = documentView as? NSTextView,
+           let container = textView.textContainer {
+            let right = textView.bounds.width - textView.textContainerOrigin.x - container.size.width
+            let margin = (right + container.lineFragmentPadding) * magnification
             let room = max(scroller.frame.width * magnification, scroller.frame.width - margin)
             contentView.setFrameSize(NSSize(width: bounds.width - room, height: contentView.frame.height))
         }

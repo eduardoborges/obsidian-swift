@@ -1464,6 +1464,19 @@ final class LiveTextView: MarkdownTextView {
             if margins != oldValue { layoutHeader() }
         }
     }
+    /// What line numbers add to the left of fixed margins.
+    private static let lineNumberRoom: CGFloat = 40
+    /// How far right of its inset the text sits, so line numbers widen only the left of fixed margins.
+    private var containerShift: CGFloat = 0 {
+        didSet {
+            if containerShift != oldValue { needsDisplay = true }
+        }
+    }
+
+    override var textContainerOrigin: NSPoint {
+        let origin = super.textContainerOrigin
+        return NSPoint(x: origin.x + containerShift, y: origin.y)
+    }
 
     /// Sits above the first line and scrolls with the text.
     var header: NSView? {
@@ -1484,8 +1497,14 @@ final class LiveTextView: MarkdownTextView {
     /// The inset is the same at the top and the bottom, so the header's room also shows up as extra space
     /// after the last line. Harmless, and simpler than moving the text container by hand.
     func layoutHeader() {
-        let readableSide = max(Typography.sideInset(forWidth: bounds.width, readable: readableLineLength), showsLineNumbers ? 72 : 0)
-        let side = margins?.width ?? readableSide
+        var side = max(Typography.sideInset(forWidth: bounds.width, readable: readableLineLength), showsLineNumbers ? 72 : 0)
+        var shift: CGFloat = 0
+        if let margins {
+            let left = margins.width + (showsLineNumbers ? Self.lineNumberRoom : 0)
+            side = (left + margins.width) / 2
+            shift = left - side
+        }
+        containerShift = shift
         let top = margins?.height ?? Self.topMargin
         let padding = textContainer?.lineFragmentPadding ?? 0
         var headerHeight: CGFloat = 0
@@ -1493,7 +1512,7 @@ final class LiveTextView: MarkdownTextView {
             let width = max(bounds.width - 2 * (side + padding), 100)
             header.frame.size.width = width
             headerHeight = (header as? PropertiesHeaderHost)?.height(forWidth: width) ?? header.fittingSize.height
-            header.frame = NSRect(x: side + padding, y: top, width: width, height: headerHeight)
+            header.frame = NSRect(x: side + shift + padding, y: top, width: width, height: headerHeight)
             headerHeight += 20
         }
 

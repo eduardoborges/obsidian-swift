@@ -130,7 +130,8 @@ struct CanvasTextEditor: View {
                 indexGeneration: vault.indexGeneration, properties: support.properties,
                 propertiesDisplay: support.properties.settings.display, spellcheck: vault.config.spellcheck,
                 folding: support.folding, foldKinds: vault.foldKinds,
-                gutter: GutterOptions(showsLineNumbers: false, showsIndentGuides: vault.config.showIndentGuide), card: card
+                gutter: GutterOptions(showsLineNumbers: vault.config.showLineNumber, showsIndentGuides: vault.config.showIndentGuide),
+                card: card
             ) { link in
                 viewer.endEditing(returningFocus: false)
                 vault.follow(link, from: viewer.item.path)
