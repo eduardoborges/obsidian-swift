@@ -397,6 +397,11 @@ extension CanvasViewer {
 
     // MARK: Editing in place
 
+    /// Whether a text card's Markdown is being edited, which the Format menu works on.
+    var isEditingCard: Bool {
+        if case .card? = editing { true } else { false }
+    }
+
     /// Starts editing a text card, a connection's label or a group's name in place.
     func beginEditing(_ target: CanvasEditTarget) {
         endEditing()

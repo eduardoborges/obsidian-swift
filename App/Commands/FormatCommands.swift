@@ -4,9 +4,10 @@ import VaultKit
 
 /// The Format menu's Markdown commands, as in Obsidian's editor menu, and Edit › Delete Line. They go down the
 /// responder chain to the note editor that has the keyboard, in either view of the text. Their shortcuts exist only
-/// while a note is being edited, so ⌘B or ⌘K never take a key from a canvas or a PDF.
+/// while a note or a canvas text card is being edited, so ⌘B or ⌘K never take a key from the board or a PDF.
 struct FormatCommands: Commands {
     let vault: VaultModel
+    @FocusedValue(\.canvasViewer) private var canvas
 
     var body: some Commands {
         CommandGroup(after: .textFormatting) {
@@ -48,9 +49,9 @@ struct FormatCommands: Commands {
         }
     }
 
-    /// A note is open in the editor, as Markdown or in the visual editor.
+    /// A note is open in the editor, as Markdown or in the visual editor, or a canvas text card is being edited.
     private var canFormat: Bool {
-        vault.openNote != nil && vault.mode == .editing && !vault.isShowingQuickOpen
+        (vault.openNote != nil && vault.mode == .editing || canvas?.isEditingCard == true) && !vault.isShowingQuickOpen
     }
 
     private func item(_ title: String, _ action: Selector, shortcut key: KeyEquivalent? = nil, tag: Int = 0) -> some View {
