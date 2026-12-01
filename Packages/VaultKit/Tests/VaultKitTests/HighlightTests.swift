@@ -35,6 +35,10 @@ struct HighlightTests {
         #expect(runs("==🔴Important== and ==🟣Idea==") == [
             InlineRun(text: "Important", highlight: .red), InlineRun(text: " and "), InlineRun(text: "Idea", highlight: .purple),
         ])
+        #expect(runs("==🟥red== and ==🟦blue== ==🔴\u{FE0F}x==") == [
+            InlineRun(text: "red", highlight: .red), InlineRun(text: " and "), InlineRun(text: "blue", highlight: .blue),
+            InlineRun(text: " "), InlineRun(text: "x", highlight: .red),
+        ])
         // Another emoji is part of the text.
         #expect(runs("==😀 hi==") == [InlineRun(text: "😀 hi", highlight: .plain)])
     }

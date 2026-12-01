@@ -1,19 +1,20 @@
 import Foundation
 import Markdown
 
-/// The colors of a `==highlight==`. Obsidian documents six, picked by an emoji right after the opening `==`, and its
-/// theme's own color without one.
+/// The colors of a `==highlight==`. Obsidian documents six, picked by a colored circle right after the opening `==`,
+/// and its theme's own color without one. It takes the square of the same color too, and goes by the emoji's first
+/// code point, so a variation selector after it doesn't matter.
 public enum HighlightColor: String, Equatable, Hashable, Sendable, CaseIterable {
     case plain, red, orange, yellow, green, blue, purple
 
     init?(emoji: Character) {
-        switch emoji {
-        case "🔴": self = .red
-        case "🟠": self = .orange
-        case "🟡": self = .yellow
-        case "🟢": self = .green
-        case "🔵": self = .blue
-        case "🟣": self = .purple
+        switch emoji.unicodeScalars.first {
+        case "🔴", "🟥": self = .red
+        case "🟠", "🟧": self = .orange
+        case "🟡", "🟨": self = .yellow
+        case "🟢", "🟩": self = .green
+        case "🔵", "🟦": self = .blue
+        case "🟣", "🟪": self = .purple
         default: return nil
         }
     }
