@@ -138,6 +138,9 @@ public struct BaseTable: Sendable {
     public let summaries: [Summary?]
     /// Filters that failed. Each one hid its rows, so the table says why.
     public let problems: [String]
+    /// The keys of the columns that line up on the right, as numbers do in a spreadsheet. See
+    /// `BaseQuery.numericColumns(_:in:)`.
+    public var numericColumns: Set<String> = []
 
     /// Whether each group shows its own summaries. As in Obsidian, a single group doesn't, since the summary bar
     /// under the table already gives the same totals.
@@ -225,6 +228,7 @@ public final class BaseQuery {
             )
         }
         var evaluations = matching.map(\.row)
+        let numericColumns = numericColumns(keys, in: rows)
         let terms = BaseTable.searchTerms(in: search)
         if !terms.isEmpty {
             let found = rows.indices.filter { rows[$0].matches(terms, keys: keys) }
@@ -243,8 +247,27 @@ public final class BaseQuery {
             rows: rows,
             groups: groups,
             summaries: summaries(of: rows, keys: keys, view: view),
-            problems: filterProblems
+            problems: filterProblems,
+            numericColumns: numericColumns
         )
+    }
+
+    /// The columns whose values in `rows` are all numbers. `rows` are the view's rows before the search, so a search
+    /// that finds nothing leaves each column where it was. A column with no value in them, as when the filters let
+    /// no note in, goes by its type: the one the vault declares, or the one most notes give the property.
+    private func numericColumns(_ keys: [String], in rows: [BaseTable.Row]) -> Set<String> {
+        Set(keys.indices.filter { index in
+            let values = rows.map { $0.cells[index] }.filter { !$0.isEmpty }
+            if !values.isEmpty {
+                return values.allSatisfy { if case .number = $0 { true } else { false } }
+            }
+            let key = keys[index]
+            if let type = types[key] { return type == .number }
+            if key == "file.size" { return true }
+            // A formula has no values to go by until a row shows it.
+            guard BaseTable.Column(key: key, title: key).isProperty else { return false }
+            return inferredType(of: key) == .number
+        }.map { keys[$0] })
     }
 
     /// Rows follow the file names, like the file tree, unless the view sorts them.

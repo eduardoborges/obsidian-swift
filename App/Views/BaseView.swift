@@ -173,11 +173,8 @@ struct BaseTableView: View {
         self.table = table
         self.document = document
         self.vault = vault
-        // Numbers line up on the right, like in a spreadsheet.
-        alignments = Dictionary(uniqueKeysWithValues: table.columns.enumerated().map { index, column in
-            let values = table.rows.map { $0.cells[index] }.filter { !$0.isEmpty }
-            let isNumeric = !values.isEmpty && values.allSatisfy { if case .number = $0 { true } else { false } }
-            return (column.key, isNumeric ? Alignment.trailing : .leading)
+        alignments = Dictionary(uniqueKeysWithValues: table.columns.map { column in
+            (column.key, table.numericColumns.contains(column.key) ? Alignment.trailing : .leading)
         })
     }
 
