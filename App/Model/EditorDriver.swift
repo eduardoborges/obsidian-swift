@@ -140,6 +140,17 @@ enum EditorDriver {
                 vault.openFromQuickOpen(item)
                 continue
             }
+            if command == "togglemode" {
+                vault?.toggleMode()
+                continue
+            }
+            // The Undo stack of the window, which reading view has without a text view. `wundo=undo` runs Edit › Undo.
+            if command == "wundo" {
+                let undoManager = NSApp.windows.first(where: \.isVisible)?.undoManager
+                if argument == "undo" { undoManager?.undo() }
+                print("drive=wundo undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") redo=\(undoManager?.canRedo == true ? undoManager?.redoActionName ?? "" : "none")")
+                continue
+            }
             if command == "windowframe" {
                 guard let window = textView?.window ?? NSApp.windows.first(where: \.isVisible) else {
                     print("drive=error no window")
