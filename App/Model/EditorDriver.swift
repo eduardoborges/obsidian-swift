@@ -39,6 +39,8 @@ import VaultKit
 /// `opt`, `ctrl`, `cmd`), `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left (`drag=popover:X1,Y1,X2,Y2` in the open popover instead, printing its frame, and a
 /// last `,hold` keeps the button down, so a capture shows the drag in progress), and `scroll` prints the offset of every scroll view that has more to show.
+/// `ptype=FIELD>TEXT` types `TEXT` into a text field of the open popover, the one with that placeholder or the Nth for
+/// `#N`, and leaves it there without pressing Return. `notetext` prints the open note's text as it is in memory.
 /// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
@@ -270,6 +272,14 @@ enum EditorDriver {
                 let owner = (responder as? NSTextView)?.isFieldEditor == true ? (responder as? NSTextView)?.delegate as AnyObject? : responder
                 let isEditor = owner != nil && owner === textView && textView?.window === window
                 print("drive=focus \(owner.map { String(describing: type(of: $0)) } ?? "none") editor=\(isEditor)")
+                continue
+            }
+            if command == "ptype" {
+                guard await typeInPopover(argument) else { return }
+                continue
+            }
+            if command == "notetext" {
+                print("drive=notetext \((vault?.openNote?.text ?? "none").debugDescription)")
                 continue
             }
             if ["cell", "check", "sum", "view", "slowload", "value", "formula", "fname", "fexpr", "fsave", "fcancel", "fclose", "fdelete", "bundo", "bredo"].contains(command) {
@@ -633,6 +643,34 @@ enum EditorDriver {
         if let error = document.editError {
             print("drive=edit-error \(error)")
         }
+    }
+
+    /// `FIELD>TEXT`: gives an editable text field of the open popover the keyboard and types `TEXT` over what it holds,
+    /// without Return. `FIELD` is the field's placeholder, or `#N` for the Nth field.
+    private static func typeInPopover(_ argument: String) async -> Bool {
+        func fields(in view: NSView) -> [NSTextField] {
+            ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
+        }
+        let parts = argument.split(separator: ">", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        let popover = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
+        let found = popover?.contentView.map(fields).map { $0.filter(\.isEditable) } ?? []
+        // A form's field shows its title as a label of its own, which the field doesn't know, so `#N` counts fields.
+        let position = parts[0].hasPrefix("#") ? Int(parts[0].dropFirst()).map { $0 - 1 } : nil
+        let match = position.map { found.indices.contains($0) ? found[$0] : nil } ?? found.first { $0.placeholderString == parts[0] }
+        guard parts.count == 2, let popover, let field = match else {
+            print("drive=error no popover field: \(argument) fields=\(found.map(\.stringValue))")
+            return false
+        }
+        popover.makeFirstResponder(field)
+        guard let editor = field.currentEditor() as? NSTextView else {
+            print("drive=error popover field took no keyboard: \(parts[0])")
+            return false
+        }
+        editor.selectAll(nil)
+        editor.insertText(parts[1], replacementRange: editor.selectedRange())
+        try? await Task.sleep(for: .milliseconds(300))
+        print("drive=ptype \(parts[0]) \(field.stringValue.debugDescription)")
+        return true
     }
 
     private static func split(_ step: String) -> (String, String) {
