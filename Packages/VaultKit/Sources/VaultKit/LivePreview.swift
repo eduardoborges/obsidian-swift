@@ -89,7 +89,7 @@ public struct LivePreview: Equatable, Sendable {
         let note = ParsedNote(text, readsMath: true)
         let inline = InlineScanner.matches(in: text)
         let comments = note.comments()
-        let footnotes = Set(Footnotes.definedKeys(in: [note.document], of: note, comments: comments))
+        let footnotes = Set(Footnotes.DefinitionLabels(in: note, comments: comments).keys(in: [note.document]))
         var analyzer = Analyzer(note: note, comments: comments.map { NSRange($0, in: text) }, footnotes: footnotes)
         analyzer.run(note, inline: inline)
         return LivePreview(

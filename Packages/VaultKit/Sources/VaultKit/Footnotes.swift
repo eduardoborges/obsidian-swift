@@ -459,27 +459,40 @@ public enum Footnotes {
         }
     }
 
-    /// The keys of the labels that open a definition in `markups`, as `labels(in:…)` finds them in the editor.
-    static func definedKeys(in markups: [Markup], of note: ParsedNote, comments: [Range<String.Index>]) -> [String] {
-        guard note.text.contains("[^") else { return [] }
-        let comments = CommentRanges(ranges: comments)
-        let formulas = CommentRanges(ranges: note.math.map(\.range))
-        var keys: [String] = []
-        func collect(_ markup: Markup) {
+    /// The labels that open a definition in a parsed note, as `labels(in:…)` finds them in the editor. It looks the
+    /// whole note over once, so the live preview can ask about each of its regions in turn.
+    struct DefinitionLabels {
+        private let note: ParsedNote
+        private let comments: CommentRanges<String.Index>
+        private let formulas: CommentRanges<String.Index>
+        private let noteHasLabels: Bool
+
+        init(in note: ParsedNote, comments: [Range<String.Index>]) {
+            self.note = note
+            self.comments = CommentRanges(ranges: comments)
+            formulas = CommentRanges(ranges: note.math.map(\.range))
+            noteHasLabels = note.text.contains("[^")
+        }
+
+        /// The keys of the ones in `markups`.
+        func keys(in markups: [Markup]) -> [String] {
+            guard noteHasLabels else { return [] }
+            return markups.flatMap(keys(in:))
+        }
+
+        private func keys(in markup: Markup) -> [String] {
             switch markup {
             case is Heading, is Paragraph, is Markdown.Table.Cell:
-                guard let range = markup.range.flatMap(note.map.range(of:)) else { return }
-                let labels = labels(in: markup, range: range, text: note.text, map: note.map, defined: []) { index in
+                guard let range = markup.range.flatMap(note.map.range(of:)) else { return [] }
+                let labels = Footnotes.labels(in: markup, range: range, text: note.text, map: note.map, defined: []) { index in
                     comments.holds(index) || formulas.holds(index)
                 }
-                keys += labels.map { key(of: $0.label) }
+                return labels.map { Footnotes.key(of: $0.label) }
             default:
-                guard markup.childrenHaveSourceRanges else { return }
-                markup.children.forEach(collect)
+                guard markup.childrenHaveSourceRanges else { return [] }
+                return markup.children.flatMap(keys(in:))
             }
         }
-        markups.forEach(collect)
-        return keys
     }
 
     /// Where a click on a footnote label in the editor goes: the label of the footnote's definition, the last one

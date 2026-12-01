@@ -545,7 +545,8 @@ public final class LivePreviewTracker {
             }
         }
 
-        let definedFootnotes = merged.map { Footnotes.definedKeys(in: $0.markups, of: note, comments: comments) }
+        let footnoteLabels = Footnotes.DefinitionLabels(in: note, comments: comments)
+        let definedFootnotes = merged.map { footnoteLabels.keys(in: $0.markups) }
         let footnotes = footnotes ?? Set(definedFootnotes.joined())
 
         var regions: [Region] = []

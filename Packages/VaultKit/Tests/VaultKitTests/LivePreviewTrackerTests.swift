@@ -386,6 +386,16 @@ import Testing
         #expect(tracker.preview.links.isEmpty)
     }
 
+    /// Opening a note analyzes all of it on the main thread.
+    @Test func analyzesALongNoteQuickly() {
+        let text = (1...3000).map { "Paragraph \($0) with some **bold** text.\n\n" }.joined() + "See [^1].\n\n[^1]: A footnote.\n"
+        var tracker: LivePreviewTracker?
+        let time = ContinuousClock().measure { tracker = LivePreviewTracker(text as NSString) }
+        #expect(tracker?.preview.links.count == 2)
+        // Looking for footnote labels in the whole note once per region took almost 5 seconds in a debug build.
+        #expect(time < .seconds(2))
+    }
+
     @Test func mergesEditsAndMapsRanges() {
         // "abcdef": replace "cd" with "XYZ", then insert "!" at 0.
         let first = LivePreviewTracker.Edit(range: NSRange(location: 2, length: 3), changeInLength: 1)

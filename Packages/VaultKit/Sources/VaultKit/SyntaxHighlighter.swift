@@ -33,7 +33,7 @@ public enum SyntaxHighlighter {
     public static func spans(in text: String) -> [SyntaxSpan] {
         let note = ParsedNote(text, readsMath: true)
         let comments = note.comments()
-        let footnotes = Set(Footnotes.definedKeys(in: [note.document], of: note, comments: comments))
+        let footnotes = Set(Footnotes.DefinitionLabels(in: note, comments: comments).keys(in: [note.document]))
         return spans(in: note, inline: InlineScanner.matches(in: text), comments: comments, footnotes: footnotes)
     }
 
