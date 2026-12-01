@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+  <defs>
+    <linearGradient id="ember" gradientUnits="userSpaceOnUse" x1="512" y1="290" x2="512" y2="790"><stop offset="0" stop-color="#FFE08A"/><stop offset="0.45" stop-color="#FF8A1F"/><stop offset="1" stop-color="#E8432B"/></linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#ember)" stroke-linecap="round">
+    <path id="vein" d="M522 286 C492 356 540 404 506 478 S532 600 500 676 S520 756 516 786" stroke-width="54" stroke-opacity="0.16"/>
+    <path d="M522 286 C492 356 540 404 506 478 S532 600 500 676 S520 756 516 786" stroke-width="30" stroke-opacity="0.34"/>
+    <path d="M522 286 C492 356 540 404 506 478 S532 600 500 676 S520 756 516 786" stroke-width="12"/>
+  </g>
+</svg>

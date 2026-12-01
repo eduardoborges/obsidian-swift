@@ -1,0 +1,31 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.96863,0.96078,0.97647,1.00000",
+      "srgb:0.83137,0.82353,0.86275,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "ember.svg",
+          "name": "ember",
+          "glass": false
+        }
+      ]
+    },
+    {
+      "layers": [
+        {
+          "image-name": "crystal.svg",
+          "name": "crystal",
+          "glass": true
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

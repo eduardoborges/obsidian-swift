@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="100 100 824 824">
+  <defs>
+    <linearGradient id="topC" gradientUnits="userSpaceOnUse" x1="512" y1="170" x2="512" y2="410"><stop offset="0" stop-color="#8C97AB"/><stop offset="1" stop-color="#434B5A"/></linearGradient>
+    <linearGradient id="topL" gradientUnits="userSpaceOnUse" x1="470" y1="230" x2="360" y2="400"><stop offset="0" stop-color="#5A6374"/><stop offset="1" stop-color="#2A303A"/></linearGradient>
+    <linearGradient id="topR" gradientUnits="userSpaceOnUse" x1="560" y1="230" x2="670" y2="400"><stop offset="0" stop-color="#3A414D"/><stop offset="1" stop-color="#1B1F26"/></linearGradient>
+    <linearGradient id="faceL" gradientUnits="userSpaceOnUse" x1="0" y1="380" x2="0" y2="670"><stop offset="0" stop-color="#303743"/><stop offset="1" stop-color="#15181D"/></linearGradient>
+    <linearGradient id="faceC" gradientUnits="userSpaceOnUse" x1="0" y1="410" x2="0" y2="670"><stop offset="0" stop-color="#3C4451"/><stop offset="1" stop-color="#191C22"/></linearGradient>
+    <linearGradient id="faceR" gradientUnits="userSpaceOnUse" x1="0" y1="380" x2="0" y2="670"><stop offset="0" stop-color="#21252D"/><stop offset="1" stop-color="#0C0D10"/></linearGradient>
+    <linearGradient id="botL" gradientUnits="userSpaceOnUse" x1="400" y1="650" x2="500" y2="850"><stop offset="0" stop-color="#1D2128"/><stop offset="1" stop-color="#0E0F12"/></linearGradient>
+    <linearGradient id="botC" gradientUnits="userSpaceOnUse" x1="512" y1="670" x2="512" y2="860"><stop offset="0" stop-color="#2A303A"/><stop offset="1" stop-color="#121418"/></linearGradient>
+    <linearGradient id="botR" gradientUnits="userSpaceOnUse" x1="620" y1="650" x2="520" y2="850"><stop offset="0" stop-color="#14171B"/><stop offset="1" stop-color="#08090B"/></linearGradient>
+  </defs>
+  <polygon points="340,380 430,410 430,670 340,640" fill="url(#faceL)"/>
+  <polygon points="430,410 594,410 594,670 430,670" fill="url(#faceC)"/>
+  <polygon points="594,410 684,380 684,640 594,670" fill="url(#faceR)"/>
+  <polygon points="512,170 340,380 430,410" fill="url(#topL)"/>
+  <polygon points="512,170 430,410 594,410" fill="url(#topC)"/>
+  <polygon points="512,170 594,410 684,380" fill="url(#topR)"/>
+  <polygon points="340,640 430,670 512,860" fill="url(#botL)"/>
+  <polygon points="430,670 594,670 512,860" fill="url(#botC)"/>
+  <polygon points="594,670 684,640 512,860" fill="url(#botR)"/>
+  <g fill="none" stroke="#B9C3D6" stroke-linejoin="round" stroke-linecap="round">
+    <polyline points="340,380 512,170 684,380" stroke-opacity="0.45" stroke-width="4"/>
+    <polyline points="430,410 512,170 594,410" stroke-opacity="0.35" stroke-width="3"/>
+    <polyline points="340,380 430,410 594,410 684,380" stroke-opacity="0.22" stroke-width="3"/>
+    <line x1="430" y1="410" x2="430" y2="670" stroke-opacity="0.2" stroke-width="3"/>
+    <line x1="594" y1="410" x2="594" y2="670" stroke-opacity="0.12" stroke-width="3"/>
+  </g>
+</svg>
