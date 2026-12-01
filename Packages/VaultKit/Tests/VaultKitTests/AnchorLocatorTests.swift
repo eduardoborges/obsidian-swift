@@ -96,6 +96,14 @@ import Testing
         #expect(locate("Escondido", in: text) == nil)
     }
 
+    /// Obsidian ends a paragraph where a block comment starts, so an id after the comment names only the text after it.
+    @Test func anIDAfterABlockCommentNamesOnlyTheTextAfterIt() {
+        let text = "linha\n%%\nnota\n%%\nmais texto ^abc123\n"
+        #expect(locate("^abc123", in: text)?.text == "mais texto ^abc123")
+        #expect(locate("^abc123", in: text)?.line == 4)
+        #expect(locate("^xyz", in: "- item\n  %%\n  nota\n  %%\n  mais ^xyz\n")?.text == "  mais ^xyz")
+    }
+
     @Test func readsAPercentPairInAFormulaAsText() {
         let text = "$$\n%% a\n$$\n\n# Depois\n\nfim ^fim\n"
         #expect(locate("Depois", in: text)?.line == 4)

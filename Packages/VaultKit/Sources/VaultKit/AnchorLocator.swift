@@ -168,7 +168,10 @@ public enum AnchorLocator {
                note.text[range].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "^" + id {
                 return children[index - 1].range
             }
-            if block is Paragraph || block is Markdown.Heading || block is Table {
+            if block is Paragraph {
+                return NoteBlocks.paragraphParts(of: range, in: note.text, comments: comments).first { $0.contains(location) } ?? range
+            }
+            if block is Markdown.Heading || block is Table {
                 return range
             }
             parent = block

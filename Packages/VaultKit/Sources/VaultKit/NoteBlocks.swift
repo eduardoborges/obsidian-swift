@@ -18,7 +18,7 @@ public struct NoteBlock: Equatable, Sendable {
     /// Without `^`. Nil when the block has none yet.
     public let id: String?
     /// The block's lines in the note, in UTF-16 units, without the id when it sits on a line of its own, and without
-    /// a block comment right under a paragraph.
+    /// the block comments before and after a paragraph's text.
     public let range: NSRange
     public let placement: Placement
 }
@@ -45,9 +45,12 @@ public enum NoteBlocks {
             switch child {
             case is Paragraph:
                 // `^id` alone on a line names the block above it.
-                guard ReadingModel.loneBlockID(in: child) == nil,
-                      let visible = visibleLines(of: range, in: note.text, comments: comments) else { continue }
-                blocks.append(endOfLineBlock(child, source: note.text[visible], in: note, comments: comments, endsBeforeComment: visible != range))
+                guard ReadingModel.loneBlockID(in: child) == nil else { continue }
+                for part in paragraphParts(of: range, in: note.text, comments: comments) {
+                    blocks.append(endOfLineBlock(
+                        child, source: note.text[part], in: note, comments: comments, endsBeforeComment: part.upperBound != range.upperBound
+                    ))
+                }
             case let list as ListItemContainer:
                 for item in list.listItems {
                     collect(item.children, in: note, comments: comments, inListItem: true, into: &blocks)
@@ -62,7 +65,7 @@ public enum NoteBlocks {
     }
 
     /// A paragraph or a list item's text, with the ` ^id` that ends it or the `^id` alone on a line after it.
-    /// When a block comment ends the paragraph, an `^id` line after it names the comment instead.
+    /// When a block comment follows the text, an `^id` line after the paragraph names the comment instead.
     private static func endOfLineBlock(
         _ paragraph: Markup, source: Substring, in note: ParsedNote, comments: CommentRanges<String.Index>, endsBeforeComment: Bool
     ) -> NoteBlock {
@@ -80,15 +83,39 @@ public enum NoteBlocks {
         )
     }
 
-    /// `range` up to the end of its last line with text outside block comments. The parser carries a paragraph on into
-    /// a block comment on the lines under it, but Obsidian ends the paragraph there, so a new ` ^id` goes before the
-    /// comment. Nil when block comments cover all of it.
-    private static func visibleLines(of range: Range<String.Index>, in text: String, comments: CommentRanges<String.Index>) -> Range<String.Index>? {
-        guard !comments.ranges.isEmpty else { return range }
-        guard let last = text[range].indices.last(where: { index in
-            !text[index].isWhitespace && !(comments.comment(holding: index).map { isBlockComment($0, in: text) } ?? false)
-        }) else { return nil }
-        return range.lowerBound..<(text[last..<range.upperBound].firstIndex(where: \.isNewline) ?? range.upperBound)
+    /// The paragraphs Obsidian reads in the parser's `paragraph`. The parser carries a paragraph on across a block
+    /// comment, but Obsidian ends it where the comment starts and begins another after it. Each part runs from its
+    /// first character outside block comments to the end of its last line with text, so a new ` ^id` goes before the
+    /// comment that follows. A part with no text is left out.
+    static func paragraphParts(
+        of paragraph: Range<String.Index>, in text: String, comments: CommentRanges<String.Index>
+    ) -> [Range<String.Index>] {
+        guard !comments.ranges.isEmpty else { return [paragraph] }
+        var parts: [Range<String.Index>] = []
+        var first: String.Index?
+        var last: String.Index?
+        func endPart() {
+            if let first, let last {
+                parts.append(first..<(text[last..<paragraph.upperBound].firstIndex(where: \.isNewline) ?? paragraph.upperBound))
+            }
+            first = nil
+            last = nil
+        }
+        var index = paragraph.lowerBound
+        while index < paragraph.upperBound {
+            if let comment = comments.comment(holding: index), isBlockComment(comment, in: text) {
+                endPart()
+                index = min(comment.upperBound, paragraph.upperBound)
+                continue
+            }
+            if !text[index].isWhitespace {
+                first = first ?? index
+                last = index
+            }
+            index = text.index(after: index)
+        }
+        endPart()
+        return parts
     }
 
     /// A `%%note%%` that closes on its line stays part of the paragraph around it.
