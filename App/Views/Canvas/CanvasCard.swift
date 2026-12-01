@@ -216,7 +216,10 @@ extension CanvasNode {
 struct CanvasMarkdown: View {
     let blocks: [Block]
     let context: BlockContext
+    /// The heading or block a note card is narrowed to. The text goes back to the top when it changes.
+    var subpath: String?
     var onOverflowChange: (Bool) -> Void = { _ in }
+    @State private var position = ScrollPosition(edge: .top)
 
     var body: some View {
         ScrollView {
@@ -226,6 +229,8 @@ struct CanvasMarkdown: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
         }
+        .scrollPosition($position)
+        .onChange(of: subpath) { position.scrollTo(edge: .top) }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
                 > geometry.containerSize.height + 0.5
@@ -329,10 +334,9 @@ struct CanvasNoteContent: View {
                 CanvasMarkdown(
                     blocks: blocks,
                     context: BlockContext(resolver: vault.resolver, notePath: file.path, vault: vault),
+                    subpath: subpath,
                     onOverflowChange: { viewer.setOverflows(id, $0) }
                 )
-                // A card narrowed to another part starts again at the top.
-                .id(subpath)
             case .missing(let part):
                 CanvasFileChip(name: file.url.lastPathComponent, kind: part.missingMessage, symbol: "exclamationmark.triangle", isMissing: true)
             case nil:
