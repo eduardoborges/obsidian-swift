@@ -4,16 +4,18 @@ import SwiftUI
 extension View {
     /// Lets the arrow keys, Page Up, Page Down, Space, Home and End scroll this scroll view while it has the
     /// keyboard. A SwiftUI scroll view doesn't do that on its own. The view takes the keyboard when it appears
-    /// while `vault.pendingFocus` names `path`, as after the quick switcher opens the file.
-    func scrollsWithKeyboard(takingFocusFor path: String, in vault: VaultModel) -> some View {
-        modifier(KeyboardScrolling(path: path, vault: vault))
+    /// while `vault.pendingFocus` names `path`, as after the quick switcher opens the file. Pass `position` to scroll
+    /// the view from elsewhere too.
+    func scrollsWithKeyboard(takingFocusFor path: String, in vault: VaultModel, position: Binding<ScrollPosition>? = nil) -> some View {
+        modifier(KeyboardScrolling(path: path, vault: vault, sharedPosition: position))
     }
 }
 
 private struct KeyboardScrolling: ViewModifier {
     let path: String
     let vault: VaultModel
-    @State private var position = ScrollPosition()
+    let sharedPosition: Binding<ScrollPosition>?
+    @State private var ownPosition = ScrollPosition()
     @State private var geometry: ScrollGeometry?
     @FocusState private var isFocused: Bool
     @State private var host = HostWindow()
@@ -22,8 +24,9 @@ private struct KeyboardScrolling: ViewModifier {
     private static let lineStep: CGFloat = 40
 
     func body(content: Content) -> some View {
+        let position = sharedPosition ?? $ownPosition
         content
-            .scrollPosition($position)
+            .scrollPosition(position)
             .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, new in geometry = new }
             .focusable()
             .focusEffectDisabled()
@@ -35,7 +38,7 @@ private struct KeyboardScrolling: ViewModifier {
                 guard let target = target(for: press), let insets = geometry?.contentInsets else { return .ignored }
                 // `scrollTo(point:)` counts from below the insets, where `contentOffset` counts from above them.
                 let point = CGPoint(x: target.x + insets.leading, y: target.y + insets.top)
-                withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(point: point) }
+                withAnimation(.easeOut(duration: 0.15)) { position.wrappedValue.scrollTo(point: point) }
                 return .handled
             }
             .onAppear(perform: takePendingFocus)

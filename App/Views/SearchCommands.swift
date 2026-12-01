@@ -28,7 +28,7 @@ struct SearchCommands: Commands {
     var body: some Commands {
         CommandGroup(before: .textEditing) {
             Menu("Find") {
-                EditorFindButtons(isEnabled: hasEditor && !vault.isShowingQuickOpen && pdf == nil)
+                EditorFindButtons(target: vault.isShowingQuickOpen || pdf != nil ? nil : findTarget, vault: vault)
                 Divider()
                 Button("Search in Vault") { searchInVault?() }
                     .keyboardShortcut("f", modifiers: [.command, .shift])
@@ -37,8 +37,11 @@ struct SearchCommands: Commands {
         }
     }
 
-    /// A note's editor, or a base's source, which shows in the editor.
-    private var hasEditor: Bool {
-        vault.openNote != nil ? vault.mode == .editing : vault.openBase != nil && vault.showsBaseSource
+    /// The open note's editor or reading view, or a base's source, which shows in the editor.
+    private var findTarget: FindTarget? {
+        if vault.openNote != nil {
+            return vault.mode == .editing ? .editor : .readingView
+        }
+        return vault.openBase != nil && vault.showsBaseSource ? .editor : nil
     }
 }

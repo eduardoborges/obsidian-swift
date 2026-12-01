@@ -90,7 +90,7 @@ struct InlineImageText: View {
         var pending: [InlineRun] = []
         func flushText() {
             guard !pending.isEmpty else { return }
-            text = Text("\(text)\(InlineText.attributed(pending, context: context))")
+            text = Text("\(text)\(InlineText.text(pending, context: context))")
             pending = []
         }
 

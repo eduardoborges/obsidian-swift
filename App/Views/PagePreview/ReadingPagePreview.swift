@@ -34,8 +34,12 @@ extension InlineText {
             if let url = piece.runs.first?.link, let link = NoteLink(url: url),
                PagePreviewTarget(link, from: context.notePath, resolver: context.resolver) != nil {
                 flushPlain()
-                append(Text(piece).customAttribute(PreviewLinkMarker(index: links.count)))
+                let text = Text(piece).customAttribute(PreviewLinkMarker(index: links.count))
+                append(run.findMark.map(text.findMatch) ?? text)
                 links.append(link)
+            } else if let mark = run.findMark {
+                flushPlain()
+                append(Text(piece).findMatch(mark))
             } else {
                 plain += piece
             }

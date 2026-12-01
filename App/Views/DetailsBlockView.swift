@@ -28,6 +28,10 @@ struct DetailsBlockView: View {
                 InlineText(runs: summary, context: context)
             }
         }
+        // Find Next opens it on reaching a match inside.
+        .onChange(of: blocks.holdsCurrentFindMatch, initial: true) { _, holdsMatch in
+            if holdsMatch { isExpanded = true }
+        }
     }
 }
 

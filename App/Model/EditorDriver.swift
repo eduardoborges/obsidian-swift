@@ -83,8 +83,9 @@ import VaultKit
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
 ///
 /// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
-/// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command,
-/// `cmdkey=KEYS` presses a ⌘ shortcut and `pasteboard` prints the pasteboard (see `driveFormatting`).
+/// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command
+/// in the editor or in reading view, `cmdkey=KEYS` presses a ⌘ shortcut and `pasteboard` prints the pasteboard (see
+/// `driveFormatting`).
 ///
 /// `fold=TEXT`, `foldcmd=NAME` and `folds` fold lines and print the folds, in the editor or reading view,
 /// `callouttype=NAME>TEXT` changes a callout's type and `gutter=numbers` turns on the line numbers (see

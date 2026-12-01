@@ -36,6 +36,8 @@ final class VaultModel {
     private(set) var openBase: BaseDocument?
     /// The canvas on screen, whose edits go to disk before a rename or move plans its link update.
     @ObservationIgnored weak var openCanvas: CanvasViewer?
+    /// Reading view's find, while reading view is on screen, for Edit › Find.
+    @ObservationIgnored weak var readingFinder: ReadingFinder?
     /// Every file's base record, links, tags, headings and text, kept current as files change.
     @ObservationIgnored private(set) var index = VaultIndex()
     /// Goes up each time the index sees a file change, so an open base can show the new values.

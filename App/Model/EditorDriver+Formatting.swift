@@ -60,6 +60,38 @@ extension EditorDriver {
         "cut": (#selector(NSText.cut(_:)), 0),
     ]
 
+    /// `find=` in reading view, where the commands go to its find bar. `find=type:TEXT` types into whatever has the
+    /// keyboard, as the bar's field after `find=show`, and `find=close` presses Done. Each prints whether the bar is
+    /// showing, its text, the matches and the current one, what the bar says and what has the keyboard.
+    private static func driveReadingFind(_ argument: String) async -> Bool {
+        let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible)
+        guard let finder = vault?.readingFinder else {
+            print("drive=error no reading view find")
+            return false
+        }
+        if argument.hasPrefix("type:") {
+            guard let field = window?.firstResponder as? NSTextView, field.isFieldEditor else {
+                print("drive=error no field has the keyboard")
+                return false
+            }
+            field.insertText(String(argument.dropFirst(5)), replacementRange: field.selectedRange())
+        } else if argument == "close" {
+            finder.close()
+        } else if argument != "state" {
+            guard let action = findActions[argument] else {
+                print("drive=error unknown find: \(argument)")
+                return false
+            }
+            // What the menu item runs.
+            finder.perform(action)
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        let responder = window?.firstResponder.map { "\(type(of: $0))" } ?? "none"
+        let current = finder.current.map { "\($0 + 1)" } ?? "none"
+        print("drive=find \(argument) bar=\(finder.isShowing ? "shown" : "hidden") query=\(finder.query.debugDescription) matches=\(finder.matches.count) current=\(current) status=\(finder.status.debugDescription) responder=\(responder)")
+        return true
+    }
+
     /// Steps for tasks, lists and formatting. `rtoggle=TEXT` toggles the task on the first line holding `TEXT`
     /// through reading view's writer, as a click on its box does. `line=TEXT` prints the line of the open note that
     /// holds `TEXT`, as the note's text has it, and the editor's selection. `format=NAME` sends a Format or Edit menu
@@ -74,7 +106,8 @@ extension EditorDriver {
     /// optional `shift+`, `opt+` or `ctrl+` (`cmdkey=b`, `cmdkey=shift+g`), and prints its title and whether it was
     /// enabled. The step looks the item up itself, because AppKit never matches a synthetic ⇧ key event to its item.
     /// Under scripts/snapshot.sh the app is never active and has no key window, so a Format or Find command reached
-    /// through `cmdkey=` beeps. `format=` and `find=` act on the note's window instead.
+    /// through `cmdkey=` beeps. `format=` and `find=` act on the note's window instead. In reading view, `find=` goes to
+    /// its find bar (see `driveReadingFind`).
     static func driveFormatting(_ command: String, _ argument: String) async -> Bool {
         if command == "format" {
             guard let (action, tag) = formatActions[argument] else {
@@ -97,6 +130,9 @@ extension EditorDriver {
             let line = text.lineRange(for: NSRange(location: min(selection.location, text.length), length: 0))
             print("drive=format \(argument) line=\(text.substring(with: line).trimmingCharacters(in: .newlines).debugDescription) selection=\(selection) undo=\(editor.undoManager?.undoActionName ?? "")")
             return true
+        }
+        if command == "find", vault?.mode == .reading, vault?.openNote != nil {
+            return await driveReadingFind(argument)
         }
         if command == "find" {
             if argument.hasPrefix("type:") {

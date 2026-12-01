@@ -1,0 +1,227 @@
+import Foundation
+
+/// How a piece of reading view's text matches the find bar's query.
+public enum FindMark: Equatable, Sendable {
+    case match
+    /// The match Find Next and Find Previous reached last, which shows apart from the others.
+    case current
+}
+
+/// A match in text that shows as it's written, like a code block's, in UTF-16 offsets.
+public struct FindRange: Equatable, Sendable {
+    public let range: NSRange
+    public let mark: FindMark
+
+    public init(range: NSRange, mark: FindMark) {
+        self.range = range
+        self.mark = mark
+    }
+}
+
+/// Edit › Find in reading view, which searches the text the note shows rather than its Markdown, as Obsidian's
+/// does: `**bold**` is found as `bold`, and a match can run across formatting but not from one block to the next.
+public enum ReadingFind {
+    /// Where a match is, for scrolling to it and opening the folds that hide it.
+    public struct Match: Equatable, Sendable {
+        /// The top-level block that holds it, which a folded heading can hide.
+        public let block: Int
+        /// The lines of the list items and callouts whose fold hides it, outermost first.
+        public let folds: [Int]
+    }
+
+    /// `blocks` with every match of `query` marked, the one at `current` as the current match, and the matches in
+    /// the order the note shows them. Code blocks in `renderedLanguages` show as something else, like a base's table,
+    /// so their code isn't searched.
+    public static func mark(
+        _ blocks: [Block], query: String, current: Int?, renderedLanguages: Set<String> = []
+    ) -> (blocks: [Block], matches: [Match]) {
+        guard !query.isEmpty else { return (blocks, []) }
+        var marker = Marker(query: query, current: current, renderedLanguages: renderedLanguages)
+        let marked = blocks.enumerated().map { index, block in
+            marker.block = index
+            return marker.mark(block)
+        }
+        return (marked, marker.matches)
+    }
+
+    /// Where `query` shows in `text`, ignoring case, without overlaps.
+    public static func ranges(of query: String, in text: String) -> [NSRange] {
+        guard !query.isEmpty else { return [] }
+        let text = text as NSString
+        var found: [NSRange] = []
+        var start = 0
+        while start < text.length {
+            let range = text.range(of: query, options: .caseInsensitive, range: NSRange(location: start, length: text.length - start))
+            guard range.location != NSNotFound, range.length > 0 else { break }
+            found.append(range)
+            start = NSMaxRange(range)
+        }
+        return found
+    }
+
+    /// The text a run shows. An embed shows a picture or a file, and a formula is drawn, so neither has text to find.
+    static func shownText(of run: InlineRun) -> String {
+        switch run.kind {
+        case .embed, .math: ""
+        default: run.text
+        }
+    }
+}
+
+extension [InlineRun] {
+    /// Whether any run is a match of the find bar's query.
+    public var hasFindMarks: Bool {
+        contains { $0.findMark != nil }
+    }
+}
+
+extension [Block] {
+    /// Whether the find bar's current match is in these blocks, at any depth.
+    public var holdsCurrentFindMatch: Bool {
+        contains { $0.holdsCurrentFindMatch }
+    }
+}
+
+extension Block {
+    var holdsCurrentFindMatch: Bool {
+        func holds(_ runs: [InlineRun]) -> Bool {
+            runs.contains { $0.findMark == .current }
+        }
+        switch self {
+        case .heading(_, let runs), .paragraph(let runs): return holds(runs)
+        case .list(let list): return list.items.contains { $0.blocks.holdsCurrentFindMatch }
+        case .quote(let blocks): return blocks.holdsCurrentFindMatch
+        case .callout(let callout): return holds(callout.title) || callout.blocks.holdsCurrentFindMatch
+        case .table(let table): return (table.header + table.rows.flatMap { $0 }).contains(where: holds)
+        case .anchored(_, let block): return block.holdsCurrentFindMatch
+        case .footnotes(let footnotes): return footnotes.contains { $0.blocks.holdsCurrentFindMatch }
+        case .details(let summary, let blocks, _): return holds(summary) || blocks.holdsCurrentFindMatch
+        case .found(_, let ranges): return ranges.contains { $0.mark == .current }
+        case .embed, .code, .rule, .html, .math: return false
+        }
+    }
+}
+
+/// Walks the blocks in the order reading view shows them, counting matches as it marks them.
+private struct Marker {
+    let query: String
+    let current: Int?
+    let renderedLanguages: Set<String>
+    var matches: [ReadingFind.Match] = []
+    /// The top-level block being marked.
+    var block = 0
+    private var folds: [Int] = []
+
+    init(query: String, current: Int?, renderedLanguages: Set<String>) {
+        self.query = query
+        self.current = current
+        self.renderedLanguages = renderedLanguages
+    }
+
+    mutating func mark(_ block: Block) -> Block {
+        switch block {
+        case .heading(let level, let runs):
+            return .heading(level: level, runs: mark(runs))
+        case .paragraph(let runs):
+            return .paragraph(mark(runs))
+        case .list(let list):
+            let items = list.items.map { item in
+                // A folded item still shows its first block.
+                let blocks = item.blocks.enumerated().map { index, child in
+                    folded(under: index == 0 ? nil : item.line) { $0.mark(child) }
+                }
+                return ListBlock.Item(isDone: item.isDone, blocks: blocks, blockID: item.blockID, line: item.line)
+            }
+            return .list(ListBlock(isOrdered: list.isOrdered, start: list.start, items: items))
+        case .quote(let blocks):
+            return .quote(blocks.map { mark($0) })
+        case .callout(var callout):
+            // A callout with no title shows its type in its place, which can match too.
+            let title = mark(callout.title.isEmpty ? [InlineRun(text: callout.kind.capitalized)] : callout.title)
+            if !callout.title.isEmpty || title.hasFindMarks {
+                callout = Callout(kind: callout.kind, title: title, blocks: callout.blocks, fold: callout.fold, line: callout.line)
+            }
+            // Only a callout with `+` or `-` after its type folds.
+            let body = callout.blocks
+            callout.blocks = folded(under: callout.fold == nil ? nil : callout.line) { marker in
+                body.map { marker.mark($0) }
+            }
+            return .callout(callout)
+        case .code(let language, let code):
+            if let language, renderedLanguages.contains(language) { return block }
+            return found(in: code, block)
+        case .html(let html):
+            return found(in: html, block)
+        case .table(let table):
+            let header = table.header.map { mark($0) }
+            let rows = table.rows.map { row in row.map { mark($0) } }
+            return .table(TableBlock(alignments: table.alignments, header: header, rows: rows))
+        case .anchored(let id, let block):
+            return .anchored(id: id, block: mark(block))
+        case .footnotes(let footnotes):
+            return .footnotes(footnotes.map { footnote in
+                Footnote(number: footnote.number, label: footnote.label, blocks: footnote.blocks.map { mark($0) },
+                         referenceBlock: footnote.referenceBlock)
+            })
+        case .details(let summary, let blocks, let isOpen):
+            return .details(summary: mark(summary), blocks: blocks.map { mark($0) }, isOpen: isOpen)
+        case .embed, .rule, .math, .found:
+            return block
+        }
+    }
+
+    /// The runs, split where a match starts or ends, with each piece of a match marked.
+    private mutating func mark(_ runs: [InlineRun]) -> [InlineRun] {
+        let ranges = ReadingFind.ranges(of: query, in: runs.map(ReadingFind.shownText).joined())
+        guard !ranges.isEmpty else { return runs }
+        let marks = ranges.map { _ in record() }
+        var marked: [InlineRun] = []
+        var offset = 0
+        for run in runs {
+            let text = ReadingFind.shownText(of: run) as NSString
+            let end = offset + text.length
+            var start = offset
+            guard text.length > 0 else {
+                marked.append(run)
+                continue
+            }
+            func append(upTo position: Int, _ mark: FindMark?) {
+                guard position > start else { return }
+                var piece = run
+                piece.text = text.substring(with: NSRange(location: start - offset, length: position - start))
+                piece.findMark = mark
+                marked.append(piece)
+                start = position
+            }
+            for (range, mark) in zip(ranges, marks) where range.location < end && NSMaxRange(range) > offset {
+                append(upTo: max(range.location, offset), nil)
+                append(upTo: min(NSMaxRange(range), end), mark)
+            }
+            append(upTo: end, nil)
+            offset = end
+        }
+        return marked
+    }
+
+    /// The block, or the block wrapped with its matches when its text has any.
+    private mutating func found(in text: String, _ block: Block) -> Block {
+        let ranges = ReadingFind.ranges(of: query, in: text)
+        guard !ranges.isEmpty else { return block }
+        return .found(block, ranges: ranges.map { FindRange(range: $0, mark: record()) })
+    }
+
+    /// Counts a match and tells whether it's the current one.
+    private mutating func record() -> FindMark {
+        let mark: FindMark = matches.count == current ? .current : .match
+        matches.append(ReadingFind.Match(block: block, folds: folds))
+        return mark
+    }
+
+    /// Marks what a fold on `line` hides, so a match there knows to open it.
+    private mutating func folded<Result>(under line: Int?, _ body: (inout Marker) -> Result) -> Result {
+        guard let line else { return body(&self) }
+        folds.append(line)
+        defer { folds.removeLast() }
+        return body(&self)
+    }
+}

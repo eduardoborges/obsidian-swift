@@ -32,7 +32,7 @@ extension ReadingModel {
             case .details(let summary, let blocks, _):
                 add(summary)
                 embeds += Self.embeds(in: blocks)
-            case .code, .rule, .html, .math: break
+            case .code, .rule, .html, .math, .found: break
             }
         }
         return embeds

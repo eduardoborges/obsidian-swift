@@ -11,15 +11,18 @@ struct ReadingView: View {
     @State private var foldsOnScreen = FoldLinesOnScreen()
     /// Where a click on a footnote reference, or on a footnote's back link, scrolls to.
     @State private var footnoteJump: FootnoteJump?
+    @State private var finder = ReadingFinder()
+    @State private var scrollPosition = ScrollPosition()
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
+        let shown = ReadingFind.mark(blocks, query: finder.query, current: finder.current, renderedLanguages: ReadingFinder.renderedLanguages).blocks
 
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     propertiesSection
-                    BlockStack(blocks: blocks, lines: lines, context: context, identifiesBlocks: true)
+                    BlockStack(blocks: shown, lines: lines, context: context, identifiesBlocks: true)
                         .environment(\.readingFolds, readingFolds)
                 }
                     .font(.system(size: Typography.bodySize))
@@ -27,13 +30,38 @@ struct ReadingView: View {
                     .padding(.horizontal, Typography.horizontalMargin)
                     .padding(.vertical, 28)
                     .frame(maxWidth: .infinity)
+                    .overlayPreferenceValue(CurrentFindMatchKey.self) { match in
+                        if let match {
+                            CurrentFindMatch(finder: finder, match: match)
+                        }
+                    }
+                    .environment(\.findChoice, finder.choices)
                     .textSelection(.enabled)
                     .environment(\.showsPagePreviews, true)
             }
-            .scrollsWithKeyboard(takingFocusFor: note.item.path, in: vault)
+            .scrollsWithKeyboard(takingFocusFor: note.item.path, in: vault, position: $scrollPosition)
+            // What's in sight, without what the toolbar and the find bar cover.
+            .onScrollGeometryChange(for: CGRect.self) { geometry in
+                let insets = geometry.contentInsets
+                return CGRect(
+                    x: geometry.visibleRect.minX + insets.leading, y: geometry.visibleRect.minY + insets.top,
+                    width: geometry.visibleRect.width - insets.leading - insets.trailing,
+                    height: geometry.visibleRect.height - insets.top - insets.bottom
+                )
+            } action: { _, visible in
+                finder.visibleRect = visible
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if finder.isShowing {
+                    ReadingFindBar(finder: finder)
+                }
+            }
             .onAppear {
                 scrollToPendingAnchor(with: proxy)
                 scrollToPendingSelection(with: proxy)
+            }
+            .onChange(of: finder.scrollRequests) {
+                scrollToCurrentMatch()
             }
             .onChange(of: vault.pendingSelection) {
                 scrollToPendingSelection(with: proxy)
@@ -52,6 +80,7 @@ struct ReadingView: View {
             properties.properties = NoteProperties.read(note.text)
             propertyWriter?.noteTextDidChange()
             folding.keep(note.text)
+            finder.noteDidChange()
         }
         // The vault's resolver changes with its files, so a link pill dims or lights up as its note goes or comes.
         .onChange(of: vault.tree, initial: true) {
@@ -68,6 +97,7 @@ struct ReadingView: View {
             properties.follow = { [vault, note] link in vault.follow(link, from: note.item.path) }
             properties.leave = nil
             takeFoldCommands()
+            takeFindCommands()
         }
         // The window's undo manager can come after the view appears, or change with the window.
         .onChange(of: undoManager) {
@@ -80,6 +110,9 @@ struct ReadingView: View {
             }
             // Like a section moved or a mention linked from a side pane.
             note.removeUndoSteps(from: undoManager)
+            if vault.readingFinder === finder {
+                vault.readingFinder = nil
+            }
         }
         .focusedSceneValue(\.embeddedFiles, EmbeddedFiles(blocks: blocks, context: context))
         .environment(\.openURL, OpenURLAction { url in
@@ -129,14 +162,38 @@ struct ReadingView: View {
         }
     }
 
+    /// Edit › Find, which finds in the note's blocks as this view shows them and opens the folds over a match.
+    private func takeFindCommands() {
+        vault.readingFinder = finder
+        finder.blocks = { [note, vault] in
+            ReadingModel.blocks(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
+        }
+        finder.reveal = { [note, vault, folding] match in
+            Self.reveal(blockAt: match.block, foldedLines: match.folds, note: note, vault: vault, folding: folding)
+        }
+        // Back to scrolling with the arrow keys.
+        finder.didClose = { [vault, note] in
+            vault.pendingFocus = note.item.path
+        }
+    }
+
     /// Unfolds the headings whose sections hide the top-level block at `index`. Returns whether any did, and then
     /// the block shows only once reading view has drawn again.
     private func reveal(blockAt index: Int) -> Bool {
+        Self.reveal(blockAt: index, note: note, vault: vault, folding: folding)
+    }
+
+    /// Unfolds the headings whose sections hide the top-level block at `index`, and the list items and callouts on
+    /// `foldedLines` that are folded. Returns whether any did.
+    @discardableResult
+    private static func reveal(blockAt index: Int, foldedLines: [Int] = [], note: NoteSession, vault: VaultModel, folding: NoteFolding) -> Bool {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
-        let folds = readingFolds
-        let hiding = ReadingFolding.headings(hiding: index, in: blocks, lines: lines, folded: folds.folded)
+        let foldable = folding.foldableLines(in: note.text, kinds: vault.foldKinds)
+        let folded = folding.foldedLines(in: note.text, foldable: foldable)
+        let hiding = Set(ReadingFolding.headings(hiding: index, in: blocks, lines: lines, folded: folded))
+            .union(foldedLines.filter(folded.contains))
         guard !hiding.isEmpty else { return false }
-        folding.setFoldedLines(folds.folded.subtracting(hiding), foldable: folds.foldable, in: note.text)
+        folding.setFoldedLines(folded.subtracting(hiding), foldable: foldable, in: note.text)
         return true
     }
 
@@ -219,6 +276,14 @@ struct ReadingView: View {
         AccessibilityNotification.Announcement(jump.announcement).post()
     }
 
+    /// Brings the find bar's current match to the middle of the view.
+    private func scrollToCurrentMatch() {
+        guard let target = finder.scrollTarget, let visible = finder.visibleRect else { return }
+        withAnimation {
+            scrollPosition.scrollTo(y: max(target.midY - visible.height / 2, 0))
+        }
+    }
+
     private func scrollToPendingSelection(with proxy: ScrollViewProxy) {
         guard let selection = vault.pendingSelection, selection.path == note.item.path else { return }
         vault.pendingSelection = nil
@@ -235,6 +300,24 @@ struct ReadingView: View {
                 proxy.scrollTo(BlockID(index: index), anchor: .center)
             }
         }
+    }
+}
+
+/// Tells the finder where the find bar's current match is laid out in reading view's content.
+private struct CurrentFindMatch: View {
+    let finder: ReadingFinder
+    let match: CurrentFindMatchKey.Match
+
+    var body: some View {
+        GeometryReader { proxy in
+            let rect = proxy[match.bounds]
+            Color.clear
+                .onAppear { finder.currentMatchShows(at: rect, choice: match.choice) }
+                .onChange(of: rect) { finder.currentMatchShows(at: rect, choice: match.choice) }
+                .onChange(of: match.choice) { finder.currentMatchShows(at: rect, choice: match.choice) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -350,6 +433,7 @@ private struct BlockView: View {
     let context: BlockContext
     /// A code block's view, like a base's table, can't go in a picture, so a still shows the code.
     @Environment(\.rendersStill) private var rendersStill
+    @Environment(\.findRanges) private var findRanges
 
     var body: some View {
         switch block {
@@ -403,9 +487,10 @@ private struct BlockView: View {
             Divider().padding(.vertical, 6)
 
         case .html(let html):
-            Text(html)
+            Text(AttributedString(html), marking: findRanges)
                 .font(.system(size: Typography.codeSize, design: .monospaced))
                 .foregroundStyle(.secondary)
+                .findRings(!findRanges.isEmpty)
 
         case .math(let tex):
             MathBlockView(tex: tex)
@@ -420,6 +505,10 @@ private struct BlockView: View {
             // On a background, so a heading inside keeps its own `HeadingID` to scroll to.
             BlockView(block: block, isFirst: isFirst, line: line, context: context)
                 .background { Color.clear.id(BlockAnchorID(id)) }
+
+        case .found(let block, let ranges):
+            BlockView(block: block, isFirst: isFirst, line: line, context: context)
+                .environment(\.findRanges, ranges)
         }
     }
 
@@ -435,16 +524,35 @@ struct InlineText: View {
     @Environment(\.rendersStill) private var rendersStill
 
     var body: some View {
-        if runs.contains(where: { context.imageLocation(for: $0) != nil || $0.isMath }) {
-            InlineImageText(runs: runs, context: context)
-        } else if showsPagePreviews, !rendersStill, context.vault?.showsPagePreviews == true,
-                  let previewable = Self.previewable(runs, context: context) {
-            PreviewableText(text: previewable.text, links: previewable.links, context: context)
-        } else {
-            Text(Self.attributed(runs, context: context))
-                .lineSpacing(Typography.lineSpacing)
-                .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if runs.contains(where: { context.imageLocation(for: $0) != nil || $0.isMath }) {
+                InlineImageText(runs: runs, context: context)
+            } else if showsPagePreviews, !rendersStill, context.vault?.showsPagePreviews == true,
+                      let previewable = Self.previewable(runs, context: context) {
+                PreviewableText(text: previewable.text, links: previewable.links, context: context)
+            } else {
+                Self.text(runs, context: context)
+                    .lineSpacing(Typography.lineSpacing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .findRings(runs.hasFindMarks)
+    }
+
+    /// The runs as one `Text`, with the find bar's matches marked for `findRings`.
+    static func text(_ runs: [InlineRun], context: BlockContext) -> Text {
+        guard runs.hasFindMarks else { return Text(attributed(runs, context: context)) }
+        var text = Text(verbatim: "")
+        var plain: [InlineRun] = []
+        for run in runs {
+            guard let mark = run.findMark else {
+                plain.append(run)
+                continue
+            }
+            text = Text("\(text)\(attributed(plain, context: context))\(Text(attributed([run], context: context)).findMatch(mark))")
+            plain = []
+        }
+        return Text("\(text)\(attributed(plain, context: context))")
     }
 
     /// Also used for the text around images in a line.
@@ -694,6 +802,7 @@ private struct CodeBlockView: View {
     let language: String?
     let code: String
     @Environment(\.rendersStill) private var rendersStill
+    @Environment(\.findRanges) private var findRanges
     @State private var isHovering = false
     @State private var copied = false
 
@@ -703,7 +812,11 @@ private struct CodeBlockView: View {
             if rendersStill {
                 codeText
             } else {
-                ScrollView(.horizontal) { codeText }
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        codeText.environment(\.sidewaysFindScroll, proxy)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -733,9 +846,10 @@ private struct CodeBlockView: View {
     }
 
     private var codeText: some View {
-        Text(CodeHighlighter.shared.attributed(code, language: language))
+        Text(CodeHighlighter.shared.attributed(code, language: language), marking: findRanges)
             .font(.system(size: Typography.codeSize, design: .monospaced))
             .lineSpacing(3)
+            .findRings(!findRanges.isEmpty)
             .padding(14)
     }
 
@@ -761,8 +875,12 @@ private struct TableView: View {
         if rendersStill {
             grid
         } else {
-            ScrollView(.horizontal) { grid }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    grid.environment(\.sidewaysFindScroll, proxy)
+                }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            }
         }
     }
 

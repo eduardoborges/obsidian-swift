@@ -179,7 +179,7 @@ import Testing
             case .details(let summary, let children, _):
                 addRuns(summary)
                 collectEmbeds(in: children, blocks: &blockEmbeds, inline: &inlineEmbeds)
-            case .code, .rule, .html, .math: break
+            case .code, .rule, .html, .math, .found: break
             }
         }
     }

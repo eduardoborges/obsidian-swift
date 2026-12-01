@@ -40,6 +40,8 @@ public struct InlineRun: Equatable, Sendable {
     /// From the style of a `<span>` around the text.
     public var color: CSSColor?
     public var background: CSSColor?
+    /// Set on text the find bar's query matches, in reading view.
+    public var findMark: FindMark?
 
     public init(text: String, kind: Kind = .text, style: InlineStyle = [], highlight: HighlightColor? = nil) {
         self.text = text
@@ -83,6 +85,9 @@ public indirect enum Block: Equatable, Sendable {
     case footnotes([Footnote])
     /// HTML's `<details>`: a disclosure that shows `blocks` under its summary.
     case details(summary: [InlineRun], blocks: [Block], isOpen: Bool)
+    /// A code block or HTML, which shows its text as written, with the find bar's matches in it. Only
+    /// `ReadingFind.mark` makes one.
+    case found(Block, ranges: [FindRange])
 }
 
 public struct ListBlock: Equatable, Sendable {

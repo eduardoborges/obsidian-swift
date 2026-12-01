@@ -1,0 +1,145 @@
+import AppKit
+import SwiftUI
+import VaultKit
+
+/// Edit › Find in reading view, as Obsidian's: a bar over the note whose text is found in what the note shows,
+/// ignoring case. Every match is marked, typing goes to the first one, Find Next and Find Previous wrap around at
+/// either end, and closing the bar clears the text. A match under a folded heading, list item or callout opens the
+/// fold when it's reached, and one in a closed `<details>` opens it.
+@MainActor
+@Observable
+final class ReadingFinder {
+    /// The id of the view on the current match, which a code block or table that scrolls sideways scrolls to.
+    static let currentMatchInTextID = "current find match"
+    /// The code block languages that show as something else, like a base's table, whose code isn't searched.
+    static let renderedLanguages = Set(CodeBlockViews.registered.keys)
+
+    private(set) var isShowing = false
+    var query = "" {
+        didSet {
+            if query != oldValue { search(selectingFirst: true) }
+        }
+    }
+    private(set) var matches: [ReadingFind.Match] = []
+    /// The match Find Next and Find Previous reached last, by its place in `matches`.
+    private(set) var current: Int?
+    /// Goes up when ⌘F asks the find field for the keyboard.
+    private(set) var fieldRequests = 0
+    /// Where the current match is in reading view's content, for reading view to bring it to the middle.
+    private(set) var scrollTarget: CGRect?
+    /// Goes up each time reading view should scroll to `scrollTarget`.
+    private(set) var scrollRequests = 0
+    /// Goes up each time a match is chosen. Reading view marks the current match with it, so the match that reports
+    /// where it's laid out is known to be the one chosen last.
+    private(set) var choices = 0
+
+    /// The note's blocks, as reading view shows them. Set by reading view.
+    @ObservationIgnored var blocks: () -> [Block] = { [] }
+    /// Opens the folds that hide a match. Set by reading view.
+    @ObservationIgnored var reveal: ((ReadingFind.Match) -> Void)?
+    /// Gives reading view back the keyboard once the bar closes. Set by reading view.
+    @ObservationIgnored var didClose: (() -> Void)?
+    /// The part of reading view's content that's in sight.
+    @ObservationIgnored var visibleRect: CGRect?
+    /// The choice whose match hasn't been brought into sight yet, and where the match before it was laid out. The
+    /// first report of a new choice can still come from there, before the new match is laid out.
+    @ObservationIgnored private var unseenChoice: (choice: Int, previousRect: CGRect?)?
+    /// Where the current match was laid out last.
+    @ObservationIgnored private var currentRect: CGRect?
+
+    /// Runs an Edit › Find command. Find Next and Find Previous show the bar while it has nothing to find.
+    func perform(_ action: NSTextFinder.Action) {
+        switch action {
+        case .showFindInterface:
+            show()
+        case .nextMatch where !query.isEmpty:
+            next()
+        case .previousMatch where !query.isEmpty:
+            previous()
+        case .nextMatch, .previousMatch:
+            show()
+        default:
+            NSSound.beep()
+        }
+    }
+
+    /// Shows the bar with the keyboard in its field, its text selected.
+    func show() {
+        isShowing = true
+        fieldRequests += 1
+    }
+
+    func close() {
+        isShowing = false
+        query = ""
+        didClose?()
+    }
+
+    func next() {
+        guard !matches.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        choose(current.map { ($0 + 1) % matches.count } ?? 0, staysPut: matches.count == 1 && current != nil)
+    }
+
+    func previous() {
+        guard !matches.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        choose(current.map { ($0 + matches.count - 1) % matches.count } ?? matches.count - 1, staysPut: matches.count == 1 && current != nil)
+    }
+
+    /// `3 of 12 matches`, as the PDF's find bar says it, or nothing while there's no text to find.
+    var status: String {
+        if query.isEmpty { return "" }
+        if matches.isEmpty { return "No matches" }
+        let position = current.map { "\($0 + 1) of " } ?? ""
+        return position + (matches.count == 1 ? "1 match" : "\(matches.count) matches")
+    }
+
+    /// Finds the text again in the note's new text, keeping the place reached when it's still there.
+    func noteDidChange() {
+        if !query.isEmpty {
+            search(selectingFirst: false)
+        }
+    }
+
+    /// Called once the current match of `choice` is laid out at `rect` in reading view's content. The first time after
+    /// a match is chosen, it scrolls there unless the match is already in sight, away from the edges.
+    func currentMatchShows(at rect: CGRect, choice: Int) {
+        defer { currentRect = rect }
+        guard let unseen = unseenChoice, unseen.choice == choice, rect != unseen.previousRect else { return }
+        unseenChoice = nil
+        if let visibleRect, rect.minY >= visibleRect.minY + Self.edgeMargin, rect.maxY <= visibleRect.maxY - Self.edgeMargin {
+            return
+        }
+        scrollTarget = rect
+        scrollRequests += 1
+    }
+
+    /// How close to the top or bottom a match can be and still count as in sight, as in Obsidian.
+    private static let edgeMargin: CGFloat = 40
+
+    private func search(selectingFirst: Bool) {
+        matches = ReadingFind.mark(blocks(), query: query, current: nil, renderedLanguages: Self.renderedLanguages).matches
+        if matches.isEmpty {
+            current = nil
+            currentRect = nil
+        } else if selectingFirst {
+            choose(0)
+        } else if let current, current >= matches.count {
+            self.current = matches.count - 1
+        }
+    }
+
+    /// Makes the match at `index` the current one. It `staysPut` when it's the current one already, laid out where
+    /// it was.
+    private func choose(_ index: Int, staysPut: Bool = false) {
+        current = index
+        choices += 1
+        unseenChoice = (choices, staysPut ? nil : currentRect)
+        reveal?(matches[index])
+    }
+}
