@@ -5,7 +5,8 @@ import SwiftUI
 enum FindTarget {
     /// The note's editor, or a base's source, through the editor's find bar.
     case editor
-    /// Reading view's find bar, which can't replace and doesn't see the selection, as in Obsidian.
+    /// Reading view's find bar, which can't replace and has no Use Selection for Find, as in Obsidian. It opens with the
+    /// selected text instead.
     case readingView
 
     func performs(_ action: NSTextFinder.Action) -> Bool {

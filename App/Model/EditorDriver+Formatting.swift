@@ -61,8 +61,9 @@ extension EditorDriver {
     ]
 
     /// `find=` in reading view, where the commands go to its find bar. `find=type:TEXT` types into whatever has the
-    /// keyboard, as the bar's field after `find=show`, and `find=close` presses Done. Each prints whether the bar is
-    /// showing, its text, the matches and the current one, what the bar says and what has the keyboard.
+    /// keyboard, as the bar's field after `find=show`, `find=close` presses Done and `find=select:TEXT` selects the
+    /// first `TEXT` in the note, as a drag over it does, and gives that text the keyboard. Each prints whether the bar
+    /// is showing, its text, the matches and the current one, what the bar says and what has the keyboard.
     private static func driveReadingFind(_ argument: String) async -> Bool {
         let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible)
         guard let finder = vault?.readingFinder else {
@@ -77,6 +78,8 @@ extension EditorDriver {
             field.insertText(String(argument.dropFirst(5)), replacementRange: field.selectedRange())
         } else if argument == "close" {
             finder.close()
+        } else if argument.hasPrefix("select:") {
+            guard selectInReadingView(String(argument.dropFirst(7)), finder: finder) else { return false }
         } else if argument != "state" {
             guard let action = findActions[argument] else {
                 print("drive=error unknown find: \(argument)")
@@ -90,6 +93,30 @@ extension EditorDriver {
         let current = finder.current.map { "\($0 + 1)" } ?? "none"
         print("drive=find \(argument) bar=\(finder.isShowing ? "shown" : "hidden") query=\(finder.query.debugDescription) matches=\(finder.matches.count) current=\(current) status=\(finder.status.debugDescription) responder=\(responder)")
         return true
+    }
+
+    /// Selects the first `text` in reading view's text through the accessibility API, which sets the same selection a
+    /// drag does, and gives that text the keyboard.
+    private static func selectInReadingView(_ text: String, finder: ReadingFinder) -> Bool {
+        func views(in view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap(views)
+        }
+        guard let scrollView = finder.scrollView else {
+            print("drive=error no reading view")
+            return false
+        }
+        for view in views(in: scrollView) where !(view is NSText) {
+            let value = (view.accessibilityValue() as? String) ?? (view.accessibilityValue() as? NSAttributedString)?.string
+            guard let value, view.acceptsFirstResponder else { continue }
+            let range = (value as NSString).range(of: text)
+            guard range.location != NSNotFound else { continue }
+            view.window?.makeFirstResponder(view)
+            view.setAccessibilitySelectedTextRange(range)
+            print("drive=find selected=\((view.accessibilitySelectedText() ?? "").debugDescription)")
+            return true
+        }
+        print("drive=error not in reading view: \(text)")
+        return false
     }
 
     /// Steps for tasks, lists and formatting. `rtoggle=TEXT` toggles the task on the first line holding `TEXT`

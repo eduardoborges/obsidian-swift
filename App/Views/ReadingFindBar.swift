@@ -47,11 +47,51 @@ struct ReadingFindBar: View {
             Divider()
         }
         .background(.bar)
-        .onAppear { isFocused = true }
-        // ⌘F again selects the text, so typing replaces it.
-        .onChange(of: finder.fieldRequests) {
-            isFocused = true
-            selection = TextSelection(range: finder.query.startIndex..<finder.query.endIndex)
+        // The field's text is selected when the bar opens and on each ⌘F, so typing replaces it.
+        .onAppear(perform: focusField)
+        .onChange(of: finder.fieldRequests, focusField)
+    }
+
+    private func focusField() {
+        isFocused = true
+        selection = TextSelection(range: finder.query.startIndex..<finder.query.endIndex)
+    }
+}
+
+/// Hands the finder the scroll view it sits in, where it reads the selected text from.
+struct FinderScrollViewAnchor: NSViewRepresentable {
+    let finder: ReadingFinder
+
+    func makeNSView(context: Context) -> AnchorView {
+        AnchorView(finder: finder)
+    }
+
+    func updateNSView(_ view: AnchorView, context: Context) {
+        view.finder = finder
+        finder.scrollView = view.enclosingScrollView
+    }
+
+    final class AnchorView: NSView {
+        weak var finder: ReadingFinder?
+
+        init(finder: ReadingFinder) {
+            self.finder = finder
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            finder?.scrollView = enclosingScrollView
+        }
+
+        // Clicks go to the text over it.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
         }
     }
 }

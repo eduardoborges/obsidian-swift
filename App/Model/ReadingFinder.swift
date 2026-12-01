@@ -3,9 +3,10 @@ import SwiftUI
 import VaultKit
 
 /// Edit › Find in reading view, as Obsidian's: a bar over the note whose text is found in what the note shows,
-/// ignoring case. Every match is marked, typing goes to the first one, Find Next and Find Previous wrap around at
-/// either end, and closing the bar clears the text. A match under a folded heading, list item or callout opens the
-/// fold when it's reached, and one in a closed `<details>` opens it.
+/// ignoring case. The bar opens with the text selected in the note, if any. Every match is marked, typing goes to the
+/// first one, Find Next and Find Previous wrap around at either end, and closing the bar clears the text. A match
+/// under a folded heading, list item or callout opens the fold when it's reached, and one in a closed `<details>`
+/// opens it.
 @MainActor
 @Observable
 final class ReadingFinder {
@@ -17,9 +18,10 @@ final class ReadingFinder {
     private(set) var isShowing = false
     var query = "" {
         didSet {
-            if query != oldValue { search(selectingFirst: true) }
+            if query != oldValue { search(selectingFirst: !isFillingFromSelection) }
         }
     }
+    @ObservationIgnored private var isFillingFromSelection = false
     private(set) var matches: [ReadingFind.Match] = []
     /// The match Find Next and Find Previous reached last, by its place in `matches`.
     private(set) var current: Int?
@@ -37,6 +39,8 @@ final class ReadingFinder {
     @ObservationIgnored var blocks: () -> [Block] = { [] }
     /// Opens the folds that hide a match. Set by reading view.
     @ObservationIgnored var reveal: ((ReadingFind.Match) -> Void)?
+    /// Reading view's scroll view, whose selected text the bar opens with. Set by reading view.
+    @ObservationIgnored weak var scrollView: NSScrollView?
     /// Gives reading view back the keyboard once the bar closes. Set by reading view.
     @ObservationIgnored var didClose: (() -> Void)?
     /// The part of reading view's content that's in sight.
@@ -63,10 +67,24 @@ final class ReadingFinder {
         }
     }
 
-    /// Shows the bar with the keyboard in its field, its text selected.
+    /// Shows the bar with the keyboard in its field, its text selected. A bar that opens while text is selected in the
+    /// note starts with that text, as Obsidian's does. Its matches are marked, but none is current until Find Next or
+    /// Find Previous picks one.
     func show() {
+        if !isShowing, let selection = selectedText, !selection.isEmpty {
+            isFillingFromSelection = true
+            query = selection
+            isFillingFromSelection = false
+        }
         isShowing = true
         fieldRequests += 1
+    }
+
+    /// The text selected in the note, on one line, as a text field takes it in Obsidian.
+    private var selectedText: String? {
+        guard let scrollView, let responder = scrollView.window?.firstResponder as? NSView,
+              !(responder is NSText), responder.isDescendant(of: scrollView) else { return nil }
+        return responder.accessibilitySelectedText()?.filter { !$0.isNewline }
     }
 
     func close() {

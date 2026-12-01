@@ -26,6 +26,7 @@ struct ReadingView: View {
                     BlockStack(blocks: shown, lines: lines, context: context, identifiesBlocks: true)
                         .environment(\.readingFolds, readingFolds)
                 }
+                    .background(FinderScrollViewAnchor(finder: finder))
                     .font(.system(size: typography.bodySize))
                     .frame(maxWidth: Typography.lineWidth(readable: vault.config.readableLineLength), alignment: .leading)
                     .padding(.horizontal, Typography.horizontalMargin)
