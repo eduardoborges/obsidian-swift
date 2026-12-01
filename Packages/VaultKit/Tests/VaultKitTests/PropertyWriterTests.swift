@@ -286,6 +286,25 @@ private func set(_ key: String, to value: BaseValue, in note: String, sourceLoca
         #expect(throws: BaseError.self) { try PropertyType.checkbox.value(from: "talvez") }
     }
 
+    /// A date typed in a cell has to exist, as one picked in Obsidian's date field does. `date()` still rolls
+    /// 30 February over to 2 March, as JavaScript does.
+    @Test(arguments: testZones) func refusesTypedDatesThatRollOver(zone: String) {
+        inZone(zone) {
+            for text in ["2026-02-30", "2026-04-31", "2025-12-31 24:00", "2026-11-01T24:00:00", "20260230", "202611012400"] {
+                #expect(throws: BaseError.self, "\(text)") { try PropertyType.date.value(from: text) }
+                #expect(throws: BaseError.self, "\(text)") { try PropertyType.dateTime.value(from: text) }
+            }
+            for text in ["2028-02-29", "2026-11-01T23:30-03:00", "2026-11-01 23:59:59Z", "20261101"] {
+                #expect((try? PropertyType.dateTime.value(from: text)) == .date(BaseDates.parse(text)!), "\(text)")
+            }
+            #expect(evaluate(#"date("2026-02-30") == date("2026-03-02")"#) == .bool(true))
+        }
+        // Daylight saving skips 02:30 that day. The time moves forward instead of being refused.
+        inZone("America/New_York") {
+            #expect((try? PropertyType.dateTime.value(from: "2026-03-08 02:30")) == .date(BaseDates.parse("2026-03-08 02:30")!))
+        }
+    }
+
     @Test func editingTextReadsBackToTheSameValue() throws {
         let values: [(BaseValue, PropertyType)] = [
             (.number(412), .number), (.number(4.5), .number), (.date(BaseDates.parse("2026-08-15")!), .date),
