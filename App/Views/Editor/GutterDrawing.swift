@@ -81,10 +81,11 @@ nonisolated extension LiveLayoutManager {
                 lines = lines.map { $0.union(rect) } ?? rect
             }
             guard let lines else { continue }
-            // A bullet's center is 16 points left of its item's text, and each level is one list indent further in.
+            // At 15-point text a bullet's center is 16 points left of its item's text, and each level is one list
+            // indent further in.
             let textStart = style.headIndent + container.lineFragmentPadding
             for level in 0..<block.depth {
-                let x = textStart - CGFloat(block.depth - level) * LiveStyles.listIndent - 16
+                let x = textStart - CGFloat(block.depth - level) * LiveStyles.listIndent(typography) - typography.scaled(16)
                 NSRect(x: origin.x + x, y: origin.y + lines.minY, width: 1, height: lines.height).fill()
             }
         }

@@ -123,7 +123,7 @@ final class FoldGutter {
             guard let end = layout.endOfVisibleText(onLine: control.fold.header) else { return nil }
             var x = end.minX
             if let placeholder = layout.calloutPlaceholder(for: block), let icon = layout.markerRect(for: block) {
-                x = icon.maxX + 8 + placeholder.size().width
+                x = icon.maxX + layout.typography.scaled(8) + placeholder.size().width
             }
             return (NSRect(x: x + 4, y: end.midY - side / 2, width: side, height: side), nil)
         }
