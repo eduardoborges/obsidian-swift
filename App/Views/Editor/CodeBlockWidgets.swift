@@ -112,9 +112,9 @@ extension EditorWidgetHost {
         let code: String
     }
 
-    /// All ```base blocks share one identity, as tables do, so a restyle hands each block's view back to it with its new
-    /// code. When the base's toolbar writes into the block, the toolbar's popover stays open and the view stays on
-    /// screen, and Undo reloads the base in place.
+    /// All ```base blocks share one identity, so a block keeps its view when its code changes. When the base's toolbar
+    /// writes into the block, the toolbar's popover stays open and the view stays on screen, and Undo reloads the base in
+    /// place. The view stays with its own block, so another block never takes its view, search or open popover.
     private struct BaseBlockIdentity: Hashable {}
 
     /// A code block shows what its language draws, as a block over its lines. A double-click or Return shows its text.
@@ -154,7 +154,8 @@ extension EditorWidgetHost {
             },
             update: isBase ? { [weak self] content in
                 if let content = content as? HostedWidgetContent<AnyView> { self?.showBase(code, in: content) }
-            } : nil
+            } : nil,
+            staysInPlace: isBase
         )
     }
 

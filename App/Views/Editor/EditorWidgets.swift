@@ -436,6 +436,7 @@ final class EditorWidgetHost {
         }
         var reusable: [Widget] = []
         var kept: [Widget] = []
+        var edited: Set<Int> = []
         let replacedEnd = edit.map { NSMaxRange($0.range) - $0.changeInLength }
         for widget in widgets {
             if let edit, let replacedEnd {
@@ -444,6 +445,7 @@ final class EditorWidgetHost {
                 } else if NSMaxRange(widget.range) > edit.range.location {
                     // The edit changed the embed's own text.
                     reusable.append(widget)
+                    edited.insert(widget.id)
                     continue
                 }
             }
@@ -475,8 +477,15 @@ final class EditorWidgetHost {
             case .math(let math): plan(for: math, in: storage)
             }
             let widget: Widget
-            if let reused = pool[plan.identity]?.first {
-                pool[plan.identity]?.removeFirst()
+            let candidates = pool[plan.identity] ?? []
+            let place = plan.staysInPlace
+                // One the edit only moved comes first. One whose text it changed may be gone, as when it was deleted.
+                ? candidates.firstIndex { $0.range.location == span.range.location && !edited.contains($0.id) }
+                    ?? candidates.firstIndex { $0.range.location == span.range.location }
+                : candidates.indices.first
+            if let place {
+                let reused = candidates[place]
+                pool[plan.identity]?.remove(at: place)
                 widget = reused
                 widget.span = span
                 widget.indent = plan.indent
@@ -844,6 +853,9 @@ extension EditorWidgetHost {
         /// Hands a reused view what changed in its text, for a widget whose identity outlasts its text, as a table's
         /// does so that the cell being edited keeps the keyboard. Its label and help are set again too.
         var update: ((any EditorWidgetContent) -> Void)? = nil
+        /// Reuses only the widget already at the span's place: one the edit moved there, or one whose own text the edit
+        /// changed. Otherwise any widget of the same identity can take the span, in the order of the text.
+        var staysInPlace = false
     }
 
     private struct EmbedIdentity: Hashable {
