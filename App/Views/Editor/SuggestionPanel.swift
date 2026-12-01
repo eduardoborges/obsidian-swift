@@ -92,8 +92,8 @@ final class SuggestionPanel: NSPanel {
             origin.y = anchor.maxY + 4
         }
         origin.x = min(max(origin.x, bounds.minX), bounds.maxX - size.width)
-        setFrame(NSRect(origin: origin, size: size), display: true)
         model.restingPointer = NSEvent.mouseLocation
+        setFrame(NSRect(origin: origin, size: size), display: true)
         if self.parent !== parent {
             self.parent?.removeChildWindow(self)
             parent.addChildWindow(self, ordered: .above)
