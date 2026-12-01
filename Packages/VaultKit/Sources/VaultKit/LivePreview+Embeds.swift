@@ -114,12 +114,13 @@ extension LivePreview {
             character == 0x0A || character == 0x0D || character == 0x2028 || character == 0x2029
         }
 
-        /// What deleting the embed removes: a block's whole lines when nothing but indentation comes before it,
-        /// so no empty line is left, and otherwise just the embed's text.
+        /// What deleting the embed removes: a block's whole lines when nothing but indentation and quote marks
+        /// come before it, so no empty line is left in the note or in a quote, and otherwise just the embed's text.
+        /// A list item keeps its marker, since taking its line would leave the items nested in it without a parent.
         public func deletionRange(in text: NSString) -> NSRange {
             guard let lines else { return range }
             let before = text.substring(with: NSRange(location: lines.location, length: range.location - lines.location))
-            return before.allSatisfy({ $0 == " " || $0 == "\t" }) ? lines : range
+            return before.allSatisfy({ $0 == " " || $0 == "\t" || $0 == ">" }) ? lines : range
         }
 
         /// The same embed `delta` characters further on, after an edit before it.

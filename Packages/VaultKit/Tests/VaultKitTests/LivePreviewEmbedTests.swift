@@ -164,6 +164,13 @@ import Testing
         #expect(spans.map { text.substring(with: $0.deletionRange(in: text)) } == ["  ![[tela.png]]\n", "![[outra.png]]", "![[icone.png]]"])
     }
 
+    /// A line left with only its quote marks would show as an empty line in the quote or callout.
+    @Test func deletesABlockInAQuoteWithItsLine() throws {
+        let text = "> [!tip] Captura\n> ![[icone.png]]\n\n> - Item\n>   ![[tela.png]]\n> - ![[outra.png]]\n" as NSString
+        let spans = embeds(text as String)
+        #expect(spans.map { text.substring(with: $0.deletionRange(in: text)) } == ["> ![[icone.png]]\n", ">   ![[tela.png]]\n", "![[outra.png]]"])
+    }
+
     @Test func aBlockOnTheFirstLineHasNoLineAbove() throws {
         let text = "![[tela.png]]\nDepois" as NSString
         let span = try #require(embeds(text as String).first)
