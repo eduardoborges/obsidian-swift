@@ -36,6 +36,8 @@ import VaultKit
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
 /// `return`, `escape`, `delete`) sends that key to the window, `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
 /// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
+/// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
+/// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
 /// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
 /// `back` and `forward` move through the history, and `top` prints the editor's top line (see
@@ -130,6 +132,24 @@ enum EditorDriver {
                 // The panel closes itself before it opens the file.
                 vault.isShowingQuickOpen = false
                 vault.openFromQuickOpen(item)
+                continue
+            }
+            if command == "windowframe" {
+                guard let window = textView?.window ?? NSApp.windows.first(where: \.isVisible) else {
+                    print("drive=error no window")
+                    return
+                }
+                let screen = window.screen?.visibleFrame ?? .zero
+                let values = argument.split(separator: ",").compactMap { Double($0) }
+                if values.count == 4 {
+                    window.setFrame(NSRect(x: screen.minX + values[0], y: screen.minY + values[1], width: values[2], height: values[3]), display: true)
+                    // The editor lays out again for the new size.
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                func describe(_ rect: NSRect) -> String {
+                    "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
+                }
+                print("drive=windowframe window=\(describe(window.frame)) screen=\(describe(screen))")
                 continue
             }
             if command == "key" {
