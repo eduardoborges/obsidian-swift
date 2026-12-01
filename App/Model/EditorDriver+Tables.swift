@@ -16,6 +16,8 @@ extension EditorDriver {
     /// Format › Insert Table, and `tsource` prints the table's Markdown. `tsave` saves the note as File › Save does,
     /// which takes the text typed in a cell that hasn't moved on, and prints whether the note is still dirty. `tedit`
     /// runs Format › Table › Edit Cell for the cell the caret is in, in a table's Markdown (put it there with `after=`).
+    /// While a cell is being edited, the `drive=table` line also gives the cell's frame (`cell=`) and the field's
+    /// (`fieldframe=`), in the grid's coordinates.
     static func driveTables(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -57,7 +59,9 @@ extension EditorDriver {
                     : "shown"
                 let frame = widget.view.frame
                 let editing = content.editing.map { "\($0.row),\($0.column)" } ?? "none"
-                print("drive=table \(content.table.rowCount)x\(content.table.columnCount) \(state) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height)) editing=\(editing) field=\(content.field.stringValue.debugDescription)")
+                let cellFrame = content.editing.flatMap(content.frame(of:)).map { " cell=\(Self.frameText($0))" } ?? ""
+                let fieldFrame = content.field.isHidden ? "" : " fieldframe=\(Self.frameText(content.field.frame))"
+                print("drive=table \(content.table.rowCount)x\(content.table.columnCount) \(state) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height)) editing=\(editing) field=\(content.field.stringValue.debugDescription)\(cellFrame)\(fieldFrame)")
             }
             print("drive=tables \(tables.count)")
             return true
@@ -138,6 +142,10 @@ extension EditorDriver {
             return false
         }
         return true
+    }
+
+    private static func frameText(_ rect: CGRect) -> String {
+        "\(Int(rect.minX)),\(Int(rect.minY)) \(Int(rect.width))x\(Int(rect.height))"
     }
 }
 #endif
