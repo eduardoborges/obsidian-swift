@@ -11,7 +11,6 @@ final class EditorWidgetView: NSView {
     private var menuItems: [WidgetMenuItem] = []
     private var help = ""
     private var isImage = false
-    private var role: NSAccessibility.Role?
 
     init(content: any EditorWidgetContent, host: EditorWidgetHost, widgetID: Int) {
         self.content = content
@@ -29,22 +28,22 @@ final class EditorWidgetView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func configure(label: String, help: String, isImage: Bool, menu: [WidgetMenuItem], role: NSAccessibility.Role? = nil) {
+    func configure(label: String, help: String, isImage: Bool, menu: [WidgetMenuItem]) {
         menuItems = menu
         self.help = help
         self.isImage = isImage
-        self.role = role
         setAccessibilityElement(true)
         setAccessibilityLabel(label)
         contentStateDidChange()
     }
 
-    /// An image that fails to load turns into a chip that opens the file elsewhere, and its help says so.
+    /// An image that fails to load turns into a chip that opens the file elsewhere, and its help says so. A widget
+    /// with controls inside is a group, because VoiceOver reads a button as one element and can't reach them.
     func contentStateDidChange() {
         let failure = content.failure
         toolTip = failure ?? help
         setAccessibilityHelp(failure ?? help)
-        setAccessibilityRole(role ?? (isImage && failure == nil ? .image : .button))
+        setAccessibilityRole(content.handlesClicks ? .group : isImage && failure == nil ? .image : .button)
     }
 
     override var isFlipped: Bool { true }

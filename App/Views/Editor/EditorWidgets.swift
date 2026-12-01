@@ -204,7 +204,8 @@ protocol EditorWidgetContent: NSView {
     func preferredSize(maxWidth: CGFloat) -> CGSize
     /// Set by the host. The view calls it when the size it wants changes, as when an image finishes loading.
     var sizeDidChange: (() -> Void)? { get set }
-    /// Clicks go to the view itself, as for a card with buttons, instead of selecting the widget.
+    /// The view has controls of its own, as a card with buttons does. Clicks go to them instead of selecting the
+    /// widget, and VoiceOver can step into the widget to reach them.
     var handlesClicks: Bool { get }
     /// A file in the vault changed, so a view that shows one can load it again.
     func reload()
@@ -435,8 +436,6 @@ final class EditorWidgetHost {
         // The same embed can show more than once, so each identity keeps its widgets in the order of the text.
         var pool = Dictionary(grouping: reusable.sorted { $0.range.location < $1.range.location }, by: \.identity)
         let text = storage.mutableString
-        // An empty formula draws nothing, so its dollar signs stay in sight rather than an invisible widget.
-        let formulas = preview.math.filter { !$0.source.allSatisfy(\.isWhitespace) }
         // The first lines of the list items, which carry the indent of their text, for the embeds on the lines
         // under them.
         let listItems = preview.blocks.filter {
@@ -446,7 +445,7 @@ final class EditorWidgetHost {
             }
         }
         let spans = preview.embeds.map(WidgetSpan.embed) + preview.renderedCodeBlocks.map(WidgetSpan.codeBlock)
-            + preview.renderedTables.map(WidgetSpan.table) + formulas.map(WidgetSpan.math)
+            + preview.renderedTables.map(WidgetSpan.table) + preview.math.map(WidgetSpan.math)
         for span in spans.sorted(by: { $0.range.location < $1.range.location }) {
             let plan = switch span {
             case .embed(let embed): plan(for: embed, in: storage, listItems: listItems)
@@ -462,12 +461,12 @@ final class EditorWidgetHost {
                 widget.indent = plan.indent
                 if let update = plan.update {
                     update(widget.view.content)
-                    widget.view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu, role: plan.role)
+                    widget.view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu)
                 }
             } else {
                 nextID += 1
                 let view = EditorWidgetView(content: plan.makeContent(), host: self, widgetID: nextID)
-                view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu, role: plan.role)
+                view.configure(label: plan.label, help: plan.help, isImage: plan.isImage, menu: plan.menu)
                 widget = Widget(id: nextID, identity: plan.identity, span: span, placement: plan.placement,
                                 view: view, indent: plan.indent, open: plan.open, openFailed: plan.openFailed)
                 view.content.sizeDidChange = { [weak self, id = widget.id] in self?.contentSizeDidChange(id) }
@@ -824,8 +823,6 @@ extension EditorWidgetHost {
         /// Hands a reused view what changed in its text, for a widget whose identity outlasts its text, as a table's
         /// does so that the cell being edited keeps the keyboard. Its label and help are set again too.
         var update: ((any EditorWidgetContent) -> Void)? = nil
-        /// What VoiceOver calls the widget, when it's neither an image nor a button.
-        var role: NSAccessibility.Role? = nil
     }
 
     private struct EmbedIdentity: Hashable {

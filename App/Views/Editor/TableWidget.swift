@@ -850,8 +850,7 @@ extension EditorWidgetHost {
                 if let content = TableWidgetContent(source: source, host: self) { return content }
                 return EmbedChipWidget(symbol: "tablecells", title: "Table", placement: .block)
             },
-            update: { ($0 as? TableWidgetContent)?.update(source: source) },
-            role: .group
+            update: { ($0 as? TableWidgetContent)?.update(source: source) }
         )
     }
 

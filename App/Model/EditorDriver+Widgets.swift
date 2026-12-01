@@ -10,7 +10,7 @@ extension EditorDriver {
     /// file. With a widget selected, `key=return`, `key=left`, `key=escape` and `key=delete` reach it, and
     /// `wtype=TEXT` types into it the way the keyboard does. `target=cut:` prints which view a menu action like Cut
     /// would reach, without sending it, and `axwidgets` prints the widgets VoiceOver can reach, with their roles and
-    /// labels.
+    /// labels, each followed by the elements inside it, indented.
     static func driveWidgets(_ command: String, _ argument: String) -> Bool {
         guard let textView, let host = (textView.delegate as? VisualEditor.Coordinator)?.widgets else {
             print("drive=error no editor")
@@ -51,6 +51,7 @@ extension EditorDriver {
             let widgets = children.compactMap { $0 as? EditorWidgetView }
             for widget in widgets {
                 print("drive=ax \(widget.accessibilityRole()?.rawValue ?? "none") \(widget.accessibilityLabel() ?? "")")
+                printAccessibilityChildren(of: widget, depth: 1)
             }
             print("drive=ax \(widgets.count) of \(children.count) children")
         case "wtype":
@@ -64,6 +65,25 @@ extension EditorDriver {
             return false
         }
         return true
+    }
+
+    private static func printAccessibilityChildren(of element: Any, depth: Int) {
+        guard depth <= 4 else { return }
+        for child in accessibility("accessibilityChildren", of: element) as? [Any] ?? [] {
+            let role = accessibility("accessibilityRole", of: child) as? String ?? "none"
+            let label = accessibility("accessibilityLabel", of: child) as? String ?? ""
+            let value = (accessibility("accessibilityValue", of: child) as? String).map {
+                " = " + $0.prefix(40).replacingOccurrences(of: "\n", with: "\\n")
+            } ?? ""
+            print("drive=ax \(String(repeating: "  ", count: depth))\(role) \(label)\(value)")
+            printAccessibilityChildren(of: child, depth: depth + 1)
+        }
+    }
+
+    /// SwiftUI's accessibility elements don't cast to `NSAccessibilityProtocol`, so this calls their getters by name.
+    private static func accessibility(_ getter: String, of element: Any) -> Any? {
+        guard let object = element as? NSObject, object.responds(to: NSSelectorFromString(getter)) else { return nil }
+        return object.value(forKey: getter)
     }
 }
 #endif

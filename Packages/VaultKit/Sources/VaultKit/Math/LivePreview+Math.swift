@@ -89,6 +89,8 @@ extension Analyzer {
         for span in spans {
             let range = NSRange(span.range, in: text)
             guard !grids.contains(where: { NSLocationInRange(range.location, $0) }) else { continue }
+            // An empty formula has nothing to draw, so its dollar signs stay visible.
+            guard !span.source.allSatisfy(\.isWhitespace) else { continue }
             let opening = text.unicodeScalars[span.range].prefix { $0 == "$" }.count
             let lines = span.kind == .block ? nsText.lineRange(for: range) : span.kind == .display ? linesIfAlone(range) : nil
             math.append(LivePreview.MathSpan(range: range, source: span.source, isDisplay: span.isDisplay, lines: lines, opening: opening))

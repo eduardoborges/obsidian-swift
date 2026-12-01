@@ -71,6 +71,30 @@ import Testing
         #expect(!opening.isHidden(for: NSRange(location: (text as NSString).length, length: 0)))
     }
 
+    @Test(arguments: ["Antes\n\n$$\n$$\n\nDepois\n", "Antes\n\n$$\n  \n$$\n", "Antes\n\n$$\n\n", "a $$$$ b\n"])
+    func anEmptyFormulaStaysText(text: String) throws {
+        let formulas = ParsedNote(text, readsMath: true).math.map { NSRange($0.range, in: text) }
+        try #require(!formulas.isEmpty)
+        let preview = LivePreview.analyze(text)
+        #expect(preview.math.isEmpty)
+        #expect(!preview.hidden.contains { hidden in formulas.contains { NSIntersectionRange(hidden.range, $0).length > 0 } })
+    }
+
+    @Test func typingInAnEmptyBlockDrawsIt() {
+        let text = NSMutableString(string: (1...30).map { "Paragraph \($0)\n\n" }.joined() + "$$\n$$\n\nAfter\n")
+        let tracker = LivePreviewTracker(text)
+        #expect(tracker.preview.math.isEmpty)
+        let location = text.range(of: "$$\n$$").location + 3
+        text.insert("x\n", at: location)
+        tracker.update(text, after: .init(range: NSRange(location: location, length: 2), changeInLength: 2))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.preview.math.map(\.source) == ["x"])
+        text.deleteCharacters(in: NSRange(location: location, length: 2))
+        tracker.update(text, after: .init(range: NSRange(location: location, length: 0), changeInLength: -2))
+        #expect(tracker.preview == LivePreview.analyze(text as String))
+        #expect(tracker.preview.math.isEmpty)
+    }
+
     @Test func aSetextUnderlineBelowAFormulaLeavesItAlone() {
         let text = "$$\nx\n$$\n---\n"
         let preview = LivePreview.analyze(text)
