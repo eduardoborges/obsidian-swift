@@ -1,0 +1,686 @@
+import Foundation
+
+/// Edit › Move Line Up, Move Line Down and Duplicate Line (Notion's ⇧⌘↑, ⇧⌘↓ and ⌘D). Lines move as Obsidian 1.15
+/// moves them with Smart indent lists on.
+///
+/// The caret's line moves, or every line the selection touches. A list item brings the lines nested under it and
+/// swaps with the item above or below it at its own level; the blank lines between the two stay put. When both items
+/// are numbered, each number stays where it was. A first child moving up becomes the last child of the item before
+/// its parent, if there is one. A last child moving down becomes the first child of its parent's next item. Any other
+/// line swaps with the line next to it.
+///
+/// Beyond Obsidian, blocks move as one. A folded heading, list item or callout moves with the lines it hides, and a
+/// line moving past one jumps over all of it. Tables and code blocks work the same way, while the lines inside a code
+/// block, or the rows of a table, move among themselves and stop at its edges. The frontmatter never moves, and
+/// nothing moves into or past it. Nothing moves above the first line or below the last.
+///
+/// The lines being jumped over keep their text: the moving lines are removed from their place and inserted on the
+/// other side. A fold in those lines stays folded, since the editor only opens a fold for an edit inside it.
+public enum BlockMoves {
+    public enum Direction: Sendable {
+        case up, down
+    }
+
+    /// The move's edits, plus where each fold it carried or jumped over starts afterwards, so the editor can fold
+    /// them again. Moving lines take their folds with them, and a jump past a fold onto the note's last line takes the
+    /// fold's last line break, which opens it.
+    public struct Move: Equatable, Sendable {
+        public let change: TextChange
+        public let foldedHeaders: [Int]
+    }
+
+    /// Moves the caret's line, or the selected lines, one place up or down. Nil when nothing can move.
+    /// - Parameters:
+    ///   - blocks: The note's blocks, as `LivePreview` finds them. Only the frontmatter, the code blocks, the tables and
+    ///     the rules count.
+    ///   - folded: The folds the editor has folded.
+    public static func move(
+        _ direction: Direction, in text: String, selection: NSRange, blocks: [LivePreview.Block], folded: [FoldRanges.Fold] = []
+    ) -> Move? {
+        let layout = LineLayout(text: text, blocks: blocks, folded: folded)
+        return layout.move(direction, selection: selection)
+    }
+
+    /// Puts a copy of the caret's line, or of the selected lines, right below them, with the caret or the selection in
+    /// the copy. A selection inside one line gets its copy right after it instead. Lines go as `move` moves them: with
+    /// the lines nested under a list item, and whole when folded, a table or a code block. Nil when the selection
+    /// reaches the frontmatter.
+    public static func duplicate(
+        in text: String, selection: NSRange, blocks: [LivePreview.Block], folded: [FoldRanges.Fold] = []
+    ) -> TextChange? {
+        let nsText = text as NSString
+        guard NSMaxRange(selection) <= nsText.length else { return nil }
+        if selection.length > 0 {
+            let selected = nsText.substring(with: selection)
+            if !selected.contains(where: \.isNewline) {
+                let end = NSMaxRange(selection)
+                return TextChange(
+                    edits: [TextEdit(range: NSRange(location: end, length: 0), replacement: selected)],
+                    selection: NSRange(location: end, length: selection.length)
+                )
+            }
+        }
+        let layout = LineLayout(text: text, blocks: blocks, folded: folded)
+        return layout.duplicate(selection: selection)
+    }
+}
+
+/// The note's lines, broken at LF, CR and CRLF as cmark breaks them, with what has to stay whole.
+private struct LineLayout {
+    /// A code block, a table or the frontmatter, by line.
+    struct Whole {
+        enum Kind { case code, table, frontmatter }
+
+        let kind: Kind
+        let lines: ClosedRange<Int>
+        /// The lines that move among themselves: a code block's code, a table's rows under its header, the
+        /// frontmatter's YAML.
+        let inner: ClosedRange<Int>?
+    }
+
+    /// What the line next to a moving list item turns out to be.
+    enum Neighbor {
+        /// An item at the same level, with the lines nested under it.
+        case sibling(ClosedRange<Int>)
+        /// The parent of the moving item, above it, or the next item at the parent's level, below it.
+        case shallower(line: Int)
+        /// Text that isn't a list item: the moving lines swap with the line next to them.
+        case paragraph
+        /// Nothing to move past.
+        case none
+    }
+
+    /// The start of a line, as far as moving lines cares.
+    struct Shape {
+        /// Holds nothing but blank space and `>`.
+        var isBlank = false
+        /// How many `>` it starts with.
+        var quotes = 0
+        /// Where its text, or its list marker, starts after the quote marks, in columns, with tabs every 4.
+        var column = 0
+        /// For a list item, the column its text starts at, as CommonMark counts it. Nil for any other line.
+        var contentColumn: Int?
+        /// A numbered item's number.
+        var number: NSRange?
+
+        var isItem: Bool { contentColumn != nil }
+    }
+
+    let text: NSString
+    let units: [UInt16]
+    /// Each line with its line break, when it has one.
+    let lines: [NSRange]
+    /// Where each line's text ends, before its line break.
+    let contentEnds: [Int]
+    let wholes: [Whole]
+    /// Folded folds, from the first line through the last one they hide.
+    let folds: [ClosedRange<Int>]
+    /// Where those folds' first lines start.
+    let foldHeaders: [Int]
+    /// Lines whose `- ` or `1. ` isn't a list marker: code, frontmatter and thematic breaks.
+    let notItems: IndexSet
+
+    init(text string: String, blocks: [LivePreview.Block], folded: [FoldRanges.Fold]) {
+        text = string as NSString
+        units = Array(string.utf16)
+        var lines: [NSRange] = []
+        var contentEnds: [Int] = []
+        var start = 0
+        var index = 0
+        while index < units.count {
+            let unit = units[index]
+            guard unit == Self.lineFeed || unit == Self.carriageReturn else {
+                index += 1
+                continue
+            }
+            contentEnds.append(index)
+            index += unit == Self.carriageReturn && index + 1 < units.count && units[index + 1] == Self.lineFeed ? 2 : 1
+            lines.append(NSRange(location: start, length: index - start))
+            start = index
+        }
+        lines.append(NSRange(location: start, length: units.count - start))
+        contentEnds.append(units.count)
+        self.lines = lines
+        self.contentEnds = contentEnds
+
+        var wholes: [Whole] = []
+        var notItems = IndexSet()
+        for block in blocks where NSMaxRange(block.range) <= units.count {
+            let first = Self.line(at: block.range.location, in: lines)
+            let last = Self.line(at: max(block.range.location, NSMaxRange(block.range) - 1), in: lines)
+            switch block.kind {
+            case .frontmatter:
+                wholes.append(Whole(kind: .frontmatter, lines: first...last, inner: Self.range(first + 1, last - 1)))
+                notItems.insert(integersIn: first...last)
+            case .table:
+                wholes.append(Whole(kind: .table, lines: first...last, inner: Self.range(first + 2, last)))
+            case .codeBlock:
+                wholes.append(Whole(kind: .code, lines: first...last, inner: Self.codeLines(first, last, units: units, lines: lines)))
+                notItems.insert(integersIn: first...last)
+            case .rule:
+                notItems.insert(integersIn: first...last)
+            default:
+                break
+            }
+        }
+        self.wholes = wholes
+        self.notItems = notItems
+        let length = units.count
+        let valid = folded.filter { $0.body.length > 0 && NSMaxRange($0.body) <= length }
+        folds = valid.map { Self.line(at: $0.header.location, in: lines)...Self.line(at: NSMaxRange($0.body) - 1, in: lines) }
+        foldHeaders = valid.map(\.header.location)
+    }
+
+    // MARK: Moving
+
+    func move(_ direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+        guard NSMaxRange(selection) <= units.count else { return nil }
+        let selected = selectedLines(selection)
+        // Code, rows or YAML move among themselves, and stop at the edge of their block.
+        if let inner = wholes.lazy.compactMap(\.inner).first(where: { $0.encloses(selected) }) {
+            let next = direction == .up ? selected.lowerBound - 1 : selected.upperBound + 1
+            guard inner.contains(next) else { return nil }
+            return trade(selected, with: next...next, moving: direction, selection: selection, keepsNumbers: false)
+        }
+        guard let unit = whole(selected, bringsNestedLines: true) else { return nil }
+        guard shape(of: unit.lowerBound).isItem else {
+            return tradeWithNextLine(unit, moving: direction, selection: selection)
+        }
+        switch neighbor(of: unit, direction: direction) {
+        case .sibling(let sibling):
+            guard let sibling = whole(sibling, bringsNestedLines: false), !sibling.overlaps(unit) else { return nil }
+            return trade(unit, with: sibling, moving: direction, selection: selection, keepsNumbers: true)
+        case .shallower(let line):
+            return direction == .up
+                ? moveBeforeParent(unit, parent: line, selection: selection)
+                : moveIntoNextItem(unit, item: line, selection: selection)
+        case .paragraph:
+            return tradeWithNextLine(unit, moving: direction, selection: selection)
+        case .none:
+            return nil
+        }
+    }
+
+    /// The lines of `unit` swap with the line above or below them, or with the whole folded fold, table or code block
+    /// that line is part of. A blank line under a table goes with the table.
+    private func tradeWithNextLine(_ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+        let next = direction == .up ? unit.lowerBound - 1 : unit.upperBound + 1
+        guard lines.indices.contains(next) else { return nil }
+        let tableAbove = direction == .up && shape(of: next).isBlank ? table(endingOn: next - 1) : nil
+        guard let neighbor = whole((tableAbove?.lowerBound ?? next)...next, bringsNestedLines: false), !neighbor.overlaps(unit) else {
+            return nil
+        }
+        return trade(unit, with: neighbor, moving: direction, selection: selection, keepsNumbers: false)
+    }
+
+    /// `unit` and `other` swap places and the lines between them stay put. The lines `unit` moves past keep their
+    /// text, apart from a number, so a fold in them stays folded: `unit` is inserted on their other side and removed
+    /// from its old place. Nil when a line would end up right under a table, where it would become a row.
+    private func trade(
+        _ unit: ClosedRange<Int>, with other: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange, keepsNumbers: Bool
+    ) -> BlockMoves.Move? {
+        let (upper, lower) = direction == .up ? (other, unit) : (unit, other)
+        let upperRange = span(upper)
+        let lowerRange = span(lower)
+        let gap = NSRange(location: NSMaxRange(upperRange), length: lowerRange.location - NSMaxRange(upperRange))
+        // A table takes the blank line under it along, so `lower` can only end on a table that ends the note.
+        if gap.length == 0, let endingTable = table(endingOn: lower.upperBound), !endingTable.encloses(upper), !shape(of: upper.lowerBound).isBlank {
+            return nil
+        }
+        // The upper lines end in a line break because the lower ones follow them. When the lower ones end the note
+        // without a break, whichever lines end up last hand theirs to the lines above.
+        let upperBreak = breakText(of: upper.upperBound)
+        let breakLength = upperBreak.utf16.count
+        let lowerHasBreak = hasBreak(lower.upperBound)
+        // Each numbered item keeps the number that stood where it goes.
+        let numbers = keepsNumbers ? numbers(of: upper.lowerBound, lower.lowerBound) : nil
+        var upperText = substring(upperRange)
+        var lowerText = substring(lowerRange)
+        var upperShift: Shift?
+        var lowerShift: Shift?
+        if let numbers {
+            upperText = replacing(numbers.upper, in: upperText, from: upperRange.location, with: substring(numbers.lower))
+            lowerText = replacing(numbers.lower, in: lowerText, from: lowerRange.location, with: substring(numbers.upper))
+            upperShift = Shift(after: NSMaxRange(numbers.upper) - upperRange.location, by: numbers.lower.length - numbers.upper.length)
+            lowerShift = Shift(after: NSMaxRange(numbers.lower) - lowerRange.location, by: numbers.upper.length - numbers.lower.length)
+        }
+        if !lowerHasBreak {
+            upperText = String(upperText.utf16.dropLast(breakLength))!
+            lowerText += upperBreak
+        }
+
+        var edits: [TextEdit] = []
+        switch direction {
+        case .up:
+            edits.append(TextEdit(range: NSRange(location: upperRange.location, length: 0), replacement: lowerText + substring(gap)))
+            if let numbers {
+                edits.append(TextEdit(range: numbers.upper, replacement: substring(numbers.lower)))
+            }
+            let removedFrom = lowerHasBreak ? gap.location : gap.location - breakLength
+            edits.append(TextEdit(range: NSRange(location: removedFrom, length: NSMaxRange(lowerRange) - removedFrom), replacement: ""))
+        case .down:
+            edits.append(TextEdit(range: NSRange(location: upperRange.location, length: lowerRange.location - upperRange.location), replacement: ""))
+            if let numbers {
+                edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
+            }
+            let leadingBreak = lowerHasBreak ? "" : upperBreak
+            edits.append(TextEdit(range: NSRange(location: NSMaxRange(lowerRange), length: 0), replacement: leadingBreak + substring(gap) + upperText))
+        }
+
+        // Afterwards the lower lines come first, then the gap, then the upper lines.
+        let lowerPlace = Relocation(from: lowerRange, to: upperRange.location, length: lowerText.utf16.count, shift: lowerShift)
+        let upperStart = upperRange.location + lowerText.utf16.count + gap.length
+        let upperPlace = Relocation(from: upperRange, to: upperStart, length: upperText.utf16.count, shift: upperShift)
+        let moving = direction == .up ? lowerPlace : upperPlace
+        return BlockMoves.Move(
+            change: TextChange(edits: edits, selection: moving.map(selection)),
+            foldedHeaders: foldHeaders.compactMap { header in
+                [lowerPlace, upperPlace].first { NSLocationInRange(header, $0.from) }?.map(header)
+            }
+        )
+    }
+
+    /// A first child moving up goes right before its parent, which makes it the last child of the item before the
+    /// parent, as in Obsidian. Without such an item it stays. The child's next sibling takes its number.
+    private func moveBeforeParent(_ unit: ClosedRange<Int>, parent: Int, selection: NSRange) -> BlockMoves.Move? {
+        guard case .sibling = neighbor(of: parent...parent, direction: .up) else { return nil }
+        let unitRange = span(unit)
+        let target = lines[parent].location
+        // A last line without a break takes the one before it, which goes along.
+        let lineBreak = hasBreak(unit.upperBound) ? "" : breakText(of: unit.lowerBound - 1)
+        var edits = [TextEdit(range: NSRange(location: target, length: 0), replacement: substring(unitRange) + lineBreak)]
+        let removedFrom = unitRange.location - lineBreak.utf16.count
+        edits.append(TextEdit(range: NSRange(location: removedFrom, length: NSMaxRange(unitRange) - removedFrom), replacement: ""))
+        if case .sibling(let next) = neighbor(of: unit, direction: .down), let numbers = numbers(of: unit.lowerBound, next.lowerBound) {
+            edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
+        }
+        let place = Relocation(from: unitRange, to: target, length: unitRange.length + lineBreak.utf16.count, shift: nil)
+        return move(edits, place, selection: selection)
+    }
+
+    /// A last child moving down goes in as the first child of the next item at its parent's level, before that item's
+    /// first child, or after the item's lines when it has none, as in Obsidian. A numbered child takes the number of
+    /// the child it goes before, or 1.
+    private func moveIntoNextItem(_ unit: ClosedRange<Int>, item: Int, selection: NSRange) -> BlockMoves.Move? {
+        guard let parent = parent(of: unit.lowerBound), areSiblings(parent, item) else { return nil }
+        let itemLines = listBlock(item)
+        let quotes = shape(of: item).quotes
+        let firstChild = itemLines.dropFirst().first { shape(of: $0).isItem && shape(of: $0).quotes == quotes }
+        let unitRange = span(unit)
+        var movingText = substring(unitRange)
+        var shift: Shift?
+        if let number = shape(of: unit.lowerBound).number {
+            let newNumber = firstChild.map { child in shape(of: child).number.map(substring) } ?? "1"
+            if let newNumber {
+                movingText = replacing(number, in: movingText, from: unitRange.location, with: newNumber)
+                shift = Shift(after: NSMaxRange(number) - unitRange.location, by: newNumber.utf16.count - number.length)
+            }
+        }
+        let target = firstChild.map { lines[$0].location } ?? NSMaxRange(lines[itemLines.upperBound])
+        var lineBreak = ""
+        if firstChild == nil, !hasBreak(itemLines.upperBound) {
+            // The note ends on the item's last line, so the moving lines' break goes before them.
+            lineBreak = breakText(of: unit.upperBound)
+            movingText = String(movingText.utf16.dropLast(lineBreak.utf16.count))!
+        }
+        let edits = [
+            TextEdit(range: unitRange, replacement: ""),
+            TextEdit(range: NSRange(location: target, length: 0), replacement: lineBreak + movingText),
+        ]
+        let destination = target - unitRange.length + lineBreak.utf16.count
+        let place = Relocation(from: unitRange, to: destination, length: movingText.utf16.count, shift: shift)
+        return move(edits, place, selection: selection)
+    }
+
+    /// A move of the lines `place` says, with the selection and the folds in them going along.
+    private func move(_ edits: [TextEdit], _ place: Relocation, selection: NSRange) -> BlockMoves.Move {
+        BlockMoves.Move(
+            change: TextChange(edits: edits, selection: place.map(selection)),
+            foldedHeaders: foldHeaders.filter { NSLocationInRange($0, place.from) }.map(place.map)
+        )
+    }
+
+    // MARK: Duplicating
+
+    func duplicate(selection: NSRange) -> TextChange? {
+        let selected = selectedLines(selection)
+        let unit: ClosedRange<Int>
+        if wholes.contains(where: { $0.inner?.encloses(selected) == true }) {
+            unit = selected
+        } else {
+            guard let whole = whole(selected, bringsNestedLines: true) else { return nil }
+            unit = whole
+        }
+        let unitRange = span(unit)
+        let end = NSMaxRange(unitRange)
+        // The note's last line has no break, so the copy gets one before it, like the line above has. A table gets a
+        // blank line too, or the copy would join it.
+        var lineBreak = ""
+        if !hasBreak(unit.upperBound) {
+            lineBreak = unit.upperBound > 0 ? breakText(of: unit.upperBound - 1) : "\n"
+            if table(endingOn: unit.upperBound) != nil {
+                lineBreak += lineBreak
+            }
+        }
+        let copy = Relocation(from: unitRange, to: end + lineBreak.utf16.count, length: unitRange.length, shift: nil)
+        let edit = TextEdit(range: NSRange(location: end, length: 0), replacement: lineBreak + substring(unitRange))
+        return TextChange(edits: [edit], selection: copy.map(selection))
+    }
+
+    // MARK: Units
+
+    /// The lines the selection touches. A selection that ends where a line starts leaves that line out.
+    private func selectedLines(_ selection: NSRange) -> ClosedRange<Int> {
+        let first = line(at: selection.location)
+        var last = line(at: NSMaxRange(selection))
+        if selection.length > 0, last > first, lines[last].location == NSMaxRange(selection) {
+            last -= 1
+        }
+        return first...last
+    }
+
+    /// `range` grown to whole code blocks, tables and folded folds, and with `bringsNestedLines`, to the lines nested
+    /// under each list item in it. A table at its end brings the blank line under it, since a line right under a table
+    /// is one of its rows. Nil when it reaches the frontmatter, which never moves.
+    private func whole(_ range: ClosedRange<Int>, bringsNestedLines: Bool) -> ClosedRange<Int>? {
+        var lower = range.lowerBound
+        var upper = range.upperBound
+        var grew = true
+        while grew {
+            grew = false
+            func take(_ other: ClosedRange<Int>) {
+                guard other.overlaps(lower...upper), other.lowerBound < lower || other.upperBound > upper else { return }
+                lower = min(lower, other.lowerBound)
+                upper = max(upper, other.upperBound)
+                grew = true
+            }
+            for whole in wholes where whole.lines.overlaps(lower...upper) {
+                guard whole.kind != .frontmatter else { return nil }
+                take(whole.lines)
+            }
+            folds.forEach(take)
+            if bringsNestedLines {
+                for line in lower...upper where shape(of: line).isItem {
+                    take(listBlock(line))
+                }
+            }
+        }
+        if table(endingOn: upper) != nil, upper + 1 < lines.count, shape(of: upper + 1).isBlank {
+            upper += 1
+        }
+        return lower...upper
+    }
+
+    /// The lines of the table whose last row is `line`.
+    private func table(endingOn line: Int) -> ClosedRange<Int>? {
+        wholes.first { $0.kind == .table && $0.lines.upperBound == line }?.lines
+    }
+
+    /// The list item on `item` and the lines nested under it, up to the last one that isn't blank.
+    private func listBlock(_ item: Int) -> ClosedRange<Int> {
+        var end = item
+        var line = item + 1
+        while line < lines.count {
+            if !shape(of: line).isBlank {
+                guard isNested(line, under: item) else { break }
+                end = line
+            }
+            line += 1
+        }
+        return item...end
+    }
+
+    /// Finds what's above or below a list item's lines at its level, past blank lines and lines nested deeper, as
+    /// Obsidian does.
+    private func neighbor(of unit: ClosedRange<Int>, direction: BlockMoves.Direction) -> Neighbor {
+        let item = unit.lowerBound
+        let quotes = shape(of: item).quotes
+        let step = direction == .up ? -1 : 1
+        var line = direction == .up ? unit.lowerBound - 1 : unit.upperBound + 1
+        guard lines.indices.contains(line) else { return .none }
+        while lines.indices.contains(line) {
+            if isFrontmatter(line) {
+                return .none
+            }
+            let next = shape(of: line)
+            // Text indented under something, like the rest of an item's paragraph, is passed over too.
+            let isIndentedText = !next.isItem && next.quotes >= quotes && column(of: line, afterQuotes: quotes) > 0
+            if next.isBlank || isNested(line, under: item) || isIndentedText {
+                line += step
+                continue
+            }
+            guard next.isItem, next.quotes == quotes else {
+                return next.isItem ? .none : .paragraph
+            }
+            return isNested(item, under: line) ? .shallower(line: line) : .sibling(listBlock(line))
+        }
+        return .paragraph
+    }
+
+    /// The item `line` is nested under: the nearest item above it that it's indented enough to belong to. Text less
+    /// indented than `line` in between means it has none.
+    private func parent(of line: Int) -> Int? {
+        let lineShape = shape(of: line)
+        var index = line - 1
+        while index >= 0, !isFrontmatter(index) {
+            let above = shape(of: index)
+            if above.isItem, isNested(line, under: index) {
+                return index
+            }
+            if !above.isBlank, !above.isItem, above.quotes <= lineShape.quotes, above.column < lineShape.column {
+                return nil
+            }
+            index -= 1
+        }
+        return nil
+    }
+
+    /// Two items at the same level: neither is indented enough to nest under the other.
+    private func areSiblings(_ first: Int, _ second: Int) -> Bool {
+        shape(of: first).quotes == shape(of: second).quotes && !isNested(first, under: second) && !isNested(second, under: first)
+    }
+
+    /// Whether `line` is indented enough to belong to the list item on `item`: as far as its text, as CommonMark
+    /// nests them. A quote counts when its `>` is.
+    private func isNested(_ line: Int, under item: Int) -> Bool {
+        let lineShape = shape(of: line)
+        let itemShape = shape(of: item)
+        guard let contentColumn = itemShape.contentColumn, !lineShape.isBlank else { return false }
+        if lineShape.quotes == itemShape.quotes {
+            return lineShape.column >= contentColumn
+        }
+        return lineShape.quotes > itemShape.quotes && column(of: line, afterQuotes: itemShape.quotes) >= contentColumn
+    }
+
+    private func isFrontmatter(_ line: Int) -> Bool {
+        wholes.contains { $0.kind == .frontmatter && $0.lines.contains(line) }
+    }
+
+    /// Both lines' numbers, when both are numbered items.
+    private func numbers(of upper: Int, _ lower: Int) -> (upper: NSRange, lower: NSRange)? {
+        guard let first = shape(of: upper).number, let second = shape(of: lower).number else { return nil }
+        return (first, second)
+    }
+
+    // MARK: Lines
+
+    /// The line that holds `location`. The end of a line's break is where the next one starts.
+    private func line(at location: Int) -> Int {
+        Self.line(at: location, in: lines)
+    }
+
+    private static func line(at location: Int, in lines: [NSRange]) -> Int {
+        var low = 0
+        var high = lines.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if lines[middle].location <= location {
+                low = middle
+            } else {
+                high = middle - 1
+            }
+        }
+        return low
+    }
+
+    /// The lines from `lower` through `upper`, with the last one's line break.
+    private func span(_ range: ClosedRange<Int>) -> NSRange {
+        let start = lines[range.lowerBound].location
+        return NSRange(location: start, length: NSMaxRange(lines[range.upperBound]) - start)
+    }
+
+    private func hasBreak(_ line: Int) -> Bool {
+        NSMaxRange(lines[line]) > contentEnds[line]
+    }
+
+    private func breakText(of line: Int) -> String {
+        text.substring(with: NSRange(location: contentEnds[line], length: NSMaxRange(lines[line]) - contentEnds[line]))
+    }
+
+    private func substring(_ range: NSRange) -> String {
+        text.substring(with: range)
+    }
+
+    /// `moving`, which starts at `start` in the note, with `range` of the note replaced by `replacement`.
+    private func replacing(_ range: NSRange, in moving: String, from start: Int, with replacement: String) -> String {
+        (moving as NSString).replacingCharacters(in: NSRange(location: range.location - start, length: range.length), with: replacement)
+    }
+
+    private static func range(_ lower: Int, _ upper: Int) -> ClosedRange<Int>? {
+        lower <= upper ? lower...upper : nil
+    }
+
+    /// A fenced code block's lines between its fences, or an indented one's every line.
+    private static func codeLines(_ first: Int, _ last: Int, units: [UInt16], lines: [NSRange]) -> ClosedRange<Int>? {
+        func isFence(_ line: Int) -> Bool {
+            var index = lines[line].location
+            let end = NSMaxRange(lines[line])
+            while index < end, units[index] == space || units[index] == tab || units[index] == greaterThan {
+                index += 1
+            }
+            guard index + 2 < end else { return false }
+            let character = units[index]
+            return (character == backtick || character == tilde) && units[index + 1] == character && units[index + 2] == character
+        }
+        guard isFence(first) else { return first...last }
+        return range(first + 1, last > first && isFence(last) ? last - 1 : last)
+    }
+
+    // MARK: Shapes
+
+    /// How the line starts: its quote marks, indentation and list marker, as Obsidian reads them to move list items.
+    func shape(of line: Int) -> Shape {
+        let start = lines[line].location
+        let end = contentEnds[line]
+        var shape = Shape()
+        var index = start
+        while index < end, units[index] == Self.space || units[index] == Self.tab || units[index] == Self.greaterThan {
+            if units[index] == Self.greaterThan {
+                shape.quotes += 1
+            }
+            index += 1
+        }
+        shape.isBlank = index == end
+        guard !shape.isBlank else { return shape }
+        shape.column = column(of: line, afterQuotes: shape.quotes)
+        guard !notItems.contains(line) else { return shape }
+        // A list marker and the blank space after it: `-`, `+`, `*`, or up to nine digits and `.` or `)`.
+        let markerStart = index
+        var markerEnd = index
+        var number: NSRange?
+        if units[index] == Self.dash || units[index] == Self.plus || units[index] == Self.asterisk {
+            markerEnd = index + 1
+        } else {
+            while markerEnd < end, markerEnd - markerStart < 9, Self.isDigit(units[markerEnd]) {
+                markerEnd += 1
+            }
+            guard markerEnd > markerStart, markerEnd < end, units[markerEnd] == Self.period || units[markerEnd] == Self.parenthesis else {
+                return shape
+            }
+            number = NSRange(location: markerStart, length: markerEnd - markerStart)
+            markerEnd += 1
+        }
+        guard markerEnd < end, units[markerEnd] == Self.space || units[markerEnd] == Self.tab else { return shape }
+        var spacing = 0
+        var textStart = markerEnd
+        let markerColumn = shape.column + (markerEnd - markerStart)
+        while textStart < end, units[textStart] == Self.space || units[textStart] == Self.tab {
+            spacing = units[textStart] == Self.tab ? spacing + 4 - (markerColumn + spacing) % 4 : spacing + 1
+            textStart += 1
+        }
+        shape.number = number
+        shape.contentColumn = markerColumn + (textStart < end && (1...4).contains(spacing) ? spacing : 1)
+        return shape
+    }
+
+    /// The indentation after the first `quotes` quote marks of `line`, each with one space after it, in columns.
+    func column(of line: Int, afterQuotes quotes: Int) -> Int {
+        let end = contentEnds[line]
+        var index = lines[line].location
+        for _ in 0..<quotes {
+            while index < end, units[index] != Self.greaterThan {
+                index += 1
+            }
+            index = min(index + 1, end)
+            if index < end, units[index] == Self.space {
+                index += 1
+            }
+        }
+        var column = 0
+        while index < end, units[index] == Self.space || units[index] == Self.tab {
+            column = units[index] == Self.tab ? column + 4 - column % 4 : column + 1
+            index += 1
+        }
+        return column
+    }
+
+    private static func isDigit(_ unit: UInt16) -> Bool {
+        unit >= 0x30 && unit <= 0x39
+    }
+
+    private static let lineFeed: UInt16 = 0x0A
+    private static let carriageReturn: UInt16 = 0x0D
+    private static let space: UInt16 = 0x20
+    private static let tab: UInt16 = 0x09
+    private static let greaterThan: UInt16 = 0x3E
+    private static let dash: UInt16 = 0x2D
+    private static let plus: UInt16 = 0x2B
+    private static let asterisk: UInt16 = 0x2A
+    private static let period: UInt16 = 0x2E
+    private static let parenthesis: UInt16 = 0x29
+    private static let backtick: UInt16 = 0x60
+    private static let tilde: UInt16 = 0x7E
+}
+
+/// Text past `after` in a moving line grows or shrinks by `by`, as when an item's number changes length.
+private struct Shift {
+    let after: Int
+    let by: Int
+}
+
+/// Where lines that move go: from `from` in the text before the move to `to` after it, `length` long, with the text
+/// past a number moved by `shift`.
+private struct Relocation {
+    let from: NSRange
+    let to: Int
+    let length: Int
+    let shift: Shift?
+
+    /// Where `location`, inside `from` or at its edges, is afterwards.
+    func map(_ location: Int) -> Int {
+        let offset = min(max(location - from.location, 0), from.length)
+        let shifted = shift.map { offset >= $0.after ? offset + $0.by : offset } ?? offset
+        return to + min(max(shifted, 0), length)
+    }
+
+    func map(_ range: NSRange) -> NSRange {
+        let start = map(range.location)
+        return NSRange(location: start, length: max(map(NSMaxRange(range)) - start, 0))
+    }
+}
+
+private extension ClosedRange where Bound == Int {
+    func encloses(_ other: ClosedRange<Int>) -> Bool {
+        lowerBound <= other.lowerBound && other.upperBound <= upperBound
+    }
+}
