@@ -46,6 +46,14 @@ public struct Frontmatter: Equatable, Sendable {
         return text[frontmatter.blockRange.upperBound...]
     }
 
+    /// Whether the note has no body: no text at all, or frontmatter and a line break after it. Without that line
+    /// break the caret is still on the closing `---`.
+    public static func bodyIsEmpty(_ text: String) -> Bool {
+        guard !text.isEmpty else { return true }
+        guard let frontmatter = find(in: text) else { return false }
+        return frontmatter.blockRange.upperBound == text.endIndex && text.last?.isLineBreak == true
+    }
+
     private static func isFence(_ line: Substring) -> Bool {
         line.trimmingCharacters(in: .whitespaces) == "---"
     }

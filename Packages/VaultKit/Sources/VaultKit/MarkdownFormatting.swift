@@ -275,22 +275,31 @@ public enum MarkdownFormatting {
         return change(replacing: prefixes, of: lines, in: ranges, selection: selection, in: nsText)
     }
 
-    /// Obsidian's Toggle checklist status: a line that isn't a task becomes one, and a task gets checked, or
-    /// unchecked when anything is in its box.
-    public static func toggleChecklist(in text: String, selection: NSRange) -> TextChange {
+    /// Obsidian 1.15's Toggle checkbox status. The lines change together. While any line has no box, the ones
+    /// without get an empty box and the others lose theirs. Otherwise, while any box is empty, every box gets an
+    /// `x`. Otherwise every box is emptied, whatever character it held. A line that isn't a list item becomes a
+    /// bullet first. In a selection of several lines, blank ones stay as they are. Nil when only blank lines are
+    /// selected.
+    public static func toggleChecklist(in text: String, selection: NSRange) -> TextChange? {
         let nsText = text as NSString
-        let ranges = lines(covering: selection, in: nsText)
-        let lines = ranges.map { MarkdownLine(nsText.substring(with: $0)) }
-        let hasText = lines.contains { !$0.isBlank }
+        var ranges = lines(covering: selection, in: nsText)
+        if ranges.count > 1 {
+            ranges = ranges.filter { !nsText.substring(with: $0).allSatisfy(\.isWhitespace) }
+        }
+        guard !ranges.isEmpty else { return nil }
+        let lines = ranges.map { ChecklistLine(nsText.substring(with: $0)) }
+        let addsBoxes = lines.contains { $0.box == nil }
+        let checks = lines.contains { $0.box == " " }
         var edits: [TextEdit] = []
-        for (range, line) in zip(ranges, lines) where !(line.isBlank && hasText) {
-            if let box = line.box {
-                let status = NSRange(location: range.location + line.boxStart + 1, length: (String(box.dropFirst().prefix(1)) as NSString).length)
-                edits.append(TextEdit(range: status, replacement: line.isDone ? " " : "x", caret: nil))
-            } else if line.list != nil {
-                edits.append(TextEdit(range: NSRange(location: range.location + line.boxStart, length: line.heading.utf16.count), replacement: "[ ] ", caret: nil))
+        for (range, line) in zip(ranges, lines) {
+            let item = line.lead + (line.marker ?? "- ")
+            let prefix = if addsBoxes {
+                line.box == nil ? item + "[ ] " : item
             } else {
-                edits.append(TextEdit(range: NSRange(location: range.location, length: line.prefixLength), replacement: line.quote + line.indentation + "- [ ] ", caret: nil))
+                item + (checks ? "[x] " : "[ ] ")
+            }
+            if prefix != line.prefix {
+                edits.append(TextEdit(range: NSRange(location: range.location, length: line.prefix.utf16.count), replacement: prefix, caret: nil))
             }
         }
         return TextChange(edits: edits, selection: mappedPastPrefixes(selection, after: edits))
@@ -431,6 +440,32 @@ public enum MarkdownFormatting {
             .reduce(0) { $0 + ($1.replacement as NSString).length }
         return TextEdit.location(location, after: edits) + inserted
     }
+}
+
+/// A line as Obsidian's Toggle checkbox status reads it, with Obsidian's pattern: `>` and spaces in any order, a
+/// list marker and one space, then a one-character box and a space.
+private struct ChecklistLine {
+    let lead: String
+    let marker: String?
+    /// The character in the box.
+    let box: String?
+    /// The lead, the marker and the box with its space.
+    let prefix: String
+
+    init(_ line: String) {
+        let nsLine = line as NSString
+        let match = Self.regex.firstMatch(in: line, range: NSRange(location: 0, length: nsLine.length))
+        func group(_ index: Int) -> String? {
+            guard let range = match?.range(at: index), range.location != NSNotFound else { return nil }
+            return nsLine.substring(with: range)
+        }
+        lead = group(1) ?? ""
+        marker = group(2)
+        box = group(3)
+        prefix = group(0) ?? ""
+    }
+
+    private static let regex = try! NSRegularExpression(pattern: "^([>\\s]*)(?:([*+-] |\\d+[.)] )(?:\\[(.)\\] )?)?")
 }
 
 /// One line's block syntax, split into the parts the line styles change: quote marks, indentation, a list marker,

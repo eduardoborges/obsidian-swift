@@ -328,6 +328,13 @@ public final class LivePreviewTracker {
         return regions[index].math.contains { NSLocationInRange(relative, $0.range) }
     }
 
+    /// Same as `LivePreview.isInsideTable(_:)`.
+    public func isInsideTable(_ location: Int) -> Bool {
+        guard let index = region(containing: location) else { return false }
+        let relative = location - regions[index].start
+        return regions[index].blocks.contains { $0.kind == .table && relative >= $0.range.location && relative < NSMaxRange($0.range) }
+    }
+
     private func preview(ofRegions indices: some Sequence<Int>) -> LivePreview {
         var styles: [SyntaxSpan] = [], inlineStyles: [SyntaxSpan] = []
         var markers: [SyntaxSpan] = [], inlineMarkers: [SyntaxSpan] = []

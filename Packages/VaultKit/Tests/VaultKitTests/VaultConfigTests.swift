@@ -57,7 +57,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
             "showLineNumber": .bool(false),
             "showIndentGuide": .bool(true), "foldHeading": .bool(true), "foldIndent": .bool(true),
             "propertiesInDocument": .string("visible"), "defaultViewMode": .string("source"), "livePreview": .bool(true),
-            "openBehavior": .string(""),
+            "openBehavior": .string(""), "showInlineTitle": .bool(true),
         ]
         let defaults = AppSettings()
         for field in AppSettings.fields where field.key != "alwaysUpdateLinks" {
@@ -94,6 +94,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
               "propertiesInDocument": "source",
               "defaultViewMode": "preview",
               "livePreview": false,
+              "showInlineTitle": false,
               "vimMode": true
             }
             """])
@@ -126,6 +127,7 @@ func vaultWithSettings(_ files: [String: String]) throws -> URL {
         #expect(app.propertiesInDocument == .source)
         #expect(app.defaultViewMode == .preview)
         #expect(!app.livePreview)
+        #expect(!app.showInlineTitle)
     }
 
     @Test func keepsTheDefaultForAValueOfTheWrongKind() {

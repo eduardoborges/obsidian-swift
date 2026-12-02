@@ -172,6 +172,8 @@ public struct AppSettings: Equatable, Sendable {
     public var defaultViewMode = ViewMode.source
     /// Help: editing view is Live Preview by default, rather than source mode.
     public var livePreview = true
+    /// The note's name above its text. Obsidian lists it under Editor › Display.
+    public var showInlineTitle = true
 
     public init() {}
 
@@ -269,6 +271,7 @@ public struct AppSettings: Equatable, Sendable {
         .choice("propertiesInDocument", \.propertiesInDocument),
         .choice("defaultViewMode", \.defaultViewMode),
         .bool("livePreview", \.livePreview),
+        .bool("showInlineTitle", \.showInlineTitle),
     ]
 }
 

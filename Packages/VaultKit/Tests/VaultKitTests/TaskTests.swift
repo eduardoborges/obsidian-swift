@@ -97,10 +97,10 @@ import Testing
         #expect(apply(EditingRules.newline(in: "- [ ]", at: 5), to: "- [ ]") == "")
     }
 
-    @Test func backspaceAfterANumberedBoxRemovesOnlyTheBox() {
-        #expect(apply(EditingRules.deleteBackward(in: "1. [ ] a", at: 7), to: "1. [ ] a") == "1. a")
+    @Test func backspaceAfterATasksBoxTurnsItIntoText() {
+        #expect(apply(EditingRules.deleteBackward(in: "1. [ ] a", at: 7), to: "1. [ ] a") == "a")
         #expect(apply(EditingRules.deleteBackward(in: "- [/] a", at: 6), to: "- [/] a") == "a")
-        #expect(EditingRules.deleteBackward(in: "1. a", at: 3) == nil)
+        #expect(apply(EditingRules.deleteBackward(in: "> - [x] a", at: 8), to: "> - [x] a") == "> a")
     }
 
     @Test func bracketsAfterAMarkerMakeTheItemATask() {

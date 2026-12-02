@@ -6,6 +6,8 @@ struct ReadingView: View {
     let vault: VaultModel
     let properties: PropertiesPanelModel
     let folding: NoteFolding
+    /// The note's name above the text, when the vault shows it.
+    var inlineTitle: InlineTitle?
     @Environment(\.undoManager) private var undoManager
     @State private var propertyWriter: ReadingPropertyWriter?
     @State private var foldsOnScreen = FoldLinesOnScreen()
@@ -24,6 +26,10 @@ struct ReadingView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let inlineTitle {
+                        // Leaving the title gives the keyboard back to the page, for scrolling with the arrow keys.
+                        InlineTitleField(title: inlineTitle) { [vault, note] in vault.pendingFocus = note.item.path }
+                    }
                     propertiesSection
                         .environment(\.propertyFindRanges, marked.properties)
                     BlockStack(blocks: marked.blocks, lines: lines, context: context, identifiesBlocks: true, place: place)

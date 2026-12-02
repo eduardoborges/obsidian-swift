@@ -77,6 +77,8 @@ struct VisualEditor: NSViewRepresentable {
     var gutter = GutterOptions()
     /// Set when the editor edits a canvas text card in place.
     var card: CardEditing?
+    /// The note's name above the text, when the vault shows it.
+    var inlineTitle: InlineTitle?
     let onFollow: (NoteLink) -> Void
     @Environment(\.typography) private var typography
 
@@ -168,6 +170,7 @@ struct VisualEditor: NSViewRepresentable {
         }
         coordinator.update(resolver, notePath: notePath)
         coordinator.setTypography(typography)
+        coordinator.updateTitle(inlineTitle)
         coordinator.updateDisplay()
         coordinator.folds.update(foldKinds)
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
@@ -425,8 +428,10 @@ struct VisualEditor: NSViewRepresentable {
 
         /// Shows the panel above the text while there is something in it to show. Frontmatter that doesn't read
         /// as properties shows as YAML in the text instead, where it can be fixed, and so does a selection inside it.
+        /// Also shows or hides the empty note's hint, which changes with the same edits.
         private func updateHeader() {
             guard let textView else { return }
+            updateHint(in: textView)
             let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection, hasKeyboard: appliedKeyboard) } ?? false
             let shows = card == nil && panel.isVisible && panel.properties.problem == nil && !showsYAML
             if shows, header == nil {
@@ -442,6 +447,39 @@ struct VisualEditor: NSViewRepresentable {
             if textView.header !== wanted {
                 textView.header = wanted
             }
+        }
+
+        /// Notion's hint on an empty page, while the note has nothing after its frontmatter. A card gets none.
+        private func updateHint(in textView: LiveTextView) {
+            let length = (textView.string as NSString).length
+            let bodyStart = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
+            // The tracker rules out a long note first, so its text isn't copied on every edit.
+            let isEmpty = bodyStart == length && Frontmatter.bodyIsEmpty(textView.string)
+            textView.emptyHint = card == nil && isEmpty ? "Type / for commands" : nil
+        }
+
+        private var titleView: InlineTitleView?
+
+        /// Shows `title` above the text, or takes the title away for nil. A card never has one.
+        func updateTitle(_ title: InlineTitle?) {
+            guard let textView else { return }
+            guard let title, card == nil else {
+                if textView.titleView != nil { textView.titleView = nil }
+                titleView = nil
+                return
+            }
+            if let titleView {
+                titleView.update(title, typography: typography)
+                return
+            }
+            let view = InlineTitleView(title: title, typography: typography)
+            view.onLeave = { [weak self] in self?.focusBody() }
+            view.onResize = { [weak textView] in
+                DispatchQueue.main.async { textView?.layoutHeader() }
+            }
+            titleView = view
+            textView.titleView = view
+            view.update(title, typography: typography)
         }
 
         /// Whether the text view is its window's first responder.
@@ -662,12 +700,10 @@ struct VisualEditor: NSViewRepresentable {
             return true
         }
 
-        /// Backspace right after a marker that never shows, like a callout's type, removes the whole marker, since
-        /// deleting characters nobody sees would change nothing on screen. Elsewhere it deletes one character, as in
-        /// Obsidian, where list, heading and quote markers show around the caret.
+        /// Backspace at the start of a block's text turns the block into plain text, as in Notion (see
+        /// `EditingRules.deleteBackward`). In code and tables a marker is text, so Backspace deletes one character.
         private func markerRemoval(before caret: Int, in text: String) -> TextEdit? {
-            guard pendingEdit == nil, caret > 0,
-                  tracker.preview(touching: [NSRange(location: caret - 1, length: 0)]).followsMarkerThatNeverShows(caret) else { return nil }
+            guard pendingEdit == nil, !tracker.isInsideCode(caret), !tracker.isInsideTable(caret) else { return nil }
             return EditingRules.deleteBackward(in: text, at: caret)
         }
 
@@ -1704,6 +1740,22 @@ final class LiveTextView: MarkdownTextView {
         }
     }
 
+    /// Gray text where the body's first line goes, while the note has no body.
+    var emptyHint: String? {
+        didSet {
+            if emptyHint != oldValue { needsDisplay = true }
+        }
+    }
+
+    /// The note's inline title, above the header.
+    var titleView: InlineTitleView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let titleView { addSubview(titleView) }
+            layoutHeader()
+        }
+    }
+
     private static let topMargin: CGFloat = 28
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -1722,11 +1774,16 @@ final class LiveTextView: MarkdownTextView {
             shift = left - side
         }
         containerShift = shift
-        let top = margins?.height ?? Self.topMargin
+        var top = margins?.height ?? Self.topMargin
         let padding = textContainer?.lineFragmentPadding ?? 0
+        let width = max(bounds.width - 2 * (side + padding), 100)
+        if let titleView {
+            let height = titleView.height(forWidth: width)
+            titleView.frame = NSRect(x: side + shift + padding, y: top, width: width, height: height)
+            top += height + 16
+        }
         var headerHeight: CGFloat = 0
         if let header {
-            let width = max(bounds.width - 2 * (side + padding), 100)
             header.frame.size.width = width
             headerHeight = (header as? PropertiesHeaderHost)?.height(forWidth: width) ?? header.fittingSize.height
             header.frame = NSRect(x: side + shift + padding, y: top, width: width, height: headerHeight)
@@ -1771,6 +1828,12 @@ final class LiveTextView: MarkdownTextView {
         }
         if layout.gutter.showsLineNumbers {
             layout.drawLineNumbers(forGlyphRange: glyphs, at: origin)
+        }
+        if let emptyHint, layout.extraLineFragmentTextContainer != nil {
+            let line = layout.extraLineFragmentRect
+            let point = NSPoint(x: origin.x + line.minX + container.lineFragmentPadding, y: origin.y + line.minY)
+            let font = typingAttributes[.font] as? NSFont ?? font ?? .systemFont(ofSize: NSFont.systemFontSize)
+            (emptyHint as NSString).draw(at: point, withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor])
         }
     }
 

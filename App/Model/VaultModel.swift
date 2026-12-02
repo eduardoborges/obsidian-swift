@@ -148,6 +148,8 @@ final class VaultModel {
     var sidebarReveal: SidebarReveal?
     /// A new file whose view takes the keyboard once the rename popover under the title closes.
     @ObservationIgnored var focusAfterTitleRename: String?
+    /// The path of a new note whose inline title takes the keyboard, with its name selected, once it appears.
+    var pendingTitleFocus: String?
     var isChoosingVault = false
     /// Shows Insert Template's list of templates.
     var isChoosingTemplate = false

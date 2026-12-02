@@ -83,11 +83,16 @@ extension VaultModel {
         }
     }
 
-    /// Opens a file just created and asks for its name, as Obsidian puts the caret in a new note's title.
+    /// Opens a file just created and asks for its name, as Obsidian puts the caret in a new note's title: a note's
+    /// inline title, while the vault shows one, or else the rename popover under the window's title.
     private func openNewFile(atPath path: String) {
         reloadTree()
         guard let item = tree.item(atPath: path) else { return }
         reveal(item)
+        if item.kind == .note, config.app.showInlineTitle {
+            pendingTitleFocus = item.path
+            return
+        }
         focusAfterTitleRename = item.path
         isRenamingTitle = true
     }
