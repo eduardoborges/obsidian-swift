@@ -40,6 +40,9 @@ struct MarkdownEditor: NSViewRepresentable {
     var card: CardEditing?
     /// The note's name above the text, when the vault shows it.
     var inlineTitle: InlineTitle?
+    /// The note's folds, which this editor doesn't show but its line moves carry, and what folds in the vault.
+    var folding: NoteFolding?
+    var foldKinds = FoldRanges.Kinds.all
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -131,6 +134,8 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.convertsPastedHTML = convertsPastedHTML
         textView.dropsPlainText = editsYAML
         textView.isNoteEditor = !editsYAML
+        textView.folding = folding
+        textView.foldKinds = foldKinds
         context.coordinator.setTypography(typography)
         context.coordinator.updateTitle(inlineTitle, in: textView)
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
@@ -402,6 +407,29 @@ private final class ReadableTextView: MarkdownTextView {
         didSet {
             if margins != oldValue { updateInsets() }
         }
+    }
+    weak var folding: NoteFolding?
+    var foldKinds = FoldRanges.Kinds.all
+
+    /// The folds the visual editor and reading view show, as the visual editor loads them.
+    override var foldedLines: [FoldRanges.Fold] {
+        guard let folding else { return [] }
+        let text = string as NSString
+        let saved = folding.folded(in: text)
+        let ranges = FoldRanges(text, blocks: LivePreview.analyze(string).blocks, kinds: foldKinds)
+        let lines = FoldState(lines: saved.lines, of: ranges, in: text).folds.filter { !$0.isCallout }
+        let callouts = saved.callouts.map { FoldState(lines: $0, of: ranges, in: text).folds.filter(\.isCallout) }
+            ?? ranges.folds.filter { $0.kind == .callout(startsFolded: true) }
+        return FoldState(lines + callouts).folds
+    }
+
+    /// Keeps `folds`, every fold the note has after a line move, Undo or Redo, by the lines they start on now.
+    override func restoreFolds(_ folds: [FoldRanges.Fold]) {
+        guard let folding else { return }
+        let text = string as NSString
+        // Until a callout is folded or opened, each one folds as its sign says.
+        let callouts = folding.folded(in: text).callouts.map { _ in FoldState(folds.filter(\.isCallout)).headerLines(in: text) }
+        folding.update(lines: FoldState(folds.filter { !$0.isCallout }).headerLines(in: text), callouts: callouts, in: text)
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
