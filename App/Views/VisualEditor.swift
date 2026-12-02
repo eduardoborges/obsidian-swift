@@ -1899,10 +1899,6 @@ final class LiveTextView: MarkdownTextView {
         (delegate as? VisualEditor.Coordinator)?.folds.state.folds ?? []
     }
 
-    override func refold(headersAt locations: [Int]) {
-        (delegate as? VisualEditor.Coordinator)?.folds.fold(headersAt: locations)
-    }
-
     override func restoreFolds(_ folds: [FoldRanges.Fold]) {
         (delegate as? VisualEditor.Coordinator)?.folds.restore(folds)
     }

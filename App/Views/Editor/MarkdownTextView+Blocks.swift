@@ -44,22 +44,21 @@ extension MarkdownTextView {
         scrollRangeToVisible(move.change.selection)
     }
 
-    /// Makes the move as one Undo step and folds again what it carried or jumped over. Undo and Redo fold those folds
-    /// again as they were before and after the move, since putting their lines back unfolds them.
+    /// Makes the move as one Undo step and folds its folds again where their lines went. Undo and Redo fold them again
+    /// as they were before and after it, since putting their lines back unfolds them.
     private func apply(_ move: BlockMoves.Move, to base: String, actionName: String) -> Bool {
         // An edit that can't go through would leave an Undo step that only folds.
         guard canApplyEdits(to: base) else { return false }
-        let before = foldedLines.filter { move.foldedHeadersBefore.contains($0.header.location) }
-        guard !before.isEmpty else {
+        guard !move.foldsBefore.isEmpty else {
             return applyCommandEdits(move.change.edits, actionName: actionName, selecting: move.change.selection)
         }
         undoManager?.beginUndoGrouping()
         defer { undoManager?.endUndoGrouping() }
         // Undo runs the group backwards, so this one runs after the text is back.
-        registerFolds(before, on: .undo)
+        registerFolds(move.foldsBefore, on: .undo)
         guard applyCommandEdits(move.change.edits, actionName: actionName, selecting: move.change.selection) else { return false }
-        refold(headersAt: move.foldedHeaders)
-        registerFolds(foldedLines.filter { move.foldedHeaders.contains($0.header.location) }, on: .redo)
+        restoreFolds(move.foldsAfter)
+        registerFolds(move.foldsAfter, on: .redo)
         undoManager?.setActionName(actionName)
         return true
     }

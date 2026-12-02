@@ -158,15 +158,8 @@ final class EditorFolds: NSObject {
         toggle(fold)
     }
 
-    /// Folds whatever starts at `locations` and isn't folded yet, as after a line move took a fold's lines apart.
-    func fold(headersAt locations: [Int]) {
-        guard isAnalysisCurrent, !locations.isEmpty else { return }
-        let starts = Set(locations)
-        fold(ranges.folds.filter { starts.contains($0.header.location) && state.fold(withHeaderAt: $0.header.location) == nil })
-    }
-
-    /// Folds `folds` again just as they were, in place of what folds on their first lines now, once Undo or Redo of
-    /// a line move brought back the text they were folded in.
+    /// Folds `folds` again just as they are, in place of what folds on their first lines now, after a line move put
+    /// their lines in a new place, or Undo or Redo of one brought back the text they were folded in.
     func restore(_ folds: [Fold]) {
         guard isAnalysisCurrent else { return }
         let restored = state.refoldable(folds, of: ranges, in: text)

@@ -10,30 +10,34 @@ import Foundation
 /// line swaps with the line next to it.
 ///
 /// Beyond Obsidian, blocks move as one. A folded heading, list item or callout moves with the lines it hides, and a
-/// line moving past one jumps over all of it. Tables and code blocks work the same way, while the lines inside a code
+/// line moving past one jumps over all of it. A folded heading moves past whole sections of its level or a higher
+/// one, as Notion moves a collapsed block. Tables and code blocks move whole too, while the lines inside a code
 /// block, or the rows of a table, move among themselves and stop at its edges. The frontmatter never moves, and
 /// nothing moves into or past it. Nothing moves above the first line or below the last.
 ///
+/// Folds are kept by the line they start on, and reading view and a freshly loaded editor fold a heading's whole
+/// section, so a move must leave each fold over the lines it hides now. When a line would land in a folded section,
+/// it jumps on to the first place outside it, as under the heading that ends it. When no place works, as for a folded
+/// heading going above the lines before the first heading, nothing moves.
+///
 /// The lines being jumped over keep their text: the moving lines are removed from their place and inserted on the
-/// other side. A fold in those lines stays folded, since the editor only opens a fold for an edit inside it.
+/// other side.
 public enum BlockMoves {
     public enum Direction: Sendable {
         case up, down
     }
 
-    /// The move's edits, plus where each fold it carried or jumped over starts before and after it, so the editor can
-    /// fold them again and Undo and Redo can put them back. Moving lines take their folds with them, and a jump past a
-    /// fold onto the note's last line takes the fold's last line break, which opens it.
+    /// The edits, plus the folds before them and the same folds after them, so the editor can fold them again and
+    /// Undo and Redo can put them back.
     public struct Move: Equatable, Sendable {
         public let change: TextChange
-        public let foldedHeadersBefore: [Int]
-        public let foldedHeaders: [Int]
+        public let foldsBefore: [FoldRanges.Fold]
+        public let foldsAfter: [FoldRanges.Fold]
     }
 
     /// Moves the caret's line, or the selected lines, one place up or down. Nil when nothing can move.
     /// - Parameters:
-    ///   - blocks: The note's blocks, as `LivePreview` finds them. Only the frontmatter, the code blocks, the tables and
-    ///     the rules count.
+    ///   - blocks: The note's blocks, as `LivePreview` finds them.
     ///   - folded: The folds the editor has folded.
     public static func move(
         _ direction: Direction, in text: String, selection: NSRange, blocks: [LivePreview.Block], folded: [FoldRanges.Fold] = []
@@ -107,23 +111,33 @@ private struct LineLayout {
         var isItem: Bool { contentColumn != nil }
     }
 
+    /// Edits that move lines, before they're checked against the folds.
+    struct Candidate {
+        let edits: [TextEdit]
+        let selection: NSRange
+        /// Where the text the edits take apart goes.
+        let places: [Relocation]
+    }
+
     let text: NSString
     let units: [UInt16]
+    let blocks: [LivePreview.Block]
     /// Each line with its line break, when it has one.
     let lines: [NSRange]
     /// Where each line's text ends, before its line break.
     let contentEnds: [Int]
     let wholes: [Whole]
-    /// The folded folds, from their first line through the last line they hide.
+    /// The editor's folds that fit the text.
+    let folded: [FoldRanges.Fold]
+    /// Their lines, from the first one through the last one they hide.
     let folds: [ClosedRange<Int>]
-    /// Where those folds' first lines start.
-    let foldHeaders: [Int]
     /// Lines whose `- ` or `1. ` isn't a list marker: code, frontmatter and thematic breaks.
     let notItems: IndexSet
 
     init(text string: String, blocks: [LivePreview.Block], folded: [FoldRanges.Fold]) {
         text = string as NSString
         units = Array(string.utf16)
+        self.blocks = blocks
         var lines: [NSRange] = []
         var contentEnds: [Int] = []
         var start = 0
@@ -167,9 +181,8 @@ private struct LineLayout {
         self.wholes = wholes
         self.notItems = notItems
         let length = units.count
-        let valid = folded.filter { $0.body.length > 0 && NSMaxRange($0.body) <= length }
-        folds = valid.map { Self.line(at: $0.header.location, in: lines)...Self.line(at: NSMaxRange($0.body) - 1, in: lines) }
-        foldHeaders = valid.map(\.header.location)
+        self.folded = folded.filter { $0.body.length > 0 && NSMaxRange($0.body) <= length }
+        folds = self.folded.map { Self.line(at: $0.header.location, in: lines)...Self.line(at: NSMaxRange($0.body) - 1, in: lines) }
     }
 
     // MARK: Moving
@@ -181,16 +194,19 @@ private struct LineLayout {
         if let inner = wholes.lazy.compactMap(\.inner).first(where: { $0.encloses(selected) }) {
             let next = direction == .up ? selected.lowerBound - 1 : selected.upperBound + 1
             guard inner.contains(next) else { return nil }
-            return trade(selected, with: next...next, moving: direction, selection: selection, keepsNumbers: false)
+            return trade(selected, with: next...next, moving: direction, selection: selection, keepsNumbers: false).flatMap(checked)
         }
         guard let unit = whole(selected, bringsNestedLines: true) else { return nil }
+        if let level = foldedHeadingLevel(on: unit.lowerBound) {
+            return moveSection(unit, level: level, moving: direction, selection: selection)
+        }
         guard shape(of: unit.lowerBound).isItem else {
             return tradeWithNextLine(unit, moving: direction, selection: selection)
         }
         switch neighbor(of: unit, direction: direction) {
         case .sibling(let sibling):
             guard let sibling = whole(sibling, bringsNestedLines: false), !sibling.overlaps(unit) else { return nil }
-            return trade(unit, with: sibling, moving: direction, selection: selection, keepsNumbers: true)
+            return trade(unit, with: sibling, moving: direction, selection: selection, keepsNumbers: true).flatMap(checked)
         case .shallower(let line):
             return direction == .up
                 ? moveBeforeParent(unit, parent: line, selection: selection)
@@ -211,15 +227,36 @@ private struct LineLayout {
         guard let neighbor = whole((tableAbove?.lowerBound ?? next)...next, bringsNestedLines: false), !neighbor.overlaps(unit) else {
             return nil
         }
-        return trade(unit, with: neighbor, moving: direction, selection: selection, keepsNumbers: false)
+        return jump(unit, past: neighbor, moving: direction, selection: selection)
+    }
+
+    /// `unit` trades places with `neighbor`. When that would change the lines a fold hides, as when a line lands in a
+    /// folded section, `neighbor` takes the next line past it as well, and so on, until `unit` lands where every fold
+    /// keeps its lines: under the heading that ends the section, or above the section's heading. Nil when no such
+    /// place comes before the edge of the note or the frontmatter.
+    private func jump(
+        _ unit: ClosedRange<Int>, past neighbor: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange
+    ) -> BlockMoves.Move? {
+        var neighbor = neighbor
+        while true {
+            guard let candidate = trade(unit, with: neighbor, moving: direction, selection: selection, keepsNumbers: false) else { return nil }
+            if let move = checked(candidate) {
+                return move
+            }
+            let next = direction == .up ? neighbor.lowerBound - 1 : neighbor.upperBound + 1
+            guard lines.indices.contains(next),
+                  let grown = whole(min(next, neighbor.lowerBound)...max(next, neighbor.upperBound), bringsNestedLines: false),
+                  !grown.overlaps(unit) else { return nil }
+            neighbor = grown
+        }
     }
 
     /// `unit` and `other` swap places and the lines between them stay put. The lines `unit` moves past keep their
-    /// text, apart from a number, so a fold in them stays folded: `unit` is inserted on their other side and removed
-    /// from its old place. Nil when a line would end up right under a table, where it would become a row.
+    /// text, apart from a number: `unit` is inserted on their other side and removed from its old place. Nil when a
+    /// line would end up right under a table, where it would become a row.
     private func trade(
         _ unit: ClosedRange<Int>, with other: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange, keepsNumbers: Bool
-    ) -> BlockMoves.Move? {
+    ) -> Candidate? {
         let (upper, lower) = direction == .up ? (other, unit) : (unit, other)
         let upperRange = span(upper)
         let lowerRange = span(lower)
@@ -272,15 +309,9 @@ private struct LineLayout {
         let lowerPlace = Relocation(from: lowerRange, to: upperRange.location, length: lowerText.utf16.count, shift: lowerShift)
         let upperStart = upperRange.location + lowerText.utf16.count + gap.length
         let upperPlace = Relocation(from: upperRange, to: upperStart, length: upperText.utf16.count, shift: upperShift)
+        let gapPlace = Relocation(from: gap, to: upperRange.location + lowerText.utf16.count, length: gap.length, shift: nil)
         let moving = direction == .up ? lowerPlace : upperPlace
-        let places = foldHeaders.compactMap { header in
-            [lowerPlace, upperPlace].first { NSLocationInRange(header, $0.from) }.map { (before: header, after: $0.map(header)) }
-        }
-        return BlockMoves.Move(
-            change: TextChange(edits: edits, selection: moving.map(selection)),
-            foldedHeadersBefore: places.map(\.before),
-            foldedHeaders: places.map(\.after)
-        )
+        return Candidate(edits: edits, selection: moving.map(selection), places: [lowerPlace, upperPlace, gapPlace])
     }
 
     /// A first child moving up goes right before its parent, so it becomes the last child of the item before the
@@ -299,7 +330,7 @@ private struct LineLayout {
             edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
         }
         let place = Relocation(from: unitRange, to: target, length: unitRange.length + lineBreak.utf16.count, shift: nil)
-        return move(edits, place, selection: selection)
+        return checked(Candidate(edits: edits, selection: place.map(selection), places: [place]))
     }
 
     /// A last child moving down becomes the first child of the next item at its parent's level: before that item's
@@ -333,17 +364,140 @@ private struct LineLayout {
         ]
         let destination = target - unitRange.length + lineBreak.utf16.count
         let place = Relocation(from: unitRange, to: destination, length: movingText.utf16.count, shift: shift)
-        return move(edits, place, selection: selection)
+        return checked(Candidate(edits: edits, selection: place.map(selection), places: [place]))
     }
 
-    /// The move that `place` describes, with the selection and the folds inside it carried along.
-    private func move(_ edits: [TextEdit], _ place: Relocation, selection: NSRange) -> BlockMoves.Move {
-        let carried = foldHeaders.filter { NSLocationInRange($0, place.from) }
-        return BlockMoves.Move(
-            change: TextChange(edits: edits, selection: place.map(selection)),
-            foldedHeadersBefore: carried,
-            foldedHeaders: carried.map(place.map)
-        )
+    // MARK: Folds
+
+    /// The move `candidate` makes, if every folded fold hides the same lines afterwards as the fold's first line folds
+    /// now. Reading view and the editor after a switch fold those lines, since folds are kept
+    /// by the line they start on. Nil when a fold would hide other lines.
+    private func checked(_ candidate: Candidate) -> BlockMoves.Move? {
+        let change = TextChange(edits: candidate.edits, selection: candidate.selection)
+        guard !folded.isEmpty else {
+            return BlockMoves.Move(change: change, foldsBefore: [], foldsAfter: [])
+        }
+        let before = FoldRanges(text, blocks: blocks)
+        let newText = TextEdit.applying(candidate.edits, to: text as String) as NSString
+        let after = FoldRanges(newText, blocks: LivePreview.analyze(newText as String).blocks)
+        var foldsBefore: [FoldRanges.Fold] = []
+        var foldsAfter: [FoldRanges.Fold] = []
+        for fold in folded {
+            let natural = Self.fold(like: fold, at: fold.header.location, in: before)
+            let hides = hidden(by: natural, in: text)
+            guard let header = location(of: fold.header.location, after: candidate) else { return nil }
+            let moved = Self.fold(like: fold, at: header, in: after)
+            guard hidden(by: moved, in: newText) == hides else { return nil }
+            // A fold that hides less than its section, as after typing under it, stays as the editor keeps it.
+            if let moved, natural == fold {
+                foldsBefore.append(fold)
+                foldsAfter.append(moved)
+            }
+        }
+        return BlockMoves.Move(change: change, foldsBefore: foldsBefore, foldsAfter: foldsAfter)
+    }
+
+    /// Where the line starting at `location` starts after `candidate`'s edits. Text inserted where it starts goes
+    /// before it. Nil for a line the edits take out without putting it back.
+    private func location(of location: Int, after candidate: Candidate) -> Int? {
+        if let place = candidate.places.first(where: { NSLocationInRange(location, $0.from) }) {
+            return place.map(location)
+        }
+        var shift = 0
+        for edit in candidate.edits where edit.range.location < location || (edit.range.length == 0 && edit.range.location == location) {
+            guard NSMaxRange(edit.range) <= location else { return nil }
+            shift += (edit.replacement as NSString).length - edit.range.length
+        }
+        return location + shift
+    }
+
+    /// The fold of the same kind as `fold` whose first line starts at `location`.
+    private static func fold(like fold: FoldRanges.Fold, at location: Int, in ranges: FoldRanges) -> FoldRanges.Fold? {
+        ranges.folds.first { $0.header.location == location && $0.kind.isSameKind(as: fold.kind) }
+    }
+
+    /// The text of the lines `fold` hides, without the last line break, which the note's last line doesn't have.
+    private func hidden(by fold: FoldRanges.Fold?, in text: NSString) -> String? {
+        guard let fold else { return nil }
+        let hidden = text.substring(with: fold.body)
+        for lineBreak in ["\r\n", "\n", "\r"] where hidden.hasSuffix(lineBreak) {
+            return String(hidden.dropLast(lineBreak.count))
+        }
+        return hidden
+    }
+
+    // MARK: Sections
+
+    /// A heading's lines, and the last line of its section that isn't blank.
+    struct Section {
+        let level: Int
+        let heading: ClosedRange<Int>
+        let lastLine: Int
+    }
+
+    /// The level of the heading folded on `line`, if there is one.
+    private func foldedHeadingLevel(on line: Int) -> Int? {
+        for fold in folded where fold.header.location == lines[line].location {
+            if case .heading(let level) = fold.kind { return level }
+        }
+        return nil
+    }
+
+    /// A folded heading moves with its section past the whole section next to it, as Notion moves a collapsed block,
+    /// so that a heading of its level or a higher one still ends its section. Down, it jumps the next heading of its
+    /// level or a higher one with that heading's section. Up, it jumps everything from the previous heading of its
+    /// level or a higher one down to it, or the lines above it when no such heading comes before it. When other lines
+    /// follow it, as under a fold that hides less than its section, it jumps them up to the next heading of its level
+    /// or a higher one. The blank lines between stay put.
+    private func moveSection(_ unit: ClosedRange<Int>, level: Int, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+        let sections = sections()
+        let neighbor: ClosedRange<Int>?
+        switch direction {
+        case .down:
+            guard let next = firstFilledLine(in: unit.upperBound + 1..<lines.count) else { return nil }
+            if let section = sections.first(where: { $0.heading.lowerBound == next }), section.level <= level {
+                neighbor = next...section.lastLine
+            } else {
+                let end = sections.first { $0.heading.lowerBound > next && $0.level <= level }?.heading.lowerBound ?? lines.count
+                neighbor = lastFilledLine(in: next..<end).map { next...$0 }
+            }
+        case .up:
+            let start = sections.last { $0.heading.lowerBound < unit.lowerBound && $0.level <= level }?.heading.lowerBound
+            let above = (start ?? firstLineBelowFrontmatter)..<unit.lowerBound
+            if let first = firstFilledLine(in: above), let last = lastFilledLine(in: above) {
+                neighbor = first...last
+            } else {
+                neighbor = nil
+            }
+        }
+        guard let neighbor, let other = whole(neighbor, bringsNestedLines: false), !other.overlaps(unit) else { return nil }
+        return jump(unit, past: other, moving: direction, selection: selection)
+    }
+
+    /// The note's sections, as `FoldRanges` finds them.
+    private func sections() -> [Section] {
+        FoldRanges.sections(in: text, blocks: blocks).map { section in
+            let heading = line(at: section.heading.location)...line(at: max(section.heading.location, NSMaxRange(section.heading) - 1))
+            let end = section.end < units.count ? line(at: section.end) : lines.count
+            return Section(level: section.level, heading: heading, lastLine: lastFilledLine(in: heading.lowerBound..<end) ?? heading.upperBound)
+        }
+    }
+
+    private var firstLineBelowFrontmatter: Int {
+        wholes.first { $0.kind == .frontmatter }.map { $0.lines.upperBound + 1 } ?? 0
+    }
+
+    /// Whether `line` holds more than spaces and tabs.
+    private func isFilled(_ line: Int) -> Bool {
+        (lines[line].location..<contentEnds[line]).contains { units[$0] != Self.space && units[$0] != Self.tab }
+    }
+
+    private func firstFilledLine(in range: Range<Int>) -> Int? {
+        range.first(where: isFilled)
+    }
+
+    private func lastFilledLine(in range: Range<Int>) -> Int? {
+        range.last(where: isFilled)
     }
 
     // MARK: Duplicating

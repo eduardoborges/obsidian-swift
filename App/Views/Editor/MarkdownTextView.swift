@@ -351,13 +351,11 @@ class MarkdownTextView: NSTextView {
     /// The tables drawn as grids. Dropped text under one goes on a line of its own.
     var drawnTables: [LivePreview.TableSpan] { [] }
 
-    /// The folds the editor has folded, which the line moves carry and jump over whole.
+    /// The note's folds, which the line moves carry and jump over whole.
     var foldedLines: [FoldRanges.Fold] { [] }
 
-    /// Folds again the folds starting at `locations`, after a line move carried or jumped over them.
-    func refold(headersAt locations: [Int]) {}
-
-    /// Folds `folds` again as they were, once Undo or Redo of a line move brings back the text they were folded in.
+    /// Folds `folds` again as they are, after a line move or a copy put their lines in a new place, or Undo or Redo of
+    /// one brought back the text they were folded in.
     func restoreFolds(_ folds: [FoldRanges.Fold]) {}
 
     /// Text goes in where it's dropped (see `dropText`). Drags of files are left to the text view.

@@ -200,16 +200,20 @@ import Testing
     @Test func aFoldedSectionMovesAndIsJumpedOverAsOne() {
         let note = "# A\ntext a\nmore a\n# B\ntext b"
         // A line next to a folded heading jumps over all of it.
-        #expect(move(.up, "# A\ntext a\nmore a\n# B|\ntext b", folded: ["# A"]) == "# B|\n# A\ntext a\nmore a\ntext b")
+        #expect(move(.up, "# A\ntext a\nmore a\n# B|", folded: ["# A"]) == "# B|\n# A\ntext a\nmore a")
         #expect(move(.up, "# A\ntext a\nmore a\n# B|\ntext b") == "# A\ntext a\n# B|\nmore a\ntext b")
+        // B's line alone would leave its text in A's section.
+        #expect(move(.up, "# A\ntext a\nmore a\n# B|\ntext b", folded: ["# A"]) == nil)
         // A folded heading brings the lines it hides.
-        #expect(move(.down, "# A|\ntext a\nmore a\n# B\ntext b", folded: ["# A"]) == "# B\n# A|\ntext a\nmore a\ntext b")
+        #expect(move(.down, "# A|\ntext a\nmore a\n# B\ntext b", folded: ["# A"]) == "# B\ntext b\n# A|\ntext a\nmore a")
         #expect(move(.down, note.replacing("# A", with: "# A|"), folded: ["# A"]) != move(.down, note.replacing("# A", with: "# A|")))
     }
 
     @Test func aFoldedCalloutIsJumpedOverAsOne() {
         let callout = "> [!faq]- Title\n> body\n> more"
-        #expect(move(.down, "para|\n\(callout)\n\nafter", folded: ["> [!faq]"]) == "\(callout)\npara|\n\nafter")
+        // Right under the callout, the line would join it, so it goes past the blank line too.
+        #expect(move(.down, "para|\n\(callout)\n\nafter", folded: ["> [!faq]"]) == "\(callout)\n\npara|\nafter")
+        #expect(move(.down, "para|\n\(callout)", folded: ["> [!faq]"]) == nil)
         #expect(move(.down, "para|\n\(callout)\n\nafter") == "> [!faq]- Title\npara|\n> body\n> more\n\nafter")
     }
 
@@ -217,12 +221,12 @@ import Testing
     @Test func aFoldThatIsJumpedOverStaysFolded() {
         // The fold's first line before the move, and after it when a number changes.
         let cases: [(BlockMoves.Direction, String, String, String?)] = [
-            (.up, "# A\ntext a\nmore a\n# B|\ntext b", "# A", nil),
+            (.up, "# A\ntext a\nmore a\n# B|\n", "# A", nil),
             (.down, "# B|\n# A\ntext a\nmore a\n\nend", "# A", nil),
             (.up, "- A\n  - A1\n  - A2\n- B|\n", "- A", nil),
             (.down, "- B|\n- A\n  - A1\n  - A2", "- A", nil),
             (.up, "1. A\n   1. A1\n2. B|\n", "1. A", "2. A"),
-            (.down, "para|\n> [!faq]- Title\n> body", "> [!faq]", nil),
+            (.down, "para|\n> [!faq]- Title\n> body\n\nafter", "> [!faq]", nil),
         ]
         for (direction, marked, header, headerAfter) in cases {
             let (text, selection) = MarkdownFormattingTests.unmark(marked)
@@ -245,7 +249,7 @@ import Testing
         }
     }
 
-    /// Where the folds the move carried or jumped over start afterwards, so the editor can fold them again.
+    /// Where the folds start afterwards, so the editor can fold them again.
     @Test func theMoveSaysWhereItsFoldsWent() {
         func headers(_ direction: BlockMoves.Direction, _ marked: String, folded: [String]) -> [String] {
             let (text, selection) = MarkdownFormattingTests.unmark(marked)
@@ -253,7 +257,7 @@ import Testing
                 return []
             }
             let after = TextEdit.applying(move.change.edits, to: text) as NSString
-            return move.foldedHeaders.map { after.substring(with: after.lineRange(for: NSRange(location: $0, length: 0))) }
+            return move.foldsAfter.map { after.substring(with: $0.header) }
         }
         #expect(headers(.down, "# A|\ntext a\n# B\ntext b", folded: ["# A"]) == ["# A\n"])
         #expect(headers(.down, "# A|\ntext a\n# B\ntext b", folded: ["# A", "# B"]) == ["# A\n", "# B\n"])
@@ -261,16 +265,16 @@ import Testing
         #expect(headers(.down, "- A|\n  - A1\n- B\n  - B1", folded: ["- A", "- B"]) == ["- A\n", "- B\n"])
         // A fold that ends up last loses its final line break, which opens it, so the editor folds it again.
         #expect(headers(.up, "- A\n  - A1\n- B|", folded: ["- A"]) == ["- A\n"])
-        // A fold the move neither carries nor jumps over isn't the move's.
-        #expect(headers(.down, "# A|\ntext a\n# B\ntext b\n# C\ntext c", folded: ["# A", "# C"]) == ["# A\n"])
+        // A fold the move neither carries nor jumps over stays where it is.
+        #expect(headers(.down, "# A|\ntext a\n# B\ntext b\n# C\ntext c", folded: ["# A", "# C"]) == ["# A\n", "# C\n"])
     }
 
     @Test func theMoveSaysWhereItsFoldsWereBeforeIt() {
         let (text, selection) = MarkdownFormattingTests.unmark("# A|\ntext a\n# B\ntext b\n# C\ntext c")
         let folds = Self.folds(["# A", "# B", "# C"], in: text)
         let move = BlockMoves.move(.down, in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: folds)
-        #expect(move?.foldedHeadersBefore == [0, ("# A\ntext a\n" as NSString).length])
-        #expect(move?.foldedHeaders.count == move?.foldedHeadersBefore.count)
+        #expect(move?.foldsBefore == folds)
+        #expect(move?.foldsAfter.count == folds.count)
     }
 
     /// Undo puts back the text a move changed, which unfolds the folds the move carried, and Redo makes the move
@@ -284,8 +288,11 @@ import Testing
             (.up, "- A\n  - A1\n- B|", ["- A"]),
             (.down, "- A|\n  - A1\n- B\n  - B1", ["- A", "- B"]),
             (.up, "1. A\n   1. A1\n2. B|\n   1. B1", ["1. A", "2. B"]),
-            (.down, "para|\n> [!faq]- Title\n> body", ["> [!faq]"]),
+            (.down, "para|\n> [!faq]- Title\n> body\n\nafter", ["> [!faq]"]),
             (.down, "- A\n  - A|1\n    - A11\n- B\n  - B1", ["  - A1"]),
+            (.up, "## A\ntext a\n## B|\ntext b\n", ["## B"]),
+            (.down, "# P1\n## S2|\ns2\n# P2\n## S3\ns3\n# P3\np3", ["## S2", "# P2"]),
+            (.down, "## A\ntext a|\n## B\ntext b\n## C\nc", ["## B"]),
         ]
         for (direction, marked, folded) in cases {
             let (text, selection) = MarkdownFormattingTests.unmark(marked)
@@ -299,18 +306,18 @@ import Testing
             var state = before
             let redo = Array(move.change.edits.reversed())
             let undo = Self.apply(redo, to: &current, folds: &state).reversed()
-            state.refold(move.foldedHeaders, in: current)
+            state.restore(move.foldsAfter, in: current)
             let after = state
             let moved = current
 
             _ = Self.apply(Array(undo), to: &current, folds: &state)
             #expect(current == text, "\(marked)")
-            state.restore(before.folds.filter { move.foldedHeadersBefore.contains($0.header.location) }, in: current)
+            state.restore(move.foldsBefore, in: current)
             #expect(state == before, "\(marked) after Undo")
 
             _ = Self.apply(redo, to: &current, folds: &state)
             #expect(current == moved, "\(marked)")
-            state.restore(after.folds.filter { move.foldedHeaders.contains($0.header.location) }, in: current)
+            state.restore(move.foldsAfter, in: current)
             #expect(state == after, "\(marked) after Redo")
         }
     }
@@ -326,6 +333,106 @@ import Testing
             folds.keepOnly(foldsIn: FoldRanges(text))
         }
         return inverses
+    }
+
+    // MARK: Sections
+
+    @Test func aFoldedHeadingMovesPastWholeSections() {
+        // The bug: B went up past "text a" alone and its fold took that line in.
+        #expect(move(.up, "## A\ntext a\n## B|\ntext b\n", folded: ["## B"]) == "## B|\ntext b\n## A\ntext a\n")
+        #expect(move(.down, "## A|\ntext a\n## B\ntext b\n", folded: ["## A"]) == "## B\ntext b\n## A|\ntext a\n")
+        // A section of a higher level goes by whole, and the blank lines between stay put.
+        #expect(move(.down, "# P1\n## S2|\ns2\n\n# P2\n## S3\ns3", folded: ["## S2"]) == "# P1\n# P2\n## S3\ns3\n\n## S2|\ns2")
+        // Under a heading of a higher level, it goes above that heading and the lines between.
+        #expect(move(.up, "# P1\np1\n## S1|\ns1", folded: ["## S1"]) == "## S1|\ns1\n# P1\np1")
+        // A deeper section moves inside the one it's in.
+        #expect(move(.up, "# P\n## A\na\n## B|\nb\n# Q", folded: ["## B"]) == "# P\n## B|\nb\n## A\na\n# Q")
+    }
+
+    @Test func aFoldedHeadingStaysWhereNoPlaceKeepsItsLines() {
+        // The lines before the first heading would join its section.
+        #expect(move(.up, "intro line\n# A|\ntext a\n# B\ntext b", folded: ["# A"]) == nil)
+        // Past a folded heading of a higher level, it would join that heading's section.
+        #expect(move(.down, "# P1\n## S1\ns1\n## S2|\ns2\n# P2\n## S3\ns3", folded: ["## S2", "# P2"]) == nil)
+        #expect(move(.down, "# P1\n## S2|\ns2\n# P2\n## S3\ns3\n# P3\np3", folded: ["## S2", "# P2"]) == "# P1\n# P2\n## S3\ns3\n# P3\np3\n## S2|\ns2")
+    }
+
+    @Test func aLineGoesPastAFoldedSectionToTheNextOne() {
+        // Down, it lands under the heading that ends the folded section.
+        #expect(move(.down, "## A\ntext a|\n## B\ntext b\n## C\nc", folded: ["## B"]) == "## A\n## B\ntext b\n## C\ntext a|\nc")
+        #expect(move(.down, "## A\ntext a|\n## B\ntext b\n\n## C\nc", folded: ["## B", "## C"]) == nil)
+        // Past the note's last folded section there's no such heading.
+        #expect(move(.down, "## A\ntext a|\n## B\ntext b", folded: ["## B"]) == nil)
+        // Up, it lands above the folded section's heading.
+        #expect(move(.up, "## A\na\n## B\nb\n## C\nc|", folded: ["## B"]) == "## A\na\nc|\n## B\nb\n## C")
+        #expect(move(.up, "## A\na\n## B\nb\n## C\nc|", folded: ["## A", "## B"]) == "c|\n## A\na\n## B\nb\n## C")
+    }
+
+    /// Every move and copy leaves each fold over the lines it hid, as a fresh `FoldRanges` of the new text folds
+    /// them. The lines of these notes differ, so a line's text tells where it went.
+    @Test func everyFoldKeepsItsLines() throws {
+        let notes = [
+            "intro line\n# A\ntext a\n# B\ntext b",
+            "# P1\n## S1\ns1\n## S2\ns2\n# P2\n## S3\ns3",
+            "## A\ntext a\n## B\ntext b\n",
+            "# H\npara\n- a\n  - a1\n- b\n  - b1\nplain\n> [!faq]- Q\n> ans\n\n## K\nk",
+            "T\n===\nt\n# U\nu\n## V\nv\n### W\nw",
+            "---\nx: 1\n---\nfront\n# A\na\n\n# B\nb\n",
+            "1. one\n   - one a\n2. two\n   - two a\n\n> [!note]- N\n> n1\n> n2\nlast",
+        ]
+        var moves = 0
+        for note in notes {
+            let all = FoldRanges(note).folds
+            let starts = (note as NSString).components(separatedBy: "\n").indices.compactMap { NoteLines.location(ofLine: $0, in: note as NSString) }
+            for mask in 1..<(1 << all.count) {
+                let folded = all.indices.filter { mask & (1 << $0) != 0 }.map { all[$0] }
+                // The editor never has the caret inside a fold.
+                let carets = starts.filter { start in !folded.contains { NSLocationInRange(start, $0.body) } }
+                for caret in carets {
+                    let selection = NSRange(location: caret, length: 0)
+                    let blocks = LivePreview.analyze(note).blocks
+                    for direction in [BlockMoves.Direction.up, .down] {
+                        if let move = BlockMoves.move(direction, in: note, selection: selection, blocks: blocks, folded: folded) {
+                            try Self.expectFoldsKeepTheirLines(folded, from: note, after: move, copies: false)
+                            moves += 1
+                        }
+                    }
+                }
+            }
+        }
+        #expect(moves > 500)
+    }
+
+    /// Each of `folded` hides, after `move`, the lines it hides in `note`, where its first line went, and so do the
+    /// copies Duplicate Line made. The move reports those folds as they are afterwards, and Undo and Redo get them back.
+    private static func expectFoldsKeepTheirLines(_ folded: [FoldRanges.Fold], from note: String, after move: BlockMoves.Move, copies: Bool) throws {
+        let before = note as NSString
+        let text = TextEdit.applying(move.change.edits, to: note)
+        let after = text as NSString
+        let ranges = FoldRanges(text)
+        // A numbered item can take another number.
+        func firstLine(_ fold: FoldRanges.Fold, in text: NSString) -> String {
+            text.substring(with: fold.header).trimmingCharacters(in: .newlines).replacing(/^\d+\./, with: "")
+        }
+        func hidden(_ fold: FoldRanges.Fold, in text: NSString) -> String {
+            text.substring(with: fold.body).trimmingCharacters(in: .newlines)
+        }
+        for fold in folded {
+            let header = firstLine(fold, in: before)
+            let found = ranges.folds.filter { firstLine($0, in: after) == header }
+            #expect(copies ? !found.isEmpty : found.count == 1, "\(note) \(header)")
+            for moved in found {
+                #expect(hidden(moved, in: after) == hidden(fold, in: before), "\(note) \(header)")
+                #expect(move.foldsAfter.contains(moved), "\(note) \(header)")
+            }
+        }
+        #expect(move.foldsBefore == folded, "\(note)")
+        for fold in move.foldsAfter {
+            #expect(ranges.folds.contains(fold), "\(note)")
+        }
+        // Undo makes the old text again, where the folds before fit.
+        let undone = FoldRanges(note)
+        #expect(move.foldsBefore.allSatisfy { undone.folds.contains($0) }, "\(note)")
     }
 
     // MARK: Duplicate
@@ -375,14 +482,7 @@ import Testing
 }
 
 private extension FoldState {
-    /// Folds what starts at `headers`, as the editor does after a move.
-    mutating func refold(_ headers: [Int], in text: String) {
-        for fold in FoldRanges(text).folds where headers.contains(fold.header.location) && self.fold(withHeaderAt: fold.header.location) == nil {
-            insert(fold)
-        }
-    }
-
-    /// Folds `folds` again, as the editor does after Undo or Redo.
+    /// Folds `folds` again, as the editor does after a move, Undo or Redo.
     mutating func restore(_ folds: [Fold], in text: String) {
         refoldable(folds, of: FoldRanges(text), in: text as NSString).forEach { insert($0) }
     }
