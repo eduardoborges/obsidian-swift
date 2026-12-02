@@ -7,7 +7,7 @@ extension NSTextView {
     /// The selection stays with the text around it, or becomes `newSelection`. Returns false, changing nothing,
     /// when the view doesn't show `base`, or holds a half-typed accent.
     func applyEdits(_ edits: [TextEdit], to base: String, actionName: String, selecting newSelection: [NSRange]? = nil) -> Bool {
-        guard string == base, !hasMarkedText() else { return false }
+        guard canApplyEdits(to: base) else { return false }
         let selection = selectedRanges.map(\.rangeValue)
         let moved = newSelection ?? selection.map { range in
             let start = TextEdit.location(range.location, after: edits)
@@ -31,6 +31,11 @@ extension NSTextView {
 
         setSelectedRanges(moved.map { NSValue(range: $0) }, affinity: selectionAffinity, stillSelecting: false)
         return true
+    }
+
+    /// Whether `applyEdits` would make edits worked out on `base`.
+    func canApplyEdits(to base: String) -> Bool {
+        string == base && !hasMarkedText()
     }
 
     enum UndoDirection {

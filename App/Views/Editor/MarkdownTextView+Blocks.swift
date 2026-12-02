@@ -34,9 +34,10 @@ extension MarkdownTextView {
     }
 
     private func moveLines(_ direction: BlockMoves.Direction, actionName: String) {
+        let text = string
         guard canEditLines,
-              let move = BlockMoves.move(direction, in: string, selection: selectedRange(), blocks: lineBlocks, folded: foldedLines),
-              apply(move, actionName: actionName) else {
+              let move = BlockMoves.move(direction, in: text, selection: selectedRange(), blocks: lineBlocks, folded: foldedLines),
+              apply(move, to: text, actionName: actionName) else {
             NSSound.beep()
             return
         }
@@ -45,7 +46,9 @@ extension MarkdownTextView {
 
     /// Makes the move as one Undo step and folds again what it carried or jumped over. Undo and Redo fold those folds
     /// again as they were before and after the move, since putting their lines back unfolds them.
-    private func apply(_ move: BlockMoves.Move, actionName: String) -> Bool {
+    private func apply(_ move: BlockMoves.Move, to base: String, actionName: String) -> Bool {
+        // An edit that can't go through would leave an Undo step that only folds.
+        guard canApplyEdits(to: base) else { return false }
         let before = foldedLines.filter { move.foldedHeadersBefore.contains($0.header.location) }
         guard !before.isEmpty else {
             return applyCommandEdits(move.change.edits, actionName: actionName, selecting: move.change.selection)
