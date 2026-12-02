@@ -74,7 +74,7 @@ extension EditorDriver {
     }
 
     /// The text that went in between `before` and `after`, found from the ends both share.
-    private static func inserted(from before: NSString, to after: NSString) -> String {
+    static func inserted(from before: NSString, to after: NSString) -> String {
         var start = 0
         while start < min(before.length, after.length), before.character(at: start) == after.character(at: start) {
             start += 1

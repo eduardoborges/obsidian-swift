@@ -90,7 +90,9 @@ import VaultKit
 /// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do, and `dropimage=PATH`, `dropwebimage=PATH`
 /// and `droppromise=PATH` drop a picture or another app's promised file (see `driveAttachments`).
 /// `pastehtml=PATH` and `pasteplain=PATH` paste a web page's HTML with Edit › Paste and with Paste as Plain Text, and
-/// `editmenu` prints the Edit menu's shortcuts (see `drivePaste`). `droptext=TEXT`, `dropurl=URL`, `drophtml=PATH` and
+/// `editmenu` prints the Edit menu's shortcuts (see `drivePaste`). `block=up`, `block=down` and `block=duplicate` move
+/// or duplicate the caret's lines, `blockkey=up` and `blockkey=down` run what ⇧⌘↑ and ⇧⌘↓ reach in the menu bar, and
+/// `pastestring=TEXT`, `pastelink=URL` and `pastelinkplain=URL` paste from a private pasteboard (see `driveBlocks`). `droptext=TEXT`, `dropurl=URL`, `drophtml=PATH` and
 /// the other drop steps drop text from another app, and `dragto=TEXT` drags the selection to the first `TEXT` (see `driveDrops`).
 ///
 /// After typing `[[` or `#`, in either editor or in a property's field, `suggest` prints the link or tag
@@ -410,6 +412,10 @@ enum EditorDriver {
             }
             if pasteSteps.contains(command) {
                 guard await drivePaste(command, argument) else { return }
+                continue
+            }
+            if blockSteps.contains(command) {
+                guard await driveBlocks(command, argument) else { return }
                 continue
             }
             if dropSteps.contains(command) {

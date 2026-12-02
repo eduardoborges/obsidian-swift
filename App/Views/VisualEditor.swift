@@ -1884,6 +1884,14 @@ final class LiveTextView: MarkdownTextView {
     override var drawnTables: [LivePreview.TableSpan] {
         (delegate as? VisualEditor.Coordinator)?.widgets.drawnTables ?? []
     }
+
+    override var foldedLines: [FoldRanges.Fold] {
+        (delegate as? VisualEditor.Coordinator)?.folds.state.folds ?? []
+    }
+
+    override func refold(headersAt locations: [Int]) {
+        (delegate as? VisualEditor.Coordinator)?.folds.fold(headersAt: locations)
+    }
 }
 
 /// Obsidian's callout types, with SF Symbols in place of its Lucide icons.

@@ -1,0 +1,310 @@
+import Foundation
+import Testing
+@testable import VaultKit
+
+/// Edit › Move Line Up, Move Line Down and Duplicate Line. Each case marks the selection with `⟦` and `⟧`, or the caret
+/// with `|`, in the text before and after (see `MarkdownFormattingTests`). Tables, full of `|`, mark the caret with `‸`.
+@Suite struct BlockMovesTests {
+    static func unmark(_ marked: String) -> (text: String, selection: NSRange, caret: String) {
+        let caret = (marked as NSString).range(of: "‸")
+        guard caret.location != NSNotFound else {
+            let (text, selection) = MarkdownFormattingTests.unmark(marked)
+            return (text, selection, "|")
+        }
+        return ((marked as NSString).replacingCharacters(in: caret, with: ""), NSRange(location: caret.location, length: 0), "‸")
+    }
+
+    static func mark(_ text: String, _ selection: NSRange, caret: String) -> String {
+        guard selection.length == 0 else { return MarkdownFormattingTests.mark(text, selection) }
+        return (text as NSString).replacingCharacters(in: selection, with: caret)
+    }
+
+    /// The folds whose first line starts with one of `folded`, as the editor would have them folded.
+    static func folds(_ folded: [String], in text: String) -> [FoldRanges.Fold] {
+        let nsText = text as NSString
+        return FoldRanges(text).folds.filter { fold in
+            folded.contains { nsText.substring(with: fold.header).hasPrefix($0) }
+        }
+    }
+
+    func move(_ direction: BlockMoves.Direction, _ marked: String, folded: [String] = []) -> String? {
+        let (text, selection, caret) = Self.unmark(marked)
+        let blocks = LivePreview.analyze(text).blocks
+        guard let move = BlockMoves.move(direction, in: text, selection: selection, blocks: blocks, folded: Self.folds(folded, in: text)) else {
+            return nil
+        }
+        return Self.mark(TextEdit.applying(move.change.edits, to: text), move.change.selection, caret: caret)
+    }
+
+    func duplicate(_ marked: String, folded: [String] = []) -> String? {
+        let (text, selection, caret) = Self.unmark(marked)
+        let blocks = LivePreview.analyze(text).blocks
+        guard let change = BlockMoves.duplicate(in: text, selection: selection, blocks: blocks, folded: Self.folds(folded, in: text)) else {
+            return nil
+        }
+        return Self.mark(TextEdit.applying(change.edits, to: text), change.selection, caret: caret)
+    }
+
+    // MARK: Lines
+
+    @Test func aLineTradesPlacesWithTheOneNextToIt() {
+        #expect(move(.up, "a\nb|\nc") == "b|\na\nc")
+        #expect(move(.down, "a\nb|\nc") == "a\nc\nb|")
+        #expect(move(.up, "# Title\nSome t|ext") == "Some t|ext\n# Title")
+    }
+
+    @Test func nothingMovesPastTheFirstOrLastLine() {
+        #expect(move(.up, "a|\nb") == nil)
+        #expect(move(.down, "a\nb|") == nil)
+        #expect(move(.up, "|") == nil)
+    }
+
+    @Test func theLastLineKeepsTheNoteWithoutAFinalBreak() {
+        #expect(move(.up, "a\nb|") == "b|\na")
+        #expect(move(.down, "a|\nb") == "b\na|")
+        #expect(move(.down, "a|\nb\n") == "b\na|\n")
+    }
+
+    @Test func eachLineKeepsItsOwnBreak() {
+        #expect(move(.up, "a\r\nb|\r\nc") == "b|\r\na\r\nc")
+        #expect(move(.down, "a|\r\nb") == "b\r\na|")
+    }
+
+    @Test func theSelectionMovesWithItsLines() {
+        #expect(move(.down, "⟦a\nb⟧\nc") == "c\n⟦a\nb⟧")
+        #expect(move(.up, "a\nb\n⟦c\nd⟧") == "a\n⟦c\nd⟧\nb")
+        // A selection that ends where a line starts leaves that line where it is.
+        #expect(move(.down, "⟦a\n⟧b\nc") == "b\n⟦a\n⟧c")
+        #expect(move(.up, "a\nb⟦c\nd⟧e") == "b⟦c\nd⟧e\na")
+    }
+
+    // MARK: Lists
+
+    @Test func anItemBringsTheItemsNestedUnderIt() {
+        #expect(move(.up, "- A\n  - A1\n- B|\n  - B1") == "- B|\n  - B1\n- A\n  - A1")
+        #expect(move(.down, "- A|\n  - A1\n- B\n  - B1\nend") == "- B\n  - B1\n- A|\n  - A1\nend")
+        #expect(move(.down, "- A\n\t- A|1\n\t\t- deep\n\t- A2") == "- A\n\t- A2\n\t- A|1\n\t\t- deep")
+    }
+
+    @Test func blankLinesBetweenItemsStayWhereTheyAre() {
+        #expect(move(.up, "- A\n\n- B|") == "- B|\n\n- A")
+        #expect(move(.down, "- A|\n  - A1\n\n- B\nend") == "- B\n\n- A|\n  - A1\nend")
+    }
+
+    @Test func numberedItemsKeepTheNumbersWhereTheyStand() {
+        #expect(move(.up, "1. one\n2. two|") == "1. two|\n2. one")
+        #expect(move(.down, "1. o|ne\n2. two") == "1. two\n2. o|ne")
+        #expect(move(.up, "9. nine\n10. te|n") == "9. te|n\n10. nine")
+        #expect(move(.down, "9. ni|ne\n10. ten") == "9. ten\n10. ni|ne")
+        // A bullet and a number keep their own markers.
+        #expect(move(.up, "1. one\n- two|") == "- two|\n1. one")
+    }
+
+    @Test func aFirstChildMovesUpUnderTheItemBeforeItsParent() {
+        #expect(move(.up, "- A\n- B\n  - B|1\n  - B2") == "- A\n  - B|1\n- B\n  - B2")
+        // Its next item takes its number.
+        #expect(move(.up, "- A\n- B\n  1. B|1\n  2. B2") == "- A\n  1. B|1\n- B\n  1. B2")
+        // With nothing before the parent, it stays.
+        #expect(move(.up, "- A\n  - A|1") == nil)
+        #expect(move(.up, "- A\n- B\n  - B|1") == "- A\n  - B|1\n- B")
+    }
+
+    @Test func aLastChildMovesDownIntoTheParentsNextItem() {
+        #expect(move(.down, "- A\n  - A|1\n- B\n  - B1") == "- A\n- B\n  - A|1\n  - B1")
+        #expect(move(.down, "- A\n  - A|1\n- B") == "- A\n- B\n  - A|1")
+        #expect(move(.down, "- A\n  - A|1\n- B\n") == "- A\n- B\n  - A|1\n")
+        // A numbered child takes the number of the child it goes before, or 1.
+        #expect(move(.down, "- A\n  3. A|1\n- B\n  7. B1") == "- A\n- B\n  7. A|1\n  7. B1")
+        #expect(move(.down, "- A\n  3. A|1\n- B") == "- A\n- B\n  1. A|1")
+        // Two levels out, it stays.
+        #expect(move(.down, "- A\n  - A1\n    - A1|a\n- B") == nil)
+    }
+
+    @Test func aChildStaysOutOfAFoldedItem() {
+        #expect(move(.down, "- A\n  - A|1\n- B\n  - B1", folded: ["- B"]) == nil)
+        #expect(move(.up, "- A\n  - A1\n- B\n  - B|1", folded: ["- A"]) == nil)
+        // A folded item the child only passes doesn't stop it.
+        #expect(move(.down, "- A\n  - A|1\n- B\n- C\n  - C1", folded: ["- C"]) == "- A\n- B\n  - A|1\n- C\n  - C1")
+    }
+
+    @Test func anItemNextToTextTradesPlacesWithTheLine() {
+        #expect(move(.down, "- A|\npara") == "para\n- A|")
+        #expect(move(.down, "para|\n- A\n  - A1") == "- A\npara|\n  - A1")
+    }
+
+    @Test func itemsInAQuoteMoveAmongThemselves() {
+        #expect(move(.up, "> - a\n> - b|") == "> - b|\n> - a")
+        #expect(move(.up, "> - a\n>   - a1\n> - b|") == "> - b|\n> - a\n>   - a1")
+    }
+
+    @Test func aMarkerInCodeIsntAnItem() {
+        #expect(move(.up, "```\n- x\n- y|\n```") == "```\n- y|\n- x\n```")
+    }
+
+    // MARK: Blocks that stay whole
+
+    @Test func theFrontmatterNeverMovesAndNothingCrossesIt() {
+        #expect(move(.up, "---\ntitle: x\n---\nbo|dy\nmore") == nil)
+        #expect(move(.up, "---\ntitle: x\n---\n- it|em") == nil)
+        #expect(move(.down, "---\ntitle: x\n---\nbo|dy\nmore") == "---\ntitle: x\n---\nmore\nbo|dy")
+        // Select All, which takes in the hidden frontmatter.
+        #expect(move(.down, "⟦---\ntitle: x\n---\nbody\nmore⟧") == nil)
+        #expect(move(.up, "⟦---\ntitle: x\n---\nbody⟧\nmore") == nil)
+    }
+
+    @Test func theFrontmattersLinesMoveAmongThemselvesWhenItShows() {
+        #expect(move(.down, "---\na: 1|\nb: 2\n---\nbody") == "---\nb: 2\na: 1|\n---\nbody")
+        #expect(move(.up, "---\na: 1|\nb: 2\n---\nbody") == nil)
+        #expect(move(.down, "---\na: 1\nb: 2|\n---\nbody") == nil)
+        #expect(move(.down, "---\na: ⟦1\nb: 2\n---\nbo⟧dy\nmore") == nil)
+    }
+
+    @Test func aLineJumpsOverAWholeCodeBlock() {
+        #expect(move(.down, "para|\n```\ncode\n```\nafter") == "```\ncode\n```\npara|\nafter")
+        #expect(move(.up, "before\n```swift\nlet a = 1\n```\npa|ra") == "before\npa|ra\n```swift\nlet a = 1\n```")
+    }
+
+    @Test func codeMovesInsideItsBlock() {
+        #expect(move(.down, "```\non|e\ntwo\n```") == "```\ntwo\non|e\n```")
+        #expect(move(.down, "```\none\ntw|o\n```") == nil)
+        #expect(move(.up, "```\non|e\ntwo\n```") == nil)
+        // On a fence, the whole block moves.
+        #expect(move(.down, "```|\none\n```\nafter") == "after\n```|\none\n```")
+        #expect(move(.down, "```\non⟦e\n```\naf⟧ter\nend") == "end\n```\non⟦e\n```\naf⟧ter")
+    }
+
+    @Test func aLineJumpsOverAWholeTable() {
+        let table = "| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |"
+        #expect(move(.down, "para‸\n\n\(table)\n\nafter") == "\npara‸\n\(table)\n\nafter")
+        // The blank line under the table goes along, since a line right under a table is one of its rows.
+        #expect(move(.down, "\npara‸\n\(table)\n\nafter") == "\n\(table)\n\npara‸\nafter")
+        #expect(move(.up, "before\n\n\(table)\n\nafter‸\nend") == "before\n\nafter‸\n\(table)\n\nend")
+        #expect(move(.up, "before\n\n\(table)\n\nafter‸") == "before\n\nafter‸\n\(table)\n")
+        // Under a table that ends the note, the line would be a row.
+        #expect(move(.down, "para‸\n\(table)") == nil)
+    }
+
+    @Test func aTableMovesWhole() {
+        #expect(move(.down, "| a‸ |\n| - |\n| 1 |\n\nafter") == "after\n| a‸ |\n| - |\n| 1 |\n")
+        #expect(move(.up, "before\n\n| a‸ |\n| - |\n| 1 |\n\nafter") == "before\n| a‸ |\n| - |\n| 1 |\n\n\nafter")
+        #expect(move(.up, "before\n| a‸ |\n| - |\n| 1 |") == nil)
+    }
+
+    @Test func rowsMoveInsideTheirTable() {
+        #expect(move(.down, "| a |\n| - |\n| 1‸ |\n| 2 |") == "| a |\n| - |\n| 2 |\n| 1‸ |")
+        #expect(move(.up, "| a |\n| - |\n| 2 |\n| 1‸ |") == "| a |\n| - |\n| 1‸ |\n| 2 |")
+        #expect(move(.up, "| a |\n| - |\n| 1‸ |\n| 2 |") == nil)
+        #expect(move(.down, "| a |\n| - |\n| 1 |\n| 2‸ |") == nil)
+    }
+
+    @Test func aFoldedSectionMovesAndIsJumpedOverAsOne() {
+        let note = "# A\ntext a\nmore a\n# B\ntext b"
+        // A line next to a folded heading jumps over all of it.
+        #expect(move(.up, "# A\ntext a\nmore a\n# B|\ntext b", folded: ["# A"]) == "# B|\n# A\ntext a\nmore a\ntext b")
+        #expect(move(.up, "# A\ntext a\nmore a\n# B|\ntext b") == "# A\ntext a\n# B|\nmore a\ntext b")
+        // A folded heading brings the lines it hides.
+        #expect(move(.down, "# A|\ntext a\nmore a\n# B\ntext b", folded: ["# A"]) == "# B\n# A|\ntext a\nmore a\ntext b")
+        #expect(move(.down, note.replacing("# A", with: "# A|"), folded: ["# A"]) != move(.down, note.replacing("# A", with: "# A|")))
+    }
+
+    @Test func aFoldedCalloutIsJumpedOverAsOne() {
+        let callout = "> [!faq]- Title\n> body\n> more"
+        #expect(move(.down, "para|\n\(callout)\n\nafter", folded: ["> [!faq]"]) == "\(callout)\npara|\n\nafter")
+        #expect(move(.down, "para|\n\(callout)\n\nafter") == "> [!faq]- Title\npara|\n> body\n> more\n\nafter")
+    }
+
+    /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
+    @Test func aFoldThatIsJumpedOverStaysFolded() {
+        // The fold's first line before the move, and after it when a number changes.
+        let cases: [(BlockMoves.Direction, String, String, String?)] = [
+            (.up, "# A\ntext a\nmore a\n# B|\ntext b", "# A", nil),
+            (.down, "# B|\n# A\ntext a\nmore a\n\nend", "# A", nil),
+            (.up, "- A\n  - A1\n  - A2\n- B|\n", "- A", nil),
+            (.down, "- B|\n- A\n  - A1\n  - A2", "- A", nil),
+            (.up, "1. A\n   1. A1\n2. B|\n", "1. A", "2. A"),
+            (.down, "para|\n> [!faq]- Title\n> body", "> [!faq]", nil),
+        ]
+        for (direction, marked, header, headerAfter) in cases {
+            let (text, selection) = MarkdownFormattingTests.unmark(marked)
+            let folds = Self.folds([header], in: text)
+            let move = BlockMoves.move(direction, in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: folds)
+            #expect(move != nil, "\(marked)")
+            var state = FoldState(folds)
+            var current = text
+            // The text view makes the last edit first, so the ranges before it still hold.
+            for edit in move?.change.edits.reversed() ?? [] {
+                current = TextEdit.applying([edit], to: current)
+                let newLength = (edit.replacement as NSString).length
+                let trackerEdit = LivePreviewTracker.Edit(range: NSRange(location: edit.range.location, length: newLength), changeInLength: newLength - edit.range.length)
+                #expect(state.apply(trackerEdit, in: current as NSString).isEmpty, "\(marked) unfolded at \(edit)")
+            }
+            #expect(state.folds.count == 1, "\(marked)")
+            if let fold = state.folds.first {
+                #expect((current as NSString).substring(with: fold.header).hasPrefix(headerAfter ?? header), "\(marked)")
+            }
+        }
+    }
+
+    /// Where the folds the move carried or jumped over start afterwards, so the editor can fold them again.
+    @Test func theMoveSaysWhereItsFoldsWent() {
+        func headers(_ direction: BlockMoves.Direction, _ marked: String, folded: [String]) -> [String] {
+            let (text, selection) = MarkdownFormattingTests.unmark(marked)
+            guard let move = BlockMoves.move(direction, in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: Self.folds(folded, in: text)) else {
+                return []
+            }
+            let after = TextEdit.applying(move.change.edits, to: text) as NSString
+            return move.foldedHeaders.map { after.substring(with: after.lineRange(for: NSRange(location: $0, length: 0))) }
+        }
+        #expect(headers(.down, "# A|\ntext a\n# B\ntext b", folded: ["# A"]) == ["# A\n"])
+        #expect(headers(.down, "# A|\ntext a\n# B\ntext b", folded: ["# A", "# B"]) == ["# A\n", "# B\n"])
+        #expect(headers(.up, "intro\n- A|\n  - A1\n- B", folded: ["- A"]) == ["- A\n"])
+        #expect(headers(.down, "- A|\n  - A1\n- B\n  - B1", folded: ["- A", "- B"]) == ["- A\n", "- B\n"])
+        // A fold that ends up last loses its final line break, which opens it, so the editor folds it again.
+        #expect(headers(.up, "- A\n  - A1\n- B|", folded: ["- A"]) == ["- A\n"])
+    }
+
+    // MARK: Duplicate
+
+    @Test func duplicateCopiesTheCaretsLineBelowIt() {
+        #expect(duplicate("a|\nb") == "a\na|\nb")
+        #expect(duplicate("a\nb|") == "a\nb\nb|")
+        #expect(duplicate("a\r\nb|") == "a\r\nb\r\nb|")
+        #expect(duplicate("|") == "\n|")
+    }
+
+    @Test func duplicateCopiesTheSelectedLines() {
+        #expect(duplicate("⟦a\nb⟧\nc") == "a\nb\n⟦a\nb⟧\nc")
+        #expect(duplicate("⟦a\n⟧b") == "a\n⟦a\n⟧b")
+    }
+
+    @Test func duplicateCopiesASelectionInsideALineRightAfterIt() {
+        #expect(duplicate("x⟦yz⟧w") == "xyz⟦yz⟧w")
+        #expect(duplicate("⟦whole line⟧\nnext") == "whole line⟦whole line⟧\nnext")
+    }
+
+    @Test func duplicateCopiesWhatAMoveWouldMove() {
+        #expect(duplicate("- A|\n  - A1\n- B") == "- A\n  - A1\n- A|\n  - A1\n- B")
+        #expect(duplicate("# A|\ntext\n# B", folded: ["# A"]) == "# A\ntext\n# A|\ntext\n# B")
+        #expect(duplicate("```|\ncode\n```") == "```\ncode\n```\n```|\ncode\n```")
+        #expect(duplicate("```\nco|de\n```") == "```\ncode\nco|de\n```")
+    }
+
+    @Test func duplicateLeavesTheFrontmatterAlone() {
+        #expect(duplicate("⟦---\na: 1\n---\nbody⟧") == nil)
+        #expect(duplicate("---\na: 1|\n---\nbody") == "---\na: 1\na: 1|\n---\nbody")
+        #expect(duplicate("---\na: 1\n---\nbo|dy") == "---\na: 1\n---\nbody\nbo|dy")
+    }
+
+    /// No edit for a line below the frontmatter starts inside it, where the editor would refuse it.
+    @Test func noEditStartsInTheFrontmatter() {
+        let note = "---\ntitle: x\n---\nfirst\n- a\n  - b\n- c\n```\ncode\n```\n| a |\n| - |\n| 1 |\nlast"
+        let end = ("---\ntitle: x\n---\n" as NSString).length
+        let text = note as NSString
+        for location in end...text.length {
+            for direction in [BlockMoves.Direction.up, .down] {
+                let move = BlockMoves.move(direction, in: note, selection: NSRange(location: location, length: 0), blocks: LivePreview.analyze(note).blocks)
+                #expect(move?.change.edits.allSatisfy { $0.range.location >= end } ?? true, "\(direction) at \(location)")
+            }
+        }
+    }
+}

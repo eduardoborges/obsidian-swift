@@ -65,6 +65,7 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
         textView.isContinuousSpellCheckingEnabled = spellcheck && !editsYAML
+        textView.isNoteEditor = !editsYAML
         context.coordinator.appliedSpellcheck = spellcheck
         // Markdown is plain text: curly quotes or "--" turned into a dash would change the source.
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -128,6 +129,7 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.pairing = pairing
         textView.convertsPastedHTML = convertsPastedHTML
         textView.dropsPlainText = editsYAML
+        textView.isNoteEditor = !editsYAML
         context.coordinator.setTypography(typography)
         context.coordinator.updateTitle(inlineTitle, in: textView)
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
