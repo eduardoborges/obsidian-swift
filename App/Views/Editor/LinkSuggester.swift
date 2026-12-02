@@ -45,8 +45,9 @@ final class LinkSuggester {
     // MARK: Following the text
 
     /// After an edit: opens, updates or closes the list for what's now before the caret.
-    func textDidChange(isInCode: (Int) -> Bool) {
-        slashMenu.textDidChange(isInCode: isInCode)
+    func textDidChange(isInCode: (Int) -> Bool, isInMath: (Int) -> Bool) {
+        // A `/` in a formula is division.
+        slashMenu.textDidChange(isInCode: { isInCode($0) || isInMath($0) })
         guard !isPicking else { return }
         update(isInCode: isInCode, opening: true)
     }

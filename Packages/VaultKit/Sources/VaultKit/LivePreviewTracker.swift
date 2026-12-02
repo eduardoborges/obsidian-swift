@@ -321,6 +321,13 @@ public final class LivePreviewTracker {
         }
     }
 
+    /// Whether `location` is inside a formula, dollar signs included.
+    public func isInsideMath(_ location: Int) -> Bool {
+        guard let index = region(containing: location) else { return false }
+        let relative = location - regions[index].start
+        return regions[index].math.contains { NSLocationInRange(relative, $0.range) }
+    }
+
     private func preview(ofRegions indices: some Sequence<Int>) -> LivePreview {
         var styles: [SyntaxSpan] = [], inlineStyles: [SyntaxSpan] = []
         var markers: [SyntaxSpan] = [], inlineMarkers: [SyntaxSpan] = []

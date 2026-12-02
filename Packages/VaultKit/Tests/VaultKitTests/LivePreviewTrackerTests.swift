@@ -98,6 +98,15 @@ import Testing
         #expect(tracker.preview == LivePreview.analyze(text as String))
     }
 
+    @Test func tellsAFormulaFromTheTextAroundIt() {
+        let text = "intro a / b\n\n$$\na / b\n$$\n\nand $x / y$ inline" as NSString
+        let tracker = LivePreviewTracker(text)
+        #expect(!tracker.isInsideMath(text.range(of: "/").location))
+        #expect(tracker.isInsideMath(text.range(of: "a / b\n$$").location + 2))
+        #expect(tracker.isInsideMath(text.range(of: "x / y").location + 2))
+        #expect(!tracker.isInsideMath(text.range(of: "inline").location))
+    }
+
     @Test func aFenceOpenedAtTheTopTurnsTheRestIntoCode() {
         let text = NSMutableString(string: "intro\n\n" + (1...40).map { "- item \($0) with [[Link]]\n" }.joined())
         let tracker = LivePreviewTracker(text)

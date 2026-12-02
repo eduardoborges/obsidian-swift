@@ -227,7 +227,7 @@ struct MarkdownEditor: NSViewRepresentable {
             if let storage = textView.textStorage {
                 restyle(storage)
             }
-            suggester.textDidChange(isInCode: tracker.isInsideCode)
+            suggester.textDidChange(isInCode: tracker.isInsideCode, isInMath: tracker.isInsideMath)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -263,7 +263,7 @@ struct MarkdownEditor: NSViewRepresentable {
             }
             isComposing.wrappedValue = false
             restyle(storage)
-            suggester.textDidChange(isInCode: tracker.isInsideCode)
+            suggester.textDidChange(isInCode: tracker.isInsideCode, isInMath: tracker.isInsideMath)
         }
 
         func textStorage(

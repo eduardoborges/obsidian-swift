@@ -349,7 +349,7 @@ struct VisualEditor: NSViewRepresentable {
                     guard self.isEditing || self.pendingEdit != nil || textView.string != self.text.wrappedValue else { return }
                     self.text.wrappedValue = textView.string
                     self.restyle()
-                    self.suggester.textDidChange(isInCode: self.tracker.isInsideCode)
+                    self.suggester.textDidChange(isInCode: self.tracker.isInsideCode, isInMath: self.tracker.isInsideMath)
                 }
             }
         }
@@ -604,7 +604,7 @@ struct VisualEditor: NSViewRepresentable {
             isComposing.wrappedValue = false
             pagePreview.close()
             restyle()
-            suggester.textDidChange(isInCode: tracker.isInsideCode)
+            suggester.textDidChange(isInCode: tracker.isInsideCode, isInMath: tracker.isInsideMath)
         }
 
         func textStorage(
