@@ -29,6 +29,13 @@ import Testing
         #expect(visibleAway(text).components(separatedBy: "\n").last == line)
     }
 
+    @Test(arguments: ["- item\n", "> q\n"])
+    func findsAFormulaOnALazyLineButNotInItsCode(container: String) {
+        let text = container + "lazy **b** e $x$ e `$a$` fim"
+        let formulas = LivePreview.analyze(text).math.map { (text as NSString).substring(with: $0.range) }
+        #expect(formulas == ["$x$"])
+    }
+
     /// Every span cmark-gfm finds maps to text that starts and ends with its own marks.
     @Test func mapsEveryInlineSpanOntoItsMarks() throws {
         var texts = [
