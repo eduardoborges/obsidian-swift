@@ -217,8 +217,9 @@ enum EditorDriver {
                 let parts = argument.split(separator: "+").map(String.init)
                 let flags: [String: NSEvent.ModifierFlags] = ["shift": .shift, "opt": .option, "ctrl": .control, "cmd": .command]
                 let held = parts.dropLast().map { flags[$0] }
+                // The suggestion list never takes the keyboard, so a key goes to the window under it, as typing does.
                 guard let name = parts.last, let key = keys[name], !held.contains(nil),
-                      let window = NSApp.windows.first(where: \.isVisible) else {
+                      let window = NSApp.windows.first(where: { $0.isVisible && !($0 is SuggestionPanel) }) else {
                     print("drive=error no key: \(argument)")
                     return
                 }
