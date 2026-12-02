@@ -13,6 +13,11 @@ struct InlineTitle {
     var takesFocus = false
     /// Runs once the title has the keyboard, so `takesFocus` can be cleared.
     var onFocus: () -> Void = {}
+    /// File › Rename asked for the keyboard. The title takes it while the note shows its top, as in Obsidian, or
+    /// while its name is already being edited.
+    var isRenameRequested = false
+    /// Runs once the title has answered File › Rename, with whether it took the keyboard.
+    var onRenameRequest: (_ tookKeyboard: Bool) -> Void = { _ in }
 }
 
 /// The inline title's field, with the reason a typed name can't be used under it. Return or leaving the field
@@ -84,6 +89,21 @@ final class InlineTitleView: NSView, NSTextFieldDelegate {
                 onFocus()
             }
         }
+        if title.isRenameRequested {
+            Task { [onRenameRequest = title.onRenameRequest] in
+                let takes = hasKeyboard || isScrolledToTop
+                if takes { focus() }
+                onRenameRequest(takes)
+            }
+        }
+    }
+
+    /// Whether the note shows its very top. Obsidian's Rename file checks this before it uses the title.
+    var isScrolledToTop: Bool {
+        guard let scrollView = enclosingScrollView, let document = scrollView.documentView else { return true }
+        // The editors' text view doesn't start at the clip view's zero.
+        let top = document.frame.minY - scrollView.contentInsets.top
+        return scrollView.contentView.bounds.minY - top < 0.5
     }
 
     /// Takes the keyboard with the whole name selected. Waits a moment for a window, as a new note's view has none

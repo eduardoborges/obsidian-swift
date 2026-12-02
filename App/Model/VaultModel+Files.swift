@@ -353,11 +353,24 @@ extension VaultModel {
         renamingPath = path
     }
 
-    /// Starts renaming the selected item's sidebar row, the way F2 does, opening the folders around it.
-    func renameSelection() {
-        guard let item = selectedItem else { return }
-        reveal(item)
-        renamingPath = item.path
+    /// File › Rename (F2). Like Obsidian's Rename file command, it gives the open note's inline title the keyboard
+    /// with the name selected. When the title is off or scrolled out of sight, the popover under the window's title
+    /// opens, where Obsidian edits the view's header. `inSidebar`, set while the file list has the keyboard, renames
+    /// the row in place instead, as F2 does in Obsidian's file explorer. Folders and files other than notes always
+    /// use the row.
+    func renameSelection(inSidebar: Bool) {
+        // A rename already under way keeps its field.
+        guard let item = selectedItem, renamingPath != item.path, !isRenamingTitle else { return }
+        guard !inSidebar, item.kind == .note, openNote?.item.path == item.path else {
+            reveal(item)
+            renamingPath = item.path
+            return
+        }
+        if config.app.showInlineTitle {
+            pendingTitleRename = item.path
+        } else {
+            isRenamingTitle = true
+        }
     }
 }
 

@@ -5,8 +5,9 @@ import VaultKit
 /// File › New Note in Folder, New Folder, New Canvas and New Base, then Rename, Move To…, Duplicate, Search in
 /// Folder, Copy Path, Copy Obsidian URL and Delete for the item selected in the sidebar, so a folder's context menu
 /// has a keyboard path too. The New commands create the item in the open file's folder, or in the folder selected
-/// in the sidebar. F2 renames, as in Obsidian and Windows. Delete takes ⌘⌫, the Finder's Move to Trash, only while
-/// the file list has the keyboard: the editor and text fields use it to delete to the start of the line. With
+/// in the sidebar. F2 renames, as in Obsidian and Windows: in the open note's inline title, or in the sidebar row
+/// while the file list has the keyboard (see `renameSelection`). Delete takes ⌘⌫, the Finder's Move to Trash, only
+/// while the file list has the keyboard: the editor and text fields use it to delete to the start of the line. With
 /// several rows picked and the file list holding the keyboard, Move To… and Delete take them all, and the commands
 /// for one item are off. Anywhere else they act on the open file, as Obsidian's File commands act on the active one.
 struct FileCommands: Commands {
@@ -27,7 +28,7 @@ struct FileCommands: Commands {
                     .disabled(vault.root == nil || vault.isShowingQuickOpen)
             }
             Section {
-                Button("Rename") { vault.renameSelection() }
+                Button("Rename") { vault.renameSelection(inSidebar: listHasFocus == true) }
                     .keyboardShortcut(Self.f2, modifiers: [])
                     .disabled(hasNoSingleItem)
                 Button("Move To…") { vault.moveRequest = MoveRequest(items: targets) }
