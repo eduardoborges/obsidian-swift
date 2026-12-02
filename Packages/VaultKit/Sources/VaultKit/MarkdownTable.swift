@@ -40,8 +40,10 @@ public struct MarkdownTable: Equatable, Sendable {
         let text: String
         /// The line break after the row, empty on the note's last line.
         let lineBreak: String
-        /// The indentation before the row.
+        /// The quote marks and indentation before the row.
         let prefix: String
+        /// How many `>` marks the prefix holds.
+        let quoteMarks: Int
         let hasLeadingPipe: Bool
         let hasTrailingPipe: Bool
         /// The spaces at the end of the line.
@@ -57,6 +59,8 @@ public struct MarkdownTable: Equatable, Sendable {
     /// it shows in no row and no edit moves it.
     let blockID: Row?
     public let alignments: [Alignment]
+    /// How many quotes deep the table sits: the `>` marks on its header's line.
+    let quoteDepth: Int
 
     public var columnCount: Int { lines[0].cells.count }
     /// The header and the rows under it.
@@ -67,7 +71,7 @@ public struct MarkdownTable: Equatable, Sendable {
         NSRange(location: lines[0].range.location, length: lines[0].range.length + (lines[0].lineBreak as NSString).length)
     }
 
-    /// The table without its indentation or `^id` line, one row per line, as reading view would parse it.
+    /// The table without its quote marks, indentation or `^id` line, one row per line, as reading view would parse it.
     public var markdown: String {
         lines.map { String($0.text.dropFirst($0.prefix.count)) }.joined(separator: "\n")
     }
@@ -104,18 +108,28 @@ public struct MarkdownTable: Equatable, Sendable {
     /// Reads the table in `range`, which holds whole lines. cmark can start a table's range on the lines of the
     /// paragraph above its header, so the header is the line right above the first delimiter row, as `| --- |`.
     /// `nil` when no line pair there makes a header and a delimiter row with the same number of cells.
+    ///
+    /// Every row of a table in a quote has as many `>` marks as its header, since one more would start a quote
+    /// inside it. A `>` past them is the first cell's text.
     public static func parse(_ text: NSString, in range: NSRange) -> MarkdownTable? {
+        guard let table = parse(text, in: range, quoteDepth: .max) else { return nil }
+        let isDeeper = (table.lines + [table.blockID].compactMap { $0 }).contains { $0.quoteMarks > table.quoteDepth }
+        return isDeeper ? parse(text, in: range, quoteDepth: table.quoteDepth) : table
+    }
+
+    /// Reads the table with at most `quoteDepth` quote marks before each row.
+    private static func parse(_ text: NSString, in range: NSRange, quoteDepth: Int) -> MarkdownTable? {
         var rows: [Row] = []
         text.enumerateSubstrings(in: range, options: [.byLines, .substringNotRequired]) { _, line, enclosing, _ in
             let lineBreak = text.substring(with: NSRange(location: NSMaxRange(line), length: NSMaxRange(enclosing) - NSMaxRange(line)))
-            rows.append(row(in: text, line: line, lineBreak: lineBreak))
+            rows.append(row(in: text, line: line, lineBreak: lineBreak, quoteDepth: quoteDepth))
         }
         guard let delimiter = rows.indices.dropFirst().first(where: { index in
             isDelimiter(rows[index]) && rows[index].cells.count == rows[index - 1].cells.count
         }) else { return nil }
 
-        // A blank line ends the table.
-        let end = rows[delimiter...].firstIndex { $0.text.allSatisfy(isBlank) } ?? rows.count
+        // A blank line ends the table, as does a quote's line with nothing after its marks.
+        let end = rows[delimiter...].firstIndex { $0.text.dropFirst($0.prefix.count).allSatisfy(isBlank) } ?? rows.count
         var lines = Array(rows[(delimiter - 1)..<end])
         var blockID: Row?
         if lines.count > 2, let last = lines.last, isBlockID(last) {
@@ -127,13 +141,15 @@ public struct MarkdownTable: Equatable, Sendable {
             range: NSRange(location: start, length: NSMaxRange(last.range) + (last.lineBreak as NSString).length - start),
             lines: lines,
             blockID: blockID,
-            alignments: lines[1].cells.map { alignment(of: $0.content) }
+            alignments: lines[1].cells.map { alignment(of: $0.content) },
+            quoteDepth: lines[0].quoteMarks
         )
     }
 
-    private static func row(in text: NSString, line: NSRange, lineBreak: String) -> Row {
+    private static func row(in text: NSString, line: NSRange, lineBreak: String, quoteDepth: Int) -> Row {
         let end = NSMaxRange(line)
-        var start = line.location
+        let (quoteMarks, marksEnd) = Self.quoteMarks(in: text, from: line.location, to: end, upTo: quoteDepth)
+        var start = marksEnd
         while start < end, isSpace(text.character(at: start)) {
             start += 1
         }
@@ -162,11 +178,37 @@ public struct MarkdownTable: Equatable, Sendable {
             text: text.substring(with: line),
             lineBreak: lineBreak,
             prefix: text.substring(with: NSRange(location: line.location, length: start - line.location)),
+            quoteMarks: quoteMarks,
             hasLeadingPipe: hasLeadingPipe,
             hasTrailingPipe: hasTrailingPipe,
             trailing: text.substring(with: NSRange(location: contentEnd, length: end - contentEnd)),
             cells: cells
         )
+    }
+
+    /// How many quote marks, up to `depth`, open the text from `start` to `end`, and where the last one ends.
+    static func quoteMarks(in text: NSString, from start: Int, to end: Int, upTo depth: Int) -> (count: Int, end: Int) {
+        var count = 0
+        var location = start
+        while count < depth, let next = quoteMarkEnd(in: text, from: location, to: end) {
+            location = next
+            count += 1
+        }
+        return (count, location)
+    }
+
+    /// Where a quote mark that starts at `location` ends: up to three spaces, the `>` and a space or tab after it.
+    private static func quoteMarkEnd(in text: NSString, from location: Int, to end: Int) -> Int? {
+        var index = location
+        while index < end, index - location < 3, isSpace(text.character(at: index)) {
+            index += 1
+        }
+        guard index < end, text.character(at: index) == Code.quote else { return nil }
+        index += 1
+        if index < end, isSpace(text.character(at: index)) {
+            index += 1
+        }
+        return index
     }
 
     private static func cell(in text: NSString, range: NSRange) -> Cell {
@@ -236,7 +278,7 @@ public struct MarkdownTable: Equatable, Sendable {
         guard (1...rowCount).contains(row) else { return nil }
         let header = lines[0]
         let newRow = rebuilt(
-            Row(range: header.range, text: "", lineBreak: "", prefix: header.prefix, hasLeadingPipe: header.hasLeadingPipe,
+            Row(range: header.range, text: "", lineBreak: "", prefix: header.prefix, quoteMarks: header.quoteMarks, hasLeadingPipe: header.hasLeadingPipe,
                 hasTrailingPipe: header.hasTrailingPipe, trailing: "", cells: []),
             cells: (0..<columnCount).map(emptyCell(forColumn:))
         )
@@ -405,16 +447,18 @@ public struct MarkdownTable: Equatable, Sendable {
     /// editor does, when `edit` would leave lines that cmark or Obsidian's Live Preview no longer reads as the
     /// table. A table without outer pipes needs them once it's down to one column, which would read as a heading,
     /// or once a row's first cell starts a list or a quote. Obsidian also stops reading it as a table once a line
-    /// starts with a pipe, as a row with an empty first cell does, or its header ends with one.
+    /// starts with a pipe, as a row with an empty first cell does, or its header ends with one. Obsidian draws a table
+    /// in a callout the way reading view does, and reading view reads it as cmark does, so only cmark counts there.
     private func finished(_ edit: TextEdit?) -> TextEdit? {
         guard let edit else { return nil }
         let local = NSRange(location: edit.range.location - range.location, length: edit.range.length)
         let source = self.source as NSString
         guard local.location >= 0, NSMaxRange(local) <= source.length else { return edit }
         let text = source.replacingCharacters(in: local, with: edit.replacement) as NSString
-        guard let edited = Self.parse(text, in: NSRange(location: 0, length: text.length)) else { return edit }
+        // A first cell that now starts with `>` is text, not one more quote mark.
+        guard let edited = Self.parse(text, in: NSRange(location: 0, length: text.length), quoteDepth: quoteDepth) else { return edit }
         let breaksTable = readsAsOneTable && !edited.readsAsOneTable
-        let leavesObsidian = isReadByObsidian && !edited.isReadByObsidian
+        let leavesObsidian = quoteDepth == 0 && isReadByObsidian && !edited.isReadByObsidian
         guard breaksTable || leavesObsidian else { return edit }
         let start = lines[0].range.location
         let end = NSMaxRange(lines[lines.count - 1].range)
@@ -622,4 +666,5 @@ private enum Code {
     static let backslash = UInt16(UInt8(ascii: "\\"))
     static let space = UInt16(UInt8(ascii: " "))
     static let tab = UInt16(UInt8(ascii: "\t"))
+    static let quote = UInt16(UInt8(ascii: ">"))
 }

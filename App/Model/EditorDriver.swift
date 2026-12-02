@@ -7,19 +7,21 @@ import VaultKit
 ///
 /// `OS_DRIVE` holds steps separated by `|`: `after=TEXT` puts the caret after the first `TEXT`,
 /// `select=TEXT` selects it, `type=TEXT` types it one character at a time, `toggle=TEXT` clicks the
-/// checkbox on the line holding `TEXT`, `link=TEXT` prints the link and color on `TEXT` without clicking
-/// (a bare URL would open the browser), `compose=´é` types `é`
+/// checkbox on the line holding `TEXT`, `link=TEXT` prints the link and color on `TEXT` without clicking,
+/// `compose=´é` types `é`
 /// through marked text the way a dead key does. The first character goes in as marked text and the rest commits it,
 /// so `compose=""` is a dead-key quote and `compose=""t` is the quote followed by a letter it doesn't combine with.
 /// `abandon=´` starts a composition and ends it without typing (as a click does), `mark=´` starts a composition and leaves it open until `unmark` ends it, so other
 /// steps can look at the editor in the middle of one, `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
-/// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
+/// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `scrollto=TEXT` scrolls the
+/// note until the line holding the first `TEXT` is near the top, without moving the caret, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
 /// and the selection's length when text is selected, as after a rename updates links in the open note. `resign` takes
 /// the keyboard away from the editor, as a click in the sidebar does, and `after=` and `select=` give it back. In
-/// source mode these steps work on the source editor.
+/// source mode these steps work on the source editor. While the steps run, a web link clicked in the editor prints
+/// `drive=open URL` instead of opening in the browser.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
 /// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
@@ -46,8 +48,8 @@ import VaultKit
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
 /// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
-/// `back` and `forward` move through the history, and `top` prints the editor's top line (see
-/// `driveNavigation`).
+/// `clicktext=TEXT` clicks text in the editor with the mouse, modifiers included, `back` and `forward` move through
+/// the history, `at` prints where the window is and `top` prints the editor's top line (see `driveNavigation`).
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files. `embedsmenu` prints that menu as the menu bar shows it, in the editor
@@ -58,8 +60,9 @@ import VaultKit
 /// `pickopen=NAME` click and double-click one (see `driveWidgets`).
 ///
 /// In the editor's tables, `tables` prints each grid, `tcell=R,C` edits a cell, `tclick=R,C` clicks one, `ttype=TEXT`
-/// types into the cell, `tkey=tab` moves on, `taction=addRowBelow` runs a row or column action and `tinsert` runs
-/// Format › Insert Table (see `driveTables`).
+/// types into the cell, `tkey=tab` moves on, `taction=addRowBelow` runs a row or column action, `tinsert` runs
+/// Format › Insert Table, `twheel=DX,DY` scrolls over the table and `tlink=R,C` clicks a link in a cell (see
+/// `driveTables`).
 ///
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
 ///
@@ -121,6 +124,8 @@ enum EditorDriver {
     static weak var vault: VaultModel?
     /// Reading view's writer, which its checkboxes toggle tasks through.
     static weak var readingWriter: ReadingPropertyWriter?
+    /// Gets the web links clicked in the editor while the driver runs, so the browser never opens.
+    static var openWebLink: ((URL) -> Void)?
 
     /// Brings every menu bar item up to date, as AppKit does right before it shows a menu. SwiftUI fills its items in
     /// only then, and an app that is never active, as under scripts/snapshot.sh, never shows one.
@@ -137,6 +142,7 @@ enum EditorDriver {
     }
 
     static func run(_ script: String) async {
+        openWebLink = { print("drive=open \($0.absoluteString)") }
         for step in script.split(separator: "|").map(String.init) {
             let (command, argument) = split(step)
             if command == "wait" {
@@ -311,7 +317,7 @@ enum EditorDriver {
                 guard await driveBases(command, argument) else { return }
                 continue
             }
-            if ["follow", "followlink", "back", "forward", "top"].contains(command) {
+            if ["follow", "followlink", "clicktext", "back", "forward", "top", "at"].contains(command) {
                 guard await driveNavigation(command, argument) else { return }
                 continue
             }
@@ -396,7 +402,7 @@ enum EditorDriver {
                 guard driveEmbeds(command, argument) else { return }
                 continue
             }
-            if ["tables", "ttable", "tcell", "tclick", "ttype", "tkey", "taction", "tmenu", "tinsert", "tsource", "tsave", "tedit"].contains(command) {
+            if ["tables", "ttable", "tcell", "tclick", "tlinks", "tlink", "ttype", "tkey", "taction", "tmenu", "tinsert", "tsource", "tsave", "tedit", "twheel", "tswipe", "tscrollbar"].contains(command) {
                 // The grid lays out and its field takes the keyboard a turn or two after an edit.
                 try? await Task.sleep(for: .milliseconds(250))
                 guard driveTables(command, argument) else { return }
@@ -488,6 +494,26 @@ enum EditorDriver {
                 print("drive=walk text \(textView.string == before ? "unchanged" : "CHANGED"), caret inside a marker \(stuck) times")
             case "dump":
                 dump(around: argument, in: textView)
+            case "scrollto":
+                let found = text.range(of: argument)
+                guard found.location != NSNotFound, let layout = textView.layoutManager, let container = textView.textContainer,
+                      let clipView = textView.enclosingScrollView?.contentView else {
+                    print("drive=error not found: \(argument)")
+                    return
+                }
+                // Widgets above the line can change height once they show, so it scrolls again after they settle.
+                var top: CGFloat = 0
+                for _ in 0..<3 {
+                    layout.ensureLayout(for: container)
+                    let line = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: found.location), effectiveRange: nil)
+                    // The toolbar covers the top of the note.
+                    let lineTop = textView.convert(NSPoint(x: 0, y: line.minY + textView.textContainerOrigin.y), to: clipView).y
+                    top = lineTop - clipView.contentInsets.top - 20
+                    clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: top))
+                    textView.enclosingScrollView?.reflectScrolledClipView(clipView)
+                    try? await Task.sleep(for: .milliseconds(150))
+                }
+                print("drive=scrollto \(Int(top))")
             case "restyled":
                 let mismatch = (textView.delegate as? VisualEditor.Coordinator)?.styleMismatch()
                 print("drive=restyled \(mismatch.map { "differs \($0)" } ?? "same")")

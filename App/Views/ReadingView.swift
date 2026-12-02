@@ -539,12 +539,24 @@ private struct BlockView: View {
     }
 }
 
+/// Tags a link's text with its target, so a view that lays out the text can find the links in it. The editor's tables
+/// use it to follow a click on a link.
+nonisolated struct InlineLinkMarker: TextAttribute {
+    let url: URL
+}
+
+extension EnvironmentValues {
+    /// Whether `InlineText` marks its links with `InlineLinkMarker`.
+    @Entry var marksInlineLinks = false
+}
+
 struct InlineText: View {
     let runs: [InlineRun]
     let context: BlockContext
     @Environment(\.showsPagePreviews) private var showsPagePreviews
     @Environment(\.rendersStill) private var rendersStill
     @Environment(\.typography) private var typography
+    @Environment(\.marksInlineLinks) private var marksLinks
 
     var body: some View {
         Group {
@@ -554,7 +566,7 @@ struct InlineText: View {
                       let previewable = Self.previewable(runs, context: context, typography: typography) {
                 PreviewableText(text: previewable.text, links: previewable.links, context: context)
             } else {
-                Self.text(runs, context: context, typography: typography)
+                Self.text(runs, context: context, typography: typography, marksLinks: marksLinks)
                     .lineSpacing(typography.lineSpacing)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -562,21 +574,31 @@ struct InlineText: View {
         .findRings(runs.hasFindMarks)
     }
 
-    /// The runs as one `Text`, with the find bar's matches marked for `findRings`.
-    static func text(_ runs: [InlineRun], context: BlockContext, typography: Typography) -> Text {
-        guard runs.hasFindMarks else { return Text(attributed(runs, context: context, typography: typography)) }
+    /// The runs as one `Text`, with the find bar's matches marked for `findRings` and, when `marksLinks` is set, an
+    /// `InlineLinkMarker` on each link.
+    static func text(_ runs: [InlineRun], context: BlockContext, typography: Typography, marksLinks: Bool = false) -> Text {
+        guard runs.hasFindMarks || marksLinks else { return Text(attributed(runs, context: context, typography: typography)) }
         var pieces: [Text] = []
-        var plain: [InlineRun] = []
+        var plain = AttributedString()
         for run in runs {
-            guard let mark = run.findMark else {
-                plain.append(run)
+            let piece = attributed([run], context: context, typography: typography)
+            let url = marksLinks ? piece.runs.first?.link : nil
+            guard run.findMark != nil || url != nil else {
+                plain += piece
                 continue
             }
-            pieces.append(Text(attributed(plain, context: context, typography: typography)))
-            pieces.append(Text(attributed([run], context: context, typography: typography)).findMatch(mark))
-            plain = []
+            pieces.append(Text(plain))
+            plain = AttributedString()
+            var text = Text(piece)
+            if let url {
+                text = text.customAttribute(InlineLinkMarker(url: url))
+            }
+            if let mark = run.findMark {
+                text = text.findMatch(mark)
+            }
+            pieces.append(text)
         }
-        pieces.append(Text(attributed(plain, context: context, typography: typography)))
+        pieces.append(Text(plain))
         return Text(joining: pieces)
     }
 

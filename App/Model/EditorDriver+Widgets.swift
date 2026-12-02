@@ -24,7 +24,7 @@ extension EditorDriver {
                 let frame = widget.view.frame
                 let state = if !widget.view.isHidden {
                     "shown"
-                } else if textView.textStorage?.attribute(.liveHidden, at: widget.range.location, effectiveRange: nil) == nil {
+                } else if textView.textStorage?.attribute(.liveHidden, at: widget.anchorLocation, effectiveRange: nil) == nil {
                     "source"
                 } else {
                     "offscreen"
