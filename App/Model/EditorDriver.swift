@@ -47,8 +47,10 @@ import VaultKit
 /// scroll view that has more to show. `scroll=end` first scrolls every scroll view in every window to its end, as for
 /// the bottom of the Settings window. `ptype=FIELD>TEXT` types `TEXT` into a text field of the open popover, the one
 /// with that placeholder or the Nth for `#N`, and leaves it there without pressing Return. `notetext` prints the open
-/// note's text as it is in memory. `endevent` ends the event the steps before it ran in, as a key press does, so Edit ›
-/// Undo takes back only what the steps after it do.
+/// note's text as it is in memory. `endevent` ends the event the steps before it ran in, as a key press does, and waits
+/// for AppKit to close that event's Undo group. An edit after it that is its own Undo step, like a pick, then undoes
+/// alone. Typing still joins the typing before it, because the text view coalesces typing across events until
+/// something breaks the run.
 /// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
