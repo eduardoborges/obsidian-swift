@@ -31,6 +31,8 @@ final class SuggestionListModel {
     var hints: [SuggestionHint] = []
     /// Shows in place of the rows when there are none.
     var message: String?
+    /// Past this many rows, the list scrolls.
+    var maxVisibleRows = 10
     @ObservationIgnored var onPick: (Int) -> Void = { _ in }
     /// Where the pointer was when the panel last laid out its rows.
     @ObservationIgnored var restingPointer: NSPoint?
@@ -43,8 +45,12 @@ final class SuggestionListModel {
 
     /// The panel's height for what it shows now.
     var height: CGFloat {
-        let rowsHeight = rows.isEmpty ? Self.rowHeight : CGFloat(rows.count) * Self.rowHeight
+        let rowsHeight = rows.isEmpty ? Self.rowHeight : CGFloat(min(rows.count, maxVisibleRows)) * Self.rowHeight
         return rowsHeight + 2 * Self.padding + (hints.isEmpty ? 0 : Self.footerHeight)
+    }
+
+    var scrolls: Bool {
+        rows.count > maxVisibleRows
     }
 
     /// The pointer came over row `id`. Rows that slide under a pointer that hasn't moved, as when the panel opens or
@@ -131,22 +137,18 @@ private struct SuggestionListView: View {
                     Text(message)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: SuggestionListModel.rowHeight)
-                } else {
-                    ForEach(model.rows) { row in
-                        Button {
-                            model.onPick(row.id)
-                        } label: {
-                            SuggestionRowView(row: row, isSelected: row.id == model.selection)
+                } else if model.scrolls {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 0) { rows }
                         }
-                        .buttonStyle(.plain)
-                        .focusable(false)
-                        .onHover { inside in
-                            if inside { model.hover(over: row.id) }
+                        .frame(height: CGFloat(model.maxVisibleRows) * SuggestionListModel.rowHeight)
+                        .onChange(of: model.selection) { _, selection in
+                            if let selection { proxy.scrollTo(selection) }
                         }
-                        .help(row.help)
-                        .accessibilityLabel(row.accessibilityLabel)
-                        .accessibilityAddTraits(row.id == model.selection ? .isSelected : [])
                     }
+                } else {
+                    rows
                 }
             }
             .padding(SuggestionListModel.padding)
@@ -171,6 +173,25 @@ private struct SuggestionListView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: Self.cornerRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Suggestions")
+    }
+
+    private var rows: some View {
+        ForEach(model.rows) { row in
+            Button {
+                model.onPick(row.id)
+            } label: {
+                SuggestionRowView(row: row, isSelected: row.id == model.selection)
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .onHover { inside in
+                if inside { model.hover(over: row.id) }
+            }
+            .help(row.help)
+            .accessibilityLabel(row.accessibilityLabel)
+            .accessibilityAddTraits(row.id == model.selection ? .isSelected : [])
+            .id(row.id)
+        }
     }
 }
 

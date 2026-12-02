@@ -104,7 +104,7 @@ class MarkdownTextView: NSTextView {
 
     /// Makes a keystroke's edits like typing does, with the caret in place before the editor hears of the change, so
     /// the link suggestions see `[[` with the caret inside.
-    private func applyTyping(_ change: TextChange) {
+    func applyTyping(_ change: TextChange) {
         isPerformingCommand = true
         defer { isPerformingCommand = false }
         // The last edit first, so the ranges before it still hold.

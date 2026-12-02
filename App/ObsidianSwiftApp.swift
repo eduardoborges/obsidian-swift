@@ -39,6 +39,7 @@ struct ObsidianSwiftApp: App {
             }
             Group {
                 TableCommands(vault: vault)
+                CommandPaletteCommands(vault: vault)
             }
         }
 

@@ -20,11 +20,19 @@ struct ContentView: View {
             DetailView(vault: vault)
         }
         .environment(\.typography, vault.typography)
-        // VoiceOver stays in the quick switcher while it's open.
-        .accessibilityHidden(vault.isShowingQuickOpen)
+        // VoiceOver stays in the quick switcher or the command palette while it's open.
+        .accessibilityHidden(vault.isShowingQuickOpen || vault.commandPalette != nil)
         .overlay {
             if vault.isShowingQuickOpen {
                 QuickOpenPanel(vault: vault)
+            } else if let palette = vault.commandPalette {
+                CommandPalettePanel(palette: palette)
+            }
+        }
+        // ⌘O still works from the palette's field, and the quick switcher takes its place.
+        .onChange(of: vault.isShowingQuickOpen) {
+            if vault.isShowingQuickOpen {
+                vault.commandPalette?.close()
             }
         }
         .focusedSceneValue(\.searchInVault, vault.root == nil ? nil : SearchInVaultAction(perform: focusSearch))

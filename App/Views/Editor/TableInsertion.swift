@@ -22,6 +22,11 @@ extension EditorWidgetHost {
         let caret = NSRange(location: edit.caret ?? NSMaxRange(edit.range), length: 0)
         guard replaceText(edit, selection: caret, actionName: "Insert Table") else { return }
         textView.scrollRangeToVisible(caret)
+        editFirstCell(ofTableAt: start)
+    }
+
+    /// Gives the keyboard to the first header cell of the table drawn from `start`, as after Insert Table.
+    func editFirstCell(ofTableAt start: Int) {
         let content = widgets.first { widget in
             if case .table(let span) = widget.span { span.range.location == start } else { false }
         }?.view.content as? TableWidgetContent

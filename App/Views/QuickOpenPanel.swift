@@ -308,17 +308,21 @@ private struct QuickOpenRowView: View {
     }
 }
 
-/// The panel's text field. It's AppKit's because its delegate sees Up, Down, Return and Escape before the
-/// field editor acts on them, so the arrows move through the list while the caret stays in the field.
-private struct QuickOpenField: NSViewRepresentable {
+/// The text field of Quick Open and the command palette. It's AppKit's because its delegate sees Up, Down, Return and
+/// Escape before the field editor acts on them, so the arrows move through the list while the caret stays in the field.
+struct QuickOpenField: NSViewRepresentable {
     /// The field owns its text, so a composition in progress is never written over.
     let onChange: (String) -> Void
     /// By how many rows: one for the arrows, a screenful for Page Up and Page Down, all of them for Home and End.
     let onMove: (Int) -> Void
     let onSubmit: () -> Void
-    /// Shift-Return.
-    let onCreate: () -> Void
+    /// Shift-Return. Without it, Shift-Return does what Return does.
+    var onCreate: (() -> Void)?
     let onCancel: () -> Void
+    var placeholder = "Find a file or name a new note"
+    var label = "Quick Open"
+    var help = "Return opens the selected file. Shift-Return creates a note with the name typed."
+    var identifier: NSUserInterfaceItemIdentifier?
 
     func makeNSView(context: Context) -> FocusingTextField {
         let field = FocusingTextField()
@@ -326,13 +330,13 @@ private struct QuickOpenField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .preferredFont(forTextStyle: .title2)
-        field.placeholderString = "Find a file or name a new note"
+        field.placeholderString = placeholder
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.delegate = context.coordinator
-        field.setAccessibilityLabel("Quick Open")
-        let help = "Return opens the selected file. Shift-Return creates a note with the name typed."
+        field.identifier = identifier
+        field.setAccessibilityLabel(label)
         field.toolTip = help
         field.setAccessibilityHelp(help)
         return field
@@ -368,7 +372,7 @@ private struct QuickOpenField: NSViewRepresentable {
             case #selector(NSResponder.scrollToEndOfDocument(_:)): parent.onMove(.max)
             // Shift-Return sends the same command as Return, so only the key event tells them apart.
             case #selector(NSResponder.insertNewline(_:)) where NSApp.currentEvent?.modifierFlags.contains(.shift) == true:
-                parent.onCreate()
+                (parent.onCreate ?? parent.onSubmit)()
             case #selector(NSResponder.insertNewline(_:)): parent.onSubmit()
             case #selector(NSResponder.cancelOperation(_:)): parent.onCancel()
             // Tab would move the keyboard out of the panel and leave it open.
@@ -382,7 +386,7 @@ private struct QuickOpenField: NSViewRepresentable {
 
 /// Takes the keyboard once it's in a window. When it leaves, it hands the keyboard back to whatever had it
 /// before: the note's editor, the sidebar, a search field.
-private final class FocusingTextField: NSTextField {
+final class FocusingTextField: NSTextField {
     private weak var previousResponder: NSResponder?
     private var hasTakenFocus = false
 

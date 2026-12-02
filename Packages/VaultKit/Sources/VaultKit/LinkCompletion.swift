@@ -214,7 +214,7 @@ public enum LinkCompletion {
     }
 
     /// An odd number of backticks before `offset` on the line leaves it inside inline code.
-    private static func isInInlineCode(_ line: String, at offset: Int) -> Bool {
+    static func isInInlineCode(_ line: String, at offset: Int) -> Bool {
         let prefix = (line as NSString).substring(to: max(0, min(offset, (line as NSString).length)))
         return prefix.count { $0 == "`" } % 2 == 1
     }

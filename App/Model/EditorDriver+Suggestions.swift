@@ -12,6 +12,7 @@ protocol DebugSuggester: AnyObject {
 
 extension LinkSuggester: DebugSuggester {}
 extension PropertySuggester: DebugSuggester {}
+extension SlashCommandSuggester: DebugSuggester {}
 
 extension EditorDriver {
     /// Steps for the link and tag suggestions, in the visual editor, the source editor or a property's field. Type
@@ -23,7 +24,8 @@ extension EditorDriver {
     /// when rows slide under it, and `suggesthover=N,moved` as if the mouse had just moved there. `key=down`,
     /// `key=up`, `key=return`, `key=tab` and `key=escape` reach the list through the editor or the field, as the
     /// keyboard does. `scrollby=POINTS` scrolls the note, in the editor or reading view, down by that many points
-    /// (up when negative), as the scroll wheel does, so `suggest` can show the list following the text.
+    /// (up when negative), as the scroll wheel does, so `suggest` can show the list following the text. The same steps
+    /// reach the editor's `/` menu while it shows, after `type=/` at the start of a line.
     static func driveSuggestions(_ command: String, _ argument: String) async -> Bool {
         if command == "ftype" {
             return await typeInField(argument)
@@ -61,12 +63,18 @@ extension EditorDriver {
         return properties?.suggester
     }
 
-    /// The suggester of the editor that shows the note: the visual editor's, or the source editor's.
+    /// The suggester of the editor that shows the note: the visual editor's, or the source editor's. Its `/` menu
+    /// while that shows.
     private static var noteSuggester: (any DebugSuggester)? {
-        if let textView, textView.window != nil {
-            return (textView.delegate as? VisualEditor.Coordinator)?.suggester
+        let suggester = if let textView, textView.window != nil {
+            (textView.delegate as? VisualEditor.Coordinator)?.suggester
+        } else {
+            (sourceTextView?.delegate as? MarkdownEditor.Coordinator)?.suggester
         }
-        return (sourceTextView?.delegate as? MarkdownEditor.Coordinator)?.suggester
+        if let slashMenu = suggester?.slashMenu, slashMenu.isOpen {
+            return slashMenu
+        }
+        return suggester
     }
 
     /// Scrolls the note's view, the widest one with more to show, by `points`.

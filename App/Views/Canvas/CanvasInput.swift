@@ -159,7 +159,9 @@ final class CanvasInputView: NSView {
     /// Handles an event at `point`, in the board's coordinates from its top left. `handle` calls it for the
     /// window's events, and the debug driver for scroll events it makes, which belong to no window.
     func route(_ event: NSEvent, at point: CGPoint) -> NSEvent? {
-        guard let viewer, let vault, let window, window.attachedSheet == nil, !vault.isShowingQuickOpen else { return event }
+        guard let viewer, let vault, let window, window.attachedSheet == nil, !vault.isShowingQuickOpen, vault.commandPalette == nil else {
+            return event
+        }
         // A key-up the window missed, as when Space was let go in another app.
         if isSpaceDown, !CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(Self.spaceKey)) {
             isSpaceDown = false

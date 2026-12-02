@@ -96,7 +96,10 @@ import VaultKit
 /// After typing `[[` or `#`, in either editor or in a property's field, `suggest` prints the link or tag
 /// suggestions, `suggestpick=N` picks one and `suggesthover=N` hovers over one. `ftype=TEXT` types into the field
 /// that has the keyboard, as after `propfocus=KEY`, and `scrollby=POINTS` scrolls the note (see `driveSuggestions`).
-/// `key=tab` sends Tab too.
+/// `key=tab` sends Tab too. The same steps work the `/` menu after `type=/`.
+///
+/// `palette=open` opens the command palette as ⌘P does, and `palette=type:TEXT`, `palette=rows`, `palette=run:N` and
+/// the other `palette=` steps work it (see `drivePalette`).
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window, and `cmdclick=PATH`,
@@ -389,6 +392,10 @@ enum EditorDriver {
             }
             if formattingSteps.contains(command) {
                 guard await driveFormatting(command, argument) else { return }
+                continue
+            }
+            if command == "palette" {
+                guard await drivePalette(argument) else { return }
                 continue
             }
             if ["suggest", "suggestpick", "suggesthover", "ftype", "scrollby"].contains(command) {
