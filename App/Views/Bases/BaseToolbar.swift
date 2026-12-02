@@ -3,10 +3,12 @@ import VaultKit
 
 /// The bar over a base's table, as in Obsidian: the view menu on the left, then the result count, Sort, Group,
 /// Filter, Properties, a search field and New. Each button opens a popover that changes the view, and every
-/// change goes into the `.base` file.
-struct BaseToolbar: View {
+/// change goes into the base's YAML.
+struct BaseToolbar<Accessory: View>: View {
     let document: BaseDocument
     let vault: VaultModel
+    /// What follows New, like an embed's Open button. It stays enabled while the base can't change.
+    @ViewBuilder let accessory: Accessory
     @FocusState private var isSearchFocused: Bool
     /// The name typed in the Rename View alert.
     @State private var viewName = ""
@@ -14,102 +16,114 @@ struct BaseToolbar: View {
     @State private var width: CGFloat = 0
 
     /// The full bar needs about 575 pt with a short view name. Below this width the buttons show only their icons.
-    private static let compactWidth: CGFloat = 600
+    private static var compactWidth: CGFloat { 600 }
     /// What the bar needs with icons only, which the base's column keeps as its minimum.
-    private static let minimumWidth: CGFloat = 400
+    private static var minimumWidth: CGFloat { 400 }
 
     private var isCompact: Bool { width < Self.compactWidth }
 
     var body: some View {
         @Bindable var document = document
-        bar
-            // Takes the column's width, at least what the icon-only bar needs. With the full bar's own minimum, the
-            // window couldn't shrink far enough for the bar to turn compact.
-            .frame(minWidth: Self.minimumWidth, maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
-            .alert("Rename View", isPresented: $document.isRenamingView) {
-                TextField("Name", text: $viewName)
-                Button("Rename") { document.renameView(to: viewName) }
-                Button("Cancel", role: .cancel) {}
+        Group {
+            if document.isEmbedded, width < Self.minimumWidth {
+                // An embed in a narrow place, like a canvas card, scrolls its bar sideways instead of cutting it off.
+                ScrollView(.horizontal, showsIndicators: false) { bar }
+            } else {
+                bar
             }
-            .onChange(of: document.isRenamingView) { _, isRenaming in
-                if isRenaming { viewName = document.shownViewName ?? "" }
-            }
-            .onChange(of: document.searchFocusRequest) { isSearchFocused = true }
+        }
+        // Takes the column's width, at least what the icon-only bar needs. With the full bar's own minimum, the
+        // window couldn't shrink far enough for the bar to turn compact. An embed takes the note's width, whatever it is.
+        .frame(minWidth: document.isEmbedded ? nil : Self.minimumWidth, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .alert("Rename View", isPresented: $document.isRenamingView) {
+            TextField("Name", text: $viewName)
+            Button("Rename") { document.renameView(to: viewName) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: document.isRenamingView) { _, isRenaming in
+            if isRenaming { viewName = document.shownViewName ?? "" }
+        }
+        .onChange(of: document.searchFocusRequest) { isSearchFocused = true }
     }
 
     private var bar: some View {
         HStack(spacing: 6) {
-            panelButton(.views) {
-                Label(document.shownViewName ?? "View", systemImage: BaseViewKind.symbol(for: document.currentView?.type ?? "table"))
-                    .labelStyle(.titleAndIcon)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .help("Views")
-            .accessibilityLabel("View: \(document.shownViewName ?? "none")")
-            .contextMenu { ViewActions(document: document) }
-            .popover(isPresented: isOpen(.views), arrowEdge: .bottom) { BaseViewsPanel(document: document) }
-
-            Spacer(minLength: 8)
-
-            panelButton(.results) {
-                Text(resultCount).monospacedDigit()
-            }
-            // Titles keep their width, so none wraps mid-word.
-            .fixedSize(horizontal: true, vertical: false)
-            .help("Results: limit, copy and export")
-            .popover(isPresented: isOpen(.results), arrowEdge: .bottom) { BaseResultsPanel(document: document) }
-
-            // An active setting shows in the symbol's shape as well as its color.
-            let sortCount = document.currentView?.sort.count ?? 0
-            panelButton(.sort) { Label("Sort", systemImage: sortCount > 0 ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down") }
-                .fixedSize(horizontal: true, vertical: false)
-                .help(sortCount > 0 ? "Sort rows (sorted by \(count(sortCount, "property", "properties")))" : "Sort rows")
-                .tint(sortCount > 0 ? .accentColor : nil)
-                .accessibilityValue(sortCount > 0 ? count(sortCount, "property", "properties") : "None")
-                .popover(isPresented: isOpen(.sort), arrowEdge: .bottom) { BaseSortPanel(document: document) }
-
-            let groupBy = document.currentView?.groupBy.map { document.base?.title(for: $0.property) ?? $0.property }
-            panelButton(.group) { Label("Group", systemImage: groupBy != nil ? "square.stack.3d.up.fill" : "square.stack.3d.up") }
-                .fixedSize(horizontal: true, vertical: false)
-                .help(groupBy.map { "Group rows (grouped by \($0))" } ?? "Group rows")
-                .tint(groupBy != nil ? .accentColor : nil)
-                .accessibilityValue(groupBy.map { "By \($0)" } ?? "None")
-                .popover(isPresented: isOpen(.group), arrowEdge: .bottom) { BaseGroupPanel(document: document) }
-
-            let filterCount = [document.base?.filters, document.currentView?.filters].compactMap(\.self).map(\.conditionCount).reduce(0, +)
-            panelButton(.filter) {
-                Label("Filter", systemImage: filterCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .help(filterCount > 0 ? "Filter rows (\(count(filterCount, "filter", "filters")) in use)" : "Filter rows")
-            .tint(filterCount > 0 ? .accentColor : nil)
-            .accessibilityValue(filterCount > 0 ? count(filterCount, "filter", "filters") : "None")
-            .popover(isPresented: isOpen(.filter), arrowEdge: .bottom) { BaseFilterPanel(document: document) }
-
-            panelButton(.properties) { Label("Properties", systemImage: "list.bullet.rectangle") }
-                .fixedSize(horizontal: true, vertical: false)
-                .help("Choose the columns and add formulas")
-                .popover(isPresented: isOpen(.properties), arrowEdge: .bottom) { BasePropertiesPanel(document: document) }
-
-            searchField
-                .frame(minWidth: 90, maxWidth: 180)
-
-            Button("New", systemImage: "plus") { vault.createNote(inViewOf: document) }
-                .fixedSize(horizontal: true, vertical: false)
-                .help("New note in this view")
+            Group { controls }
+                .disabled(!document.canChangeBase || document.table == nil)
+            accessory
         }
         .labelStyle(ToolbarLabelStyle(showsTitle: !isCompact))
         .buttonStyle(.borderless)
         .controlSize(.small)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, document.isEmbedded ? 12 : 20)
         .padding(.vertical, 8)
-        .disabled(!document.canChangeBase || document.table == nil)
+    }
+
+    @ViewBuilder private var controls: some View {
+        panelButton(.views) {
+            Label(document.shownViewName ?? "View", systemImage: BaseViewKind.symbol(for: document.currentView?.type ?? "table"))
+                .labelStyle(.titleAndIcon)
+                .fontWeight(.semibold)
+                .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .help("Views")
+        .accessibilityLabel("View: \(document.shownViewName ?? "none")")
+        .contextMenu { ViewActions(document: document) }
+        .popover(isPresented: isOpen(.views), arrowEdge: .bottom) { BaseViewsPanel(document: document) }
+
+        Spacer(minLength: 8)
+
+        panelButton(.results) {
+            Text(resultCount).monospacedDigit()
+        }
+        // Titles keep their width, so none wraps mid-word.
+        .fixedSize(horizontal: true, vertical: false)
+        .help("Results: limit, copy and export")
+        .popover(isPresented: isOpen(.results), arrowEdge: .bottom) { BaseResultsPanel(document: document) }
+
+        // An active setting shows in the symbol's shape as well as its color.
+        let sortCount = document.currentView?.sort.count ?? 0
+        panelButton(.sort) { Label("Sort", systemImage: sortCount > 0 ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down") }
+            .fixedSize(horizontal: true, vertical: false)
+            .help(sortCount > 0 ? "Sort rows (sorted by \(count(sortCount, "property", "properties")))" : "Sort rows")
+            .tint(sortCount > 0 ? .accentColor : nil)
+            .accessibilityValue(sortCount > 0 ? count(sortCount, "property", "properties") : "None")
+            .popover(isPresented: isOpen(.sort), arrowEdge: .bottom) { BaseSortPanel(document: document) }
+
+        let groupBy = document.currentView?.groupBy.map { document.base?.title(for: $0.property) ?? $0.property }
+        panelButton(.group) { Label("Group", systemImage: groupBy != nil ? "square.stack.3d.up.fill" : "square.stack.3d.up") }
+            .fixedSize(horizontal: true, vertical: false)
+            .help(groupBy.map { "Group rows (grouped by \($0))" } ?? "Group rows")
+            .tint(groupBy != nil ? .accentColor : nil)
+            .accessibilityValue(groupBy.map { "By \($0)" } ?? "None")
+            .popover(isPresented: isOpen(.group), arrowEdge: .bottom) { BaseGroupPanel(document: document) }
+
+        let filterCount = [document.base?.filters, document.currentView?.filters].compactMap(\.self).map(\.conditionCount).reduce(0, +)
+        panelButton(.filter) {
+            Label("Filter", systemImage: filterCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .help(filterCount > 0 ? "Filter rows (\(count(filterCount, "filter", "filters")) in use)" : "Filter rows")
+        .tint(filterCount > 0 ? .accentColor : nil)
+        .accessibilityValue(filterCount > 0 ? count(filterCount, "filter", "filters") : "None")
+        .popover(isPresented: isOpen(.filter), arrowEdge: .bottom) { BaseFilterPanel(document: document) }
+
+        panelButton(.properties) { Label("Properties", systemImage: "list.bullet.rectangle") }
+            .fixedSize(horizontal: true, vertical: false)
+            .help("Choose the columns and add formulas")
+            .popover(isPresented: isOpen(.properties), arrowEdge: .bottom) { BasePropertiesPanel(document: document) }
+
+        searchField
+            .frame(minWidth: 90, maxWidth: 180)
+
+        Button("New", systemImage: "plus") { vault.createNote(inViewOf: document) }
+            .fixedSize(horizontal: true, vertical: false)
+            .help("New note in this view")
     }
 
     private func count(_ number: Int, _ singular: String, _ plural: String) -> String {
@@ -161,6 +175,12 @@ struct BaseToolbar: View {
     }
 }
 
+extension BaseToolbar where Accessory == EmptyView {
+    init(document: BaseDocument, vault: VaultModel) {
+        self.init(document: document, vault: vault) { EmptyView() }
+    }
+}
+
 /// Icon and title, or only the icon when the bar is short of room. VoiceOver reads the title either way.
 private struct ToolbarLabelStyle: LabelStyle {
     let showsTitle: Bool
@@ -206,7 +226,8 @@ struct ViewActions: View {
     }
 }
 
-/// The base's views. A click shows one, dragging reorders them, and the first one is where the base opens.
+/// The base's views. A click shows one, dragging reorders them, and the first one is where the base opens. Under
+/// them are the settings of the view on screen, for a cards, list or kanban view.
 private struct BaseViewsPanel: View {
     let document: BaseDocument
 
@@ -243,12 +264,16 @@ private struct BaseViewsPanel: View {
             }
             .listStyle(.plain)
             .frame(height: min(CGFloat(views.count) * 28 + 8, 280))
+            if document.layoutKind != .table {
+                Divider()
+                BaseLayoutSettings(document: document)
+            }
             Divider()
             ViewActions(document: document)
                 .buttonStyle(.borderless)
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 320)
     }
 }
 

@@ -100,4 +100,54 @@ extension VaultModel {
         guard let view, let document = openBase, document.item.path == base.path else { return }
         document.showView(named: view)
     }
+
+    /// Lets `document`'s Undo steps outlive its embed while the note stays on screen as it is. A view renamed from
+    /// the embed rewrites the embed's own link, so another embed takes its place, and Undo still has to take back the
+    /// rename with the link. Opening another note or switching modes drops the steps, as it drops the note's own.
+    func keepUndoSteps(of document: BaseDocument) {
+        document.keepsUndoStepsWhenClosed = true
+        if !basesKeepingUndoSteps.contains(where: { $0 === document }) {
+            basesKeepingUndoSteps.append(document)
+        }
+    }
+
+    func dropKeptUndoSteps() {
+        let documents = basesKeepingUndoSteps
+        basesKeepingUndoSteps = []
+        for document in documents {
+            document.keepsUndoStepsWhenClosed = false
+            document.removeUndoSteps()
+        }
+    }
+
+    /// Points the links to view `oldName` of `base`, like `![[Guias.base#Pendentes]]`, at `newName`, as Obsidian does
+    /// once a view is renamed: in every note, without asking. The open note changes in its editor right away, as a step
+    /// for Edit › Undo, so an embed there never shows the old name as missing. The others change on disk. For Undo and
+    /// Redo, `fromUndo` leaves out a note open in the editor, whose own step in the same group takes its links back.
+    func updateLinks(toView oldName: String, of base: VaultItem, renamedTo newName: String, fromUndo: Bool = false) {
+        let rewriter = ViewLinkRewriter(base: base, renaming: oldName, to: newName, resolver: resolver)
+        let note = openNote
+        if let note, !fromUndo || note.editor == nil, let rewrite = rewriter.rewrite(note.text, notePath: note.item.path) {
+            note.replace(rewrite.edits, actionName: "Update Links")
+        }
+        Task {
+            let entries = await index.currentEntries(for: tree.allFiles)
+            var failed: [String] = []
+            for entry in entries.values where entry.item.kind == .note && entry.item.path != note?.item.path
+                && entry.metadata?.links.contains(where: { rewriter.names($0, from: entry.item.path) }) == true {
+                do {
+                    let snapshot = try NoteStore.load(entry.item.url)
+                    if let rewrite = rewriter.rewrite(snapshot.text, notePath: entry.item.path) {
+                        _ = try NoteStore.save(rewrite.text, to: entry.item.url, replacing: snapshot)
+                    }
+                } catch {
+                    failed.append(entry.item.name)
+                }
+            }
+            didWriteFile()
+            if !failed.isEmpty {
+                errorMessage = "The links to the view in these notes weren't updated, because they couldn't be saved: \(failed.sorted().map { "“\($0)”" }.joined(separator: ", "))."
+            }
+        }
+    }
 }

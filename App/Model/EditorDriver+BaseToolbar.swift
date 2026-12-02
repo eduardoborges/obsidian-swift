@@ -3,7 +3,8 @@ import AppKit
 import VaultKit
 
 /// Steps for the base toolbar, which go through the same `BaseDocument` methods as its popovers and the Base
-/// menu. Each prints the base's state afterwards (`drive=bstate`), and an error line when a change failed.
+/// menu. They work on the open base, or on the embed `bembed=` picked. Each prints the base's state afterwards
+/// (`drive=bstate`), and an error line when a change failed.
 ///
 /// - `bview=add:TYPE`, `dup`, `rename:NAME`, `type:TYPE`, `delete`, `move:FROM>TO`, `show:INDEX`
 /// - `bsort=add:KEY`, `dir:POSITION:asc|desc`, `prop:POSITION:KEY`, `remove:POSITION`, `move:FROM>TO`
@@ -22,12 +23,12 @@ import VaultKit
 ///   `bpanel=` closes it
 /// - `bsource=on` shows the base's YAML source, as View › Show Base Source does, and `bsource=off` goes back to
 ///   the table. `bsource=append:TEXT` types TEXT at the end of the source, which `bsource=off` saves at once
-/// - `bfile` prints the `.base` file, `bstate` the view on screen
+/// - `bfile` prints the `.base` file, or a ```base block's code and whether it can change, `bstate` the view on screen
 extension EditorDriver {
     static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopyresults", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
 
     static func driveBaseToolbar(_ command: String, _ argument: String) async -> Bool {
-        guard let document = vault?.openBase else {
+        guard let document = baseTarget ?? vault?.openBase else {
             print("drive=error no base")
             return false
         }
@@ -132,6 +133,10 @@ extension EditorDriver {
             print("drive=bsource \(vault?.showsBaseSource == true ? "on" : "off")")
             return true
         case "bfile":
+            if case .codeBlock(let code) = document.source {
+                print("drive=bfile block=\(code.debugDescription) writes=\(document.canWriteBase)")
+                return true
+            }
             print("drive=bfile \(((try? String(contentsOf: document.item.url, encoding: .utf8)) ?? "unreadable").debugDescription)")
             return true
         case "bstate":

@@ -511,6 +511,10 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         scrollToVisible(convert(rect, from: document))
     }
 
+    func contextMenu(for event: NSEvent) -> NSMenu? {
+        contextMenu(at: convert(event.locationInWindow, from: nil))
+    }
+
     func contextMenu(at point: NSPoint) -> NSMenu? {
         guard let cell = cell(at: point) else { return nil }
         if editing != nil {

@@ -34,7 +34,9 @@ final class VaultModel {
     private(set) var root: URL?
     private(set) var tree: [VaultItem] = []
     private(set) var resolver = LinkResolver(tree: [])
-    private(set) var openNote: NoteSession?
+    private(set) var openNote: NoteSession? {
+        didSet { if openNote !== oldValue { dropKeptUndoSteps() } }
+    }
     private(set) var openBase: BaseDocument?
     /// The canvas on screen, whose edits go to disk before a rename or move plans its link update.
     @ObservationIgnored weak var openCanvas: CanvasViewer?
@@ -68,8 +70,11 @@ final class VaultModel {
         didSet {
             modeIsChosen = true
             saveWorkspace()
+            if mode != oldValue { dropKeptUndoSteps() }
         }
     }
+    /// Embedded bases whose Undo steps outlive their embed. See `keepUndoSteps(of:)`.
+    @ObservationIgnored var basesKeepingUndoSteps: [BaseDocument] = []
     /// Edit the raw Markdown instead of the visual editor.
     var showsMarkdownSource = false
     /// Whether the last file shown was a note. A note that opens after anything else shows the way the vault's

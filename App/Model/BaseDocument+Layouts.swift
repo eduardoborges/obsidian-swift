@@ -11,17 +11,60 @@ extension BaseDocument {
         currentView.flatMap { BaseViewKind(rawValue: $0.type) } ?? .table
     }
 
-    /// The board for `view`. While a search narrows the cards, its columns stay where they were, as in Obsidian, and
-    /// an embed keeps the order its columns were dragged into.
+    /// The board for `view`. While a search narrows the cards, its columns stay where they were, as in Obsidian.
     func board(for view: BaseFile.View, table: BaseTable, query: BaseQuery) -> BaseKanban {
-        let board = BaseKanban(table: table, view: view, unsearched: searchText.isEmpty ? nil : query.table(for: view))
-        guard isEmbedded, let order = embeddedBoardOrder[viewIndex] else { return board }
-        return board.ordered(by: order)
+        BaseKanban(table: table, view: view, unsearched: searchText.isEmpty ? nil : query.table(for: view))
     }
 
     /// A column's name, as its header shows it. Obsidian calls the column of files without a value None.
     static func columnName(_ column: BaseKanban.Column) -> String {
         column.value.isEmpty ? "None" : column.value.text
+    }
+
+    // MARK: Settings
+
+    /// The settings the view on screen draws with: its own, plus the value of a slider being dragged.
+    var shownLayout: BaseFile.View.Layout {
+        let layout = currentView?.layout ?? .init()
+        return layoutPreview.map(layout.applying) ?? layout
+    }
+
+    /// Writes a setting of view `view`, the one on screen by default, into the base, as Obsidian's Configure view
+    /// menu does. A setting for another view leaves the view on screen where it is.
+    func setLayout(_ setting: BaseFile.View.Layout.Setting, inView view: Int? = nil) {
+        let index = view ?? viewIndex
+        changeBase(Self.actionName(of: setting), unsaved: "the setting wasn't saved", showing: index == viewIndex ? nil : viewIndex) {
+            try BaseFileWriter.setting(setting, inView: index, of: $0)
+        }
+    }
+
+    /// Writes the separator typed in the Views popover into the view it was typed for. The field saves it on Return,
+    /// when it lets go of the keyboard and when it closes, and `changeBase` saves it before any other change, while
+    /// that view is still where the draft says.
+    func saveSeparatorDraft() {
+        guard let draft = separatorDraft else { return }
+        separatorDraft = nil
+        guard let views = base?.views, views.indices.contains(draft.view), views[draft.view].layout.listSeparator != draft.text else { return }
+        setLayout(.separator(draft.text), inView: draft.view)
+    }
+
+    private static func actionName(of setting: BaseFile.View.Layout.Setting) -> String {
+        switch setting {
+        case .cardSize: "Change Card Size"
+        case .columnWidth: "Change Column Width"
+        case .imageAspectRatio: "Change Image Aspect Ratio"
+        case .image: "Change Image Property"
+        case .imageFitsInside: "Change Image Fit"
+        case .markers: "Change Markers"
+        case .indentsProperties: "Change Indent Properties"
+        case .separator: "Change Property Separator"
+        }
+    }
+
+    /// The columns the image property can be: the notes' properties, the base's formulas and `file.file`, as Obsidian
+    /// offers them.
+    var imageChoices: [String] {
+        columnChoices.filter { !$0.hasPrefix("file.") } + ["file.file"]
     }
 
     // MARK: Cards
@@ -69,13 +112,12 @@ extension BaseDocument {
 
     // MARK: Columns
 
-    /// Whether the board's columns can be dragged into another order, which writes `groupOrder`. An embed can't write
-    /// its base, so its columns keep the new order for as long as it shows.
+    /// Whether the board's columns can be dragged into another order, which writes `groupOrder`.
     var canMoveBoardColumns: Bool {
-        kanban?.canEdit == true && (canChangeBase || isEmbedded)
+        kanban?.canEdit == true && canChangeBase
     }
 
-    /// Whether Hide Column can take a column out of `groupOrder`, which only the base open on its own can write.
+    /// Whether Hide Column can take a column out of `groupOrder`.
     var canHideBoardColumns: Bool {
         kanban?.canEdit == true && canChangeBase
     }
@@ -88,12 +130,6 @@ extension BaseDocument {
     /// Moves the column at `source` to `destination`, its index after the move.
     func moveBoardColumn(from source: Int, to destination: Int) {
         guard canMoveBoardColumns, let kanban, let order = kanban.groupOrder(moving: source, to: destination) else { return }
-        guard !isEmbedded else {
-            var ids = kanban.columns.map(\.id)
-            ids.insert(ids.remove(at: source), at: destination)
-            embeddedBoardOrder[viewIndex] = ids
-            return
-        }
         let index = viewIndex
         changeBase("Move Column", unsaved: "the column order wasn't saved") {
             try BaseFileWriter.settingGroupOrder(order, inView: index, of: $0)

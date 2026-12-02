@@ -36,7 +36,7 @@ struct BaseListView: View {
     }
 
     private func items(_ rows: [BaseTable.Row]) -> some View {
-        let layout = document.currentView?.layout ?? .init()
+        let layout = document.shownLayout
         return ForEach(layout.listItems(rows)) { item in
             BaseListRow(item: item, layout: layout, table: table, document: document, vault: vault)
         }

@@ -32,6 +32,17 @@ final class ReadingPropertyWriter {
         record(TextRevision(change, in: note.text), actionName: "Change Callout Type")
     }
 
+    /// Puts `new` in place of the code of the ```language block that holds `old`, as a base's toolbar does to its block.
+    /// When several blocks hold it, the one nearest to zero-based `line`. Returns false when no block holds `old`
+    /// anymore.
+    func replaceCode(ofBlock language: String, nearLine line: Int, from old: String, to new: String, actionName: String) -> Bool {
+        guard let block = LivePreview.renderedCodeBlock(holding: old, language: language, nearLine: line, in: note.text) else { return false }
+        if let change = block.replacingCode(with: new, in: note.text as NSString) {
+            record(TextRevision(change, in: note.text), actionName: actionName)
+        }
+        return true
+    }
+
     /// Drops this writer's Undo steps once the note's text changes some other way, as a rename's link update or a
     /// reload from disk does, since none of them can apply anymore.
     func noteTextDidChange() {

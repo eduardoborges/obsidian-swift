@@ -201,8 +201,7 @@ struct BaseTableView: View {
                             .contentShape(Rectangle())
                             .reorderableColumn(column, document: document, dropTarget: $columnDropTarget)
                             .contextMenu {
-                                // An embed can't change its base.
-                                if !document.isEmbedded {
+                                if document.canChangeBase {
                                     ColumnHeaderMenu(column: column, document: document)
                                 }
                             }
@@ -215,7 +214,7 @@ struct BaseTableView: View {
                                 )
                             }
                     }
-                    if !document.isEmbedded {
+                    if document.canChangeBase {
                         AddFormulaButton(document: document, vault: vault)
                             .padding(.horizontal, 8)
                     }
@@ -608,9 +607,9 @@ private struct SummaryCell: View {
     @State private var isHovered = false
 
     var body: some View {
-        if document.isEmbedded {
-            // An embed can't change its base, so its summaries only show. A column without one still takes a cell,
-            // or the summaries after it would shift left.
+        if !document.canChangeBase {
+            // A base that can't change only shows its summaries. A column without one still takes a cell, or the
+            // summaries after it would shift left.
             if summary != nil { label } else { Text("") }
         } else {
             Menu {

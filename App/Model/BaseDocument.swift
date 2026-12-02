@@ -6,8 +6,8 @@ import VaultKit
 /// the note's frontmatter, where Obsidian keeps properties, so Obsidian sees the same change.
 ///
 /// A base can also show inside a note, embedded as `![[Guias.base#Pendentes]]` or written out in a ```base
-/// block. There its cells still edit their notes, but the base itself can't change: an embed's undo would mix
-/// with the note's typing, and a code block has no file of its own to write.
+/// block. As in Obsidian, an embed changes its base the way the base's own window does. The embed of a file writes the
+/// `.base` file. A code block writes its code into the note, through the editor or reading view that shows the note.
 @Observable
 final class BaseDocument {
     struct Cell: Hashable {
@@ -19,13 +19,16 @@ final class BaseDocument {
     enum Source: Equatable {
         /// The `.base` file `item` names.
         case file
-        /// The text of a ```base block in `item`, the note around it.
+        /// The text of a ```base block in `item`, the note around it, as the note holds it now.
         case codeBlock(String)
     }
 
     /// The `.base` file, or the note that holds the code block.
     let item: VaultItem
-    let source: Source
+    private(set) var source: Source
+    /// Writes a code block's changes into the note around it. `nil` where the note can't take them, as in an embedded
+    /// note, and then the block can't change.
+    var codeBlockWriter: CodeBlockWriter?
     /// The file `this` stands for in formulas and filters: the base itself when it's open on its own, or the
     /// note it shows in.
     let thisPath: String
@@ -82,6 +85,14 @@ final class BaseDocument {
     }
     /// The columns the toolbar's pickers offer, read when a popover opens.
     private(set) var columnChoices: [String] = []
+    /// A setting whose slider is being dragged, which the layout shows before it's saved. See `shownLayout`.
+    var layoutPreview: BaseFile.View.Layout.Setting?
+    /// The property separator typed in the Views popover and not saved yet, with the view it's for. See
+    /// `saveSeparatorDraft`.
+    @ObservationIgnored var separatorDraft: (view: Int, text: String)?
+    /// See `VaultModel.keepUndoSteps(of:)`.
+    @ObservationIgnored var keepsUndoStepsWhenClosed = false
+    @ObservationIgnored private var isClosed = false
     /// Shows the alert that renames the view on screen.
     var isRenamingView = false
     /// Goes up each time Base › Search Rows asks the toolbar's search field for the keyboard.
@@ -128,16 +139,17 @@ final class BaseDocument {
         self.init(item: item, source: .file, thisPath: notePath, viewName: view, vault: vault)
     }
 
-    /// A ```base block in `note`.
-    convenience init(codeBlock yaml: String, in note: VaultItem, vault: VaultModel) {
-        self.init(item: note, source: .codeBlock(yaml), thisPath: note.path, viewName: nil, vault: vault)
+    /// A ```base block in `note` that changes through `writer`.
+    convenience init(codeBlock yaml: String, in note: VaultItem, writer: CodeBlockWriter?, vault: VaultModel) {
+        self.init(item: note, source: .codeBlock(yaml), thisPath: note.path, viewName: nil, codeBlockWriter: writer, vault: vault)
     }
 
-    private init(item: VaultItem, source: Source, thisPath: String, viewName: String?, vault: VaultModel) {
+    private init(item: VaultItem, source: Source, thisPath: String, viewName: String?, codeBlockWriter: CodeBlockWriter? = nil, vault: VaultModel) {
         self.item = item
         self.source = source
         self.thisPath = thisPath
         self.viewName = viewName
+        self.codeBlockWriter = codeBlockWriter
         self.vault = vault
     }
 
@@ -170,8 +182,8 @@ final class BaseDocument {
             return
         }
 
-        // An embed never writes its base, so it can show the table Obsidian shows for a base without views. On its
-        // own, a base needs a view in its file before a summary or a formula has somewhere to go.
+        // An embed shows a base without views as the table Obsidian shows for it, and its first change writes that
+        // view. A base open on its own shows Add View instead.
         if isEmbedded {
             base = base.withDefaultView()
         }
@@ -204,6 +216,14 @@ final class BaseDocument {
         }
         loadError = nil
         updateTable()
+    }
+
+    /// The block's code changed in the note, by Undo or by typing in the block, so the base loads again on the view it
+    /// shows. A change this document wrote is already on screen.
+    func codeDidChange(_ code: String) {
+        guard case .codeBlock(let current) = source, current.trimmingTrailingLineBreaks != code.trimmingTrailingLineBreaks else { return }
+        source = .codeBlock(code)
+        Task { await load() }
     }
 
     /// Shows the view named `name`, as opening a base from an embed does. Before the base has loaded, it shows once
@@ -500,14 +520,6 @@ final class BaseDocument {
     /// `BaseDocument+Table`.
     var summaryEditor: String?
     var summaryDrafts: [String: SummaryDraft] = [:]
-    /// Widths given to an embed's columns, by view and column. An embed can't write its base, so they last until it
-    /// goes away.
-    var embeddedColumnWidths: [Int: [String: Int]] = [:]
-    /// The order an embed's kanban columns were dragged into, by view, as column ids. It lasts until the embed goes
-    /// away, like its column widths.
-    var embeddedBoardOrder: [Int: [String]] = [:] {
-        didSet { updateTable() }
-    }
     /// The kanban card with the keyboard, by path, which Base › Move Card to Column moves.
     var focusedCard: String?
     /// The column whose Resize Column… alert is up.
@@ -515,7 +527,7 @@ final class BaseDocument {
     /// The properties of the base's notes, for the editor's suggestions. Read when the editor opens.
     private var formulaPropertyKeys: [String] = []
 
-    var canEditFormulas: Bool { !isEmbedded && base?.views.isEmpty == false && table != nil }
+    var canEditFormulas: Bool { canChangeBase && base?.views.isEmpty == false && table != nil }
 
     func openFormulaEditor(_ target: FormulaTarget) {
         guard let base, let query, canEditFormulas, formulaEditor != target else { return }
@@ -658,6 +670,13 @@ final class BaseDocument {
     /// The window moves on to another file. The formula being edited is saved when it can be, and Undo
     /// forgets this base's changes: it doesn't keep the document alive, and the window no longer shows it.
     func close() {
+        isClosed = true
+        // A view renamed from the embed rewrote the embed's own link, which put another embed in its place. The rename's
+        // Undo step stays, so Undo can take back the rename and the link together.
+        if keepsUndoStepsWhenClosed {
+            closeFormulaEditor()
+            return
+        }
         // Let go of Undo before the formula is saved. A step registered and then removed in the same event
         // leaves an empty Undo item behind in the Edit menu.
         let undoManager = undoManager
@@ -666,18 +685,26 @@ final class BaseDocument {
         undoManager?.removeAllActions(withTarget: self)
     }
 
-    /// Reads the `.base` file, writes `change` into it and shows the base as written. When the file
-    /// changes, Undo can put it back, under `actionName`. Gives back the new base, or `nil` with
-    /// `editError` saying why; `unsaved` ends the message for a file that changed on disk meanwhile.
-    /// `view` is the view to show afterwards, when the change decides it, as adding a view does.
+    func removeUndoSteps() {
+        undoManager?.removeAllActions(withTarget: self)
+    }
+
+    /// Reads the base, writes `change` into it and shows the base as written. A `.base` file is saved to disk, and Undo
+    /// can put it back under `actionName`. A code block is changed in the note, and the note's Undo takes it back.
+    /// Returns the new base, or `nil` with `editError` saying why. `unsaved` ends the message when the base changed in
+    /// the meantime. `view` is the view to show afterwards when the change decides it, as adding a view does.
     @discardableResult
     func changeBase(_ actionName: String, unsaved: String, showing view: Int? = nil, _ change: (String) throws -> String) -> BaseFile? {
-        // For a code block, `item` is the note around it, which this must never write.
-        guard query != nil, !isEmbedded else { return nil }
+        guard query != nil, canWriteBase else { return nil }
+        // The separator typed in the Views popover goes in first, before this change can move or delete its view.
+        saveSeparatorDraft()
+        if case .codeBlock(let code) = source {
+            return changeCodeBlock(code, actionName, unsaved: unsaved, showing: view, change)
+        }
         let shownBefore = viewIndex
         do {
             let snapshot = try NoteStore.load(item.url)
-            let text = try change(snapshot.text)
+            let text = try change(try withShownViews(snapshot.text))
             if text != snapshot.text {
                 let written = try NoteStore.save(text, to: item.url, replacing: snapshot)
                 vault.didWriteFile()
@@ -699,6 +726,40 @@ final class BaseDocument {
         return nil
     }
 
+    /// Writes `change` into a ```base block's code through the note around it, so the note's Undo takes it back along
+    /// with its typing. For a code block, `item` is that note, and only the editor or reading view showing it writes it.
+    private func changeCodeBlock(
+        _ code: String, _ actionName: String, unsaved: String, showing view: Int?, _ change: (String) throws -> String
+    ) -> BaseFile? {
+        do {
+            let yaml = BaseFile.yaml(ofCodeBlock: code)
+            let text = try change(try withShownViews(yaml))
+            let base = try BaseFile.parse(text)
+            if text != yaml {
+                // Set first, so that when the block's view gets its new code from this write, this document already holds it.
+                source = .codeBlock(text)
+                guard codeBlockWriter?(code, text, actionName) == true else {
+                    source = .codeBlock(code)
+                    editError = "The code block changed in the note, so \(unsaved)."
+                    return nil
+                }
+            }
+            show(base, in: view ?? (try? BaseFile.parse(yaml))?.location(ofChangeTo: base, preferring: viewIndex)?.view)
+            editError = nil
+            return base
+        } catch let error as BaseError {
+            editError = error.message
+        } catch {
+            editError = "Couldn't change the base: \(error.localizedDescription)"
+        }
+        return nil
+    }
+
+    /// An embed shows a base without views as one table, so a change to it writes that view first.
+    func withShownViews(_ text: String) throws -> String {
+        isEmbedded ? try BaseFileWriter.addingDefaultView(to: text) : text
+    }
+
     /// For a change that picks the view on screen, like adding, moving or deleting a view: Undo shows the view
     /// that was on screen before the change, and Redo shows the one the change showed. Comparing the files can't
     /// tell which view that is, since after a move every index holds another view.
@@ -712,8 +773,9 @@ final class BaseDocument {
     /// Lets Undo write `snapshot` back, as long as the file still holds `written`. Undoing registers the
     /// way back, which is what Redo runs.
     private func registerUndo(_ actionName: String, restoring snapshot: NoteSnapshot, over written: NoteSnapshot, views: ViewChoice? = nil) {
-        undoManager?.registerUndo(withTarget: self) { document in
-            document.restore(snapshot, over: written, actionName: actionName, views: views)
+        // The step holds on to the document, which can outlive its embed. See `close()`.
+        undoManager?.registerUndo(withTarget: self) { [self] _ in
+            restore(snapshot, over: written, actionName: actionName, views: views)
         }
         undoManager?.setActionName(actionName)
     }
@@ -725,6 +787,10 @@ final class BaseDocument {
             vault.didWriteFile()
             registerUndo(actionName, restoring: written, over: restored, views: views?.reversed)
             let base = try BaseFile.parse(restored.text)
+            // A view's name going back, or forward again, takes the links to it along.
+            if source == .file, let renamed = (try? BaseFile.parse(written.text))?.renamedView(in: base) {
+                vault.updateLinks(toView: renamed.old, of: item, renamedTo: renamed.new, fromUndo: true)
+            }
             if let view = views?.undo, base.views.indices.contains(view) {
                 show(base, in: view)
                 editError = nil
@@ -736,7 +802,7 @@ final class BaseDocument {
             if let location { revealed = Revealed(location: location) }
             editError = nil
         } catch NoteStoreError.changedOnDisk {
-            editError = "The base changed on disk, so “\(actionName)” wasn't \(undone). The table now shows the base as it is."
+            showUndoError("The base changed on disk, so “\(actionName)” wasn't \(undone). The table now shows the base as it is.")
             // Each step of this base runs only over bytes the app wrote, and the file now holds someone else's,
             // so the steps go too. They go after this undo returns, since clearing the stack while it runs breaks it.
             Task {
@@ -744,15 +810,22 @@ final class BaseDocument {
                 await load()
             }
         } catch let error as BaseError {
-            editError = error.message
+            showUndoError(error.message)
         } catch {
-            editError = "Couldn't save the base: \(error.localizedDescription)"
+            showUndoError("Couldn't save the base: \(error.localizedDescription)")
         }
+    }
+
+    /// Under the toolbar, or in an alert once the embed that showed the document is gone. See `close()`.
+    private func showUndoError(_ message: String) {
+        if isClosed { vault.errorMessage = message } else { editError = message }
     }
 
     /// Shows the base as the app just wrote it, in `view` when given. A formula it no longer has loses its
     /// draft and its editor, so closing the editor later doesn't try to save into a formula that's gone.
     private func show(_ base: BaseFile, in view: Int?) {
+        // Undo can take an embed's base back to having no views.
+        let base = isEmbedded ? base.withDefaultView() : base
         for target in formulaDrafts.keys where target.key.map({ base.formulas[$0] == nil }) == true {
             formulaDrafts[target] = nil
         }

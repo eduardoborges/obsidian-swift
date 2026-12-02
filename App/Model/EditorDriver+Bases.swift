@@ -6,20 +6,31 @@ import VaultKit
 /// row count and problems), `bembed=NAME` points the base steps (`cell`, `check`, `value`, `view`) at the embed whose
 /// file or note is named `NAME` until `bembed=` points them back at the open base, and `insertbase` runs
 /// Base › Insert New Base with the caret where `after=` left it and prints the line the embed went on.
+/// `bembed=NAME#N` picks the Nth of the embeds named `NAME`, counted in the order they started showing, which tells
+/// two ```base blocks in one note apart.
 extension EditorDriver {
     /// The embedded bases on screen. Weak, so an embed that scrolls away or closes drops out.
     static let embeddedBases = NSHashTable<BaseDocument>.weakObjects()
     /// The embed the base steps work on, in place of the open base.
     static weak var baseTarget: BaseDocument?
+    /// When each embed started showing, counted from 1.
+    private static let trackOrder = NSMapTable<BaseDocument, NSNumber>.weakToStrongObjects()
+    private static var trackCount = 0
 
     static func track(_ document: BaseDocument) {
         embeddedBases.add(document)
+        if trackOrder.object(forKey: document) == nil {
+            trackCount += 1
+            trackOrder.setObject(NSNumber(value: trackCount), forKey: document)
+        }
     }
 
     static func driveBases(_ command: String, _ argument: String) async -> Bool {
         // Embeds load in the background once they show.
         try? await Task.sleep(for: .milliseconds(300))
-        let documents = embeddedBases.allObjects.sorted { $0.item.path < $1.item.path }
+        let documents = embeddedBases.allObjects.sorted {
+            ($0.item.path, trackOrder.object(forKey: $0)?.intValue ?? 0) < ($1.item.path, trackOrder.object(forKey: $1)?.intValue ?? 0)
+        }
         switch command {
         case "bembeds":
             for document in documents {
@@ -34,10 +45,14 @@ extension EditorDriver {
                 baseTarget = nil
                 return true
             }
-            guard let document = documents.first(where: { $0.item.name == argument }) else {
+            let parts = argument.split(separator: "#", maxSplits: 1).map(String.init)
+            let named = documents.filter { $0.item.name == parts[0] }
+            let position = parts.count > 1 ? Int(parts[1]) ?? 0 : 1
+            guard named.indices.contains(position - 1) else {
                 print("drive=error no embedded base: \(argument)")
                 return false
             }
+            let document = named[position - 1]
             baseTarget = document
             return true
         case "insertbase":

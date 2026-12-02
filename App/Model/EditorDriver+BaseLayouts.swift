@@ -13,8 +13,12 @@ import VaultKit
 /// - `bfocus=PATH` gives that card the keyboard and prints the columns Base › Move Card to Column offers for it.
 /// - `bcolumn=move:FROM>TO`, `hide:INDEX` and `new:INDEX` run a column's menu items, and `drop:ID>TARGET` drops the
 ///   header of column `ID` on the left half of column `TARGET` (`>>` for the right half), as a drag does.
+/// - `bsetting=KEY:VALUE` changes a setting of the view on screen, as its control in the Views popover does, then
+///   prints the layout. KEY is the key Obsidian writes: `cardSize`, `columnWidth` and `imageAspectRatio` take a
+///   number, `image` a column key (nothing for no cover), `imageFit` `cover` or `contain`, `markers` `bullet`,
+///   `number` or `none`, `indentProperties` `true` or `false`, and `separator` any text without `|`.
 extension EditorDriver {
-    static let baseLayoutSteps: Set = ["blayout", "bopen", "bcard", "bfocus", "bcolumn"]
+    static let baseLayoutSteps: Set = ["blayout", "bopen", "bcard", "bfocus", "bcolumn", "bsetting"]
 
     static func driveBaseLayouts(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -31,6 +35,11 @@ extension EditorDriver {
         switch command {
         case "blayout":
             printLayout(of: document, table: table)
+        case "bsetting":
+            guard let setting = layoutSetting(argument) else { return unknownLayoutStep(command, argument) }
+            document.setLayout(setting)
+            print("drive=bsetting error=\(document.editError ?? "none")")
+            if let table = document.table { printLayout(of: document, table: table) }
         case "bopen":
             guard let row = table.rows.first(where: { $0.item.path == argument }) else {
                 print("drive=error no card: \(argument)")
@@ -86,6 +95,8 @@ extension EditorDriver {
     private static func printLayout(of document: BaseDocument, table: BaseTable) {
         let layout = document.currentView?.layout ?? .init()
         print("drive=blayout type=\(document.layoutKind.rawValue) note=\(document.viewTypeNote ?? "none")")
+        let type = document.layoutKind.rawValue
+        print("drive=bsettings cardSize=\(layout.cardWidth) columnWidth=\(layout.kanbanColumnWidth) image=\(layout.image ?? "none") fit=\(layout.imageFitsInside ? "contain" : "cover") ratio=\(layout.coverAspectRatio(forType: type)) markers=\(layout.markers.rawValue) indent=\(layout.indentsProperties) separator=\(layout.listSeparator.debugDescription)")
         if let board = document.kanban {
             print("drive=bboard grouping=\(board.grouping) canEdit=\(board.canEdit)")
             for column in board.columns {
@@ -115,6 +126,24 @@ extension EditorDriver {
             case .table, .kanban:
                 print("drive=btable rows=\(rows.count)")
             }
+        }
+    }
+
+    /// The setting `bsetting=KEY:VALUE` names, as the Views popover's control for KEY would pick it.
+    private static func layoutSetting(_ argument: String) -> BaseFile.View.Layout.Setting? {
+        let parts = argument.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2 else { return nil }
+        let value = parts[1]
+        switch parts[0] {
+        case "cardSize": return Double(value).map { .cardSize($0) }
+        case "columnWidth": return Double(value).map { .columnWidth($0) }
+        case "imageAspectRatio": return Double(value).map { .imageAspectRatio($0) }
+        case "image": return .image(value.isEmpty ? nil : value)
+        case "imageFit": return ["cover", "contain"].contains(value) ? .imageFitsInside(value == "contain") : nil
+        case "markers": return BaseFile.View.Layout.ListMarkers(rawValue: value).map { .markers($0) }
+        case "indentProperties": return Bool(value).map { .indentsProperties($0) }
+        case "separator": return .separator(value)
+        default: return nil
         }
     }
 

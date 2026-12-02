@@ -213,8 +213,8 @@ protocol EditorWidgetContent: NSView {
     /// Why the view can't show its file, as for an image that doesn't decode. The widget's help says so, and a
     /// double-click opens the file in its default app instead.
     var failure: String? { get }
-    /// The view's own context menu for a point in it, as for a table's cell, in place of the widget's menu.
-    func contextMenu(at point: NSPoint) -> NSMenu?
+    /// The view's own context menu for a right-click in it, as on a table's cell, shown instead of the widget's menu.
+    func contextMenu(for event: NSEvent) -> NSMenu?
     /// Files the view shows inside it, as a table does in its cells, for File › Embedded Files.
     var embeds: [Embed] { get }
     /// VoiceOver's press, in place of opening the widget's file, as a table edits its first cell. Returns false when
@@ -232,7 +232,7 @@ extension EditorWidgetContent {
     var handlesClicks: Bool { false }
     func reload() {}
     var failure: String? { nil }
-    func contextMenu(at point: NSPoint) -> NSMenu? { nil }
+    func contextMenu(for event: NSEvent) -> NSMenu? { nil }
     var embeds: [Embed] { [] }
     func activate() -> Bool { false }
     func textDidChangeElsewhere() {}
@@ -249,8 +249,12 @@ final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
     var handlesClicks: Bool { true }
     private let controller: NSHostingController<SizeReporting<Content>>
     private let relay = SizeRelay()
+    /// Whether a right-click opens the SwiftUI view's own context menus, like those on a base's column headers, cards
+    /// and view menu. Where the view has none, the widget's menu opens.
+    private let hasContextMenus: Bool
 
-    init(rootView: Content) {
+    init(rootView: Content, hasContextMenus: Bool = false) {
+        self.hasContextMenus = hasContextMenus
         controller = NSHostingController(rootView: SizeReporting(content: rootView, relay: relay))
         // The host sets the frame, so the view shouldn't push constraints of its own.
         controller.sizingOptions = []
@@ -273,6 +277,23 @@ final class HostedWidgetContent<Content: View>: NSView, EditorWidgetContent {
     /// The view is outside the window's SwiftUI tree, so it gets the font size through its root.
     func setTypography(_ typography: Typography) {
         controller.rootView.typography = typography
+    }
+
+    func contextMenu(for event: NSEvent) -> NSMenu? {
+        guard hasContextMenus, let hostingView = controller.view.superview else { return nil }
+        var view = controller.view.hitTest(hostingView.convert(event.locationInWindow, from: nil))
+        while let current = view, current !== self {
+            if let menu = current.menu(for: event) {
+                return menu
+            }
+            view = current.superview
+        }
+        return nil
+    }
+
+    /// Shows `rootView` in place of the current one. SwiftUI keeps the state of any view it finds in the same place.
+    func update(rootView: Content) {
+        controller.rootView = SizeReporting(content: rootView, relay: relay, typography: controller.rootView.typography)
     }
 }
 
@@ -306,7 +327,7 @@ struct SizeReporting<Content: View>: View {
 enum EditorEmbedWidgets {
     static let registered: [EmbedKind: (EmbedRequest) -> any EditorWidgetContent] = [
         .image: { EmbedImageWidget(location: .file($0.file.url), embed: $0.embed, placement: .block) },
-        .base: { HostedWidgetContent(rootView: BaseEmbedView.view(for: $0)) },
+        .base: { HostedWidgetContent(rootView: BaseEmbedView.view(for: $0), hasContextMenus: true) },
         .pdf: { HostedWidgetContent(rootView: PDFEmbedView(request: $0)) },
         .video: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
         .audio: { HostedWidgetContent(rootView: MediaEmbedView(request: $0)) },
@@ -442,6 +463,7 @@ final class EditorWidgetHost {
         }
         var reusable: [Widget] = []
         var kept: [Widget] = []
+        var edited: Set<Int> = []
         let replacedEnd = edit.map { NSMaxRange($0.range) - $0.changeInLength }
         for widget in widgets {
             if let edit, let replacedEnd {
@@ -450,6 +472,7 @@ final class EditorWidgetHost {
                 } else if NSMaxRange(widget.range) > edit.range.location {
                     // The edit changed the embed's own text.
                     reusable.append(widget)
+                    edited.insert(widget.id)
                     continue
                 }
             }
@@ -481,8 +504,15 @@ final class EditorWidgetHost {
             case .math(let math): plan(for: math, in: storage)
             }
             let widget: Widget
-            if let reused = pool[plan.identity]?.first {
-                pool[plan.identity]?.removeFirst()
+            let candidates = pool[plan.identity] ?? []
+            let place = plan.staysInPlace
+                // One the edit only moved comes first. One whose text it changed may be gone, as when it was deleted.
+                ? candidates.firstIndex { $0.range.location == span.range.location && !edited.contains($0.id) }
+                    ?? candidates.firstIndex { $0.range.location == span.range.location }
+                : candidates.indices.first
+            if let place {
+                let reused = candidates[place]
+                pool[plan.identity]?.remove(at: place)
                 widget = reused
                 widget.span = span
                 widget.indent = plan.indent
@@ -856,6 +886,9 @@ extension EditorWidgetHost {
         /// Hands a reused view what changed in its text, for a widget whose identity outlasts its text, as a table's
         /// does so that the cell being edited keeps the keyboard. Its label and help are set again too.
         var update: ((any EditorWidgetContent) -> Void)? = nil
+        /// Reuses only the widget already at the span's place: one the edit moved there, or one whose own text the edit
+        /// changed. Otherwise any widget of the same identity can take the span, in the order of the text.
+        var staysInPlace = false
     }
 
     private struct EmbedIdentity: Hashable {

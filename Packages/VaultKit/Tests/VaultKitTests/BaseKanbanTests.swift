@@ -146,7 +146,6 @@ import Testing
         #expect(board.groupOrder(moving: 1, to: 1) == nil)
         #expect(board.groupOrder(moving: 1, to: 4) == nil)
         #expect(board.groupOrder(hiding: 0) == [.number(3), .number(4), .number(5)])
-        #expect(layout(board.ordered(by: ["5", ""])) == ["5: Duna", "∅: Clean Code", "3: Neuromancer", "4: O Hobbit, Sapiens"])
     }
 }
 

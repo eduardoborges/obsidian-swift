@@ -210,7 +210,7 @@ public struct LinkRewriter: Sendable {
     private static let wikilinkReserved: Set<Character> = ["#", "|", "[", "]"]
 
     /// The quote of the YAML string that `index` sits in on its line, if any: `"` or `'`.
-    private static func yamlQuote(at index: String.Index, in text: String) -> Character? {
+    static func yamlQuote(at index: String.Index, in text: String) -> Character? {
         let lineStart = text[..<index].lastIndex(of: "\n").map(text.index(after:)) ?? text.startIndex
         var quote: Character?
         var previous: Character?
@@ -228,7 +228,7 @@ public struct LinkRewriter: Sendable {
 
     /// A target written inside a YAML string, where its quote, and a backslash in a double-quoted one, need
     /// escaping.
-    private static func escaped(_ target: String, inYAMLQuote quote: Character?) -> String {
+    static func escaped(_ target: String, inYAMLQuote quote: Character?) -> String {
         switch quote {
         case "\"": target.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         case "'": target.replacingOccurrences(of: "'", with: "''")
@@ -255,7 +255,7 @@ public struct LinkRewriter: Sendable {
     /// Where `path` is written in the link at `range`. The parser gives only the whole link's range, and a label
     /// can hold anything, so this looks for `](` from the end. Nil when the link's text doesn't hold the path as
     /// the parser read it, as for a reference link or a path with backslash escapes: that link stays as written.
-    private static func writtenPath(_ path: String, inLinkAt range: Range<String.Index>, of text: String) -> Range<String.Index>? {
+    static func writtenPath(_ path: String, inLinkAt range: Range<String.Index>, of text: String) -> Range<String.Index>? {
         let link = text[range]
         var searchEnd = link.endIndex
         while let opener = link.range(of: "](", options: .backwards, range: link.startIndex..<searchEnd) {

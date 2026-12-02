@@ -31,8 +31,17 @@ enum BaseViewKind: String, CaseIterable, Identifiable {
 /// What the toolbar does. Every change goes into the `.base` file through the line writer and can be undone.
 /// Each action is a method here, so the toolbar, the Base menu and `EditorDriver` share it.
 extension BaseDocument {
-    /// The base opened on its own, loaded and readable, which is what the toolbar can change.
-    var canChangeBase: Bool { !isEmbedded && base != nil && loadError == nil }
+    /// Whether the toolbar can change the base: it loaded, it parses, and it has somewhere to be written.
+    var canChangeBase: Bool { canWriteBase && base != nil && loadError == nil }
+
+    /// Whether a change has somewhere to go: a `.base` file, open on its own or embedded, or a ```base block in a note
+    /// that the editor or reading view shows.
+    var canWriteBase: Bool {
+        switch source {
+        case .file: true
+        case .codeBlock: codeBlockWriter != nil
+        }
+    }
 
     var currentView: BaseFile.View? {
         base.flatMap { $0.views.indices.contains(viewIndex) ? $0.views[viewIndex] : nil }
@@ -64,11 +73,19 @@ extension BaseDocument {
         }
     }
 
+    /// Renames the view on screen. As in Obsidian, the links that name it, like `![[Guias.base#Pendentes]]`, follow
+    /// it. A ```base block's views have no links.
     func renameView(to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != currentView?.name else { return }
+        guard !name.isEmpty, let oldName = currentView?.name, name != oldName else { return }
         let index = viewIndex
-        changeBase("Rename View", unsaved: "the view wasn't renamed") { try BaseFileWriter.renamingView(index, to: name, in: $0) }
+        let renamed = changeBase("Rename View", unsaved: "the view wasn't renamed") { try BaseFileWriter.renamingView(index, to: name, in: $0) }
+        if renamed != nil, source == .file {
+            if isEmbedded, let viewName, ViewLinkRewriter.names(viewName, view: oldName) {
+                vault.keepUndoSteps(of: self)
+            }
+            vault.updateLinks(toView: oldName, of: item, renamedTo: name)
+        }
     }
 
     func setViewType(_ kind: BaseViewKind) {
@@ -218,9 +235,19 @@ extension BaseDocument {
     // MARK: Filters
 
     func filters(_ scope: BaseFilterScope) -> BaseFilterItem? {
-        // The file's text isn't observed, but `base` is, and it changes with each save, which redraws the popover.
-        guard base != nil, case .file = source, let text = try? String(contentsOf: item.url, encoding: .utf8) else { return nil }
+        // The text isn't observed, but `base` is, and it changes with each save, which redraws the popover.
+        guard base != nil, let text = baseText else { return nil }
         return try? BaseFilterItem.filters(in: text, scope: scope)
+    }
+
+    /// The base's YAML as it is now, from the file or the code block. A base without views gets the view an embed shows
+    /// for it, which a change writes first.
+    private var baseText: String? {
+        let text = switch source {
+        case .file: try? String(contentsOf: item.url, encoding: .utf8)
+        case .codeBlock(let code): BaseFile.yaml(ofCodeBlock: code)
+        }
+        return text.flatMap { try? withShownViews($0) }
     }
 
     func addFilter(_ expression: String, toGroup group: [Int], scope: BaseFilterScope) {
