@@ -91,7 +91,7 @@ extension EditorDriver {
     }
 
     /// The inline title on screen, in whichever view of the note shows it.
-    private static var inlineTitleView: InlineTitleView? {
+    static var inlineTitleView: InlineTitleView? {
         func find(in view: NSView) -> InlineTitleView? {
             if let title = view as? InlineTitleView { return title }
             for subview in view.subviews {
