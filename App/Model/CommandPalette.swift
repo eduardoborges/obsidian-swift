@@ -11,9 +11,9 @@ import VaultKit
 final class CommandPalette {
     /// A menu bar item that runs something.
     struct Command {
-        /// The titles from the menu bar down to the item, as `["Format", "Bold"]`.
+        /// The titles from the menu bar down to the item, such as `["Format", "Bold"]`.
         let path: [String]
-        /// As the menu shows it, as `⌘B`.
+        /// The shortcut as the menu shows it, such as `⌘B`.
         let shortcut: String
         let isEnabled: Bool
 
@@ -40,7 +40,7 @@ final class CommandPalette {
     /// Takes the palette off the screen.
     @ObservationIgnored private let dismiss: () -> Void
 
-    /// Takes stock of the menu bar for whatever has the keyboard in `window` now.
+    /// Reads the menu bar for whatever has the keyboard in `window` now.
     init(window: NSWindow?, dismiss: @escaping () -> Void) {
         let target = Self.keyboardOwner(in: window)
         self.window = window
@@ -64,7 +64,7 @@ final class CommandPalette {
         selection = min(max(current + step, 0), matches.count - 1)
     }
 
-    /// Return: runs the selected command.
+    /// Return runs the selected command.
     func runSelection() {
         guard let selection else {
             NSSound.beep()
@@ -128,7 +128,7 @@ final class CommandPalette {
                 continue
             }
             if item.target == nil, let action = item.action, let receiver = Self.target(for: action, from: target, sender: item) {
-                // The menu would look for it from the key window, which may not be the one the palette opened over.
+                // The menu would start looking from the key window, which may not be the one the palette opened over.
                 let handled = NSApp.sendAction(action, to: receiver, from: item)
                 record("sent \(action) to \(type(of: receiver)) handled=\(handled) attempt=\(attempt + 1)")
             } else if let owner = item.menu {

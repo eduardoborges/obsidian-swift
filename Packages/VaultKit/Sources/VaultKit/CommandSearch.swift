@@ -2,7 +2,7 @@ import Foundation
 
 /// A menu bar command the command palette lists.
 public struct PaletteCommand: Equatable, Sendable {
-    /// Its place in the menu bar, as `Format › Bold`.
+    /// Its place in the menu bar, such as `Format › Bold`.
     public let title: String
     /// Whether it can run for the view that had the keyboard when the palette opened.
     public let isEnabled: Bool
@@ -23,11 +23,11 @@ public struct CommandMatch: Equatable, Sendable {
 
 /// Ranks the menu bar's commands for the command palette, as Quick Open ranks files.
 public enum CommandSearch {
-    /// The commands whose title holds the query's letters in order, best match first. A command used lately wins over
-    /// another that matches as well. An empty query lists the commands used lately, newest first, then the rest in
-    /// menu order. Either way the ones that can't run now come last.
+    /// The commands whose title holds the query's letters in order, best match first. Between two equal matches, the
+    /// one run more recently comes first. An empty query lists recently used commands first, newest first, then the
+    /// rest in menu order. Either way, commands that can't run now come last.
     ///
-    /// `recent` holds the titles of the commands run lately, newest first.
+    /// `recent` holds the titles of recently run commands, newest first.
     public static func rank(_ commands: [PaletteCommand], for query: String, recent: [String]) -> [CommandMatch] {
         let recency = Dictionary(recent.enumerated().map { ($1, $0) }) { first, _ in first }
         let pattern = FuzzyPattern(query)
@@ -52,7 +52,7 @@ public enum CommandSearch {
     }
 }
 
-/// The titles of the commands run lately from the palette, newest first.
+/// The titles of the commands recently run from the palette, newest first.
 public struct RecentCommands: Equatable, Sendable {
     public static let limit = 20
 
