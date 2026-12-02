@@ -19,13 +19,17 @@ import VaultKit
 ///   Export CSV writes, and `bcsv=sheet` runs Export CSV… as the Results popover does, prints the window its save
 ///   sheet hangs off and cancels it
 /// - `bnew` runs New and prints the note it opened, with its text
+/// - `brownew` runs the table's New row, and `brownew=VALUE` a group's (`null` for no value). It prints the note
+///   it made with its text, the cell being edited and the note open
+/// - `browdelete=NAME` runs a row's Delete on the row of the note called NAME, as its trash button does, and
+///   `browdelete=selected` runs Base › Delete Selected Notes. Each prints the rows left and the deletion it asks about
 /// - `bpanel=NAME` opens a toolbar popover (`views`, `results`, `sort`, `group`, `filter`, `properties`), and
 ///   `bpanel=` closes it
 /// - `bsource=on` shows the base's YAML source, as View › Show Base Source does, and `bsource=off` goes back to
 ///   the table. `bsource=append:TEXT` types TEXT at the end of the source, which `bsource=off` saves at once
 /// - `bfile` prints the `.base` file, or a ```base block's code and whether it can change, `bstate` the view on screen
 extension EditorDriver {
-    static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopyresults", "bcsv", "bnew", "bpanel", "bsource", "bfile", "bstate"]
+    static let baseToolbarSteps: Set = ["bview", "bsort", "bgroup", "bfilter", "bcol", "blimit", "bsearch", "bcopyresults", "bcsv", "bnew", "brownew", "browdelete", "bpanel", "bsource", "bfile", "bstate"]
 
     static func driveBaseToolbar(_ command: String, _ argument: String) async -> Bool {
         guard let document = baseTarget ?? vault?.openBase else {
@@ -109,6 +113,38 @@ extension EditorDriver {
             vault?.createNote(inViewOf: document)
             try? await Task.sleep(for: .milliseconds(300))
             print("drive=bnew \(vault?.openNote?.item.path ?? "none") text=\((vault?.openNote?.text ?? "").debugDescription)")
+            return true
+        case "brownew":
+            let groups = document.table?.groups ?? []
+            let value: BaseValue? = argument.isEmpty ? nil : groups.first { argument == "null" ? $0.value.isEmpty : $0.value.text == argument }?.value
+            guard argument.isEmpty || value != nil else {
+                print("drive=error no group \(argument)")
+                return false
+            }
+            let before = Set(vault?.tree.allFiles.map(\.path) ?? [])
+            vault?.addRow(to: document, inGroup: value)
+            var made: [String] = []
+            for _ in 0..<30 {
+                made = (vault?.tree.allFiles.map(\.path) ?? []).filter { !before.contains($0) }
+                if let editing = document.editing, made.contains(editing.path) { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            let text = made.first.flatMap { path in vault?.root.flatMap { try? String(contentsOf: $0.appending(path: path), encoding: .utf8) } } ?? ""
+            let editing = document.editing.map { "\($0.path)#\($0.key)" } ?? "none"
+            print("drive=brownew made=\(made) text=\(text.debugDescription) editing=\(editing) open=\(vault?.openNote?.item.path ?? "none")")
+            return true
+        case "browdelete":
+            if argument == "selected" {
+                document.deleteSelectedRows()
+            } else if let row = document.table?.rows.first(where: { $0.item.name == argument }) {
+                document.delete([row])
+            } else {
+                print("drive=error no row \(argument)")
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(600))
+            let asks = vault?.pendingDeletion.map { $0.items.map(\.path) } ?? []
+            print("drive=browdelete rows=\(document.table?.rows.map(\.item.name) ?? []) asks=\(asks)")
             return true
         case "bpanel":
             document.openPanel = switch argument {
