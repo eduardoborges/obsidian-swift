@@ -125,8 +125,8 @@ private func opening(typed: String?, _ text: String) -> Int? {
     }
 }
 
-/// Where the menu's `/` is after an edit that a keystroke typing `typed` made, or no keystroke for nil, with the menu
-/// open at `open` before it and the caret at the `‸` in `text`.
+/// Where the menu's `/` is after an edit, with the menu open at `open` before it and the caret at the `‸` in `text`.
+/// `typed` is what the keystroke typed, or nil when no keystroke made the edit.
 private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? {
     let caret = text.range(of: "‸").map { NSRange($0, in: text).location } ?? (text as NSString).length
     let plain = text.replacingOccurrences(of: "‸", with: "")
