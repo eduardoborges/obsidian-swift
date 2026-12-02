@@ -247,14 +247,28 @@ class MarkdownTextView: NSTextView {
         AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML)
     }
 
-    /// Pastes the text from `pasteboard` that `kind` stands for. With the setting on, HTML goes in as Markdown.
-    /// Anything else goes in as the text view's own Paste puts it.
+    /// Pastes the text from `pasteboard` that `kind` stands for. A web address pasted over selected text links that
+    /// text, even when the browser added HTML. Otherwise, with the setting on, HTML goes in as Markdown, and anything
+    /// else goes in as the text view's own Paste puts it.
     func pasteText(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard) {
-        if case .markdown(let markdown) = kind {
+        if let link = pastedLink(kind, from: pasteboard) {
+            insertPasted(link)
+        } else if case .markdown(let markdown) = kind {
             insertPasted(markdown)
         } else if readSelection(from: pasteboard) {
             undoManager?.setActionName("Paste")
         }
+    }
+
+    /// The link to put in place of the selection, when the pasteboard holds a web address and nothing that pastes as a
+    /// file or picture (see `LinkPaste`).
+    private func pastedLink(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard) -> String? {
+        switch kind {
+        case .files?, .picture?: return nil
+        default: break
+        }
+        guard isNoteEditor, let pasted = pasteboard.string(forType: .string) ?? Self.webAddress(on: pasteboard) else { return nil }
+        return LinkPaste.link(pasting: pasted, in: string, selection: selectedRange())
     }
 
     /// Puts `text` in for the selection as one Undo step, with the caret after it.
