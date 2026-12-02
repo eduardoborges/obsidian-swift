@@ -140,12 +140,20 @@ import Testing
         #expect(try FileOperations.move(treino, toFolder: "Áreas/Saúde", inVault: vault) == treino.path)
     }
 
-    @Test func refusesToMoveOverAFileWithTheName() throws {
+    @Test func numbersANameTheFolderHasAlready() throws {
         try Data("outra".utf8).write(to: vault.appending(path: "Projetos/Bem-vindo.md"))
-        #expect(throws: FileOperationError.nameTaken("Bem-vindo.md")) {
-            try FileOperations.move(try item("Bem-vindo.md"), toFolder: "Projetos", inVault: vault)
-        }
-        #expect(exists("Bem-vindo.md"))
+        let path = try FileOperations.move(try item("Bem-vindo.md"), toFolder: "Projetos", inVault: vault)
+        #expect(path == "Projetos/Bem-vindo 1.md")
+        #expect(exists("Projetos/Bem-vindo 1.md"))
+        #expect(try String(contentsOf: vault.appending(path: "Projetos/Bem-vindo.md"), encoding: .utf8) == "outra")
+        #expect(!exists("Bem-vindo.md"))
+    }
+
+    @Test func numbersAFolderNameTheFolderHasAlready() throws {
+        try FileManager.default.createDirectory(at: vault.appending(path: "Projetos/Saúde"), withIntermediateDirectories: true)
+        let path = try FileOperations.move(try item("Áreas/Saúde"), toFolder: "Projetos", inVault: vault)
+        #expect(path == "Projetos/Saúde 1")
+        #expect(exists("Projetos/Saúde 1/Treino.md"))
     }
 
     // MARK: Several items

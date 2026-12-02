@@ -102,7 +102,7 @@ public enum FileOperations {
     }
 
     /// Moves `item` into the folder at `folder` and returns its new vault path. Moving it to the folder it's in
-    /// already changes nothing.
+    /// already changes nothing. A name the folder already has gets a number, like `Nota 1.md`, the way Obsidian does it.
     @discardableResult
     public static func move(_ item: VaultItem, toFolder folder: String, inVault root: URL) throws -> String {
         let folder = folder.split(separator: "/").joined(separator: "/")
@@ -110,7 +110,8 @@ public enum FileOperations {
             throw FileOperationError.movesIntoItself
         }
         guard folder != parent(of: item.path) else { return item.path }
-        let name = item.url.lastPathComponent
+        let folderURL = folder.isEmpty ? root : root.appending(path: folder)
+        let name = freeURL(for: item.url.lastPathComponent, in: folderURL, isFolder: item.kind == .folder).lastPathComponent
         let path = folder.isEmpty ? name : folder + "/" + name
         try relocate(item, to: path, inVault: root)
         return path
