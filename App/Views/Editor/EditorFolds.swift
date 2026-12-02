@@ -165,6 +165,19 @@ final class EditorFolds: NSObject {
         fold(ranges.folds.filter { starts.contains($0.header.location) && state.fold(withHeaderAt: $0.header.location) == nil })
     }
 
+    /// Folds `folds` again just as they were, in place of what folds on their first lines now, once Undo or Redo of
+    /// a line move brought back the text they were folded in.
+    func restore(_ folds: [Fold]) {
+        guard isAnalysisCurrent else { return }
+        let restored = state.refoldable(folds, of: ranges, in: text)
+        for fold in restored {
+            if let current = state.remove(headerAt: fold.header.location) {
+                restoreSyntax(current.body)
+            }
+        }
+        fold(restored)
+    }
+
     /// View › Fold All Headings and Lists, nested ones included, as in Obsidian.
     func foldAll() {
         guard isAnalysisCurrent else {

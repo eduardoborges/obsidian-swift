@@ -357,6 +357,9 @@ class MarkdownTextView: NSTextView {
     /// Folds again the folds starting at `locations`, after a line move carried or jumped over them.
     func refold(headersAt locations: [Int]) {}
 
+    /// Folds `folds` again as they were, once Undo or Redo of a line move brings back the text they were folded in.
+    func restoreFolds(_ folds: [FoldRanges.Fold]) {}
+
     /// Text goes in where it's dropped (see `dropText`). Drags of files are left to the text view.
     override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
         guard !Self.holdsFileURLs(dragInfo.draggingPasteboard) else { return super.dragOperation(for: dragInfo, type: type) }

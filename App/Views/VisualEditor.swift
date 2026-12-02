@@ -1902,6 +1902,10 @@ final class LiveTextView: MarkdownTextView {
     override func refold(headersAt locations: [Int]) {
         (delegate as? VisualEditor.Coordinator)?.folds.fold(headersAt: locations)
     }
+
+    override func restoreFolds(_ folds: [FoldRanges.Fold]) {
+        (delegate as? VisualEditor.Coordinator)?.folds.restore(folds)
+    }
 }
 
 /// Obsidian's callout types, with SF Symbols in place of its Lucide icons.

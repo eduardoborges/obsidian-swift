@@ -36,11 +36,37 @@ extension MarkdownTextView {
     private func moveLines(_ direction: BlockMoves.Direction, actionName: String) {
         guard canEditLines,
               let move = BlockMoves.move(direction, in: string, selection: selectedRange(), blocks: lineBlocks, folded: foldedLines),
-              applyCommandEdits(move.change.edits, actionName: actionName, selecting: move.change.selection) else {
+              apply(move, actionName: actionName) else {
             NSSound.beep()
             return
         }
-        refold(headersAt: move.foldedHeaders)
         scrollRangeToVisible(move.change.selection)
+    }
+
+    /// Makes the move as one Undo step and folds again what it carried or jumped over. Undo and Redo fold those folds
+    /// again as they were before and after the move, since putting their lines back unfolds them.
+    private func apply(_ move: BlockMoves.Move, actionName: String) -> Bool {
+        let before = foldedLines.filter { move.foldedHeadersBefore.contains($0.header.location) }
+        guard !before.isEmpty else {
+            return applyCommandEdits(move.change.edits, actionName: actionName, selecting: move.change.selection)
+        }
+        undoManager?.beginUndoGrouping()
+        defer { undoManager?.endUndoGrouping() }
+        // Undo runs the group backwards, so this one runs after the text is back.
+        registerFolds(before, on: .undo)
+        guard applyCommandEdits(move.change.edits, actionName: actionName, selecting: move.change.selection) else { return false }
+        refold(headersAt: move.foldedHeaders)
+        registerFolds(foldedLines.filter { move.foldedHeaders.contains($0.header.location) }, on: .redo)
+        undoManager?.setActionName(actionName)
+        return true
+    }
+
+    /// Folds `folds` again each time the open undo group is undone (or redone, with `.redo`).
+    private func registerFolds(_ folds: [FoldRanges.Fold], on direction: UndoDirection) {
+        undoManager?.registerUndo(withTarget: self) { textView in
+            textView.registerFolds(folds, on: direction)
+            guard textView.undoManager?.isRedoing == (direction == .redo) else { return }
+            textView.restoreFolds(folds)
+        }
     }
 }
