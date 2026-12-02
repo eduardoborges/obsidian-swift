@@ -3,7 +3,7 @@ import AppKit
 import VaultKit
 
 extension EditorDriver {
-    static let notionSteps: Set<String> = ["returnmenu", "title", "titlefocus", "titletype", "titlekey", "inlinetitle"]
+    static let notionSteps: Set<String> = ["returnmenu", "title", "titlefocus", "titletype", "titlekey", "inlinetitle", "hint"]
 
     /// Steps for the Notion-style touches. `returnmenu` prints the menu bar items ⌘↩ reaches and whether each is
     /// enabled. Under scripts/snapshot.sh no window is key, so the item's action can't reach the editor;
@@ -14,6 +14,8 @@ extension EditorDriver {
     /// the name selected, `titletype=TEXT` types over the title's selection, and `titlekey=return`, `escape`, `tab`
     /// or `down` presses that key in it. Each prints what `title` prints. `inlinetitle=true` or `false` changes
     /// the vault's Show inline title setting.
+    ///
+    /// `hint` prints the hint the visual editor shows on an empty note, or `none`.
     static func driveNotion(_ command: String, _ argument: String) async -> Bool {
         switch command {
         case "returnmenu":
@@ -22,6 +24,9 @@ extension EditorDriver {
             items.forEach { $0.menu?.update() }
             let described = items.map { "\($0.title.debugDescription) \($0.isEnabled ? "enabled" : "disabled")" }
             print("drive=returnmenu \(described.isEmpty ? "none" : described.joined(separator: ", "))")
+            return true
+        case "hint":
+            print("drive=hint \(textView?.emptyHint?.debugDescription ?? "none")")
             return true
         case "inlinetitle":
             guard let vault, let on = Bool(argument) else { return false }

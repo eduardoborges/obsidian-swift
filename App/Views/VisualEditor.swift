@@ -428,8 +428,10 @@ struct VisualEditor: NSViewRepresentable {
 
         /// Shows the panel above the text while there is something in it to show. Frontmatter that doesn't read
         /// as properties shows as YAML in the text instead, where it can be fixed, and so does a selection inside it.
+        /// Also shows or hides the empty note's hint, which changes with the same edits.
         private func updateHeader() {
             guard let textView else { return }
+            updateHint(in: textView)
             let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection, hasKeyboard: appliedKeyboard) } ?? false
             let shows = card == nil && panel.isVisible && panel.properties.problem == nil && !showsYAML
             if shows, header == nil {
@@ -445,6 +447,15 @@ struct VisualEditor: NSViewRepresentable {
             if textView.header !== wanted {
                 textView.header = wanted
             }
+        }
+
+        /// Notion's hint on an empty page, while the note has nothing after its frontmatter. A card gets none.
+        private func updateHint(in textView: LiveTextView) {
+            let length = (textView.string as NSString).length
+            let bodyStart = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
+            // Past frontmatter with no line break after it, the caret is still on its closing `---`.
+            let isEmpty = length == 0 || (bodyStart == length && textView.string.hasSuffix("\n"))
+            textView.emptyHint = card == nil && isEmpty ? "Type / for commands" : nil
         }
 
         private var titleView: InlineTitleView?
@@ -1729,6 +1740,13 @@ final class LiveTextView: MarkdownTextView {
         }
     }
 
+    /// Gray text where the body's first line goes, while the note has no body.
+    var emptyHint: String? {
+        didSet {
+            if emptyHint != oldValue { needsDisplay = true }
+        }
+    }
+
     /// The note's inline title, above the header.
     var titleView: InlineTitleView? {
         didSet {
@@ -1810,6 +1828,12 @@ final class LiveTextView: MarkdownTextView {
         }
         if layout.gutter.showsLineNumbers {
             layout.drawLineNumbers(forGlyphRange: glyphs, at: origin)
+        }
+        if let emptyHint, layout.extraLineFragmentTextContainer != nil {
+            let line = layout.extraLineFragmentRect
+            let point = NSPoint(x: origin.x + line.minX + container.lineFragmentPadding, y: origin.y + line.minY)
+            let font = typingAttributes[.font] as? NSFont ?? font ?? .systemFont(ofSize: NSFont.systemFontSize)
+            (emptyHint as NSString).draw(at: point, withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor])
         }
     }
 
