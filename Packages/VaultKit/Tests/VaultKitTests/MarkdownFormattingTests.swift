@@ -170,16 +170,34 @@ import Testing
         #expect(line(.quote, "- u|m") == "> - u|m")
     }
 
+    /// What Obsidian 1.15's Toggle checkbox status gives for the same lines.
     @Test func togglesChecklists() {
         let checklist = { (marked: String) in self.run(marked) { MarkdownFormatting.toggleChecklist(in: $0, selection: $1) } }
         #expect(checklist("u|m") == "- [ ] u|m")
         #expect(checklist("- u|m") == "- [ ] u|m")
         #expect(checklist("1. u|m") == "1. [ ] u|m")
         #expect(checklist("- [ ] u|m") == "- [x] u|m")
+        #expect(checklist("- [x] u|m") == "- [ ] u|m")
         #expect(checklist("- [/] u|m") == "- [ ] u|m")
         #expect(checklist("> u|m") == "> - [ ] u|m")
         #expect(checklist("|") == "- [ ] |")
-        #expect(checklist("⟦um\n\n- [x] dois⟧") == "- [ ] ⟦um\n\n- [ ] dois⟧")
+        #expect(checklist("\t- [ ] |a") == "\t- [x] |a")
+        #expect(checklist("1) [ ] |a") == "1) [x] |a")
+        #expect(checklist("  pl|ain") == "  - [ ] pl|ain")
+        #expect(checklist("# |T") == "- [ ] # |T")
+    }
+
+    /// Obsidian changes the selected lines together, and a line without a box makes the others lose theirs.
+    @Test func togglesSeveralLinesTogether() {
+        let checklist = { (marked: String) in self.run(marked) { MarkdownFormatting.toggleChecklist(in: $0, selection: $1) } }
+        #expect(checklist("⟦- [ ] a\n- [x] b⟧") == "- [x] ⟦a\n- [x] b⟧")
+        #expect(checklist("⟦- [x] a\n- [/] b⟧") == "- [ ] ⟦a\n- [ ] b⟧")
+        #expect(checklist("⟦- [ ] a\n- b⟧") == "- ⟦a\n- [ ] b⟧")
+        #expect(checklist("⟦- [x] a\n- b\nc⟧") == "- ⟦a\n- [ ] b\n- [ ] c⟧")
+        #expect(checklist("⟦um\n\n- [x] dois⟧") == "- [ ] ⟦um\n\n- dois⟧")
+        #expect(checklist("⟦\n\n⟧") == nil)
+        // A line the selection only reaches the start of is left alone, like in the app's other line commands.
+        #expect(checklist("⟦um\n⟧dois") == "- [ ] ⟦um\n⟧dois")
     }
 
     // MARK: Blocks
