@@ -455,30 +455,43 @@ final class VaultModel {
     /// the open folders, the history and the recent files. Runs right after the move, before a scan could drop
     /// a selection it no longer finds.
     func follow(_ move: FileMove) {
-        // Before the new tree, which drops the picked rows it can't find.
-        explorerSelection = Set(explorerSelection.map { move.movedPath($0) ?? $0 })
+        follow([move])
+    }
+
+    /// `follow` for several moves at once, as when picked rows move into a folder, with one scan of the vault for all
+    /// of them.
+    func follow(_ moves: [FileMove]) {
+        guard !moves.isEmpty else { return }
+        func moved(_ path: String) -> String? {
+            moves.lazy.compactMap { $0.movedPath(path) }.first
+        }
+        // Before the new tree, which drops the picked rows it can't find. The open folders go first, so the rows
+        // inside a moved open folder stay picked.
+        expandedFolders = Set(expandedFolders.map { moved($0) ?? $0 })
+        explorerSelection = Set(explorerSelection.map { moved($0) ?? $0 })
         reloadTree()
-        expandedFolders = Set(expandedFolders.map { move.movedPath($0) ?? $0 })
-        history.follow(move)
-        recentFiles.follow(move)
+        for move in moves {
+            history.follow(move)
+            recentFiles.follow(move)
+        }
         if let root {
             recentFiles.store(for: root)
         }
-        if let anchor = pendingAnchor, let path = move.movedPath(anchor.path) {
+        if let anchor = pendingAnchor, let path = moved(anchor.path) {
             pendingAnchor = NoteAnchor(path: path, subpath: anchor.subpath, line: anchor.line, takesFocus: anchor.takesFocus, place: anchor.place)
         }
-        if let selected = pendingSelection, let path = move.movedPath(selected.path) {
+        if let selected = pendingSelection, let path = moved(selected.path) {
             pendingSelection = NoteSelection(path: path, range: selected.range, line: selected.line)
         }
-        if let focus = pendingCanvasCard, let path = move.movedPath(focus.path) {
+        if let focus = pendingCanvasCard, let path = moved(focus.path) {
             pendingCanvasCard = CanvasCardFocus(path: path, card: focus.card, line: focus.line)
         }
-        pendingFocus = pendingFocus.map { move.movedPath($0) ?? $0 }
-        if let path = renamingPath.flatMap(move.movedPath) {
+        pendingFocus = pendingFocus.map { moved($0) ?? $0 }
+        if let path = renamingPath.flatMap(moved) {
             renamingPath = path
         }
 
-        guard let selected = selection, let path = move.movedPath(selected) else { return }
+        guard let selected = selection, let path = moved(selected) else { return }
         if let note = openNote, let item = tree.item(atPath: path) {
             // The note stays open, with its edits and its place in the editor.
             note.relocate(to: item)

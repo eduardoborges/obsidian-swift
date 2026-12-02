@@ -120,13 +120,12 @@ extension VaultModel {
             do {
                 let destination = try perform(item)
                 guard destination != item.path else { continue }
-                let move = FileMove(source: item.path, destination: destination)
-                follow(move)
-                done.append((item, move))
+                done.append((item, FileMove(source: item.path, destination: destination)))
             } catch {
                 failures.append((item, error))
             }
         }
+        follow(done.map(\.move))
         if let failure = failures.first {
             let names = failures.map { "“\($0.item.name)”" }.formatted(.list(type: .and))
             errorMessage = "Couldn't \(action) \(names). \(failure.error.localizedDescription)"
