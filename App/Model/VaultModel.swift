@@ -154,6 +154,8 @@ final class VaultModel {
     /// Shows the list Settings › File to open picks from.
     var isChoosingOpeningFile = false
     var isShowingQuickOpen = false
+    /// The command palette while it shows.
+    var commandPalette: CommandPalette?
     var errorMessage: String?
     /// Why a change in the Settings window didn't reach the vault, which the Settings window shows.
     var settingsError: String?

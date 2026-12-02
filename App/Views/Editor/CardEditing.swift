@@ -68,13 +68,17 @@ struct CardEditing {
     }
 
     /// The text view gave up the keyboard. A table cell or another view inside the editor can take it without
-    /// ending the edit, so this waits to see where it went.
+    /// ending the edit, and so can the command palette, which runs its command on the card. So this waits to see
+    /// where the keyboard went.
     func textViewDidResign(_ textView: NSTextView) {
         DispatchQueue.main.async { [weak textView] in
             // An editor already out of the window belonged to an edit that has ended.
             guard let textView, let window = textView.window else { return }
             if let scrollView = textView.enclosingScrollView, let responder = window.firstResponder as? NSView,
                responder.isDescendant(of: scrollView) {
+                return
+            }
+            if ((window.firstResponder as? NSTextView)?.delegate as? NSView)?.identifier == CommandPalette.fieldIdentifier {
                 return
             }
             onEnd(false)
