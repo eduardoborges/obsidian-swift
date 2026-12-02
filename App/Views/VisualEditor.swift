@@ -453,8 +453,8 @@ struct VisualEditor: NSViewRepresentable {
         private func updateHint(in textView: LiveTextView) {
             let length = (textView.string as NSString).length
             let bodyStart = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
-            // Past frontmatter with no line break after it, the caret is still on its closing `---`.
-            let isEmpty = length == 0 || (bodyStart == length && textView.string.hasSuffix("\n"))
+            // The tracker rules out a long note first, so its text isn't copied on every edit.
+            let isEmpty = bodyStart == length && Frontmatter.bodyIsEmpty(textView.string)
             textView.emptyHint = card == nil && isEmpty ? "Type / for commands" : nil
         }
 

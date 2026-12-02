@@ -221,6 +221,18 @@ func copyOfSampleVault() throws -> URL {
     @Test func mustStartOnTheFirstLine() {
         #expect(Frontmatter.find(in: "\n---\ntags: [a]\n---\n") == nil)
     }
+
+    /// When the visual editor shows its hint on an empty note.
+    @Test func tellsWhenTheBodyIsEmpty() {
+        #expect(Frontmatter.bodyIsEmpty(""))
+        #expect(Frontmatter.bodyIsEmpty("---\ntags: [a]\n---\n"))
+        #expect(Frontmatter.bodyIsEmpty("---\r\ntags: [a]\r\n---\r\n"))
+        #expect(!Frontmatter.bodyIsEmpty("---\ntags: [a]\n---"))
+        #expect(!Frontmatter.bodyIsEmpty("---\ntags: [a]\n---\nTexto"))
+        #expect(!Frontmatter.bodyIsEmpty("---\ntags: [a]\n---\n\n"))
+        #expect(!Frontmatter.bodyIsEmpty("Texto"))
+        #expect(!Frontmatter.bodyIsEmpty("\n"))
+    }
 }
 
 @Suite struct InlineScannerTests {
