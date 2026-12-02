@@ -48,6 +48,7 @@ struct MarkdownEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let textView = ReadableTextView(usingTextLayoutManager: true)
         context.coordinator.textView = textView
+        textView.currentAnalysis = { [weak coordinator = context.coordinator] in coordinator?.currentAnalysis }
         textView.onCompositionStart = { [weak coordinator = context.coordinator] in
             coordinator?.isComposing.wrappedValue = true
         }
@@ -189,6 +190,10 @@ struct MarkdownEditor: NSViewRepresentable {
         private let tracker = LivePreviewTracker("")
         /// Edits not styled yet, because an accent was being composed.
         private var pendingEdit: LivePreviewTracker.Edit?
+        /// The analysis, while it's caught up with the text.
+        var currentAnalysis: LivePreviewTracker? {
+            pendingEdit == nil ? tracker : nil
+        }
         /// Set for a base's YAML, where Tab types spaces and Backspace only deletes.
         var tabInsertsSpaces = false
         /// The Spellcheck setting last put on the text view.

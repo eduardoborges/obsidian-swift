@@ -22,6 +22,8 @@ class MarkdownTextView: NSTextView {
     /// False for a base's YAML, which isn't a note: the line commands leave it alone, and a pasted web address goes in
     /// as plain text.
     var isNoteEditor = true
+    /// The editor's analysis of the note, while it's caught up with the text.
+    var currentAnalysis: () -> LivePreviewTracker? = { nil }
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
@@ -255,19 +257,32 @@ class MarkdownTextView: NSTextView {
 
     /// Edit › Paste from any pasteboard, so the debug driver can paste without touching the clipboard.
     @objc(pasteFromPasteboard:) dynamic func paste(from pasteboard: NSPasteboard) {
-        pasteText(pasteKind(on: pasteboard), from: pasteboard)
+        let analysis = pasteAnalysis()
+        pasteText(pasteKind(on: pasteboard, analysis: analysis), from: pasteboard, analysis: analysis)
     }
 
-    /// What Paste adds from `pasteboard`, with any HTML on it converted when the setting is on.
-    func pasteKind(on pasteboard: NSPasteboard) -> AttachmentImporter.Paste? {
-        AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML)
+    /// What a paste checks the note against: the editor's analysis, or a fresh one while that lags behind the text, as
+    /// it does while an accent is being typed.
+    func pasteAnalysis() -> LivePreviewTracker {
+        let text = string as NSString
+        if let analysis = currentAnalysis(), analysis.length == text.length {
+            return analysis
+        }
+        return LivePreviewTracker(text)
+    }
+
+    /// What Paste adds from `pasteboard` over the selection, with any HTML on it converted when the setting is on,
+    /// except inside a link, an embed or code (see `AttachmentImporter.paste(_:over:in:analysis:)`).
+    func pasteKind(on pasteboard: NSPasteboard, analysis: LivePreviewTracker) -> AttachmentImporter.Paste? {
+        let kind = AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML)
+        return AttachmentImporter.paste(kind, over: selectedRange(), in: string, analysis: analysis)
     }
 
     /// Pastes the text from `pasteboard` that `kind` stands for. A web address pasted over selected text links that
-    /// text, even when the browser added HTML. Otherwise, with the setting on, HTML goes in as Markdown, and anything
-    /// else goes in as the text view's own Paste puts it.
-    func pasteText(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard) {
-        if let link = pastedLink(kind, from: pasteboard) {
+    /// text, even when the browser added HTML. Otherwise HTML that `pasteKind` converted goes in as Markdown, and
+    /// anything else goes in as the text view's own Paste puts it.
+    func pasteText(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard, analysis: LivePreviewTracker) {
+        if let link = pastedLink(kind, from: pasteboard, analysis: analysis) {
             insertPasted(link)
         } else if case .markdown(let markdown) = kind {
             insertPasted(markdown)
@@ -278,13 +293,13 @@ class MarkdownTextView: NSTextView {
 
     /// The link to put in place of the selection, when the pasteboard holds a web address and nothing that pastes as a
     /// file or picture (see `LinkPaste`).
-    private func pastedLink(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard) -> String? {
+    private func pastedLink(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard, analysis: LivePreviewTracker) -> String? {
         switch kind {
         case .files?, .picture?: return nil
         default: break
         }
         guard isNoteEditor, let pasted = pasteboard.string(forType: .string) ?? Self.webAddress(on: pasteboard) else { return nil }
-        return LinkPaste.link(pasting: pasted, in: string, selection: selectedRange())
+        return LinkPaste.link(pasting: pasted, in: string, selection: selectedRange(), analysis: analysis)
     }
 
     /// Puts `text` in for the selection as one Undo step, with the caret after it.

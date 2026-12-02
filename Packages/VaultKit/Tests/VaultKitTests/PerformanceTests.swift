@@ -112,6 +112,33 @@ import Testing
         return String(format: "mean %.2f ms, median %.2f ms, slowest %.2f ms", mean, milliseconds[milliseconds.count / 2], milliseconds.last ?? 0)
     }
 
+    /// Times what Edit › Paste checks in a note of about 250,000 characters: HTML pasted at the caret, and a browser's
+    /// Copy Link pasted over a word, which may link the word. First with the editor's analysis, then without one, as
+    /// when an accent is still being typed.
+    @Test func pasteInALongNote() {
+        let note = Self.mixedNote(lines: 13_500)
+        let text = note as NSString
+        let tracker = LivePreviewTracker(text)
+        let word = text.range(of: "wraps", range: NSRange(location: text.length / 2, length: text.length / 2))
+        let caret = NSRange(location: word.location, length: 0)
+        let copyLink = AttachmentImporter.Paste.markdown("[https://example.com](https://example.com)")
+        let clock = ContinuousClock()
+        func time(_ analysis: LivePreviewTracker?) -> (html: String, link: String) {
+            var html: [Duration] = [], link: [Duration] = []
+            for _ in 0..<20 {
+                html.append(clock.measure { _ = AttachmentImporter.paste(copyLink, over: caret, in: note, analysis: analysis) })
+                link.append(clock.measure {
+                    _ = AttachmentImporter.paste(copyLink, over: word, in: note, analysis: analysis)
+                    _ = LinkPaste.link(pasting: "https://example.com", in: note, selection: word, analysis: analysis)
+                })
+            }
+            return (Self.summary(html), Self.summary(link))
+        }
+        let editor = time(tracker)
+        let alone = time(nil)
+        print("perf: paste in a \(text.length)-character note. With the editor's analysis, HTML at the caret \(editor.html), Copy Link over a word \(editor.link). Without it, HTML at the caret \(alone.html), Copy Link over a word \(alone.link)")
+    }
+
     @Test func runBaseOverManyNotes() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "base-perf-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

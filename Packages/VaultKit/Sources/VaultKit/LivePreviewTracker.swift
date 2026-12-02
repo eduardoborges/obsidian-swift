@@ -266,15 +266,15 @@ public final class LivePreviewTracker {
     /// The analysis of the blocks whose hidden syntax shows or hides as the caret or selection moves
     /// between `selections`.
     public func preview(touching selections: [NSRange]) -> LivePreview {
-        // A selection touches syntax that starts right at its end, so it counts one character more.
-        let indices = selections.reduce(into: IndexSet()) { indices, selection in
-            indices.insert(integersIn: regionIndices(overlapping: NSRange(location: selection.location, length: selection.length + 1)))
-            // A caret at the very end of the note is still on its last block.
-            if selection.location >= length, !regions.isEmpty {
-                indices.insert(regions.count - 1)
-            }
+        preview(ofRegions: regionIndices(touching: selections))
+    }
+
+    /// The Markdown links and images, whole, in the blocks `preview(touching:)` covers. Unlike the preview's embeds,
+    /// they include the images in a table.
+    public func markdownLinks(touching selections: [NSRange]) -> [NSRange] {
+        regionIndices(touching: selections).flatMap { index in
+            regions[index].markdownLinks.map { $0.offset(by: regions[index].start) }
         }
-        return preview(ofRegions: indices)
     }
 
     /// The blocks that overlap `range`, as for drawing.
@@ -398,6 +398,8 @@ public final class LivePreviewTracker {
         /// The formulas, and the syntax they hide, which `LivePreview.analyze` lists after everything else.
         var math: [LivePreview.MathSpan] = []
         var mathHidden: [LivePreview.HiddenSyntax] = []
+        /// Markdown links and images, whole, which a paste checks (see `markdownLinks(touching:)`).
+        var markdownLinks: [NSRange] = []
 
         /// The region with `transform` applied to every range in its results.
         func mapRanges(_ transform: (NSRange) -> NSRange) -> Region {
@@ -424,6 +426,7 @@ public final class LivePreviewTracker {
             region.inlineEmbeds = inlineEmbeds.map { $0.mapRanges(transform) }
             region.math = math.map { $0.mapRanges(transform) }
             region.mathHidden = hidden(mathHidden)
+            region.markdownLinks = markdownLinks.map(transform)
             return region
         }
     }
@@ -442,6 +445,17 @@ public final class LivePreviewTracker {
             }
         }
         return low
+    }
+
+    private func regionIndices(touching selections: [NSRange]) -> IndexSet {
+        // A selection touches syntax that starts right at its end, so it counts one character more.
+        selections.reduce(into: IndexSet()) { indices, selection in
+            indices.insert(integersIn: regionIndices(overlapping: NSRange(location: selection.location, length: selection.length + 1)))
+            // A caret at the very end of the note is still on its last block.
+            if selection.location >= length, !regions.isEmpty {
+                indices.insert(regions.count - 1)
+            }
+        }
     }
 
     private func regionIndices(overlapping range: NSRange) -> Range<Int> {
@@ -619,6 +633,7 @@ public final class LivePreviewTracker {
             region.inlineEmbeds = analyzer.embeds[parsed.embeds...].map { $0.mapRanges { $0.offset(by: offset) } }
             region.math = analyzer.math.map { $0.offset(by: offset) }
             region.mathHidden = analyzer.mathHidden.map { $0.offset(by: offset) }
+            region.markdownLinks = collector.linkRanges.map { NSRange($0, in: string).offset(by: offset) }
             // Where nothing defines a link. Only whole blocks: cmark places what's inside a paragraph that opens with
             // a definition as if the definition were still there, so inline code can land on it.
             var excluded: [NSRange] = []

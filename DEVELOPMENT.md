@@ -14,7 +14,7 @@ open ObsidianSwift.xcodeproj
 cd Packages/VaultKit && swift test
 ```
 
-`swift test -c release -Xswiftc -enable-testing --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note, plain and full of image embeds, for the whole note and per keystroke, and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault and opens each of its bases, first by reading every file and then through the index. It then finds the backlinks of a hundred of its notes, runs a dozen searches and ranks its files for a few quick switcher queries. The test only reads the vault.
+`swift test -c release -Xswiftc -enable-testing --filter PerformanceTests` prints how long the editor's analysis takes on a 5,000-line note, plain and full of image embeds, for the whole note and per keystroke, how long Edit › Paste's checks take in a note of about 250,000 characters, with the editor's analysis and without it, and how long a base takes over 2,000 notes. With a copy of a real vault at `~/Library/Containers/dev.obsidianswift.app/Data/Notas-copia`, or wherever `OS_PERF_VAULT` points, it also builds the index for that vault and opens each of its bases, first by reading every file and then through the index. It then finds the backlinks of a hundred of its notes, runs a dozen searches and ranks its files for a few quick switcher queries. The test only reads the vault.
 
 ## Screenshots
 

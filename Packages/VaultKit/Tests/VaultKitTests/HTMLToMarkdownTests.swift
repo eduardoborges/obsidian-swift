@@ -155,6 +155,11 @@ import Testing
         #expect(HTMLToMarkdown.pasted("<p><b>bold</b></p>", plainText: "bold", hasPicture: false) == "**bold**")
     }
 
+    @Test func aBrowsersCopyLinkPastesAsALinkToItself() {
+        let html = #"<meta charset='utf-8'><a href="https://example.com">https://example.com</a>"#
+        #expect(HTMLToMarkdown.pasted(html, plainText: "https://example.com", hasPicture: false) == "[https://example.com](https://example.com)")
+    }
+
     @Test func obsidiansOwnCopyPastesItsText() {
         // Obsidian puts a note's Markdown on the pasteboard as text, with HTML marked as its own.
         #expect(HTMLToMarkdown.pasted("<!-- obsidian --><p><b>x</b></p>", plainText: "**x**", hasPicture: false) == nil)
