@@ -88,6 +88,14 @@ import Testing
         // At the end of a code block nobody has closed yet, as right after typing its fence.
         #expect(isInside("Intro\n\n```swift\n|"))
         #expect(isInside("Intro\n\n```|"))
+        // No fence comes before or after an indented code block's code, so a caret right before or after the code is in it.
+        #expect(isInside("    |code"))
+        #expect(isInside("    code|"))
+        #expect(isInside("\t|code"))
+        #expect(isInside("Intro\n\n    |code\n    more\n\nafter"))
+        #expect(isInside("Intro\n\n    code\n    more|\n\nafter"))
+        #expect(isInside("- item\n\n      |code"))
+        #expect(isInside("    ⟦code⟧"))
     }
 
     @Test func pastesOverAWholeLinkOrNextToOneArentInsideIt() {
@@ -98,6 +106,14 @@ import Testing
         #expect(!isInside("[[Note]] |"))
         #expect(!isInside("`code` ⟦text⟧"))
         #expect(!isInside("```\ncode\n```\n|"))
+        #expect(!isInside("|```\ncode\n```"))
+        #expect(!isInside("|`code`"))
+        #expect(!isInside("`code`|"))
+        // Before an indented code block's indentation ends, or on the blank line after it.
+        #expect(!isInside("|    code"))
+        #expect(!isInside("  |  code"))
+        #expect(!isInside("Intro\n\n    code\n    more\n|\nafter"))
+        #expect(!isInside("⟦    code⟧"))
         #expect(!isInside("**⟦bold⟧**"))
         // Formulas, comments and the properties take converted HTML, as in Obsidian.
         #expect(!isInside("$⟦x^2⟧$"))

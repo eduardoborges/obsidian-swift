@@ -37,13 +37,17 @@ public enum LinkPaste {
     }
 
     /// Whether a paste over `selection` lands inside a link, an embed or code: the caret, or either end of the
-    /// selection, falls within one. A selection that takes in a whole link isn't inside it. `analysis` is as for
-    /// `link(pasting:in:selection:analysis:)`.
+    /// selection, falls within one. A selection that takes in a whole link isn't inside it. A caret right before an
+    /// indented code block's code, or right after it, is inside the block too, since no fence sits there. `analysis`
+    /// is as for `link(pasting:in:selection:analysis:)`.
     public static func isInsideLinkOrCode(_ selection: NSRange, in text: String, analysis: LivePreviewTracker? = nil) -> Bool {
         let nsText = text as NSString
         let ends = [selection.location, NSMaxRange(selection)]
         let syntax = Syntax(around: selection, in: nsText, analysis: analysis)
         if syntax.linksAndCode.contains(where: { span in ends.contains { span.location < $0 && $0 < NSMaxRange(span) } }) {
+            return true
+        }
+        if syntax.indentedCode.contains(where: { $0.location <= selection.location && selection.location <= NSMaxRange($0) }) {
             return true
         }
         // The parse leaves the end of a code block nobody has closed yet out of the block.
@@ -55,12 +59,34 @@ public enum LinkPaste {
         let preview: LivePreview
         /// Markdown links and images, wikilinks, embeds, bare URLs and code.
         let linksAndCode: [NSRange]
+        /// The code of each indented code block, up to the end of its last line.
+        let indentedCode: [NSRange]
 
         init(around selection: NSRange, in text: NSString, analysis: LivePreviewTracker?) {
             let analysis = analysis ?? LivePreviewTracker(text)
             preview = analysis.preview(touching: [selection])
             linksAndCode = preview.styles.filter { $0.role == .link || $0.role == .code }.map(\.range)
                 + analysis.markdownLinks(touching: [selection])
+            let codeBlocks = preview.blocks.filter { block in
+                if case .codeBlock = block.kind { true } else { false }
+            }.map(\.range)
+            indentedCode = preview.styles.filter { span in
+                span.role == .code && codeBlocks.contains { NSLocationInRange(span.range.location, $0) } && !Self.startsAtFence(span.range, in: text)
+            }.map { Self.trimmingLineBreak($0.range, in: text) }
+        }
+
+        /// cmark starts a fenced block's range at its fence, and an indented block's at its code.
+        private static func startsAtFence(_ code: NSRange, in text: NSString) -> Bool {
+            let start = text.substring(with: NSRange(location: code.location, length: min(3, code.length)))
+            return start == "```" || start == "~~~"
+        }
+
+        /// `range` without the line break it may end with.
+        private static func trimmingLineBreak(_ range: NSRange, in text: NSString) -> NSRange {
+            guard range.length > 0 else { return range }
+            var contentsEnd = 0
+            text.getLineStart(nil, end: nil, contentsEnd: &contentsEnd, for: NSRange(location: NSMaxRange(range) - 1, length: 0))
+            return NSRange(location: range.location, length: max(min(NSMaxRange(range), contentsEnd) - range.location, 0))
         }
     }
 

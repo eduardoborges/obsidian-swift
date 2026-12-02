@@ -252,6 +252,7 @@ import UniformTypeIdentifiers
         let copyLink = AttachmentImporter.Paste.markdown("[https://example.com](https://example.com)")
         #expect(paste(copyLink, over: "[⟦Obsidian⟧](https://obsidian.md)") == .text)
         #expect(paste(copyLink, over: "```\ncode|\n```") == .text)
+        #expect(paste(copyLink, over: "    |code") == .text)
         #expect(paste(copyLink, over: "Try |Obsidian") == copyLink)
         #expect(paste(copyLink, over: "⟦[Obsidian](https://obsidian.md)⟧") == copyLink)
         // Files and pictures go in as they do anywhere else.
