@@ -47,9 +47,10 @@ extension VaultModel {
 
     /// Moves `items` into the folder at `folder`, except the ones already there and the ones inside a folder among
     /// them, which go with that folder. As in Obsidian, the links they break are updated together, with one question.
-    func move(_ items: [VaultItem], toFolder folder: String) async {
-        guard let root else { return }
-        await relocate(FileOperations.outermost(items), action: "move") { try FileOperations.move($0, toFolder: folder, inVault: root) }
+    @discardableResult
+    func move(_ items: [VaultItem], toFolder folder: String) async -> Bool {
+        guard let root else { return false }
+        return await relocate(FileOperations.outermost(items), action: "move") { try FileOperations.move($0, toFolder: folder, inVault: root) }
     }
 
     /// What a sidebar row drags: its file, which a folder takes to move it, and a link to it as text, which the
@@ -90,8 +91,9 @@ extension VaultModel {
 
     /// Runs `perform` on each of `items`, which moves the item on disk and returns its new path, then has the
     /// window follow the items and updates the links the moves broke, asking first unless the vault always
-    /// updates them. `action` names it for an error: `rename` or `move`.
-    private func relocate(_ items: [VaultItem], action: String, perform: (VaultItem) throws -> String) async {
+    /// updates them. `action` names it for an error: `rename` or `move`. Returns whether any of them moved.
+    @discardableResult
+    private func relocate(_ items: [VaultItem], action: String, perform: (VaultItem) throws -> String) async -> Bool {
         // The plan compares each file with what it holds now, so the open note's and canvas's edits go to disk
         // first. A canvas's edits left unsaved would end in a conflict, where Keep Mine undoes the update.
         openNote?.saveIfNeeded()
@@ -101,11 +103,11 @@ extension VaultModel {
         }
         if let note = openNote, note.isDirty, moves(note.item.path) {
             errorMessage = "“\(note.item.name)” has edits that couldn't be saved. Use the banner above the note to keep or drop them first."
-            return
+            return false
         }
         if let base = openBase, !saveBaseSource(), moves(base.item.path) {
             errorMessage = "“\(base.item.name)” has edits that couldn't be saved. Use the banner above the source to keep or drop them first."
-            return
+            return false
         }
         // A cell left mid-edit is saved to the base before its file moves.
         openBase?.commitEdit()
@@ -130,10 +132,11 @@ extension VaultModel {
             let names = failures.map { "“\($0.item.name)”" }.formatted(.list(type: .and))
             errorMessage = "Couldn't \(action) \(names). \(failure.error.localizedDescription)"
         }
-        guard !done.isEmpty else { return }
+        guard !done.isEmpty else { return false }
         await planLinkUpdate(
             for: done.map(\.move), summary: Self.summary(of: done), before: before, entries: entries, note: note, noteOldPath: noteOldPath
         )
+        return true
     }
 
     /// `note` is the note open when the move happened, which the plan leaves to the editor. Another note can open
@@ -323,7 +326,15 @@ extension VaultModel {
             return
         }
         reloadTree()
-        await move(items, toFolder: path)
+        guard await move(items, toFolder: path) else {
+            // Nothing went in, as when the open note has edits that couldn't be saved, so the empty folder goes too.
+            let folder = root.appending(path: path)
+            if (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)))?.isEmpty == true {
+                try? FileManager.default.removeItem(at: folder)
+                reloadTree()
+            }
+            return
+        }
         explorerSelection = []
         expandFolders(above: path)
         renamingPath = path
