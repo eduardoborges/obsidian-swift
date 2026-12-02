@@ -57,6 +57,8 @@ import Testing
         #expect(link("https://example.com", over: "$⟦x^2⟧$") == nil)
         #expect(link("https://example.com", over: "%%⟦hidden⟧%%") == nil)
         #expect(link("https://example.com", over: "---\ntitle: ⟦x⟧\n---\nbody") == nil)
+        let table = "| a | b |\n|---|---|\n| c | ![alt](d.png) |"
+        #expect(LinkPaste.link(pasting: "https://example.com", in: table, selection: (table as NSString).range(of: "alt")) == nil)
         // Text right next to a link isn't in it.
         #expect(link("https://example.com", over: "[a](b) ⟦c⟧") == "[c](https://example.com)")
     }
@@ -76,6 +78,10 @@ import Testing
         #expect(isInside("see https://exa|mple.com"))
         #expect(isInside("`co|de`"))
         #expect(isInside("```\nco|de\n```"))
+        // In a table. Its pipes can't be marked here, since `|` marks the caret.
+        let table = "| a | b |\n|---|---|\n| [label](https://b.com) | ![alt](d.png) |"
+        #expect(LinkPaste.isInsideLinkOrCode((table as NSString).range(of: "label"), in: table))
+        #expect(LinkPaste.isInsideLinkOrCode((table as NSString).range(of: "alt"), in: table))
         // A selection with one end in a link.
         #expect(isInside("⟦Try [Obs⟧idian](https://obsidian.md)"))
         #expect(isInside("[Obs⟦idian](https://obsidian.md) today⟧"))

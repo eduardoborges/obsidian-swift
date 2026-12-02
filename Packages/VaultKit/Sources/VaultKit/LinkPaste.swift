@@ -27,10 +27,10 @@ public enum LinkPaste {
         let preview = LivePreview.analyze(text)
         let excluded = preview.styles.filter { span in
             switch span.role {
-            case .code, .link, .frontmatter, .comment, .footnote: true
+            case .frontmatter, .comment, .footnote: true
             default: false
             }
-        }.map(\.range) + preview.embeds.map(\.range) + preview.math.map(\.range)
+        }.map(\.range) + preview.math.map(\.range) + linksAndCode(in: text)
         guard !excluded.contains(where: { NSIntersectionRange($0, selection).length > 0 }) else { return nil }
         return "[\(label(selected))](\(destination(address)))"
     }
@@ -38,15 +38,25 @@ public enum LinkPaste {
     /// Whether a paste over `selection` lands inside a link, an embed or code: the caret, or either end of the
     /// selection, falls within one. A selection that takes in a whole link isn't inside it.
     public static func isInsideLinkOrCode(_ selection: NSRange, in text: String) -> Bool {
-        let preview = LivePreview.analyze(text)
-        let spans = preview.styles.filter { $0.role == .link || $0.role == .code }.map(\.range) + preview.embeds.map(\.range)
         let ends = [selection.location, NSMaxRange(selection)]
-        if spans.contains(where: { span in ends.contains { span.location < $0 && $0 < NSMaxRange(span) } }) {
+        if linksAndCode(in: text).contains(where: { span in ends.contains { span.location < $0 && $0 < NSMaxRange(span) } }) {
             return true
         }
-        // The live preview leaves the end of a code block nobody has closed yet out of the block.
+        // The parse leaves the end of a code block nobody has closed yet out of the block.
         let nsText = text as NSString
         return selection.location == nsText.length && AttachmentImporter.endsInOpenCode(nsText)
+    }
+
+    /// Markdown links and images, wikilinks, embeds, bare URLs and code, including images in a table, which the live
+    /// preview's embeds leave out.
+    static func linksAndCode(in text: String) -> [NSRange] {
+        let note = ParsedNote(text, readsMath: true)
+        let comments = note.comments()
+        var collector = SpanCollector(text: text, map: note.map, comments: comments, math: note.math, footnotes: [])
+        collector.visit(note.document)
+        collector.addObsidianSyntax(InlineScanner.matches(in: text), comments: comments)
+        let linksAndImages = collector.linkRanges.map { NSRange($0, in: text) }
+        return linksAndImages + collector.spans.filter { $0.role == .link || $0.role == .code }.map(\.range)
     }
 
     /// The link's text, with brackets escaped unless they pair up and a trailing backslash doubled, so neither ends
