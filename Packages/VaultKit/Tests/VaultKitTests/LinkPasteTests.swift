@@ -96,6 +96,9 @@ import Testing
         #expect(isInside("Intro\n\n    code\n    more|\n\nafter"))
         #expect(isInside("- item\n\n      |code"))
         #expect(isInside("    ⟦code⟧"))
+        // A wikilink or a web address in the properties.
+        #expect(isInside("---\nrelated: \"[[No|te]]\"\n---\nbody"))
+        #expect(isInside("---\nsite: https://exa|mple.com\n---\nbody"))
     }
 
     @Test func pastesOverAWholeLinkOrNextToOneArentInsideIt() {

@@ -65,14 +65,28 @@ public enum LinkPaste {
         init(around selection: NSRange, in text: NSString, analysis: LivePreviewTracker?) {
             let analysis = analysis ?? LivePreviewTracker(text)
             preview = analysis.preview(touching: [selection])
+            let frontmatter = preview.styles.first { $0.role == .frontmatter }?.range
             linksAndCode = preview.styles.filter { $0.role == .link || $0.role == .code }.map(\.range)
                 + analysis.markdownLinks(touching: [selection])
+                + (frontmatter.map { Self.links(inFrontmatter: $0, of: text) } ?? [])
             let codeBlocks = preview.blocks.filter { block in
                 if case .codeBlock = block.kind { true } else { false }
             }.map(\.range)
             indentedCode = preview.styles.filter { span in
                 span.role == .code && codeBlocks.contains { NSLocationInRange(span.range.location, $0) } && !Self.startsAtFence(span.range, in: text)
             }.map { Self.trimmingLineBreak($0.range, in: text) }
+        }
+
+        /// The wikilinks and web addresses in the properties, which the analysis doesn't style as links.
+        private static func links(inFrontmatter frontmatter: NSRange, of text: NSString) -> [NSRange] {
+            let yaml = text.substring(with: frontmatter)
+            return InlineScanner.matches(in: yaml).compactMap { match -> NSRange? in
+                switch match.kind {
+                case .wikiLink: NSRange(match.range, in: yaml)
+                case .url: BareURL.linkedRange(of: match, in: yaml, blocked: [], inTableRow: false).map { NSRange($0, in: yaml) }
+                default: nil
+                }
+            }.map { NSRange(location: frontmatter.location + $0.location, length: $0.length) }
         }
 
         /// cmark starts a fenced block's range at its fence, and an indented block's at its code.
