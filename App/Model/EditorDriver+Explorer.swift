@@ -282,6 +282,10 @@ extension EditorDriver {
         let items = menu.items.map { $0.isSeparatorItem ? "-" : $0.title + ($0.isEnabled ? "" : " (off)") }
         print("drive=rowmenu \(path) items=\(items)")
         guard !title.isEmpty else { return true }
+        guard !leavesTheApp(title) else {
+            print("drive=error not run in a test: \(title)")
+            return false
+        }
         guard let index = menu.items.firstIndex(where: { $0.title == title && $0.isEnabled }) else {
             print("drive=error no menu item: \(title)")
             return false
@@ -290,6 +294,11 @@ extension EditorDriver {
         try? await Task.sleep(for: .milliseconds(800))
         printRows(vault)
         return true
+    }
+
+    /// Menu items that write to the general pasteboard or open another app, which a test run must leave alone.
+    private static func leavesTheApp(_ title: String) -> Bool {
+        title.hasPrefix("Copy") || ["Show in Finder", "Open in Default App"].contains(title)
     }
 
     /// Prints the File menu as the menu bar would show it now, with `(off)` after each disabled item. With a `title`,
@@ -322,6 +331,10 @@ extension EditorDriver {
         let items = menu.items.filter { !$0.isHidden }.map(describe)
         print("drive=filemenu items=\(items)")
         guard !title.isEmpty else { return true }
+        guard !leavesTheApp(title) else {
+            print("drive=error not run in a test: \(title)")
+            return false
+        }
         guard let index = menu.items.firstIndex(where: { $0.title == title && $0.isEnabled }) else {
             print("drive=error no menu item: \(title)")
             return false
