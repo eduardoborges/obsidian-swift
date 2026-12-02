@@ -2,6 +2,12 @@ import AppKit
 import SwiftUI
 import VaultKit
 
+extension EnvironmentValues {
+    /// Reading view's find bar matches in each property, by its name: the ranges in each text it shows, as
+    /// `PropertyField.shownTexts` lists them.
+    @Entry var propertyFindRanges: [String: [[FindRange]]] = [:]
+}
+
 /// The control for one property's value, as its type has it.
 struct PropertyValue: View {
     let property: FrontmatterProperty
@@ -9,17 +15,23 @@ struct PropertyValue: View {
     let field: PropertyField
     let model: PropertiesPanelModel
     var focus: FocusState<PropertyFocus?>.Binding
+    @Environment(\.propertyFindRanges) private var findRanges
 
     private var key: String { property.key }
+
+    /// The find bar's matches in each text the value shows.
+    private var found: [[FindRange]] { findRanges[key] ?? [] }
 
     var body: some View {
         switch field {
         case .text(let text):
-            LinkTextField(text: text, model: model, key: key, focus: focus) { model.set(key, text: $0, as: .text) }
+            LinkTextField(text: text, model: model, key: key, focus: focus, findRanges: found.first ?? []) {
+                model.set(key, text: $0, as: .text)
+            }
         case .list(let items):
-            PillList(key: key, items: items, isTags: false, model: model, focus: focus)
+            PillList(key: key, items: items, isTags: false, model: model, focus: focus, findRanges: found)
         case .tags(let tags):
-            PillList(key: key, items: tags.map(BaseValue.string), isTags: true, model: model, focus: focus)
+            PillList(key: key, items: tags.map(BaseValue.string), isTags: true, model: model, focus: focus, findRanges: found)
         case .number(let number):
             DraftTextField(
                 text: number.map { BaseValue.number($0).editingText } ?? "", prompt: "Empty", key: key, model: model, focus: focus
@@ -50,7 +62,7 @@ struct PropertyValue: View {
                     .foregroundStyle(.yellow)
                     .help("This value isn't a \(type.title.lowercased()), the type of “\(key)”. Type one to replace it.")
                     .accessibilityLabel("Not a \(type.title.lowercased())")
-                DraftTextField(text: text, prompt: "Empty", key: key, model: model, focus: focus) {
+                DraftTextField(text: text, prompt: "Empty", key: key, model: model, focus: focus, findRanges: found.first ?? []) {
                     model.set(key, text: $0, as: type)
                 }
             }
@@ -72,15 +84,28 @@ struct DraftTextField: View {
     var focusValue: PropertyFocus?
     /// Draws the text in this style, as when a link shows over the field.
     var textStyle: AnyShapeStyle = AnyShapeStyle(.primary)
+    /// Reading view's find bar matches in the text.
+    var findRanges: [FindRange] = []
     let commit: (String) -> Void
     @State private var draft = FieldDraft("")
 
     private var target: PropertyFocus { focusValue ?? .value(key) }
 
     var body: some View {
+        // A field can't mark its text, so while the field doesn't have the keyboard, the text shows over it.
+        let showsMatches = !findRanges.isEmpty && focus.wrappedValue != target
         TextField(prompt, text: Binding(get: { draft.text }, set: { draft.edit($0) }), prompt: Text(prompt))
             .textFieldStyle(.plain)
-            .foregroundStyle(textStyle)
+            .foregroundStyle(showsMatches ? AnyShapeStyle(.clear) : textStyle)
+            .overlay(alignment: .leading) {
+                if showsMatches {
+                    Text(AttributedString(text), marking: findRanges)
+                        .lineLimit(1)
+                        .findRings(true)
+                        .padding(.leading, Self.textInset)
+                        .allowsHitTesting(false)
+                }
+            }
             .focused(focus, equals: target)
             .onAppear { draft = FieldDraft(text) }
             .onChange(of: text) { draft.valueChanged(to: text) }
@@ -100,6 +125,9 @@ struct DraftTextField: View {
             }
             .accessibilityLabel(key)
     }
+
+    /// Where a plain field starts drawing its text.
+    private static let textInset: CGFloat = 0
 
     private func save() {
         if let typed = draft.commit() {
@@ -121,6 +149,7 @@ private struct LinkTextField: View {
     let model: PropertiesPanelModel
     let key: String
     var focus: FocusState<PropertyFocus?>.Binding
+    var findRanges: [FindRange] = []
     let commit: (String) -> Void
 
     var body: some View {
@@ -129,20 +158,24 @@ private struct LinkTextField: View {
         let showsLink = (link != nil || address != nil) && focus.wrappedValue != .value(key)
         DraftTextField(
             text: text, prompt: "Empty", key: key, model: model, focus: focus,
-            textStyle: showsLink ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary), commit: commit
+            textStyle: showsLink ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary), findRanges: showsLink ? [] : findRanges,
+            commit: commit
         )
         .overlay(alignment: .leading) {
             if showsLink {
                 if let link {
-                    LinkPill(link: link, model: model)
+                    LinkPill(link: link, model: model, findRanges: findRanges)
                 } else if let address {
-                    Button(text) {
+                    Button {
                         // An `obsidian://` link runs in the app, like one in the note's text.
                         if let link = NoteLink(url: address) {
                             model.follow(link)
                         } else {
                             NSWorkspace.shared.open(address)
                         }
+                    } label: {
+                        Text(AttributedString(text), marking: findRanges)
+                            .findRings(!findRanges.isEmpty)
                     }
                         .buttonStyle(.link)
                         .lineLimit(1)
@@ -157,13 +190,15 @@ private struct LinkTextField: View {
 private struct LinkPill: View {
     let link: WikiLink
     let model: PropertiesPanelModel
+    var findRanges: [FindRange] = []
 
     var body: some View {
         let resolves = model.resolves(link)
         Button {
             model.follow(link)
         } label: {
-            Text(Self.title(of: link))
+            Text(AttributedString(Self.title(of: link)), marking: findRanges)
+                .findRings(!findRanges.isEmpty)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -173,12 +208,8 @@ private struct LinkPill: View {
         .accessibilityLabel(resolves ? "Link to \(Self.title(of: link))" : "Link to \(Self.title(of: link)), not created yet")
     }
 
-    /// The alias, or the note and heading the way reading view writes them: `Note › Heading`.
     static func title(of link: WikiLink) -> String {
-        if let alias = link.alias, !alias.isEmpty { return alias }
-        guard let heading = link.heading, !heading.isEmpty else { return link.target }
-        let path = heading.split(separator: "#").joined(separator: " › ")
-        return link.target.isEmpty ? path : "\(link.target) › \(path)"
+        PropertyField.title(of: link)
     }
 }
 
@@ -192,6 +223,8 @@ private struct PillList: View {
     let isTags: Bool
     let model: PropertiesPanelModel
     var focus: FocusState<PropertyFocus?>.Binding
+    /// Reading view's find bar matches in each item.
+    var findRanges: [[FindRange]] = []
     @State private var draft = ""
 
     var body: some View {
@@ -224,11 +257,13 @@ private struct PillList: View {
         let text = value.editingText
         // A tag item may be written with its `#`, as in `- "#idea"`, which shows as `#idea` all the same.
         let title = isTags && !text.hasPrefix("#") ? "#" + text : text
+        let found = findRanges.indices.contains(index) ? findRanges[index] : []
         return HStack(spacing: 3) {
             if !isTags, let link = PropertyField.link(in: text) {
-                LinkPill(link: link, model: model)
+                LinkPill(link: link, model: model, findRanges: found)
             } else {
-                Text(title)
+                Text(AttributedString(title), marking: found)
+                    .findRings(!found.isEmpty)
                     .lineLimit(1)
             }
             Button {

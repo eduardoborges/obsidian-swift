@@ -17,13 +17,14 @@ struct ReadingView: View {
 
     var body: some View {
         let (blocks, lines) = ReadingModel.blocksWithLines(for: note.text, strictLineBreaks: vault.config.strictLineBreaks)
-        let shown = finder.marked(blocks)
+        let marked = finder.marked(blocks)
 
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     propertiesSection
-                    BlockStack(blocks: shown, lines: lines, context: context, identifiesBlocks: true)
+                        .environment(\.propertyFindRanges, marked.properties)
+                    BlockStack(blocks: marked.blocks, lines: lines, context: context, identifiesBlocks: true)
                         .environment(\.readingFolds, readingFolds)
                 }
                     .background(FinderScrollViewAnchor(finder: finder))
@@ -180,7 +181,14 @@ struct ReadingView: View {
             reader.note(for: embed, in: notePath, vault: vault)
         }
         finder.reveal = { [note, vault, folding] match in
-            Self.reveal(blockAt: match.block, foldedLines: match.folds, note: note, vault: vault, folding: folding)
+            guard let block = match.block else { return }
+            Self.reveal(blockAt: block, foldedLines: match.folds, note: note, vault: vault, folding: folding)
+        }
+        finder.properties = { [properties] in
+            guard properties.isVisible, properties.properties.problem == nil else { return [] }
+            return properties.properties.properties.map { property in
+                ReadingFind.ShownProperty(key: property.key, texts: properties.field(for: property).shownTexts)
+            }
         }
         // Back to scrolling with the arrow keys.
         finder.didClose = { [vault, note] in

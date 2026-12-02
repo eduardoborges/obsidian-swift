@@ -89,6 +89,30 @@ public enum PropertyField: Equatable, Sendable {
     public static func webAddress(in text: String) -> URL? {
         BaseValue.isWebAddress(text) ? URL(string: text) : nil
     }
+
+    /// What a link in a property shows: its alias, or the note and heading the way reading view writes them, as in
+    /// `Note › Heading`.
+    public static func title(of link: WikiLink) -> String {
+        if let alias = link.alias, !alias.isEmpty { return alias }
+        guard let heading = link.heading, !heading.isEmpty else { return link.target }
+        let path = heading.split(separator: "#").joined(separator: " › ")
+        return link.target.isEmpty ? path : "\(link.target) › \(path)"
+    }
+
+    /// The text the value shows, one per item of a list, for reading view's find bar. A number, a date or a checkbox
+    /// is a control with no text in it, as in Obsidian, whose find bar skips them too.
+    public var shownTexts: [String] {
+        func shown(_ text: String) -> String {
+            Self.link(in: text).map(Self.title(of:)) ?? text
+        }
+        return switch self {
+        case .text(let text): [shown(text)]
+        case .mismatch(let text): [text]
+        case .list(let items): items.map { shown($0.editingText) }
+        case .tags(let tags): tags.map { $0.hasPrefix("#") ? $0 : "#" + $0 }
+        case .number, .checkbox, .date, .dateTime, .nested: []
+        }
+    }
 }
 
 extension PropertyType {

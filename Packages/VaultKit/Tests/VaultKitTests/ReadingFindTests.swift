@@ -5,7 +5,8 @@ import Testing
 struct ReadingFindTests {
     private func marked(_ note: String, _ query: String, current: Int? = nil, renderedLanguages: Set<String> = []) -> (blocks: [Block], matches: [ReadingFind.Match]) {
         let (blocks, _) = ReadingModel.blocksWithLines(for: note)
-        return ReadingFind.mark(blocks, query: query, current: current, renderedLanguages: renderedLanguages)
+        let found = ReadingFind.mark(blocks, query: query, current: current, renderedLanguages: renderedLanguages)
+        return (found.blocks, found.matches)
     }
 
     /// The marked pieces of the runs, as `text:mark`.
@@ -218,6 +219,33 @@ struct ReadingFindTests {
         let found = ReadingFind.mark(blocks, query: "alvo", current: nil, notePath: "Nota.md", embeddedNotes: embeds)
         // Each match is under the item on line 0, and nothing in the embedded note folds.
         #expect(found.matches == Array(repeating: .init(block: 0, folds: [0]), count: 3))
+    }
+
+    @Test func searchesThePropertiesBeforeTheNote() {
+        let (blocks, _) = ReadingModel.blocksWithLines(for: "Primeiro alvo fora.")
+        let properties = [
+            ReadingFind.ShownProperty(key: "tag", texts: ["alvo na propriedade"]),
+            ReadingFind.ShownProperty(key: "nada", texts: ["outra coisa"]),
+            ReadingFind.ShownProperty(key: "lista", texts: ["um", "alvo e alvo"]),
+        ]
+        let found = ReadingFind.mark(blocks, query: "alvo", current: 0, properties: properties)
+        #expect(found.matches.map(\.block) == [nil, nil, nil, 0])
+        #expect(found.properties["tag"] == [[FindRange(range: NSRange(location: 0, length: 4), mark: .current)]])
+        #expect(found.properties["nada"] == nil)
+        #expect(found.properties["lista"]?.map(\.count) == [0, 2])
+    }
+
+    @Test func aPropertyShowsTheTextOfItsValue() {
+        #expect(PropertyField.text("Texto").shownTexts == ["Texto"])
+        #expect(PropertyField.text("[[Livro#Parte|Apelido]]").shownTexts == ["Apelido"])
+        #expect(PropertyField.text("[[Livro#Parte]]").shownTexts == ["Livro › Parte"])
+        #expect(PropertyField.list([.string("um"), .string("[[Dois]]")]).shownTexts == ["um", "Dois"])
+        #expect(PropertyField.tags(["ideia", "#feito"]).shownTexts == ["#ideia", "#feito"])
+        #expect(PropertyField.mismatch("abc").shownTexts == ["abc"])
+        // Obsidian's number, date and checkbox fields are inputs, which its find bar doesn't read.
+        #expect(PropertyField.number(3).shownTexts.isEmpty)
+        #expect(PropertyField.checkbox(true).shownTexts.isEmpty)
+        #expect(PropertyField.date(Date()).shownTexts.isEmpty)
     }
 
     @Test func embedsAndFormulasHaveNoTextToFind() {

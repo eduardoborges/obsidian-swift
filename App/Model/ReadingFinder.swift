@@ -43,6 +43,8 @@ final class ReadingFinder {
     /// The open note, which its embeds resolve from, and what they show. Set by reading view.
     @ObservationIgnored var notePath = ""
     @ObservationIgnored var embeddedNotes: ReadingFind.EmbeddedNotes?
+    /// The properties the panel above the note shows, which are searched first. Set by reading view.
+    @ObservationIgnored var properties: () -> [ReadingFind.ShownProperty] = { [] }
     /// Opens the folds that hide a match. Set by reading view.
     @ObservationIgnored var reveal: ((ReadingFind.Match) -> Void)?
     /// Reading view's scroll view, whose selected text the bar opens with. Set by reading view.
@@ -150,16 +152,16 @@ final class ReadingFinder {
         }
     }
 
-    /// `blocks` with the matches marked, the current one apart, as reading view shows them.
-    func marked(_ blocks: [Block]) -> [Block] {
+    /// `blocks` and the properties with the matches marked, the current one apart, as reading view shows them.
+    func marked(_ blocks: [Block]) -> ReadingFind.Marked {
         _ = revision
-        return mark(blocks, current: current).blocks
+        return mark(blocks, current: current)
     }
 
-    private func mark(_ blocks: [Block], current: Int?) -> (blocks: [Block], matches: [ReadingFind.Match]) {
+    private func mark(_ blocks: [Block], current: Int?) -> ReadingFind.Marked {
         ReadingFind.mark(
             blocks, query: query, current: current, renderedLanguages: Self.renderedLanguages,
-            notePath: notePath, embeddedNotes: embeddedNotes
+            notePath: notePath, embeddedNotes: embeddedNotes, properties: query.isEmpty ? [] : properties()
         )
     }
 

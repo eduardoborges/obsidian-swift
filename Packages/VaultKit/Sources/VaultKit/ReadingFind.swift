@@ -20,12 +20,12 @@ public struct FindRange: Equatable, Sendable {
 
 /// Edit › Find in reading view, which searches the text the note shows rather than its Markdown, as Obsidian's
 /// does: `**bold**` is found as `bold`, and a match can run across formatting but not from one block to the next.
-/// Embedded notes are searched too, as they show.
+/// Embedded notes are searched too, as they show, and the properties above the note before its text.
 public enum ReadingFind {
     /// Where a match is, for scrolling to it and opening the folds that hide it.
     public struct Match: Equatable, Sendable {
-        /// The top-level block that holds it, which a folded heading can hide.
-        public let block: Int
+        /// The top-level block that holds it, which a folded heading can hide. Nil in a property.
+        public let block: Int?
         /// The lines of the list items and callouts whose fold hides it, outermost first.
         public let folds: [Int]
     }
@@ -48,21 +48,48 @@ public enum ReadingFind {
     /// The note an embed in the note at `notePath` shows, or nil for an embed of anything else.
     public typealias EmbeddedNotes = (_ embed: Embed, _ notePath: String) -> EmbeddedNote?
 
+    /// A property as the properties panel shows it: its name, and the text of its value, one per item of a list.
+    public struct ShownProperty: Equatable, Sendable {
+        public let key: String
+        public let texts: [String]
+
+        public init(key: String, texts: [String]) {
+            self.key = key
+            self.texts = texts
+        }
+    }
+
+    /// The blocks and properties with the matches marked, and the matches in the order the note shows them.
+    public struct Marked: Equatable, Sendable {
+        public let blocks: [Block]
+        /// The matches in each text of a property, by the property's name, for the properties that have any.
+        public let properties: [String: [[FindRange]]]
+        public let matches: [Match]
+    }
+
     /// `blocks` with every match of `query` marked, the one at `current` as the current match, and the matches in
     /// the order the note shows them. Code blocks in `renderedLanguages` show as something else, like a base's table,
     /// so their code isn't searched. The notes `embeddedNotes` gives for the note at `notePath` are searched where
     /// they're embedded, except one that already shows around its embed or sits too deep, which doesn't show.
+    /// `properties` come first, as they show above the note.
     public static func mark(
         _ blocks: [Block], query: String, current: Int?, renderedLanguages: Set<String> = [],
-        notePath: String = "", embeddedNotes: EmbeddedNotes? = nil
-    ) -> (blocks: [Block], matches: [Match]) {
-        guard !query.isEmpty else { return (blocks, []) }
+        notePath: String = "", embeddedNotes: EmbeddedNotes? = nil, properties: [ShownProperty] = []
+    ) -> Marked {
+        guard !query.isEmpty else { return Marked(blocks: blocks, properties: [:], matches: []) }
         var marker = Marker(query: query, current: current, renderedLanguages: renderedLanguages, notePath: notePath, embeddedNotes: embeddedNotes)
+        var markedProperties: [String: [[FindRange]]] = [:]
+        for property in properties {
+            let ranges = property.texts.map { marker.found(in: $0) }
+            if ranges.contains(where: { !$0.isEmpty }) {
+                markedProperties[property.key] = ranges
+            }
+        }
         let marked = blocks.enumerated().map { index, block in
             marker.block = index
             return marker.mark(block)
         }
-        return (marked, marker.matches)
+        return Marked(blocks: marked, properties: markedProperties, matches: marker.matches)
     }
 
     /// Where `query` shows in `text`, ignoring case, without overlaps. As in Obsidian, which lowercases both and
@@ -138,8 +165,8 @@ private struct Marker {
     let renderedLanguages: Set<String>
     let embeddedNotes: ReadingFind.EmbeddedNotes?
     var matches: [ReadingFind.Match] = []
-    /// The top-level block being marked.
-    var block = 0
+    /// The top-level block being marked, or nil for the properties.
+    var block: Int?
     private var folds: [Int] = []
     /// The note whose blocks are being marked, and the notes embedded around them.
     private var notePath: String
@@ -219,7 +246,7 @@ private struct Marker {
         (notePath, chain, isInEmbed) = (note.path, inner, true)
         defer { (notePath, chain, isInEmbed) = outer }
         let before = matches.count
-        let title = ReadingFind.ranges(of: query, in: note.title).map { FindRange(range: $0, mark: record()) }
+        let title = found(in: note.title)
         let blocks = note.blocks.map { mark($0) }
         guard matches.count > before else { return block }
         return .foundInEmbed(embed, title: title, blocks: blocks)
@@ -260,9 +287,13 @@ private struct Marker {
 
     /// The block, or the block wrapped with its matches when its text has any.
     private mutating func found(in text: String, _ block: Block) -> Block {
-        let ranges = ReadingFind.ranges(of: query, in: text)
-        guard !ranges.isEmpty else { return block }
-        return .found(block, ranges: ranges.map { FindRange(range: $0, mark: record()) })
+        let ranges = found(in: text)
+        return ranges.isEmpty ? block : .found(block, ranges: ranges)
+    }
+
+    /// The matches in text that shows as it's written, counted.
+    mutating func found(in text: String) -> [FindRange] {
+        ReadingFind.ranges(of: query, in: text).map { FindRange(range: $0, mark: record()) }
     }
 
     /// Counts a match and tells whether it's the current one.
