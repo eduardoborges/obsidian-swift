@@ -126,6 +126,30 @@ import Testing
         #expect(hidden(state, in: text) == ["x\n"])
     }
 
+    /// Undo and Redo bring back an earlier version of the note, where its folds fold again just as they were.
+    @Test func foldsFromAnEarlierVersionFoldAgainAsTheyWere() throws {
+        var text = "## A\nx\n\n## B\ny\n"
+        var state = try folded(text, at: "## A")
+        // A line typed after the fold stays out of it, so it hides less than its section.
+        _ = edit(&text, &state, replacing: NSRange(location: location(of: "\n\n", in: text) + 1, length: 0), with: "novo")
+        let earlier = state.folds
+        let ranges = FoldRanges(text)
+        #expect(FoldState().refoldable(earlier, of: ranges, in: text as NSString) == earlier)
+        #expect(hidden(FoldState(earlier), in: text) == ["x\n"])
+        // Not again when it's folded just as it was, but in place of a fold of other lines on the same line.
+        #expect(state.refoldable(earlier, of: ranges, in: text as NSString).isEmpty)
+        let wholeSection = FoldState(ranges.folds.filter { $0.header == earlier.first?.header })
+        #expect(hidden(wholeSection, in: text) == ["x\nnovo\n"])
+        #expect(wholeSection.refoldable(earlier, of: ranges, in: text as NSString) == earlier)
+        // Not when its first line no longer starts a fold of its kind, or its lines are gone.
+        let plain = "#2 A\nx\nnovo\n## B\ny\n"
+        #expect(FoldState().refoldable(earlier, of: FoldRanges(plain), in: plain as NSString).isEmpty)
+        let heading = try #require(earlier.first)
+        let asItem = FoldState.Fold(kind: .listItem, header: heading.header, body: heading.body)
+        #expect(FoldState().refoldable([asItem], of: ranges, in: text as NSString).isEmpty)
+        #expect(FoldState().refoldable(earlier, of: ranges, in: "## A\n" as NSString).isEmpty)
+    }
+
     @Test func storesFoldsByTheLineTheyStartOn() throws {
         let text = "---\na: 1\n---\n# A\nx\r\n- b\r\n  - c\r\n"
         let ranges = FoldRanges(text)

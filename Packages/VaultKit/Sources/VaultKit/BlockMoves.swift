@@ -21,11 +21,12 @@ public enum BlockMoves {
         case up, down
     }
 
-    /// The move's edits, plus where each fold it carried or jumped over starts afterwards, so the editor can fold
-    /// them again. Moving lines take their folds with them, and a jump past a fold onto the note's last line takes the
-    /// fold's last line break, which opens it.
+    /// The move's edits, plus where each fold it carried or jumped over starts before and after it, so the editor can
+    /// fold them again and Undo and Redo can put them back. Moving lines take their folds with them, and a jump past a
+    /// fold onto the note's last line takes the fold's last line break, which opens it.
     public struct Move: Equatable, Sendable {
         public let change: TextChange
+        public let foldedHeadersBefore: [Int]
         public let foldedHeaders: [Int]
     }
 
@@ -272,11 +273,13 @@ private struct LineLayout {
         let upperStart = upperRange.location + lowerText.utf16.count + gap.length
         let upperPlace = Relocation(from: upperRange, to: upperStart, length: upperText.utf16.count, shift: upperShift)
         let moving = direction == .up ? lowerPlace : upperPlace
+        let places = foldHeaders.compactMap { header in
+            [lowerPlace, upperPlace].first { NSLocationInRange(header, $0.from) }.map { (before: header, after: $0.map(header)) }
+        }
         return BlockMoves.Move(
             change: TextChange(edits: edits, selection: moving.map(selection)),
-            foldedHeaders: foldHeaders.compactMap { header in
-                [lowerPlace, upperPlace].first { NSLocationInRange(header, $0.from) }?.map(header)
-            }
+            foldedHeadersBefore: places.map(\.before),
+            foldedHeaders: places.map(\.after)
         )
     }
 
@@ -335,9 +338,11 @@ private struct LineLayout {
 
     /// The move that `place` describes, with the selection and the folds inside it carried along.
     private func move(_ edits: [TextEdit], _ place: Relocation, selection: NSRange) -> BlockMoves.Move {
-        BlockMoves.Move(
+        let carried = foldHeaders.filter { NSLocationInRange($0, place.from) }
+        return BlockMoves.Move(
             change: TextChange(edits: edits, selection: place.map(selection)),
-            foldedHeaders: foldHeaders.filter { NSLocationInRange($0, place.from) }.map(place.map)
+            foldedHeadersBefore: carried,
+            foldedHeaders: carried.map(place.map)
         )
     }
 

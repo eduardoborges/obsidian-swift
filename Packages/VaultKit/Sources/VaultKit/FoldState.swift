@@ -89,6 +89,17 @@ public struct FoldState: Equatable, Sendable {
         return unfolded
     }
 
+    /// The folds among `folds`, kept from an earlier version of the note, to fold again now that Undo or Redo brought
+    /// that version back: the ones not folded just as they were, whose first line still starts a fold of their kind
+    /// in `ranges`, and whose lines are inside `text`. A fold on the same line can hide other lines, as when an edit
+    /// that Undo took back left out its last line break.
+    public func refoldable(_ folds: [Fold], of ranges: FoldRanges, in text: NSString) -> [Fold] {
+        folds.filter { candidate in
+            fold(withHeaderAt: candidate.header.location) != candidate && NSMaxRange(candidate.body) <= text.length
+                && ranges.folds.contains { $0.header == candidate.header && $0.kind.isSameKind(as: candidate.kind) }
+        }
+    }
+
     /// Unfolds the folds whose first line no longer starts a fold of the same kind in `ranges`, as after its `#`
     /// or list marker was deleted, and returns them.
     @discardableResult

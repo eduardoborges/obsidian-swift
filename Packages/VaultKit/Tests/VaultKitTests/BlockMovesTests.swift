@@ -261,6 +261,71 @@ import Testing
         #expect(headers(.down, "- A|\n  - A1\n- B\n  - B1", folded: ["- A", "- B"]) == ["- A\n", "- B\n"])
         // A fold that ends up last loses its final line break, which opens it, so the editor folds it again.
         #expect(headers(.up, "- A\n  - A1\n- B|", folded: ["- A"]) == ["- A\n"])
+        // A fold the move neither carries nor jumps over isn't the move's.
+        #expect(headers(.down, "# A|\ntext a\n# B\ntext b\n# C\ntext c", folded: ["# A", "# C"]) == ["# A\n"])
+    }
+
+    @Test func theMoveSaysWhereItsFoldsWereBeforeIt() {
+        let (text, selection) = MarkdownFormattingTests.unmark("# A|\ntext a\n# B\ntext b\n# C\ntext c")
+        let folds = Self.folds(["# A", "# B", "# C"], in: text)
+        let move = BlockMoves.move(.down, in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: folds)
+        #expect(move?.foldedHeadersBefore == [0, ("# A\ntext a\n" as NSString).length])
+        #expect(move?.foldedHeaders.count == move?.foldedHeadersBefore.count)
+    }
+
+    /// Undo puts back the text a move changed, which unfolds the folds the move carried, and Redo makes the move
+    /// again. Folding again the folds the move had before it, after Undo, and after it, after Redo, leaves the note
+    /// folded as it was each time.
+    @Test func foldsComeBackWithUndoAndRedo() throws {
+        let cases: [(BlockMoves.Direction, String, [String])] = [
+            (.down, "# A|\ntext a\n# B\ntext b", ["# A"]),
+            (.down, "# A|\ntext a\n# B\ntext b\n# C\ntext c", ["# A", "# B", "# C"]),
+            (.up, "intro\n- A|\n  - A1\n- B", ["- A"]),
+            (.up, "- A\n  - A1\n- B|", ["- A"]),
+            (.down, "- A|\n  - A1\n- B\n  - B1", ["- A", "- B"]),
+            (.up, "1. A\n   1. A1\n2. B|\n   1. B1", ["1. A", "2. B"]),
+            (.down, "para|\n> [!faq]- Title\n> body", ["> [!faq]"]),
+            (.down, "- A\n  - A|1\n    - A11\n- B\n  - B1", ["  - A1"]),
+        ]
+        for (direction, marked, folded) in cases {
+            let (text, selection) = MarkdownFormattingTests.unmark(marked)
+            let before = FoldState(Self.folds(folded, in: text))
+            let move = try #require(
+                BlockMoves.move(direction, in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: before.folds),
+                "\(marked)"
+            )
+            // The text view makes the last edit first, and Undo takes back the first one it made last.
+            var current = text
+            var state = before
+            let redo = Array(move.change.edits.reversed())
+            let undo = Self.apply(redo, to: &current, folds: &state).reversed()
+            state.refold(move.foldedHeaders, in: current)
+            let after = state
+            let moved = current
+
+            _ = Self.apply(Array(undo), to: &current, folds: &state)
+            #expect(current == text, "\(marked)")
+            state.restore(before.folds.filter { move.foldedHeadersBefore.contains($0.header.location) }, in: current)
+            #expect(state == before, "\(marked) after Undo")
+
+            _ = Self.apply(redo, to: &current, folds: &state)
+            #expect(current == moved, "\(marked)")
+            state.restore(after.folds.filter { move.foldedHeaders.contains($0.header.location) }, in: current)
+            #expect(state == after, "\(marked) after Redo")
+        }
+    }
+
+    /// Makes `edits` one at a time, moving the folds along as the editor does, and returns what takes each back.
+    private static func apply(_ edits: [TextEdit], to text: inout String, folds: inout FoldState) -> [TextEdit] {
+        var inverses: [TextEdit] = []
+        for edit in edits {
+            let newLength = (edit.replacement as NSString).length
+            inverses.append(TextEdit(range: NSRange(location: edit.range.location, length: newLength), replacement: (text as NSString).substring(with: edit.range)))
+            text = TextEdit.applying([edit], to: text)
+            folds.apply(LivePreviewTracker.Edit(range: NSRange(location: edit.range.location, length: newLength), changeInLength: newLength - edit.range.length), in: text as NSString)
+            folds.keepOnly(foldsIn: FoldRanges(text))
+        }
+        return inverses
     }
 
     // MARK: Duplicate
@@ -306,5 +371,19 @@ import Testing
                 #expect(move?.change.edits.allSatisfy { $0.range.location >= end } ?? true, "\(direction) at \(location)")
             }
         }
+    }
+}
+
+private extension FoldState {
+    /// Folds what starts at `headers`, as the editor does after a move.
+    mutating func refold(_ headers: [Int], in text: String) {
+        for fold in FoldRanges(text).folds where headers.contains(fold.header.location) && self.fold(withHeaderAt: fold.header.location) == nil {
+            insert(fold)
+        }
+    }
+
+    /// Folds `folds` again, as the editor does after Undo or Redo.
+    mutating func restore(_ folds: [Fold], in text: String) {
+        refoldable(folds, of: FoldRanges(text), in: text as NSString).forEach { insert($0) }
     }
 }
