@@ -1,5 +1,66 @@
 # Changelog
 
+## [0.3.0](https://github.com/eduardoborges/obsidian-swift/compare/v0.2.0...v0.3.0) (2026-12-02)
+
+
+### Features
+
+* add a command palette on ⌘P that runs any menu bar command ([558e33c](https://github.com/eduardoborges/obsidian-swift/commit/558e33c55a503c623e919a20ee99b0898e80a13e))
+* add the rules of the editor's slash menu to VaultKit ([d4baf1b](https://github.com/eduardoborges/obsidian-swift/commit/d4baf1b82c93111713e132d9ac859d5f7a423553))
+* **bases:** add a New row that makes a note without leaving the table ([238fc5d](https://github.com/eduardoborges/obsidian-swift/commit/238fc5db9511dde7b4cbf6476f84465a6d745439))
+* **bases:** delete notes from a base table's rows ([9a7a897](https://github.com/eduardoborges/obsidian-swift/commit/9a7a897c262ad32a4fe4161c40a1927e6bec79e5))
+* **editor:** duplicate a folded block folded ([10f4bfd](https://github.com/eduardoborges/obsidian-swift/commit/10f4bfdbcc861c68b7c2bddd9405047e74bbf547))
+* **editor:** move and duplicate lines with ⇧⌘↑, ⇧⌘↓ and ⌘D ([b82cbf9](https://github.com/eduardoborges/obsidian-swift/commit/b82cbf9d6d14b620c55fe1f72a50a6e762a30fcd))
+* **editor:** paste a web address over selected text as a link ([0945bd2](https://github.com/eduardoborges/obsidian-swift/commit/0945bd297ceda482874baa9590b9b7704ff0056e))
+* **files:** rename the open note in its inline title with F2 ([76e7fcd](https://github.com/eduardoborges/obsidian-swift/commit/76e7fcdc4310cb1f0b475678ab1268a545321ad3))
+* hint at the / menu on an empty note, as Notion does ([f1dfa1f](https://github.com/eduardoborges/obsidian-swift/commit/f1dfa1f1aca6bd2fb3919c70b3ed55d4a838617d))
+* open a Notion-style slash menu in the note editors ([734fdbb](https://github.com/eduardoborges/obsidian-swift/commit/734fdbbc4c81075bf0501afac1367dd3cb979576))
+* rank menu bar commands for a command palette in VaultKit ([2bb5299](https://github.com/eduardoborges/obsidian-swift/commit/2bb5299c36bf44289ffed3b78c721c025add0929))
+* show the note's name as an editable inline title, as in Obsidian ([1bb4aa7](https://github.com/eduardoborges/obsidian-swift/commit/1bb4aa734533f8684de78cd63bbf835dc2b97035))
+* start a new note in its inline title ([954ceaa](https://github.com/eduardoborges/obsidian-swift/commit/954ceaa6b83c98ed89095e80f091b03b8b1f3e70))
+* toggle a task's checkbox with ⌘↩, as in Notion ([a75febf](https://github.com/eduardoborges/obsidian-swift/commit/a75febf41c38352d48b35131013f4b6df6c6801a))
+* turn a block into plain text with Backspace at the start of its text, as in Notion ([1e90123](https://github.com/eduardoborges/obsidian-swift/commit/1e90123f3fb1780e4d681e392dc8846d44a7dcbc))
+* **vaultkit:** create a note under a given name ([a1c93af](https://github.com/eduardoborges/obsidian-swift/commit/a1c93af5ecaa4138c13d67873fc952d0e02377b3))
+* **vaultkit:** keep the rows a table made in it through its filters ([da4956f](https://github.com/eduardoborges/obsidian-swift/commit/da4956f87025db7d177e0a0c2206cfe7311070d7))
+* **vaultkit:** link selected text to a pasted web address ([750711d](https://github.com/eduardoborges/obsidian-swift/commit/750711d7632c09e08b21f637b676ba5453646c93))
+* **vaultkit:** move and duplicate lines as blocks ([bc78586](https://github.com/eduardoborges/obsidian-swift/commit/bc785862d3041f6f36daaa1e43de29fba2ed4edd))
+
+
+### Bug Fixes
+
+* **editor:** carry the folds through line moves in the source editor ([0af0a6a](https://github.com/eduardoborges/obsidian-swift/commit/0af0a6ad872fe87f63c02cfa558399f3c2b1e92b))
+* **editor:** check a line move can go through before its Undo group ([48c2db4](https://github.com/eduardoborges/obsidian-swift/commit/48c2db444bd33700f5c4069e5e0ed8338e417996))
+* **editor:** drop a closed editor's Undo steps ([178c90c](https://github.com/eduardoborges/obsidian-swift/commit/178c90caf0c44d2a59b55ac2bbaa6b8c38621697))
+* **editor:** fold again on Undo and Redo of a line move ([8c62113](https://github.com/eduardoborges/obsidian-swift/commit/8c62113f1fcc65695f35fbbb15fa77062203bffa))
+* **editor:** ignore line commands while another window is key ([e167b7c](https://github.com/eduardoborges/obsidian-swift/commit/e167b7c28d2b9de5e860821c14b1d4efca4335d7))
+* **editor:** keep pasted HTML out of links and code in both editors ([c2ec931](https://github.com/eduardoborges/obsidian-swift/commit/c2ec931a25557b532ddd0661ba3b9058e00dfb79))
+* **editor:** keep the slash menu closed after a deletion, a paste, Undo or Redo ([1ad6e8a](https://github.com/eduardoborges/obsidian-swift/commit/1ad6e8ab9dc14cc7bdce24e3a93ee3334e6895e1))
+* **editor:** move lines one at a time in the source editor ([36e9b22](https://github.com/eduardoborges/obsidian-swift/commit/36e9b22939903df13449c4f6ce608230f533987f))
+* **editor:** open the slash menu for a `/` typed under a table ([8ccab70](https://github.com/eduardoborges/obsidian-swift/commit/8ccab70311034885d46c214ea24115ed590fb407))
+* **editor:** scroll the inline title into view when F2 selects its name mid-edit ([281e30b](https://github.com/eduardoborges/obsidian-swift/commit/281e30b3eb6c98ebeabdd034bc5fda59371ab48a))
+* **editor:** select the inline title's name without ending its edit ([ca3e906](https://github.com/eduardoborges/obsidian-swift/commit/ca3e906b5afcb53709adc280b470b1a02417902b))
+* keep the slash menu shut inside a formula, where a slash divides ([18f6142](https://github.com/eduardoborges/obsidian-swift/commit/18f6142ccb16f60f81503135a5b184fdf99bcc55))
+* make Toggle Checklist on several lines work as in Obsidian ([875eab6](https://github.com/eduardoborges/obsidian-swift/commit/875eab6a19ddb30cb90a2dc8062f0357da736a26))
+* make Undo and Redo stick in source mode, where TextKit 2 skips textDidChange ([1a5a9d9](https://github.com/eduardoborges/obsidian-swift/commit/1a5a9d930fcfc35dbb0dbde6dd55c920f9cdcda5))
+* place bold, links and code right on a lazy line under a list or quote ([274fd37](https://github.com/eduardoborges/obsidian-swift/commit/274fd37c4381f1579d80c4f1802550a06c8e4f68))
+* **vaultkit:** count a caret at either end of indented code as inside it ([aecd439](https://github.com/eduardoborges/obsidian-swift/commit/aecd4398d0b29e66bf354a1f82353b60daa03523))
+* **vaultkit:** count images in a table as embeds for pastes ([69c1b03](https://github.com/eduardoborges/obsidian-swift/commit/69c1b03c6bcce00e17b6b03276fde8655383cde6))
+* **vaultkit:** count wikilinks and web addresses in the properties for pastes ([6c086b2](https://github.com/eduardoborges/obsidian-swift/commit/6c086b2b93fa3e503826ba188860a0d0f3f4408b))
+* **vaultkit:** keep a moving child out of a folded list item ([e7e7b8f](https://github.com/eduardoborges/obsidian-swift/commit/e7e7b8f8603d914455eb075219c1bd075b71e226))
+* **vaultkit:** keep every fold over its lines through a line move ([d787239](https://github.com/eduardoborges/obsidian-swift/commit/d7872393c8f4f1c4eca32d26f847bf5e4b8d2432))
+* **vaultkit:** keep folds that hide less than their section through a line move ([627085e](https://github.com/eduardoborges/obsidian-swift/commit/627085e8929643b2e4dbfc08d8bd95c9063f2b1b))
+* **vaultkit:** keep moved lines out of a folded list item in reading view ([4cdaef5](https://github.com/eduardoborges/obsidian-swift/commit/4cdaef50c7b3acca3cd2358bc2b2c0eae906facd))
+* **vaultkit:** open the slash menu only for a slash just typed ([659cbc6](https://github.com/eduardoborges/obsidian-swift/commit/659cbc680dc0c6b8e7f917c1b65b16cbec4fe40a))
+* **vaultkit:** paste HTML as plain text inside links, embeds and code ([c08f76c](https://github.com/eduardoborges/obsidian-swift/commit/c08f76c339956d3ca5ca8ebf28ab73afdaed4d62))
+* **vaultkit:** report where a move's folds were before it ([4d9e9c5](https://github.com/eduardoborges/obsidian-swift/commit/4d9e9c5734eff5ee1a988a04c04c5495400c92a4))
+* **vaultkit:** stop a line move early when no place keeps the folds ([cb51489](https://github.com/eduardoborges/obsidian-swift/commit/cb51489725c69ed134ffafc2f301a6b7a7a2893a))
+
+
+### Performance Improvements
+
+* **editor:** give a paste the editor's own analysis of the note ([4b38ec7](https://github.com/eduardoborges/obsidian-swift/commit/4b38ec74148c7319f15be1dac42c2e90303fa7ab))
+* **vaultkit:** check a paste against the editor's analysis instead of parsing the note ([00b0ecb](https://github.com/eduardoborges/obsidian-swift/commit/00b0ecb7e706c67c25ff19484f14c157b7c5ef30))
+
 ## [0.2.0](https://github.com/eduardoborges/obsidian-swift/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 
