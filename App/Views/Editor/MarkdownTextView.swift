@@ -53,10 +53,26 @@ class MarkdownTextView: NSTextView {
 
     // MARK: Typing
 
+    /// What the keystroke being handled types, while it makes its edits. Nil for any other edit: a deletion, a paste,
+    /// a drop, Undo or Redo.
+    private(set) var keystroke: String?
+
+    /// Makes `edits` count as the keystroke that typed `typed`, for an edit the editor puts off until the keystroke is
+    /// over.
+    func asKeystroke(_ typed: String?, _ edits: () -> Void) {
+        let outer = keystroke
+        keystroke = typed
+        defer { keystroke = outer }
+        edits()
+    }
+
     /// Handles typing. A paste arrives another way. A dead key's character or a composed accent arrives as marked
     /// text first.
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let typed = (string as? String) ?? (string as? NSAttributedString)?.string ?? ""
+        let outer = keystroke
+        keystroke = typed
+        defer { keystroke = outer }
         if hasMarkedText() {
             let replaced = compositionReplaced
             compositionReplaced = nil

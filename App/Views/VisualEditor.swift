@@ -622,7 +622,10 @@ struct VisualEditor: NSViewRepresentable {
                textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
                let edit = widgets.tableSeparation(typing: typed, at: range.location, insertsTyped: true) {
                 // Text typed on the blank line under a table goes on a line of its own, or it would be a row.
-                DispatchQueue.main.async { [weak self] in self?.apply(edit) }
+                let keystroke = (textView as? MarkdownTextView)?.keystroke
+                DispatchQueue.main.async { [weak self] in
+                    self?.textView?.asKeystroke(keystroke) { self?.apply(edit) }
+                }
                 return false
             }
             if range.length == 0, let typed = replacementString,
