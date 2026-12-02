@@ -244,6 +244,22 @@ import UniformTypeIdentifiers
         #expect(AttachmentImporter.paste(hasFileURLs: false, text: nil, hasPicture: false, html: "<p></p>") == nil)
     }
 
+    @Test func htmlInsideALinkOrCodePastesAsPlainText() {
+        func paste(_ kind: AttachmentImporter.Paste?, over marked: String) -> AttachmentImporter.Paste? {
+            let (text, selection) = MarkdownFormattingTests.unmark(marked)
+            return AttachmentImporter.paste(kind, over: selection, in: text)
+        }
+        let copyLink = AttachmentImporter.Paste.markdown("[https://example.com](https://example.com)")
+        #expect(paste(copyLink, over: "[⟦Obsidian⟧](https://obsidian.md)") == .text)
+        #expect(paste(copyLink, over: "```\ncode|\n```") == .text)
+        #expect(paste(copyLink, over: "Try |Obsidian") == copyLink)
+        #expect(paste(copyLink, over: "⟦[Obsidian](https://obsidian.md)⟧") == copyLink)
+        // Files and pictures go in as they do anywhere else.
+        #expect(paste(.picture, over: "[Obs|idian](https://obsidian.md)") == .picture)
+        #expect(paste(.files, over: "[Obs|idian](https://obsidian.md)") == .files)
+        #expect(paste(nil, over: "[Obs|idian](https://obsidian.md)") == nil)
+    }
+
     // MARK: Dropping
 
     @Test func dropsFilesThenPromisedFilesThenAPicture() {

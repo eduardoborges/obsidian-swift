@@ -61,6 +61,44 @@ import Testing
         #expect(link("https://example.com", over: "[a](b) ⟦c⟧") == "[c](https://example.com)")
     }
 
+    func isInside(_ marked: String) -> Bool {
+        let (text, selection) = MarkdownFormattingTests.unmark(marked)
+        return LinkPaste.isInsideLinkOrCode(selection, in: text)
+    }
+
+    @Test func pastesLandInsideLinksEmbedsAndCode() {
+        #expect(isInside("[⟦Obsidian⟧](https://obsidian.md)"))
+        #expect(isInside("[Obs|idian](https://obsidian.md)"))
+        #expect(isInside("[Obsidian](https://obs|idian.md)"))
+        #expect(isInside("[[No|te]]"))
+        #expect(isInside("![[image.png|]]"))
+        #expect(isInside("![alt](im|age.png)"))
+        #expect(isInside("see https://exa|mple.com"))
+        #expect(isInside("`co|de`"))
+        #expect(isInside("```\nco|de\n```"))
+        // A selection with one end in a link.
+        #expect(isInside("⟦Try [Obs⟧idian](https://obsidian.md)"))
+        #expect(isInside("[Obs⟦idian](https://obsidian.md) today⟧"))
+        // At the end of a code block nobody has closed yet, as right after typing its fence.
+        #expect(isInside("Intro\n\n```swift\n|"))
+        #expect(isInside("Intro\n\n```|"))
+    }
+
+    @Test func pastesOverAWholeLinkOrNextToOneArentInsideIt() {
+        #expect(!isInside("⟦[Obsidian](https://obsidian.md)⟧"))
+        #expect(!isInside("Try ⟦[Obsidian](https://obsidian.md) today⟧"))
+        #expect(!isInside("|[Obsidian](https://obsidian.md)"))
+        #expect(!isInside("[Obsidian](https://obsidian.md)|"))
+        #expect(!isInside("[[Note]] |"))
+        #expect(!isInside("`code` ⟦text⟧"))
+        #expect(!isInside("```\ncode\n```\n|"))
+        #expect(!isInside("**⟦bold⟧**"))
+        // Formulas, comments and the properties take converted HTML, as in Obsidian.
+        #expect(!isInside("$⟦x^2⟧$"))
+        #expect(!isInside("%%⟦hidden⟧%%"))
+        #expect(!isInside("---\ntitle: ⟦x⟧\n---\nbody"))
+    }
+
     @Test func addressesWithBlankSpaceGoBetweenAngleBrackets() {
         let made = link("https://example.com/my file.pdf", over: "⟦the file⟧")
         #expect(made == "[the file](<https://example.com/my file.pdf>)")

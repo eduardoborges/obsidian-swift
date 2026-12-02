@@ -35,6 +35,20 @@ public enum LinkPaste {
         return "[\(label(selected))](\(destination(address)))"
     }
 
+    /// Whether a paste over `selection` lands inside a link, an embed or code: the caret, or either end of the
+    /// selection, falls within one. A selection that takes in a whole link isn't inside it.
+    public static func isInsideLinkOrCode(_ selection: NSRange, in text: String) -> Bool {
+        let preview = LivePreview.analyze(text)
+        let spans = preview.styles.filter { $0.role == .link || $0.role == .code }.map(\.range) + preview.embeds.map(\.range)
+        let ends = [selection.location, NSMaxRange(selection)]
+        if spans.contains(where: { span in ends.contains { span.location < $0 && $0 < NSMaxRange(span) } }) {
+            return true
+        }
+        // The live preview leaves the end of a code block nobody has closed yet out of the block.
+        let nsText = text as NSString
+        return selection.location == nsText.length && AttachmentImporter.endsInOpenCode(nsText)
+    }
+
     /// The link's text, with brackets escaped unless they pair up and a trailing backslash doubled, so neither ends
     /// the text early.
     static func label(_ text: String) -> String {

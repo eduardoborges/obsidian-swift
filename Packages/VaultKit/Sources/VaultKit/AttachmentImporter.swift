@@ -201,6 +201,14 @@ public struct AttachmentImporter: Sendable {
         return text.isEmpty ? nil : .text
     }
 
+    /// `kind` for a paste over `selection` in `note`. Inside a link, an embed or code, HTML converted to Markdown gives
+    /// way to the plain text, so a paste never puts a link inside another one or into code. Obsidian converts there
+    /// too. Files and pictures stay as they are.
+    public static func paste(_ kind: Paste?, over selection: NSRange, in note: String) -> Paste? {
+        guard case .markdown = kind, LinkPaste.isInsideLinkOrCode(selection, in: note) else { return kind }
+        return .text
+    }
+
     // MARK: Dropping
 
     /// What a drop adds from a drag.
@@ -262,18 +270,19 @@ public struct AttachmentImporter: Sendable {
     /// end of a note that ends in a code block nobody has closed yet, which is where the caret is right after typing
     /// the opening fence. The editing rules count it as code, and so does this.
     public static func isInCode(_ location: Int, in text: NSString, tracker: LivePreviewTracker) -> Bool {
-        if tracker.isInsideCode(location) {
-            return true
-        }
-        guard location == text.length else { return false }
-        let lineStart = text.lineRange(for: NSRange(location: location, length: 0)).location
+        tracker.isInsideCode(location) || location == text.length && endsInOpenCode(text)
+    }
+
+    /// Whether the very end of `text` is in a code block nobody has closed yet.
+    static func endsInOpenCode(_ text: NSString) -> Bool {
+        let lineStart = text.lineRange(for: NSRange(location: text.length, length: 0)).location
         var lines = EditingRules.CodeLines(text: text, from: lineStart)
         if lines.contains(lineStart) {
             return true
         }
-        // The caret's own line can open the block, as it does right after typing ```.
+        // The last line can open the block, as it does right after typing ```.
         lines.pass(text.substring(from: lineStart))
-        return lines.contains(location)
+        return lines.contains(text.length)
     }
 
     /// Where `target` is after `edit`. The target is the place a paste or drop goes once its files are copied. Nil
