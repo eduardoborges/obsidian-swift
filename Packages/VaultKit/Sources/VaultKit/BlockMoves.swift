@@ -280,10 +280,11 @@ private struct LineLayout {
         )
     }
 
-    /// A first child moving up goes right before its parent, which makes it the last child of the item before the
-    /// parent, as in Obsidian. Without such an item it stays. The child's next sibling takes its number.
+    /// A first child moving up goes right before its parent, so it becomes the last child of the item before the
+    /// parent, as in Obsidian. It stays put when there's no such item, or when that item is folded, since the child
+    /// would join its hidden lines. The child's next sibling takes its number.
     private func moveBeforeParent(_ unit: ClosedRange<Int>, parent: Int, selection: NSRange) -> BlockMoves.Move? {
-        guard case .sibling = neighbor(of: parent...parent, direction: .up) else { return nil }
+        guard case .sibling(let previous) = neighbor(of: parent...parent, direction: .up), !isFolded(previous.lowerBound) else { return nil }
         let unitRange = span(unit)
         let target = lines[parent].location
         // A last line without a break takes the one before it, which goes along.
@@ -298,11 +299,11 @@ private struct LineLayout {
         return move(edits, place, selection: selection)
     }
 
-    /// A last child moving down goes in as the first child of the next item at its parent's level, before that item's
-    /// first child, or after the item's lines when it has none, as in Obsidian. A numbered child takes the number of
-    /// the child it goes before, or 1.
+    /// A last child moving down becomes the first child of the next item at its parent's level: before that item's
+    /// first child, or after its lines when it has none, as in Obsidian. It stays put when that item is folded. A
+    /// numbered child takes the number of the child it goes before, or 1.
     private func moveIntoNextItem(_ unit: ClosedRange<Int>, item: Int, selection: NSRange) -> BlockMoves.Move? {
-        guard let parent = parent(of: unit.lowerBound), areSiblings(parent, item) else { return nil }
+        guard let parent = parent(of: unit.lowerBound), areSiblings(parent, item), !isFolded(item) else { return nil }
         let itemLines = listBlock(item)
         let quotes = shape(of: item).quotes
         let firstChild = itemLines.dropFirst().first { shape(of: $0).isItem && shape(of: $0).quotes == quotes }
@@ -490,6 +491,11 @@ private struct LineLayout {
             return lineShape.column >= contentColumn
         }
         return lineShape.quotes > itemShape.quotes && column(of: line, afterQuotes: itemShape.quotes) >= contentColumn
+    }
+
+    /// Whether a folded fold starts on `line`.
+    private func isFolded(_ line: Int) -> Bool {
+        folds.contains { $0.lowerBound == line }
     }
 
     private func isFrontmatter(_ line: Int) -> Bool {

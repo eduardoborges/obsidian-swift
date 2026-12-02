@@ -120,6 +120,13 @@ import Testing
         #expect(move(.down, "- A\n  - A1\n    - A1|a\n- B") == nil)
     }
 
+    @Test func aChildStaysOutOfAFoldedItem() {
+        #expect(move(.down, "- A\n  - A|1\n- B\n  - B1", folded: ["- B"]) == nil)
+        #expect(move(.up, "- A\n  - A1\n- B\n  - B|1", folded: ["- A"]) == nil)
+        // A folded item the child only passes doesn't stop it.
+        #expect(move(.down, "- A\n  - A|1\n- B\n- C\n  - C1", folded: ["- C"]) == "- A\n- B\n  - A|1\n- C\n  - C1")
+    }
+
     @Test func anItemNextToTextTradesPlacesWithTheLine() {
         #expect(move(.down, "- A|\npara") == "para\n- A|")
         #expect(move(.down, "para|\n- A\n  - A1") == "- A\npara|\n  - A1")
