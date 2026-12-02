@@ -26,8 +26,11 @@ extension MarkdownTextView {
         LivePreview.analyze(string).blocks
     }
 
+    /// Off while another window, like Settings, is key, even though the editor still has the keyboard in its own
+    /// window.
     private var canEditLines: Bool {
-        isNoteEditor && window?.firstResponder === self && isEditable && !hasMarkedText()
+        let otherWindowIsKey = NSApp.keyWindow.map { $0 !== window } ?? false
+        return isNoteEditor && window?.firstResponder === self && !otherWindowIsKey && isEditable && !hasMarkedText()
     }
 
     private func moveLines(_ direction: BlockMoves.Direction, actionName: String) {
