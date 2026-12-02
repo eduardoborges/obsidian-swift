@@ -78,7 +78,7 @@ private struct LineLayout {
         let inner: ClosedRange<Int>?
     }
 
-    /// What the line next to a moving list item turns out to be.
+    /// What sits next to a moving list item.
     enum Neighbor {
         /// An item at the same level, with the lines nested under it.
         case sibling(ClosedRange<Int>)
@@ -90,9 +90,9 @@ private struct LineLayout {
         case none
     }
 
-    /// The start of a line, as far as moving lines cares.
+    /// How a line starts, as far as moving lines is concerned.
     struct Shape {
-        /// Holds nothing but blank space and `>`.
+        /// Holds only blank space and `>`.
         var isBlank = false
         /// How many `>` it starts with.
         var quotes = 0
@@ -113,7 +113,7 @@ private struct LineLayout {
     /// Where each line's text ends, before its line break.
     let contentEnds: [Int]
     let wholes: [Whole]
-    /// Folded folds, from the first line through the last one they hide.
+    /// The folded folds, from their first line through the last line they hide.
     let folds: [ClosedRange<Int>]
     /// Where those folds' first lines start.
     let foldHeaders: [Int]
@@ -176,7 +176,7 @@ private struct LineLayout {
     func move(_ direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
         guard NSMaxRange(selection) <= units.count else { return nil }
         let selected = selectedLines(selection)
-        // Code, rows or YAML move among themselves, and stop at the edge of their block.
+        // Code, table rows or YAML lines move among themselves and stop at the edge of their block.
         if let inner = wholes.lazy.compactMap(\.inner).first(where: { $0.encloses(selected) }) {
             let next = direction == .up ? selected.lowerBound - 1 : selected.upperBound + 1
             guard inner.contains(next) else { return nil }
@@ -232,7 +232,7 @@ private struct LineLayout {
         let upperBreak = breakText(of: upper.upperBound)
         let breakLength = upperBreak.utf16.count
         let lowerHasBreak = hasBreak(lower.upperBound)
-        // Each numbered item keeps the number that stood where it goes.
+        // Each numbered item takes the number of the place it moves to.
         let numbers = keepsNumbers ? numbers(of: upper.lowerBound, lower.lowerBound) : nil
         var upperText = substring(upperRange)
         var lowerText = substring(lowerRange)
@@ -287,7 +287,7 @@ private struct LineLayout {
         guard case .sibling(let previous) = neighbor(of: parent...parent, direction: .up), !isFolded(previous.lowerBound) else { return nil }
         let unitRange = span(unit)
         let target = lines[parent].location
-        // A last line without a break takes the one before it, which goes along.
+        // When the last line has no break, the break before it goes along.
         let lineBreak = hasBreak(unit.upperBound) ? "" : breakText(of: unit.lowerBound - 1)
         var edits = [TextEdit(range: NSRange(location: target, length: 0), replacement: substring(unitRange) + lineBreak)]
         let removedFrom = unitRange.location - lineBreak.utf16.count
@@ -333,7 +333,7 @@ private struct LineLayout {
         return move(edits, place, selection: selection)
     }
 
-    /// A move of the lines `place` says, with the selection and the folds in them going along.
+    /// The move that `place` describes, with the selection and the folds inside it carried along.
     private func move(_ edits: [TextEdit], _ place: Relocation, selection: NSRange) -> BlockMoves.Move {
         BlockMoves.Move(
             change: TextChange(edits: edits, selection: place.map(selection)),
@@ -354,8 +354,8 @@ private struct LineLayout {
         }
         let unitRange = span(unit)
         let end = NSMaxRange(unitRange)
-        // The note's last line has no break, so the copy gets one before it, like the line above has. A table gets a
-        // blank line too, or the copy would join it.
+        // The note's last line has no break, so the copy gets one in front, like the line above. A table also gets a
+        // blank line, or the copy would join it.
         var lineBreak = ""
         if !hasBreak(unit.upperBound) {
             lineBreak = unit.upperBound > 0 ? breakText(of: unit.upperBound - 1) : "\n"
@@ -431,7 +431,7 @@ private struct LineLayout {
         return item...end
     }
 
-    /// Finds what's above or below a list item's lines at its level, past blank lines and lines nested deeper, as
+    /// Finds what's above or below a list item's lines at its level, skipping blank lines and deeper lines, as
     /// Obsidian does.
     private func neighbor(of unit: ClosedRange<Int>, direction: BlockMoves.Direction) -> Neighbor {
         let item = unit.lowerBound
@@ -444,7 +444,7 @@ private struct LineLayout {
                 return .none
             }
             let next = shape(of: line)
-            // Text indented under something, like the rest of an item's paragraph, is passed over too.
+            // Text indented under something, like the rest of an item's paragraph, is skipped too.
             let isIndentedText = !next.isItem && next.quotes >= quotes && column(of: line, afterQuotes: quotes) > 0
             if next.isBlank || isNested(line, under: item) || isIndentedText {
                 line += step
@@ -458,8 +458,8 @@ private struct LineLayout {
         return .paragraph
     }
 
-    /// The item `line` is nested under: the nearest item above it that it's indented enough to belong to. Text less
-    /// indented than `line` in between means it has none.
+    /// The item `line` is nested under: the nearest item above that it's indented enough to belong to. Less indented
+    /// text in between means it has none.
     private func parent(of line: Int) -> Int? {
         let lineShape = shape(of: line)
         var index = line - 1
@@ -481,8 +481,8 @@ private struct LineLayout {
         shape(of: first).quotes == shape(of: second).quotes && !isNested(first, under: second) && !isNested(second, under: first)
     }
 
-    /// Whether `line` is indented enough to belong to the list item on `item`: as far as its text, as CommonMark
-    /// nests them. A quote counts when its `>` is.
+    /// Whether `line` is indented at least to the text of the list item on `item`, which is how CommonMark nests
+    /// them. In a deeper quote, the column counts from the item's own quote marks.
     private func isNested(_ line: Int, under item: Int) -> Bool {
         let lineShape = shape(of: line)
         let itemShape = shape(of: item)
@@ -664,8 +664,8 @@ private struct Shift {
     let by: Int
 }
 
-/// Where lines that move go: from `from` in the text before the move to `to` after it, `length` long, with the text
-/// past a number moved by `shift`.
+/// Where moving lines go: from `from` before the move to `to` after it, `length` long, with the text past a number
+/// shifted by `shift`.
 private struct Relocation {
     let from: NSRange
     let to: Int

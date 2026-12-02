@@ -147,7 +147,7 @@ import Testing
         #expect(move(.up, "---\ntitle: x\n---\nbo|dy\nmore") == nil)
         #expect(move(.up, "---\ntitle: x\n---\n- it|em") == nil)
         #expect(move(.down, "---\ntitle: x\n---\nbo|dy\nmore") == "---\ntitle: x\n---\nmore\nbo|dy")
-        // Select All, which reaches the folded block.
+        // Select All, which takes in the hidden frontmatter.
         #expect(move(.down, "⟦---\ntitle: x\n---\nbody\nmore⟧") == nil)
         #expect(move(.up, "⟦---\ntitle: x\n---\nbody⟧\nmore") == nil)
     }
@@ -215,7 +215,7 @@ import Testing
 
     /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
     @Test func aFoldThatIsJumpedOverStaysFolded() {
-        // The fold's first line, before the move and after it, when a number changes.
+        // The fold's first line before the move, and after it when a number changes.
         let cases: [(BlockMoves.Direction, String, String, String?)] = [
             (.up, "# A\ntext a\nmore a\n# B|\ntext b", "# A", nil),
             (.down, "# B|\n# A\ntext a\nmore a\n\nend", "# A", nil),
@@ -245,7 +245,7 @@ import Testing
         }
     }
 
-    /// Where the folds the move carried, or jumped over, start afterwards, so the editor can fold them again.
+    /// Where the folds the move carried or jumped over start afterwards, so the editor can fold them again.
     @Test func theMoveSaysWhereItsFoldsWent() {
         func headers(_ direction: BlockMoves.Direction, _ marked: String, folded: [String]) -> [String] {
             let (text, selection) = MarkdownFormattingTests.unmark(marked)
@@ -259,7 +259,7 @@ import Testing
         #expect(headers(.down, "# A|\ntext a\n# B\ntext b", folded: ["# A", "# B"]) == ["# A\n", "# B\n"])
         #expect(headers(.up, "intro\n- A|\n  - A1\n- B", folded: ["- A"]) == ["- A\n"])
         #expect(headers(.down, "- A|\n  - A1\n- B\n  - B1", folded: ["- A", "- B"]) == ["- A\n", "- B\n"])
-        // A fold that ends up last loses its last line break, which opens it, so the editor folds it again.
+        // A fold that ends up last loses its final line break, which opens it, so the editor folds it again.
         #expect(headers(.up, "- A\n  - A1\n- B|", folded: ["- A"]) == ["- A\n"])
     }
 
@@ -295,7 +295,7 @@ import Testing
         #expect(duplicate("---\na: 1\n---\nbo|dy") == "---\na: 1\n---\nbody\nbo|dy")
     }
 
-    /// No edit made for a line below the frontmatter starts inside it, where the editor turns edits down.
+    /// No edit for a line below the frontmatter starts inside it, where the editor would refuse it.
     @Test func noEditStartsInTheFrontmatter() {
         let note = "---\ntitle: x\n---\nfirst\n- a\n  - b\n- c\n```\ncode\n```\n| a |\n| - |\n| 1 |\nlast"
         let end = ("---\ntitle: x\n---\n" as NSString).length

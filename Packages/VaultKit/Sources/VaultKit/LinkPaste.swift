@@ -2,9 +2,9 @@ import Foundation
 
 /// Edit › Paste of a web address over selected text links the text to it, as in Notion.
 public enum LinkPaste {
-    /// The address, when `pasted` is one web address and nothing else: a single line, once the blank space around it
-    /// goes, that starts with `http://`, `https://` or `mailto:`. Blank space can follow the host, as in a path
-    /// written by hand, but not sit in it, so `https://site.com and more` isn't one.
+    /// The address, when `pasted` is a single web address and nothing else: one line, once trimmed, starting with
+    /// `http://`, `https://` or `mailto:`. Spaces may appear after the host, as in a hand-typed path, but not inside
+    /// it, so `https://site.com and more` doesn't count.
     public static func webAddress(in pasted: String) -> String? {
         let address = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.contains(where: \.isNewline) else { return nil }
@@ -35,8 +35,8 @@ public enum LinkPaste {
         return "[\(label(selected))](\(destination(address)))"
     }
 
-    /// The link's text, with its brackets escaped unless they pair up, and a backslash at its end doubled, so neither
-    /// ends the text early.
+    /// The link's text, with brackets escaped unless they pair up and a trailing backslash doubled, so neither ends
+    /// the text early.
     static func label(_ text: String) -> String {
         var label = pairsUp(text, "[", "]") ? text : escaping(["[", "]"], in: text)
         let trailingBackslashes = label.reversed().prefix { $0 == "\\" }.count
@@ -46,7 +46,7 @@ public enum LinkPaste {
         return label
     }
 
-    /// The address as a link's destination: between `<` and `>` when it holds blank space, and with its parentheses
+    /// The address as a link destination: wrapped in `<` and `>` when it contains spaces, and with parentheses
     /// escaped unless they pair up.
     static func destination(_ address: String) -> String {
         if address.contains(where: { $0.isWhitespace || $0 == "<" || $0 == ">" }) {
@@ -55,7 +55,7 @@ public enum LinkPaste {
         return pairsUp(address, "(", ")") ? address : escaping(["(", ")"], in: address)
     }
 
-    /// Whether every `open` in `text` has its `close` after it, leaving out the escaped ones.
+    /// Whether every `open` in `text` has a matching `close` after it, ignoring escaped ones.
     private static func pairsUp(_ text: String, _ open: Character, _ close: Character) -> Bool {
         var depth = 0
         var isEscaped = false
