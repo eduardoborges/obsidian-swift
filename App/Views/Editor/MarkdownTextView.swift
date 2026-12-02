@@ -242,14 +242,16 @@ class MarkdownTextView: NSTextView {
         pasteText(pasteKind(on: pasteboard), from: pasteboard)
     }
 
-    /// What Paste adds from `pasteboard`, with any HTML on it converted when the setting is on.
+    /// What Paste adds from `pasteboard` over the selection, with any HTML on it converted when the setting is on,
+    /// except inside a link, an embed or code (see `AttachmentImporter.paste(_:over:in:)`).
     func pasteKind(on pasteboard: NSPasteboard) -> AttachmentImporter.Paste? {
-        AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML)
+        let kind = AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML)
+        return AttachmentImporter.paste(kind, over: selectedRange(), in: string)
     }
 
     /// Pastes the text from `pasteboard` that `kind` stands for. A web address pasted over selected text links that
-    /// text, even when the browser added HTML. Otherwise, with the setting on, HTML goes in as Markdown, and anything
-    /// else goes in as the text view's own Paste puts it.
+    /// text, even when the browser added HTML. Otherwise HTML that `pasteKind` converted goes in as Markdown, and
+    /// anything else goes in as the text view's own Paste puts it.
     func pasteText(_ kind: AttachmentImporter.Paste?, from pasteboard: NSPasteboard) {
         if let link = pastedLink(kind, from: pasteboard) {
             insertPasted(link)
