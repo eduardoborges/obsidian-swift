@@ -112,6 +112,7 @@ final class InlineTitleView: NSView, NSTextFieldDelegate {
         // Making the field first responder again would end the edit, which renames the note or drops what was typed.
         if let editor = field.currentEditor() {
             editor.selectAll(nil)
+            scrollToVisible(bounds)
             return
         }
         guard let window else {
