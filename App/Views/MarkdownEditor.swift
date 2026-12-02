@@ -204,6 +204,22 @@ struct MarkdownEditor: NSViewRepresentable {
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
             self.isComposing = isComposing
+            super.init()
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(self, selector: #selector(undoManagerDidChangeText(_:)), name: name, object: nil)
+            }
+        }
+
+        /// With TextKit 2, Undo and Redo put text back without `textDidChange`, and the binding would then put the
+        /// undone edit back in.
+        @objc private func undoManagerDidChangeText(_ notification: Notification) {
+            guard let textView, notification.object as? UndoManager === textView.undoManager, !textView.hasMarkedText(),
+                  textView.string != text.wrappedValue else { return }
+            text.wrappedValue = textView.string
+            if let storage = textView.textStorage {
+                restyle(storage)
+            }
+            suggester.textDidChange(isInCode: tracker.isInsideCode, isInMath: tracker.isInsideMath)
         }
 
         var place: NotePlace? {
