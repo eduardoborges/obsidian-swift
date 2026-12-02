@@ -41,13 +41,14 @@ final class SlashCommandSuggester {
     /// After an edit: a `/` just typed opens the menu, and what's typed or deleted after it changes the list.
     func textDidChange(isInCode: (Int) -> Bool) {
         guard !isPicking, let textView = textView as? MarkdownTextView, !textView.hasMarkedText() else { return }
-        if slash != nil {
-            update()
+        let next = SlashMenu.slashAfterEdit(
+            open: slash, typed: textView.keystroke, in: textView.string, selection: textView.selectedRange(), isInCode: isInCode
+        )
+        if slash != nil, next != slash {
+            close()
         }
-        if slash == nil, let typed = SlashMenu.opening(
-            typed: textView.keystroke, in: textView.string, selection: textView.selectedRange(), isInCode: isInCode
-        ) {
-            slash = typed
+        slash = next
+        if next != nil {
             update()
         }
     }

@@ -148,6 +148,16 @@ public enum SlashMenu {
         return opens(at: slash, in: text, isInCode: isInCode) ? slash : nil
     }
 
+    /// Where the menu's `/` is after an edit. `open` is the `/` of the menu showing before it, or nil while it's
+    /// closed. An open menu follows any edit, Backspace included, while `query` still reads what's typed after its `/`.
+    /// Otherwise the menu opens only where `opening(typed:in:selection:isInCode:)` allows.
+    public static func slashAfterEdit(open: Int?, typed: String?, in text: String, selection: NSRange, isInCode: (Int) -> Bool) -> Int? {
+        if let open, selection.length == 0, query(in: text, slash: open, caret: selection.location) != nil {
+            return open
+        }
+        return opening(typed: typed, in: text, selection: selection, isInCode: isInCode)
+    }
+
     /// What's typed between the `/` at `slash` and the caret. Nil once the menu should close: the `/` is gone, the
     /// caret went back to it or onto another line, or what's typed starts with a space or holds a `/` or a bracket,
     /// which starts a link.

@@ -80,13 +80,6 @@ private func pick(_ command: SlashCommand, _ text: String, inserting inserted: S
         #expect(SlashMenu.query(in: "/[[", slash: 0, caret: 3) == nil)
         #expect(SlashMenu.query(in: "/a\nb", slash: 0, caret: 4) == nil)
     }
-
-    @Test func followsBackspaceThroughTheQueryUntilTheSlashGoes() {
-        #expect(SlashMenu.query(in: "a /he", slash: 2, caret: 5) == "he")
-        #expect(SlashMenu.query(in: "a /h", slash: 2, caret: 4) == "h")
-        #expect(SlashMenu.query(in: "a /", slash: 2, caret: 3) == "")
-        #expect(SlashMenu.query(in: "a ", slash: 2, caret: 2) == nil)
-    }
 }
 
 /// Where a keystroke that typed `typed` opens the menu, with the caret at the `‸` in `text`.
@@ -129,6 +122,49 @@ private func opening(typed: String?, _ text: String) -> Int? {
         #expect(opening(typed: "/", "```\ncd /") == nil)
         #expect(opening(typed: "/", "| a | /") == nil)
         #expect(opening(typed: "/", "See [[Projetos /") == nil)
+    }
+}
+
+/// Where the menu's `/` is after an edit that a keystroke typing `typed` made, or no keystroke for nil, with the menu
+/// open at `open` before it and the caret at the `‸` in `text`.
+private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? {
+    let caret = text.range(of: "‸").map { NSRange($0, in: text).location } ?? (text as NSString).length
+    let plain = text.replacingOccurrences(of: "‸", with: "")
+    let preview = LivePreview.analyze(plain)
+    return SlashMenu.slashAfterEdit(
+        open: open, typed: typed, in: plain, selection: NSRange(location: caret, length: 0), isInCode: preview.isInsideCode
+    )
+}
+
+@Suite struct SlashMenuFollowingTests {
+    @Test func followsBackspaceThroughTheQueryUntilTheSlashGoes() {
+        #expect(slashAfterEdit(open: 2, typed: nil, "a /h") == 2)
+        #expect(slashAfterEdit(open: 2, typed: nil, "a /") == 2)
+        #expect(slashAfterEdit(open: 2, typed: nil, "a ") == nil)
+    }
+
+    @Test func staysClosedAfterBackspaceBackToASlash() {
+        #expect(slashAfterEdit(open: nil, typed: nil, "a /") == nil)
+        #expect(slashAfterEdit(open: nil, typed: nil, "See /‸ here") == nil)
+    }
+
+    @Test func opensOnlyForASlashJustTyped() {
+        #expect(slashAfterEdit(open: nil, typed: "/", "a /") == 2)
+        #expect(slashAfterEdit(open: nil, typed: "h", "a /h") == nil)
+    }
+
+    @Test func followsWhatsTypedAfterTheSlash() {
+        #expect(slashAfterEdit(open: 2, typed: "h", "a /h") == 2)
+        #expect(slashAfterEdit(open: 2, typed: " ", "a / ") == nil)
+    }
+
+    @Test func movesToASlashTypedOnceTheQueryEnds() {
+        #expect(slashAfterEdit(open: 2, typed: "/", "a /x /") == 5)
+    }
+
+    @Test func closesWhenTextIsSelected() {
+        let next = SlashMenu.slashAfterEdit(open: 2, typed: nil, in: "a /he", selection: NSRange(location: 3, length: 2)) { _ in false }
+        #expect(next == nil)
     }
 }
 
