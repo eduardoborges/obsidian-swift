@@ -70,7 +70,7 @@ struct EditorSettingsTab: View {
                 }
                 Toggle(isOn: settings[\.autoPairMarkdown]) {
                     Text("Auto pair Markdown syntax")
-                    ObsidianOnlyNote()
+                    Text("Typing *, _ or ` types its closer too. With text selected, typing ** makes it bold.")
                 }
                 Toggle(isOn: settings[\.autoConvertHtml]) {
                     Text("Convert pasted HTML to Markdown")

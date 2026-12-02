@@ -75,14 +75,6 @@ struct SettingBindings {
     }
 }
 
-/// The second line under a setting's name, for a setting this app doesn't apply yet. Obsidian.app reads it from
-/// the same file, so it can still be changed here.
-struct ObsidianOnlyNote: View {
-    var body: some View {
-        Text("Obsidian applies this. Obsidian Swift doesn't yet.")
-    }
-}
-
 /// A text setting written when you press Return or leave the field, not on every keystroke.
 struct SettingTextField: View {
     let title: String
