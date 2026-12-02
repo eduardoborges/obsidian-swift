@@ -1,26 +1,35 @@
 import Foundation
 
-/// A file as search sees it.
+/// A file as search sees it. A canvas is searched one text card at a time, as in Obsidian.
 struct SearchDocument {
     let item: VaultItem
-    /// Empty for files that aren't notes.
+    /// Empty for files that aren't notes, and for a canvas, whose text is in `cards`.
     let text: String
     /// `text` in lowercase NFC, to rule a file out before the slower search that ignores case.
     let foldedText: String
     let properties: [String: BaseValue]
     /// As written, without `#`.
     let tags: [String]
+    /// The id of the canvas text card this document holds. A plain word in the query looks only at the card's
+    /// text, not at the canvas's name.
+    let card: String?
+    /// A canvas's text cards, in the order their matches show.
+    let cards: [SearchDocument]
 
     init(entry: VaultIndex.Entry) {
-        item = entry.item
-        text = entry.text
-        foldedText = entry.scan?.foldedText ?? LinkResolver.normalized(entry.text)
-        properties = entry.record.properties
-        tags = entry.metadata?.tags ?? []
+        self.init(
+            item: entry.item, text: entry.text, foldedText: entry.scan?.foldedText ?? LinkResolver.normalized(entry.text),
+            properties: entry.record.properties, tags: entry.metadata?.tags ?? [],
+            cards: entry.canvas.map { Self.cards(in: $0, of: entry.item) } ?? []
+        )
     }
 
-    /// A note read from `text` instead of the index.
+    /// A note or a canvas read from `text` instead of the index.
     init(item: VaultItem, text: String) {
+        guard item.kind != .canvas else {
+            self.init(item: item, text: "", foldedText: "", properties: [:], tags: [], cards: Self.cards(in: CanvasContents(text: text, of: item), of: item))
+            return
+        }
         let properties = BaseRecord.properties(in: text).values
         self.init(
             item: item, text: text, foldedText: LinkResolver.normalized(text), properties: properties,
@@ -28,12 +37,26 @@ struct SearchDocument {
         )
     }
 
-    private init(item: VaultItem, text: String, foldedText: String, properties: [String: BaseValue], tags: [String]) {
+    private init(
+        item: VaultItem, text: String, foldedText: String, properties: [String: BaseValue], tags: [String],
+        card: String? = nil, cards: [SearchDocument] = []
+    ) {
         self.item = item
         self.text = text
         self.foldedText = foldedText
         self.properties = properties
         self.tags = tags
+        self.card = card
+        self.cards = cards
+    }
+
+    private static func cards(in canvas: CanvasContents, of item: VaultItem) -> [SearchDocument] {
+        canvas.textCards.map { card in
+            SearchDocument(
+                item: item, text: card.scan.text, foldedText: card.scan.foldedText, properties: card.properties,
+                tags: card.tags, card: card.id
+            )
+        }
     }
 
     /// The same file without its text, properties or tags, to tell whether a query matches it by name.
@@ -185,7 +208,7 @@ final class DocumentMatcher {
         switch term.field {
         case .fileName: name(document.item.url.lastPathComponent, matches: term)
         case .path: name(document.item.path, matches: term)
-        case .nameOrContent: name(wordTarget, matches: term)
+        case .nameOrContent: document.card == nil && name(wordTarget, matches: term)
         case .content: false
         }
     }
@@ -361,7 +384,9 @@ final class DocumentMatcher {
             }
             lineCount += 1
             if lines.count < maxLines {
-                lines.append(SearchLine(line: line, content: map.contentRange(ofLine: line), matches: found[start..<end], in: document.text))
+                lines.append(SearchLine(
+                    card: document.card, line: line, content: map.contentRange(ofLine: line), matches: found[start..<end], in: document.text
+                ))
             }
             start = end
         }

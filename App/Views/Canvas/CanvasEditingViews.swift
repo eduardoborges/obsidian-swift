@@ -83,132 +83,79 @@ private extension CGPoint {
     }
 }
 
-/// A text card's Markdown, edited in place over the card at the board's zoom. Escape, a click outside or the
-/// keyboard moving elsewhere ends the edit, and Undo inside it takes back typing until then.
-struct CanvasTextEditor: NSViewRepresentable {
-    let text: String
-    let zoom: CGFloat
-    let tint: Color?
-    let onChange: (String) -> Void
-    /// Called with `true` for Escape, which gives the board the keyboard back, and `false` when the keyboard went
-    /// somewhere else.
-    let onEnd: (_ returningFocus: Bool) -> Void
+/// A text card's Markdown, edited in place over the card with the note editor, as in Obsidian: live preview, or
+/// source mode when the vault has live preview off, with the link and tag suggestions and the Format menu. Each
+/// keystroke reaches the card, and Undo inside the editor takes back typing until the edit ends (see `CardEditing`).
+struct CanvasTextEditor: View {
+    let id: String
+    let viewer: CanvasViewer
+    let vault: VaultModel
+    /// Made once the editor shows, since the board makes this view again at each keystroke.
+    @State private var support: Support?
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let textView = NSTextView(usingTextLayoutManager: true)
-        textView.isRichText = false
-        textView.allowsUndo = true
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.drawsBackground = false
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.textContainer?.widthTracksTextView = true
-        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        textView.delegate = context.coordinator
-        textView.setAccessibilityLabel("Card text")
-        // Set at the card's own size and spacing, and the scroll view magnifies it to the board's zoom. A font
-        // sized by the zoom would be set wider at small sizes and break lines before the card does.
-        let typography = context.environment.typography
-        let font = typography.bodyFont
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = typography.lineSpacing
-        textView.font = font
-        textView.typingAttributes[.font] = font
-        textView.defaultParagraphStyle = paragraph
-        textView.typingAttributes[.paragraphStyle] = paragraph
-        textView.string = text
-        // With the line's own padding, the text starts where the card's text does when it isn't edited.
-        textView.textContainer?.lineFragmentPadding = 5
-        textView.textContainerInset = NSSize(width: 15, height: 16)
-
-        let scrollView = MagnifiedTextScrollView()
-        scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.drawsBackground = false
-        scrollView.minMagnification = CanvasViewport.minimumZoom
-        scrollView.maxMagnification = CanvasViewport.maximumZoom
-        scrollView.magnification = zoom
-        context.coordinator.parent = self
-        DispatchQueue.main.async {
-            textView.window?.makeFirstResponder(textView)
-            textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-        }
-        return scrollView
-    }
-
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        context.coordinator.parent = self
-        guard let textView = scrollView.documentView as? NSTextView else { return }
-        if scrollView.magnification != zoom {
-            // Keeps the first visible line in place as the zoom changes.
-            let top = scrollView.contentView.bounds.origin
-            scrollView.magnification = zoom
-            scrollView.contentView.scroll(to: top)
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-        }
-        // Undo outside the editor can change the text, which then shows here.
-        if textView.string != text, !textView.hasMarkedText() {
-            textView.string = text
-        }
-    }
-
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: CanvasTextEditor?
-        /// Typing undoes on a stack of its own, so the window's stack gets the whole edit as one step when it ends.
-        private let undoManager = UndoManager()
-
-        func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView, !textView.hasMarkedText() else { return }
-            parent?.onChange(textView.string)
-        }
-
-        func undoManager(for view: NSTextView) -> UndoManager? {
-            undoManager
-        }
-
-        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            if selector == #selector(NSResponder.cancelOperation(_:)) {
-                parent?.onEnd(true)
-                return true
+    var body: some View {
+        // A Group would hand `onAppear` to its children, and there are none until it runs.
+        ZStack {
+            if let support {
+                editor(support)
             }
-            return false
         }
-
-        /// The text view gave up the keyboard, to the sidebar or another field.
-        func textDidEndEditing(_ notification: Notification) {
-            parent?.onEnd(false)
+        .onAppear {
+            if support == nil {
+                support = Support(card: id, viewer: viewer, vault: vault)
+            }
         }
     }
-}
 
-/// The card editor's scroll view. It keeps the text view as wide as the visible area at any magnification,
-/// which autoresizing doesn't, because magnifying changes the clip view's bounds and not its frame.
-private final class MagnifiedTextScrollView: NSScrollView {
-    override func tile() {
-        super.tile()
-        guard let documentView else { return }
-        // The card's legacy scroller shrinks with the board, so the text gives up only that much room here. The
-        // scroller lies over the text's right margin for the rest, when the margin is wide enough.
-        if scrollerStyle == .legacy, let scroller = verticalScroller, !scroller.isHidden, let textView = documentView as? NSTextView {
-            let margin = (textView.textContainerInset.width + (textView.textContainer?.lineFragmentPadding ?? 0)) * magnification
-            let room = max(scroller.frame.width * magnification, scroller.frame.width - margin)
-            contentView.setFrameSize(NSSize(width: bounds.width - room, height: contentView.frame.height))
+    @ViewBuilder
+    private func editor(_ support: Support) -> some View {
+        let text = Binding(get: { viewer.textOfCard(id) }, set: { viewer.updateEditingText($0) })
+        let card = CardEditing(
+            zoom: viewer.viewport.zoom,
+            caretPoint: support.caretPoint,
+            onEnd: { returningFocus in
+                // An editor going away for another card's says so too, after that edit has begun.
+                if viewer.editing == .card(id) { viewer.endEditing(returningFocus: returningFocus) }
+            },
+            onAttach: { viewer.cardEditor = $0 }
+        )
+        if vault.showsMarkdownSource {
+            MarkdownEditor(
+                text: text, isComposing: .constant(false), spellcheck: vault.config.spellcheck,
+                pairing: EditingRules.Pairing(vault.config.app), convertsPastedHTML: vault.config.app.autoConvertHtml,
+                vault: vault, notePath: viewer.item.path, card: card
+            )
+        } else {
+            VisualEditor(
+                text: text, isComposing: .constant(false), resolver: vault.resolver, notePath: viewer.item.path, vault: vault,
+                indexGeneration: vault.indexGeneration, properties: support.properties,
+                propertiesDisplay: support.properties.settings.display, spellcheck: vault.config.spellcheck,
+                folding: support.folding, foldKinds: vault.foldKinds,
+                gutter: GutterOptions(showsLineNumbers: vault.config.showLineNumber, showsIndentGuides: vault.config.showIndentGuide),
+                card: card
+            ) { link in
+                viewer.endEditing(returningFocus: false)
+                vault.follow(link, from: viewer.item.path)
+            }
         }
-        let width = contentView.bounds.width
-        if documentView.frame.width != width {
-            documentView.setFrameSize(NSSize(width: width, height: documentView.frame.height))
-        }
-        // The clip view centers a document narrower than itself, and the text view is narrower for a moment
-        // while the zoom changes.
-        if contentView.bounds.minX != 0 {
-            contentView.scroll(to: NSPoint(x: 0, y: contentView.bounds.minY))
-            reflectScrolledClipView(contentView)
+    }
+
+    /// What the note editor needs that a canvas doesn't keep: the properties settings, which decide whether the
+    /// frontmatter folds, the card's folds, and where in the editor the double-click that began the edit landed.
+    private struct Support {
+        let properties: PropertiesPanelModel
+        let folding: NoteFolding
+        let caretPoint: CGPoint?
+
+        init(card id: String, viewer: CanvasViewer, vault: VaultModel) {
+            let settings = PropertySettings(root: vault.root)
+            settings.readFiles()
+            properties = PropertiesPanelModel(settings: settings, notePath: viewer.item.path, resolver: vault.resolver)
+            // Obsidian keeps a card's folds under a link to the card: the canvas's path and the card's id.
+            folding = NoteFolding(path: { "\(viewer.item.path)#^\(id)" }, vault: vault)
+            caretPoint = viewer.caretPoint.flatMap { point in
+                viewer.editingFrame.map { CGPoint(x: point.x - $0.minX, y: point.y - $0.minY) }
+            }
         }
     }
 }

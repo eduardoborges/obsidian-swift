@@ -2,12 +2,13 @@ import AppKit
 import SwiftUI
 import VaultKit
 
-/// Format › Insert Table, for the note in the visual editor, and Format › Table, the actions of a table cell's context
-/// menu for the cell being edited. Its Edit Cell starts editing in the grid from a selected table or from the caret in
-/// a table's Markdown, so the keyboard alone reaches the cells and their actions.
+/// Format › Insert Table, for the note or canvas text card in the visual editor, and Format › Table, the actions of a
+/// table cell's context menu for the cell being edited. Its Edit Cell starts editing in the grid from a selected table
+/// or from the caret in a table's Markdown, so the keyboard alone reaches the cells and their actions.
 struct TableCommands: Commands {
     let vault: VaultModel
     @FocusedValue(\.selectedEmbed) private var selectedEmbed
+    @FocusedValue(\.canvasViewer) private var canvas
 
     var body: some Commands {
         CommandGroup(after: .textFormatting) {
@@ -48,6 +49,7 @@ struct TableCommands: Commands {
     }
 
     private var canInsertTable: Bool {
-        vault.openNote != nil && vault.mode == .editing && !vault.showsMarkdownSource && !vault.isShowingQuickOpen
+        (vault.openNote != nil && vault.mode == .editing || canvas?.isEditingCard == true) && !vault.showsMarkdownSource
+            && !vault.isShowingQuickOpen
     }
 }

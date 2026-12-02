@@ -36,6 +36,8 @@ struct MarkdownEditor: NSViewRepresentable {
     var vault: VaultModel?
     var notePath = ""
     @Environment(\.typography) private var typography
+    /// Set when the editor edits a canvas text card in place.
+    var card: CardEditing?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -52,9 +54,6 @@ struct MarkdownEditor: NSViewRepresentable {
         }
         if vault != nil, !editsYAML {
             context.coordinator.suggester.attach(textView)
-            textView.onResignFirstResponder = { [weak coordinator = context.coordinator] in
-                coordinator?.suggester.close()
-            }
         }
         textView.delegate = context.coordinator
         textView.textStorage?.delegate = context.coordinator
@@ -77,18 +76,35 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
 
-        let scrollView = NSScrollView()
+        let scrollView: NSScrollView
+        if let card {
+            // The scroll view keeps the text as wide as the card at any zoom.
+            scrollView = card.makeScrollView()
+            textView.margins = CardEditing.margins
+            textView.setAccessibilityLabel("Card text")
+            context.coordinator.card = card
+        } else {
+            scrollView = NSScrollView()
+            scrollView.hasVerticalScroller = true
+            scrollView.drawsBackground = false
+            textView.autoresizingMask = [.width]
+        }
+        textView.onResignFirstResponder = { [weak coordinator = context.coordinator, weak textView] in
+            coordinator?.suggester.close()
+            if let textView { coordinator?.card?.textViewDidResign(textView) }
+        }
         scrollView.documentView = textView
-        scrollView.hasVerticalScroller = true
-        scrollView.drawsBackground = false
 
         textView.string = text
         #if DEBUG
         EditorDriver.sourceTextView = textView
         #endif
+        if let card {
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
+            card.focus(textView)
+        }
         return scrollView
     }
 
@@ -100,6 +116,11 @@ struct MarkdownEditor: NSViewRepresentable {
         context.coordinator.suggester.notePath = notePath
         session?.editor = context.coordinator
         session?.placeSource = context.coordinator
+        if let card {
+            context.coordinator.card = card
+            card.onAttach(context.coordinator)
+            card.update(scrollView)
+        }
         guard let textView = scrollView.documentView as? ReadableTextView else { return }
         textView.readableLineLength = readableLineLength
         textView.pairing = pairing
@@ -172,6 +193,9 @@ struct MarkdownEditor: NSViewRepresentable {
         var typography = Typography()
         /// The font size changed during a composition, so the whole text gets restyled once it ends.
         private var needsRestyleAll = false
+        /// Set while the editor edits a canvas text card.
+        var card: CardEditing?
+        private lazy var cardUndoManager = UndoManager()
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
@@ -212,8 +236,17 @@ struct MarkdownEditor: NSViewRepresentable {
             suggester.selectionDidChange(isInCode: tracker.isInsideCode)
         }
 
+        /// A card's typing undoes on a stack of its own. Nil, for a note, leaves the text view on the window's.
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            card == nil ? nil : cardUndoManager
+        }
+
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             if suggester.handle(commandSelector) {
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)), let card {
+                card.onEnd(true)
                 return true
             }
             guard tabInsertsSpaces, commandSelector == #selector(NSResponder.insertTab(_:)) else { return false }
@@ -285,11 +318,17 @@ struct MarkdownEditor: NSViewRepresentable {
 private final class ReadableTextView: MarkdownTextView {
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
-    var onResignFirstResponder: (() -> Void)?
     /// Obsidian's Readable line length. Off, the lines fill the window.
     var readableLineLength = true {
         didSet {
             if readableLineLength != oldValue { updateInsets() }
+        }
+    }
+    /// Margins that stay put, in place of the ones the readable line length gives, as a canvas card's editor keeps
+    /// the card's own.
+    var margins: NSSize? {
+        didSet {
+            if margins != oldValue { updateInsets() }
         }
     }
 
@@ -308,21 +347,14 @@ private final class ReadableTextView: MarkdownTextView {
         onCompositionEnd?()
     }
 
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned {
-            onResignFirstResponder?()
-        }
-        return resigned
-    }
-
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateInsets()
     }
 
     private func updateInsets() {
-        let inset = NSSize(width: Typography.sideInset(forWidth: frame.width, readable: readableLineLength), height: 28)
+        let readable = NSSize(width: Typography.sideInset(forWidth: frame.width, readable: readableLineLength), height: 28)
+        let inset = margins ?? readable
         if textContainerInset != inset {
             textContainerInset = inset
         }

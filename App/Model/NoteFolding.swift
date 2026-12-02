@@ -18,7 +18,8 @@ extension FocusedValues {
 @MainActor
 @Observable
 final class NoteFolding {
-    @ObservationIgnored private let note: NoteSession
+    /// Where the folds are kept: the note's path, which a rename or move changes.
+    @ObservationIgnored private let path: () -> String
     @ObservationIgnored private weak var vault: VaultModel?
     /// Whether the folds kept for the note were read, without which saving would forget them.
     @ObservationIgnored private let readsStore: Bool
@@ -39,12 +40,17 @@ final class NoteFolding {
     @ObservationIgnored var foldAll: (() -> Void)?
     @ObservationIgnored var unfoldAll: (() -> Void)?
 
-    init(note: NoteSession, vault: VaultModel) {
-        self.note = note
+    convenience init(note: NoteSession, vault: VaultModel) {
+        self.init(path: { note.item.path }, vault: vault)
+    }
+
+    /// Folds kept under `path`, as a canvas card's are kept under the canvas's path and the card's id.
+    init(path: @escaping () -> String, vault: VaultModel) {
+        self.path = path
         self.vault = vault
         // A window `Snapshot` set up reads and changes nothing that's stored, as with the workspace.
         readsStore = vault.keepsWorkspace
-        let stored = readsStore ? vault.root.flatMap { FoldStore.folds(for: note.item.path, in: $0) } : nil
+        let stored = readsStore ? vault.root.flatMap { FoldStore.folds(for: path(), in: $0) } : nil
         lines = stored?.lines ?? []
         lineCount = stored?.lineCount ?? 0
     }
@@ -83,7 +89,7 @@ final class NoteFolding {
         lineCount = count
         guard storesLines, readsStore, let root = vault?.root else { return }
         // Under the note's current path, which a rename or move changes.
-        FoldStore.store(lines, lineCount: count, for: note.item.path, in: root)
+        FoldStore.store(lines, lineCount: count, for: path(), in: root)
     }
 
     /// Keeps the folds moved into `text`, which the note changed to outside the visual editor, for the next launch.

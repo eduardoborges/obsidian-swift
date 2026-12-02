@@ -177,7 +177,7 @@ private struct QueryResultRow: View {
 
             ForEach(result.lines.prefix(QueryBlockView.maxLines)) { line in
                 Button {
-                    vault.reveal(result.item, selecting: line.range, line: line.line)
+                    vault.reveal(result.item, at: line)
                 } label: {
                     Text(Self.snippet(line))
                         .font(.callout)
@@ -189,11 +189,11 @@ private struct QueryResultRow: View {
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
                 .padding(.leading, 26)
-                .help("Show line \(line.line + 1) of “\(result.item.name)”")
-                .accessibilityValue("Line \(line.line + 1)")
+                .help(line.help(in: result.item))
+                .accessibilityValue(line.place)
                 .contextMenu {
-                    Button("Show Line \(line.line + 1)") {
-                        vault.reveal(result.item, selecting: line.range, line: line.line)
+                    Button(line.card == nil ? "Show Line \(line.line + 1)" : "Show Card") {
+                        vault.reveal(result.item, at: line)
                     }
                     menu()
                 }

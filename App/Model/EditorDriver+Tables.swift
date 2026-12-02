@@ -58,7 +58,10 @@ extension EditorDriver {
             return true
         }
         if command == "tinsert" {
-            let inserted = NSApp.sendAction(#selector(LiveTextView.insertTable(_:)), to: nil, from: nil)
+            // With no key window, as under scripts/snapshot.sh, the action goes down the editor window's chain instead.
+            let action = #selector(LiveTextView.insertTable(_:))
+            let inserted = NSApp.sendAction(action, to: nil, from: nil)
+                || textView.window?.firstResponder?.tryToPerform(action, with: nil) == true
             print("drive=tinsert \(inserted ? "sent" : "no target")")
             return inserted
         }

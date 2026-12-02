@@ -81,27 +81,27 @@ struct BacklinksInspector: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(groups) { group in
-                DisclosureGroup(isExpanded: expansion(of: group, in: kind)) {
-                    ForEach(group.mentions, id: \.range.location) { mention in
-                        let row = InspectorRow.mention(mention, in: group.source, kind)
-                        MentionRow(
-                            mention: mention, source: group.source, linkTarget: kind == .unlinked ? file : nil,
-                            canLink: !linkedSources.contains(group.source.path),
-                            onLink: { link(mention, in: group.source) },
-                            action: { vault.open(row) }
-                        )
-                        .tag(row)
-                    }
-                } label: {
-                    Button {
-                        vault.open(.source(group.source, kind))
+                // A canvas that shows the file only in a file card has no line to list, as in Obsidian.
+                if group.mentions.isEmpty {
+                    sourceLabel(group, kind)
+                        .tag(InspectorRow.source(group.source, kind))
+                } else {
+                    DisclosureGroup(isExpanded: expansion(of: group, in: kind)) {
+                        ForEach(group.mentions, id: \.self) { mention in
+                            let row = InspectorRow.mention(mention, in: group.source, kind)
+                            MentionRow(
+                                mention: mention, source: group.source, linkTarget: kind == .unlinked ? file : nil,
+                                canLink: !linkedSources.contains(group.source.path),
+                                onLink: { link(mention, in: group.source) },
+                                action: { vault.open(row) }
+                            )
+                            .tag(row)
+                        }
                     } label: {
-                        CountedLabel(title: group.source.name, systemImage: "doc.text", count: group.mentions.count)
+                        sourceLabel(group, kind)
                     }
-                    .buttonStyle(.plain)
-                    .help("Open “\(group.source.name)”")
+                    .tag(InspectorRow.source(group.source, kind))
                 }
-                .tag(InspectorRow.source(group.source, kind))
             }
         } header: {
             SectionHeader(
@@ -109,6 +109,19 @@ struct BacklinksInspector: View {
                 count: groups.reduce(0) { $0 + $1.mentions.count }
             )
         }
+    }
+
+    private func sourceLabel(_ group: MentionGroup, _ kind: InspectorRow.Kind) -> some View {
+        Button {
+            vault.open(.source(group.source, kind))
+        } label: {
+            CountedLabel(
+                title: group.source.name, systemImage: group.source.kind == .canvas ? "rectangle.3.group" : "doc.text",
+                count: group.mentions.count
+            )
+        }
+        .buttonStyle(.plain)
+        .help("Open “\(group.source.name)”")
     }
 
     @ViewBuilder
@@ -192,7 +205,7 @@ private extension VaultModel {
         case .source(let source, _):
             reveal(source)
         case .mention(let mention, let source, _):
-            reveal(source, selecting: mention.range, line: mention.line)
+            reveal(source, at: mention)
         }
     }
 }
@@ -323,9 +336,12 @@ struct CountedLabel: View {
             Label(title, systemImage: systemImage)
                 .lineLimit(1)
             Spacer()
-            Text(count, format: .number)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+            // A canvas listed for a file card has no mentions to count, and Obsidian shows no number for it.
+            if count > 0 {
+                Text(count, format: .number)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)

@@ -18,7 +18,7 @@ extension EditorDriver {
     /// line holding `TEXT` one of type `NAME`: in the editor through Format › Callout Type with the caret on that line,
     /// in reading view as its context menu does. `gutter=numbers`, `guides`, `both` or `none` turns the editor's line
     /// numbers and indentation guides on or off, without touching the vault's settings, and prints the text's left
-    /// inset.
+    /// inset. `fold` and `folds` work on a canvas text card's editor too, with no note open.
     static func driveFolding(_ command: String, _ argument: String) async -> Bool {
         switch command {
         case "fold":
@@ -84,11 +84,11 @@ extension EditorDriver {
     }
 
     private static func toggleFold(onLineHolding text: String) -> Bool {
-        guard let folding, let vault, let note = vault.openNote, let line = line(holding: text, in: note.text) else {
-            print("drive=error no line holds: \(text)")
-            return false
-        }
         if let textView, textView.window != nil, let folds = (textView.delegate as? VisualEditor.Coordinator)?.folds {
+            guard let line = line(holding: text, in: textView.string) else {
+                print("drive=error no line holds: \(text)")
+                return false
+            }
             let location = NoteLines.location(ofLine: line, in: textView.string as NSString) ?? 0
             guard let fold = folds.state.fold(withHeaderAt: location) ?? folds.ranges.fold(onLineAt: location) else {
                 print("drive=error nothing folds on: \(text)")
@@ -96,6 +96,10 @@ extension EditorDriver {
             }
             folds.toggle(fold)
             return true
+        }
+        guard let folding, let vault, let note = vault.openNote, let line = line(holding: text, in: note.text) else {
+            print("drive=error no line holds: \(text)")
+            return false
         }
         let foldable = folding.foldableLines(in: note.text, kinds: vault.foldKinds)
         guard foldable[line] != nil else {
@@ -115,11 +119,14 @@ extension EditorDriver {
     }
 
     private static func printFolds(_ step: String) {
-        guard let folding, let vault, let note = vault.openNote else {
+        // With no note open, the editor on screen is a canvas text card's, which keeps folds of its own.
+        let card = vault?.openNote == nil && textView?.window != nil ? textView : nil
+        let cardFolding = (card?.delegate as? VisualEditor.Coordinator)?.folds.folding
+        guard let folding = card == nil ? folding : cardFolding, let text = card?.string ?? vault?.openNote?.text else {
             print("drive=folds\(step) no note")
             return
         }
-        let saved = folding.folded(in: note.text as NSString)
+        let saved = folding.folded(in: text as NSString)
         var line = "drive=folds\(step) lines=\(saved.lines) callouts=\(saved.callouts.map { "\($0)" } ?? "signs")"
         if let textView, textView.window != nil, let folds = (textView.delegate as? VisualEditor.Coordinator)?.folds,
            let layout = textView.layoutManager, let container = textView.textContainer {

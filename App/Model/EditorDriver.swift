@@ -122,6 +122,8 @@ import VaultKit
 ///
 /// `fontsize`, `fontsize=N`, `fontat=TEXT` and `zoomkey=in` print and change the font size and the note zoom, as the
 /// Settings window and the View menu do (see `driveAppearance`).
+/// `searchresults=QUERY` prints what the sidebar's search finds, and `searchopen=QUERY>PATH>N` opens one of the lines
+/// it found. `backlinks` prints the open file's linked mentions and `backlinkopen=PATH>N` opens one (see `driveSearch`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     /// The source editor, which the text steps use in source mode.
@@ -418,6 +420,10 @@ enum EditorDriver {
             }
             if appearanceSteps.contains(command) {
                 guard await driveAppearance(command, argument) else { return }
+                continue
+            }
+            if searchSteps.contains(command) {
+                guard await driveSearch(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

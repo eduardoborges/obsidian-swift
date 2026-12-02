@@ -38,7 +38,13 @@ final class CanvasViewer {
     /// The board's size in points, zero until it's laid out.
     private(set) var size: CGSize = .zero
     /// The selected cards and groups. A selected card scrolls, and Zoom to Selection frames the selection.
-    var selectedNodes: Set<String> = []
+    var selectedNodes: Set<String> = [] {
+        didSet {
+            if let cardScroll, !selectedNodes.contains(cardScroll.card) { self.cardScroll = nil }
+        }
+    }
+    /// The block of a text card that `focus(card:line:)` scrolled to, kept while the card is selected.
+    private(set) var cardScroll: CardScroll?
     /// The selected connections.
     var selectedEdges: Set<String> = []
     /// Link cards that show their page instead of its title.
@@ -61,6 +67,10 @@ final class CanvasViewer {
     @ObservationIgnored weak var undoManager: UndoManager?
     /// What's being edited in place: a card's text, a connection's label or a group's name.
     var editing: CanvasEditTarget?
+    /// The note editor over the text card being edited, which may hold text in a table cell the card doesn't have yet.
+    @ObservationIgnored weak var cardEditor: NoteTextEditor?
+    /// Where the double-click that began editing a text card landed, in view points, so the caret goes there.
+    @ObservationIgnored var caretPoint: CGPoint?
     /// The text of a label or group name being edited, which only reaches the canvas when the edit ends.
     var labelDraft = ""
     /// The canvas as it was when an edit in place began, so the whole edit takes one step to undo.
@@ -79,6 +89,8 @@ final class CanvasViewer {
     var sheet: CanvasSheet?
     /// Where the bar that adds cards sits on the board, so a click there doesn't reach the canvas.
     @ObservationIgnored var toolbarFrame: CGRect = .zero
+    /// The pasted picture being saved before its card goes in, which the debug driver waits for.
+    @ObservationIgnored var pictureImport: Task<Void, Never>?
     /// Canvas › Read-Only, kept for each canvas between launches. Turning it on ends an edit in place and drops
     /// the steps Undo and Redo could take, since running them would change the canvas and save it.
     var isReadOnly = false {
@@ -99,13 +111,15 @@ final class CanvasViewer {
     }
 
     @ObservationIgnored private var hasPlacedViewport = false
+    /// A card `focus(card:line:)` waits to move into view until the board has its size.
+    @ObservationIgnored private var pendingFocus: (card: String, line: Int?)?
     @ObservationIgnored private var animation: Task<Void, Never>?
     /// Text cards' Markdown already parsed, by its text, so a card that scrolls back into view doesn't parse it
     /// again. The file sets these texts, so they last until it reloads.
     @ObservationIgnored private var parsedText: [String: [Block]] = [:]
-    /// Each note card's latest text and its blocks, by the note's path. A note that changes while the canvas is
-    /// open replaces its entry rather than adding one per version.
-    @ObservationIgnored private var parsedNotes: [String: (text: String, blocks: [Block])] = [:]
+    /// What each note card shows, keyed by the note's path and the card's subpath, with the text it came from. A note
+    /// that changes while the canvas is open replaces its entries instead of adding one per version.
+    @ObservationIgnored private var parsedNotes: [NotePart: (text: String, card: CanvasNoteCard)] = [:]
     /// The Strict line breaks setting both caches were parsed with.
     @ObservationIgnored private var parsedWithStrictLineBreaks = false
     /// Where each canvas was last left in this session, so switching away and back keeps the place.
@@ -181,6 +195,10 @@ final class CanvasViewer {
         if !hasPlacedViewport, newSize.width > 0, newSize.height > 0 {
             hasPlacedViewport = true
             viewport = fitViewport ?? CanvasViewport()
+        }
+        if let pending = pendingFocus, newSize.width > 0, newSize.height > 0 {
+            pendingFocus = nil
+            focus(card: pending.card, line: pending.line)
         }
     }
 
@@ -355,6 +373,31 @@ final class CanvasViewer {
         focusRequests += 1
     }
 
+    /// A block of a text card to scroll to. Each request is new, so asking for the same block again scrolls again.
+    struct CardScroll: Equatable {
+        let card: String
+        let block: Int
+        let request: Int
+    }
+
+    /// Selects only the card and moves it into view, as a search result or a backlink does in Obsidian when it
+    /// opens the canvas: the board moves the least it can, or zooms out to fit a card larger than the view. A text
+    /// card also scrolls to the block that holds `line` of its Markdown.
+    func focus(card id: String, line: Int? = nil) {
+        guard let node = scene?.node(withID: id) else { return }
+        selection = id
+        if let line, case .text(let text) = node.content, let block = ReadingModel.blockIndex(containingLine: line, in: text) {
+            cardScroll = CardScroll(card: id, block: block, request: (cardScroll?.request ?? 0) + 1)
+        }
+        guard size.width > 0, size.height > 0 else {
+            pendingFocus = (id, line)
+            return
+        }
+        let visible = viewport.visibleRect(in: size, margin: -Self.fitPadding)
+        let fits = node.frame.width <= visible.width && node.frame.height <= visible.height
+        animate(to: fits ? viewport.revealing(node.frame, in: size, padding: Self.fitPadding) : .fitting(node.frame, in: size, padding: Self.fitPadding))
+    }
+
     // MARK: Actions
 
     /// Return or a double-click: opens a file card's file, and loads a link card's page in the card or, when it
@@ -488,14 +531,21 @@ final class CanvasViewer {
         vault?.tree.item(atPath: path)
     }
 
-    func blocks(ofNote path: String, text: String) -> [Block] {
+    private struct NotePart: Hashable {
+        let path: String
+        let subpath: String?
+    }
+
+    /// What a note card shows: the whole note, or only the heading's section or the block its subpath names.
+    func noteCard(_ path: String, subpath: String?, text: String) -> CanvasNoteCard {
         let strict = currentStrictLineBreaks()
-        if let parsed = parsedNotes[path], parsed.text == text {
-            return parsed.blocks
+        let part = NotePart(path: path, subpath: subpath)
+        if let parsed = parsedNotes[part], parsed.text == text {
+            return parsed.card
         }
-        let blocks = ReadingModel.blocks(for: text, strictLineBreaks: strict)
-        parsedNotes[path] = (text, blocks)
-        return blocks
+        let card = CanvasNoteCard(note: text, subpath: subpath, strictLineBreaks: strict)
+        parsedNotes[part] = (text, card)
+        return card
     }
 
     func blocks(forMarkdown text: String) -> [Block] {

@@ -36,6 +36,11 @@ struct CanvasView: View {
             #if DEBUG
             EditorDriver.canvas = viewer
             #endif
+            focusPendingCard()
+        }
+        // A search result or a backlink can point at a card of the canvas already on screen.
+        .onChange(of: vault.pendingCanvasCard) {
+            focusPendingCard()
         }
         .onChange(of: undoManager) { _, undoManager in
             viewer?.undoManager = undoManager
@@ -66,6 +71,12 @@ struct CanvasView: View {
             viewer?.close()
         }
         .focusedSceneValue(\.canvasViewer, viewer)
+    }
+
+    private func focusPendingCard() {
+        guard let viewer, let pending = vault.pendingCanvasCard, pending.path == item.path else { return }
+        vault.pendingCanvasCard = nil
+        viewer.focus(card: pending.card, line: pending.line)
     }
 
     @ViewBuilder
@@ -130,6 +141,7 @@ struct CanvasBoard: View {
                         node: card,
                         isSelected: isSelected,
                         isLive: viewer.liveLinks.contains(card.id),
+                        scroll: viewer.cardScroll?.card == card.id ? viewer.cardScroll : nil,
                         selectionWidth: isSelected ? CanvasMetrics.selectionWidth(zoom: viewport.zoom) : 0,
                         isEditable: isEditable,
                         viewer: viewer,
@@ -187,10 +199,10 @@ struct CanvasBoard: View {
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
-        // Edit › Copy (⌘C) copies a text card's Markdown or a link card's address.
-        .onCopyCommand(perform: viewer.selectedNode.flatMap(viewer.copiedText).map { text in
-            { [NSItemProvider(object: text as NSString)] }
-        })
+        // Edit › Cut, Copy and Paste (⌘X, ⌘C, ⌘V) work on cards, in the clipboard format Obsidian's canvas uses.
+        .onCommand(#selector(NSText.cut(_:)), perform: viewer.canCut ? { viewer.cutSelection(to: .general) } : nil)
+        .onCommand(#selector(NSText.copy(_:)), perform: viewer.canCopy ? { viewer.copySelection(to: .general) } : nil)
+        .onCommand(#selector(NSText.paste(_:)), perform: viewer.canPaste ? { viewer.paste(from: .general) } : nil)
         // Delete, Backspace and Edit › Delete remove the selection, and Edit › Select All (⌘A) takes every card.
         // Neither acts while a label is edited in a field on the board, whose keys pass through here.
         .onDeleteCommand(perform: viewer.isEditable && viewer.hasSelection && viewer.editing == nil ? { viewer.removeSelection() } : nil)
@@ -249,27 +261,18 @@ struct CanvasBoard: View {
             switch editing {
             case .card(let id):
                 let node = scene.node(withID: id)
-                CanvasTextEditor(
-                    text: viewer.textOfCard(id),
-                    zoom: viewer.viewport.zoom,
-                    tint: node?.tint,
-                    onChange: { viewer.updateEditingText($0) },
-                    onEnd: { returningFocus in
-                        // An editor going away for another card's says so too, after that edit has begun.
-                        if viewer.editing == .card(id) { viewer.endEditing(returningFocus: returningFocus) }
-                    }
-                )
-                // A text view of its own for each card, so typing in one never undoes into another's text.
-                .id(id)
-                .background((node?.tint?.opacity(0.08) ?? .clear))
-                .background(CanvasMetrics.background)
-                .clipShape(.rect(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom))
-                .overlay(
-                    RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom)
-                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                )
-                .frame(width: frame.width, height: frame.height)
-                .offset(x: frame.minX, y: frame.minY)
+                CanvasTextEditor(id: id, viewer: viewer, vault: vault)
+                    // A text view of its own for each card, so typing in one never undoes into another's text.
+                    .id(id)
+                    .background((node?.tint?.opacity(0.08) ?? .clear))
+                    .background(CanvasMetrics.background)
+                    .clipShape(.rect(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: CanvasMetrics.cornerRadius * viewer.viewport.zoom)
+                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                    )
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
             case .edgeLabel:
                 CanvasLabelField(viewer: viewer, prompt: "Label", keepsOnEscape: true)
                     .frame(width: frame.width)

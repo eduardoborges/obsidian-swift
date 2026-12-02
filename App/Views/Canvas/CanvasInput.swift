@@ -353,7 +353,7 @@ final class CanvasInputView: NSView {
             viewer.selection = card.id
             switch card.content {
             case .text where viewer.isEditable:
-                viewer.beginEditing(.card(card.id))
+                viewer.beginEditing(.card(card.id), at: point)
                 return nil
             case .file:
                 viewer.open(card)

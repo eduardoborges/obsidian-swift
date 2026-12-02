@@ -52,7 +52,7 @@ final class AttachmentInserter {
     #endif
 
     /// Pictures on the pasteboard, PNG first since it's saved as it is.
-    private static let pictureTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
+    static let pictureTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic")]
     /// Pictures in a drag. JPEG comes before TIFF, since a dropped JPEG is saved as it is.
     private static let droppedPictureTypes: [NSPasteboard.PasteboardType] = [.png, .init("public.jpeg"), .tiff, .init("public.heic")]
     private static let promiseTypes = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }

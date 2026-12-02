@@ -54,7 +54,7 @@ public struct LinkUpdate: Sendable {
                   let rewrite = rewriter.rewrite(snapshot.text, notePath: oldPath) else { continue }
             changes.append(Change(oldPath: oldPath, file: file, snapshot: snapshot, text: rewrite.text, linkCount: rewrite.linkCount))
         }
-        // A vault holds few canvases, and the index keeps no links for them, so each one is read.
+        // A vault holds few canvases, so each one is read rather than picked through the index.
         for file in files.values where file.kind == .canvas && !skipping.contains(file.path) {
             guard let snapshot = try? NoteStore.load(file.url), let rewrite = rewriter.rewriteCanvas(snapshot.text) else { continue }
             let oldPath = rewriter.pathBeforeMoves(file.path)

@@ -18,6 +18,7 @@ class MarkdownTextView: NSTextView {
     private var compositionReplaced: String?
     /// The editor that had the keyboard last, which Edit › Find reaches from the sidebar too.
     static weak var lastFocused: MarkdownTextView?
+    var onResignFirstResponder: (() -> Void)?
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
@@ -25,6 +26,14 @@ class MarkdownTextView: NSTextView {
             Self.lastFocused = self
         }
         return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onResignFirstResponder?()
+        }
+        return resigned
     }
 
     // MARK: Typing

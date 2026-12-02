@@ -1,8 +1,9 @@
 import Foundation
 
 /// What the app knows about every file in a vault: its base record and, for notes, their links, tags,
-/// headings, block ids, aliases and text. A file is read again only when its modification date or size
-/// changes, so keeping the index current costs a `stat` per file.
+/// headings, block ids, aliases and text. For canvases it keeps their text cards and the files their cards
+/// show. A file is read again only when its modification date or size changes, so keeping the index current
+/// costs a `stat` per file.
 ///
 /// Each method runs to the end without suspending, so a caller never sees an index halfway through an update.
 public actor VaultIndex {
@@ -14,6 +15,8 @@ public actor VaultIndex {
         public let text: String
         /// Where the note's links sit, for backlinks. `nil` when `metadata` is.
         let scan: NoteScan?
+        /// A canvas's text cards and the files its cards show, for search and backlinks. `nil` for other files.
+        let canvas: CanvasContents?
         fileprivate let stamp: FileStamp
         /// The note couldn't be read, as when an iCloud file isn't downloaded yet. The download keeps its date
         /// and size, so the entry is read again on every pass until a read works.
@@ -100,7 +103,7 @@ public actor VaultIndex {
     private static func entry(for file: VaultItem, stamp: FileStamp) -> Entry {
         var text: String?
         var readFailed = false
-        if file.kind == .note {
+        if file.kind == .note || file.kind == .canvas {
             do {
                 text = try NoteStore.loadUncoordinated(file.url).text
             } catch NoteStoreError.notUTF8 {
@@ -109,16 +112,22 @@ public actor VaultIndex {
                 readFailed = true
             }
         }
-        let (record, bodyScan, metadata) = BaseRecord.read(file, text: text, size: stamp.size, created: stamp.created, modified: stamp.modified)
+        let noteText = file.kind == .note ? text : nil
+        let (record, bodyScan, metadata) = BaseRecord.read(file, text: noteText, size: stamp.size, created: stamp.created, modified: stamp.modified)
         var scan: NoteScan?
         if let bodyScan, let metadata {
             scan = NoteScan(bodyScan, propertyLinks: metadata.links.filter(\.isProperty))
         }
+        var canvas: CanvasContents?
+        if file.kind == .canvas {
+            canvas = text.map { CanvasContents(text: $0, of: file) } ?? .empty
+        }
         return Entry(
             record: record,
             metadata: metadata,
-            text: text ?? "",
+            text: noteText ?? "",
             scan: scan,
+            canvas: canvas,
             stamp: stamp,
             readFailed: readFailed
         )

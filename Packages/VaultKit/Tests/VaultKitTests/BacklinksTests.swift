@@ -21,10 +21,12 @@ import Testing
 
     @Test func groupsLinksBySourceNote() throws {
         let linked = try backlinks("Áreas/Saúde/Treino.md").linked
-        #expect(linked.map(\.source.path) == ["Diário/2026-11-29.md", "Bem-vindo.md", "Projetos/Roteiro do app.md"])
+        #expect(linked.map(\.source.path) == ["Diário/2026-11-29.md", "Bem-vindo.md", "Projetos/Mapa do app.canvas", "Projetos/Roteiro do app.md"])
         #expect(linked.map { $0.mentions.map(\.text) } == [
             ["[[Treino#Semana atual]]"],
             ["[[Saúde/Treino#Semana atual|treino da semana]]"],
+            // A file card, which has no line to show.
+            [],
             ["[[Treino]]"],
         ])
     }
@@ -42,10 +44,13 @@ import Testing
 
     @Test func countsMarkdownLinksHeadingLinksAndProperties() throws {
         let linked = try backlinks("Projetos/Roteiro do app.md").linked
-        #expect(linked.map(\.source.path) == ["Diário/2026-11-29.md", "Bem-vindo.md", "Projetos/Referências.md"])
+        #expect(linked.map(\.source.path) == [
+            "Diário/2026-11-29.md", "Bem-vindo.md", "Projetos/Mapa do app.canvas", "Projetos/Painel de anexos.canvas",
+            "Projetos/Referências.md",
+        ])
         #expect(linked[1].mentions.map(\.text) == ["[[Roteiro do app]]", "[Projetos em markdown](Projetos/Roteiro%20do%20app.md)"])
 
-        let references = linked[2].mentions
+        let references = linked[4].mentions
         #expect(references.map(\.text) == ["[[Roteiro do app]]", "[[Roteiro do app#Fase 2|roteiro]]"])
         #expect(references[0].before == "relacionado: \"")
         #expect(references[0].after == "\"")
@@ -54,14 +59,14 @@ import Testing
 
     @Test func findsLinksThatShowOtherText() throws {
         let linked = try backlinks("Bem-vindo.md").linked
-        #expect(linked.map(\.source.path) == ["Projetos/Roteiro do app.md"])
-        #expect(linked[0].mentions.map(\.text) == ["[[Bem-vindo|Obsidian]]"])
+        #expect(linked.map(\.source.path) == ["Projetos/Mapa do app.canvas", "Projetos/Painel de anexos.canvas", "Projetos/Roteiro do app.md"])
+        #expect(linked.map { $0.mentions.map(\.text) } == [["[[Bem-vindo|Obsidian]]"], ["[[Bem-vindo]]"], ["[[Bem-vindo|Obsidian]]"]])
     }
 
     @Test func findsEmbedsOfAttachments() throws {
         let linked = try backlinks("Anexos/grafico-cargas.png").linked
-        #expect(linked.map(\.source.path) == ["Projetos/Referências.md", "Áreas/Saúde/Treino.md"])
-        #expect(linked.map { $0.mentions.map(\.text) } == [["![Gráfico de cargas](Anexos/grafico-cargas.png)"], ["![[grafico-cargas.png]]"]])
+        #expect(linked.map(\.source.path) == ["Projetos/Mapa do app.canvas", "Projetos/Referências.md", "Áreas/Saúde/Treino.md"])
+        #expect(linked.map { $0.mentions.map(\.text) } == [[], ["![Gráfico de cargas](Anexos/grafico-cargas.png)"], ["![[grafico-cargas.png]]"]])
     }
 
     @Test func listsNothingForANoteNobodyLinks() throws {
@@ -79,9 +84,10 @@ import Testing
 
         let file = try #require(tree.item(atPath: "Projetos/Referências.md"))
         let linked = await index.backlinks(to: file, resolver: LinkResolver(tree: tree)).linked
-        #expect(linked.map(\.source.path) == ["Outra.md"])
-        #expect(linked[0].mentions.map(\.text) == ["[[Referências#^apoio]]", "![[Referências]]"])
-        #expect(linked[0].mentions.map(\.line) == [2, 4])
+        // The canvases show the note in file cards.
+        #expect(linked.map(\.source.path) == ["Projetos/Mapa do app.canvas", "Outra.md", "Projetos/Painel de anexos.canvas"])
+        #expect(linked[1].mentions.map(\.text) == ["[[Referências#^apoio]]", "![[Referências]]"])
+        #expect(linked[1].mentions.map(\.line) == [2, 4])
     }
 
     @Test func findsTheNameWrittenAsPlainText() throws {
@@ -170,6 +176,60 @@ import Testing
         let scan = NoteScan(text: "Ver 📸 Evidencias e x📸 Evidencias. Sau\u{301}de ou Saúdes", propertyLinks: [])
         #expect(scan.plainMentions(of: ["📸 Evidencias"]).map(\.before) == ["Ver ", "Ver 📸 Evidencias e x"])
         #expect(scan.plainMentions(of: ["Saúde"]).map(\.text) == ["Sau\u{301}de"])
+    }
+
+    // MARK: Canvases
+
+    @Test func aLinkInACanvasTextCardShowsItsLineInTheCard() throws {
+        let canvas = try #require(try backlinks("Bem-vindo.md").linked.first)
+        let mention = try #require(canvas.mentions.first)
+        #expect(mention.card == "c3d2e4f5a6b7c8d9")
+        #expect(mention.line == 2)
+        #expect(mention.before == "Um cliente **nativo** para ")
+        #expect(mention.after == ".")
+        #expect(mention.range == NSRange(location: 44, length: 22))
+    }
+
+    @Test func fileCardsAndGroupBackgroundsListTheCanvasWithoutALine() throws {
+        for path in ["Anexos/paisagem.png", "Anexos/icone.png", "Leituras.base", "Anexos/exame.pdf"] {
+            let canvas = try backlinks(path).linked.first { $0.source.path == "Projetos/Painel de anexos.canvas" }
+            #expect(canvas?.mentions == [], "\(path)")
+        }
+    }
+
+    @Test func countsWhatObsidianCountsInACanvas() async throws {
+        let vault = try copyOfSampleVault()
+        let canvas = """
+            {"nodes": [
+                {"id": "a", "type": "text", "x": 0, "y": 0, "width": 200, "height": 100,
+                 "text": "---\\nrelacionado: \\"[[Ideias soltas]]\\"\\n---\\nVer ![[Ideias soltas]] e `[[Ideias soltas]]`, Ideias soltas."},
+                {"id": "c", "type": "text", "text": "[[Ideias soltas]]", "x": 300, "y": 200, "width": 200, "height": 100},
+                {"id": "b", "type": "text", "text": "[[Ideias soltas]]", "x": 0, "y": 200, "width": 200, "height": 100},
+                {"id": "f", "type": "file", "file": "Rascunho vazio.md", "x": 0, "y": 400, "width": 200, "height": 100},
+                {"id": "u", "type": "link", "url": "Leituras/Duna.md", "x": 300, "y": 400, "width": 200, "height": 100}
+            ]}
+            """
+        try Data(canvas.utf8).write(to: vault.appending(path: "Projetos/Quadro.canvas"))
+        let tree = try VaultScanner.scan(vault)
+        let index = VaultIndex()
+        await index.update(files: tree.allFiles)
+        let resolver = LinkResolver(tree: tree)
+        func backlinks(_ path: String) async throws -> Backlinks {
+            await index.backlinks(to: try #require(tree.item(atPath: path)), resolver: resolver)
+        }
+
+        let ideas = try await backlinks("Ideias soltas.md")
+        let quadro = try #require(ideas.linked.first { $0.source.path == "Projetos/Quadro.canvas" })
+        // The embed counts, but not the property or the code, and the cards go top to bottom, then left to right.
+        #expect(quadro.mentions.map(\.text) == ["![[Ideias soltas]]", "[[Ideias soltas]]", "[[Ideias soltas]]"])
+        #expect(quadro.mentions.map(\.card) == ["a", "b", "c"])
+        #expect(Set(quadro.mentions).count == 3)
+        // Obsidian looks for unlinked mentions in notes only.
+        #expect(ideas.unlinked.allSatisfy { $0.source.kind == .note })
+
+        #expect(try await backlinks("Rascunho vazio.md").linked.map(\.source.path) == ["Projetos/Quadro.canvas"])
+        // A link card's address is a web page, even when it reads like a path.
+        #expect(try await backlinks("Leituras/Duna.md").linked.allSatisfy { $0.source.path != "Projetos/Quadro.canvas" })
     }
 
     @Test func cutsALongLineAroundTheMention() {
