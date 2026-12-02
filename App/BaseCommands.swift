@@ -68,6 +68,9 @@ struct BaseCommands: Commands {
                     .disabled(!document.hasSelection || document.layoutKind != .table)
                 Button("Select Rows") { document.perform(.selectRows) }
                     .disabled(!document.hasSelection || document.layoutKind != .table)
+                // No shortcut: ⌘⌫ deletes text in the search field and in a cell being edited.
+                Button("Delete Selected Notes") { document.deleteSelectedRows() }
+                    .disabled(!document.hasSelection || document.layoutKind != .table || document.selectedRows.isEmpty || !document.canDeleteRows)
                 // What dragging does on a kanban board, from the keyboard.
                 Menu("Kanban Columns") {
                     let columns = document.kanban?.columns ?? []
@@ -124,6 +127,7 @@ struct BaseCommands: Commands {
                     Button("Edit Cell") {}
                     Button("Select Columns") {}
                     Button("Select Rows") {}
+                    Button("Delete Selected Notes") {}
                     Menu("Kanban Columns") {}
                     Menu("Move Card to Column") {}
                     Button("Search Rows") {}

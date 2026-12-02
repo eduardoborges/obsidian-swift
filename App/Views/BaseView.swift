@@ -166,6 +166,8 @@ struct BaseTableView: View {
     @State private var liveWidths: [String: CGFloat] = [:]
     /// The header a dragged header is over.
     @State private var columnDropTarget: String?
+    /// The row under the pointer, which shows its Delete button.
+    @State private var hoveredRow: String?
 
     init(table: BaseTable, document: BaseDocument, vault: VaultModel) {
         self.table = table
@@ -307,10 +309,52 @@ struct BaseTableView: View {
                         cell: cell, document: document, focus: $focus
                     )
                     .id(Self.cellAnchor(for: cell))
+                    .onHover { hovering in hover(row, hovering) }
+                    .contextMenu { rowMenu(for: row) }
+                }
+                if document.canDeleteRows {
+                    deleteButton(for: row)
                 }
             }
             Divider()
         }
+    }
+
+    private func hover(_ row: BaseTable.Row, _ hovering: Bool) {
+        if hovering {
+            hoveredRow = row.item.path
+        } else if hoveredRow == row.item.path {
+            hoveredRow = nil
+        }
+    }
+
+    @ViewBuilder private func rowMenu(for row: BaseTable.Row) -> some View {
+        if document.canDeleteRows {
+            let rows = document.rowsToDelete(for: row)
+            Button(rows.count > 1 ? "Delete \(rows.count) Notes" : "Delete") { document.delete(rows) }
+                .disabled(rows.isEmpty)
+        }
+    }
+
+    /// The trash button at the end of a row, which shows while the pointer is on the row. VoiceOver reaches it
+    /// as the row's Delete action.
+    private func deleteButton(for row: BaseTable.Row) -> some View {
+        let isShown = hoveredRow == row.item.path && document.canDelete(row)
+        return Button {
+            document.delete([row])
+        } label: {
+            Image(systemName: "trash")
+                .foregroundStyle(.secondary)
+                .frame(width: 20, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Delete \(row.item.name)")
+        .accessibilityLabel("Delete \(row.item.name)")
+        .opacity(isShown ? 1 : 0)
+        .disabled(!document.canDelete(row))
+        .padding(.horizontal, 6)
+        .onHover { hovering in hover(row, hovering) }
     }
 
     /// The New row under the rows of the table, or of a group, which makes a note in the view without opening it.
