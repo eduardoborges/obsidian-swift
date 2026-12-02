@@ -47,7 +47,7 @@ public struct BaseKanban: Sendable {
         self.columns = columns
     }
 
-    static func grouping(of property: String) -> Grouping {
+    public static func grouping(of property: String) -> Grouping {
         if property == "file.folder" { return .folder }
         return BaseTable.Column(key: property, title: property).isProperty ? .property(property) : .readOnly
     }

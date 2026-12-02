@@ -33,17 +33,38 @@ extension VaultModel {
     /// Obsidian's settings put new notes. A kanban `column`'s + also gives the note the column's value, or puts it in
     /// the column's folder, as Obsidian does.
     func createNote(inViewOf document: BaseDocument, column: BaseKanban.Column? = nil) {
-        guard let root, let base = document.base else { return }
+        let grouping = column == nil ? nil : document.kanban?.grouping
+        guard let path = makeNote(inViewOf: document, named: "Untitled", groupValue: column?.value, grouping: grouping) else { return }
+        mode = .editing
+        if let item = tree.item(atPath: path) {
+            pendingFocus = item.path
+            reveal(item)
+        }
+    }
+
+    /// The table's New row: makes a note like the toolbar's New, named after today's date (`2026-12-02`, then
+    /// `2026-12-02 1`), and leaves it closed. The table edits the new row's first cell once it shows. In a group, the
+    /// note also gets the group's value, or goes in its folder.
+    func addRow(to document: BaseDocument, inGroup value: BaseValue? = nil) {
+        let grouping = value == nil ? nil : document.currentView?.groupBy.map { BaseKanban.grouping(of: $0.property) }
+        let name = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
+        guard let path = makeNote(inViewOf: document, named: name, groupValue: value, grouping: grouping) else { return }
+        document.rowToEdit = path
+    }
+
+    /// Writes the note the view's filters ask for, plus `groupValue` under `grouping`, and returns its vault path.
+    private func makeNote(inViewOf document: BaseDocument, named name: String, groupValue: BaseValue?, grouping: BaseKanban.Grouping?) -> String? {
+        guard let root, let base = document.base else { return nil }
         var template = base.newNote(forView: document.viewIndex)
-        if let column, let grouping = document.kanban?.grouping {
+        if let groupValue, let grouping {
             switch grouping {
             case .property(let key):
                 template.properties.removeAll { $0.key == key }
-                if let value = BaseKanban.propertyValue(for: column.value, type: document.propertyType(of: key)) {
+                if let value = BaseKanban.propertyValue(for: groupValue, type: document.propertyType(of: key)) {
                     template.properties.append(.init(key: key, value: value))
                 }
             case .folder:
-                template.folder = BaseKanban.folder(for: column.value) ?? template.folder
+                template.folder = BaseKanban.folder(for: groupValue) ?? template.folder
             case .none, .readOnly:
                 break
             }
@@ -54,28 +75,23 @@ extension VaultModel {
         let folderPath = folderURL.standardizedFileURL.path(percentEncoded: false)
         guard folderPath == rootPath || folderPath.hasPrefix(rootPath.hasSuffix("/") ? rootPath : rootPath + "/") else {
             errorMessage = "Couldn't create the note: “\(folder)” isn't a folder in this vault."
-            return
+            return nil
         }
         let url: URL
         do {
             // A folder a filter names may not exist yet.
             try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
-            url = try NoteStore.createUntitledNote(in: folderURL)
+            url = try NoteStore.createNote(named: name, in: folderURL)
             let text = template.properties.reduce("") { PropertyWriter.setting($1.key, to: $1.value, in: $0) }
             if !text.isEmpty {
                 try Data(text.utf8).write(to: url)
             }
         } catch {
             errorMessage = "Couldn't create the note: \(error.localizedDescription)"
-            return
+            return nil
         }
         reloadTree()
-        mode = .editing
-        let path = folder.isEmpty ? url.lastPathComponent : "\(folder)/\(url.lastPathComponent)"
-        if let item = tree.item(atPath: path) {
-            pendingFocus = item.path
-            reveal(item)
-        }
+        return folder.isEmpty ? url.lastPathComponent : "\(folder)/\(url.lastPathComponent)"
     }
 
     /// Saves what's typed in the base source. False when it couldn't be saved, after a conflict or a failed write.

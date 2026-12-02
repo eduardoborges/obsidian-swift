@@ -73,6 +73,13 @@ final class BaseDocument {
     /// table while you type doesn't throw the text away.
     private(set) var editing: Cell?
     var draft = ""
+    /// The note the table's New row made. Its first cell starts editing once a load brings the row in.
+    @ObservationIgnored var rowToEdit: String? {
+        didSet { if let rowToEdit { madeRows.insert(rowToEdit) } }
+    }
+    /// Every note the New row made while the base is open. They stay in the table until it closes, even before
+    /// they have the values the filters ask for.
+    @ObservationIgnored private(set) var madeRows: Set<String> = []
     /// Why the last edit didn't reach the note. Shown above the table until the next edit.
     var editError: String?
     /// The toolbar's search. It narrows the rows on screen and isn't saved, as in Obsidian.
@@ -198,6 +205,7 @@ final class BaseDocument {
         if let previous = self.query {
             query.keepRandomNumbers(of: previous)
         }
+        query.keptPaths = madeRows
         for write in writesDuringLoads where write.serial > startSerial {
             query.replace(BaseRecord.load(write.item))
         }
@@ -258,6 +266,7 @@ final class BaseDocument {
         sourceTypes = Dictionary(uniqueKeysWithValues: Set(formulaSources.values).compactMap { key in propertyType(of: key).map { (key, $0) } })
         // The keyboard stays where it was, as in Obsidian, even when an edit moves the row it was on.
         selection = selection.flatMap { $0.fitted(to: tableShape) }
+        editNewRow()
     }
 
     /// Every column a view can show: the notes' properties, the base's formulas, then the file fields.

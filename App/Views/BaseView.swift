@@ -242,10 +242,17 @@ struct BaseTableView: View {
                         Divider()
                         if !isCollapsed {
                             rows(group.rows, inGroup: groupIndex)
+                            if document.canAddRowsInGroups {
+                                newRow(inGroup: group.value)
+                            }
                         }
+                    }
+                    if !document.canAddRowsInGroups {
+                        newRow(inGroup: nil)
                     }
                 } else {
                     rows(table.rows, inGroup: 0)
+                    newRow(inGroup: nil)
                 }
 
                 // The summary bar shows once a column has a summary, as in Obsidian. A header's Summarize menu adds one.
@@ -301,6 +308,29 @@ struct BaseTableView: View {
                     )
                     .id(Self.cellAnchor(for: cell))
                 }
+            }
+            Divider()
+        }
+    }
+
+    /// The New row under the rows of the table, or of a group, which makes a note in the view without opening it.
+    /// A group's note takes the group's value.
+    @ViewBuilder private func newRow(inGroup value: BaseValue?) -> some View {
+        if document.canAddRows {
+            GridRow {
+                Button {
+                    vault.addRow(to: document, inGroup: value)
+                } label: {
+                    Label("New", systemImage: "plus")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(value.map { "Make a note in “\($0.isEmpty ? "No value" : $0.text)”" } ?? "Make a note in this view")
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+                .gridCellColumns(table.columns.count)
             }
             Divider()
         }
