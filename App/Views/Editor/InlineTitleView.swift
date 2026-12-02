@@ -89,6 +89,11 @@ final class InlineTitleView: NSView, NSTextFieldDelegate {
     /// Takes the keyboard with the whole name selected. Waits a moment for a window, as a new note's view has none
     /// yet.
     func focus(attemptsLeft: Int = 10) {
+        // Making the field first responder again would end the edit, which renames the note or drops what was typed.
+        if let editor = field.currentEditor() {
+            editor.selectAll(nil)
+            return
+        }
         guard let window else {
             guard attemptsLeft > 0 else { return }
             Task {
