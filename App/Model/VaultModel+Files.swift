@@ -354,8 +354,8 @@ extension VaultModel {
     }
 
     /// File › Rename (F2). Like Obsidian's Rename file command, it gives the open note's inline title the keyboard
-    /// with the name selected. When the title is off or scrolled out of sight, the popover under the window's title
-    /// opens, where Obsidian edits the view's header. `inSidebar`, set while the file list has the keyboard, renames
+    /// with the name selected. When the title is off or the note is scrolled down even a little, the popover under the
+    /// window's title opens, where Obsidian edits the view's header. `inSidebar`, set while the file list has the keyboard, renames
     /// the row in place instead, as F2 does in Obsidian's file explorer. Folders and files other than notes always
     /// use the row.
     func renameSelection(inSidebar: Bool) {
