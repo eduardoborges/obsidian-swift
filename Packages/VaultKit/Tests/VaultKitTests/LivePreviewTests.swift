@@ -60,16 +60,16 @@ import Testing
         #expect(visible("> [!tip] Dica\n> corpo", caret: 0) == "Dica\ncorpo")
     }
 
-    /// Backspace removes a whole marker only where it never shows, after a callout's `>` or type. After a list,
-    /// heading or quote marker, which show around the caret, it deletes one character, as in Obsidian.
-    @Test func tellsWhichMarkersNeverShow() {
-        let callout = LivePreview.analyze("> [!tip] Dica\n> corpo")
-        #expect(callout.followsMarkerThatNeverShows(9))
-        #expect(callout.followsMarkerThatNeverShows(16))
-        #expect(!callout.followsMarkerThatNeverShows(10))
-        #expect(LivePreview.analyze("> > [!todo]- Dentro").followsMarkerThatNeverShows(13))
-        for (text, caret) in [("# Título", 2), ("- [ ] tarefa", 6), ("- item", 2), ("1. [ ] item", 7), ("> citação", 2)] {
-            #expect(!LivePreview.analyze(text).followsMarkerThatNeverShows(caret), "\(text)")
+    /// The editors leave Backspace alone on a table's lines, where a marker at the start of a line is part of a row.
+    @Test func tellsWhereTablesAre() {
+        let text = "texto\n\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n\n- item"
+        let nsText = text as NSString
+        let preview = LivePreview.analyze(text)
+        let tracker = LivePreviewTracker(nsText)
+        for (needle, isTable) in [("| a", true), ("| 1", true), ("texto", false), ("item", false)] {
+            let location = nsText.range(of: needle).location
+            #expect(preview.isInsideTable(location) == isTable, "\(needle)")
+            #expect(tracker.isInsideTable(location) == isTable, "\(needle)")
         }
     }
 
@@ -422,10 +422,36 @@ import Testing
         // A callout goes back to a plain quote first, then to text.
         #expect(apply(EditingRules.deleteBackward(in: "> [!tip] Dica", at: 9), to: "> [!tip] Dica") == "> Dica")
         #expect(apply(EditingRules.deleteBackward(in: "> Dica", at: 2), to: "> Dica") == "Dica")
-        #expect(apply(EditingRules.deleteBackward(in: "- a\n\t- b", at: 7), to: "- a\n\t- b") == "- a\nb")
-        #expect(EditingRules.deleteBackward(in: "1. um", at: 3) == nil)
+        #expect(apply(EditingRules.deleteBackward(in: "> > Dica", at: 4), to: "> > Dica") == "> Dica")
+        #expect(apply(EditingRules.deleteBackward(in: "1. um", at: 3), to: "1. um") == "um")
+        #expect(apply(EditingRules.deleteBackward(in: "- item", at: 2), to: "- item") == "item")
+        // An empty block becomes an empty line.
+        #expect(apply(EditingRules.deleteBackward(in: "## ", at: 3), to: "## ") == "")
+        #expect(apply(EditingRules.deleteBackward(in: "- [ ] ", at: 6), to: "- [ ] ") == "")
         #expect(EditingRules.deleteBackward(in: "```\n- code\n```", at: 6) == nil)
+        #expect(EditingRules.deleteBackward(in: "---\n- a\n---\n", at: 6) == nil)
         #expect(EditingRules.deleteBackward(in: "texto", at: 3) == nil)
+        #expect(EditingRules.deleteBackward(in: "- item", at: 0) == nil)
+    }
+
+    /// A nested item keeps its indentation, so it stays under the item above. The next Backspace deletes the
+    /// indentation one character at a time.
+    @Test func backspaceKeepsANestedItemsIndentation() {
+        #expect(apply(EditingRules.deleteBackward(in: "- a\n\t- b", at: 7), to: "- a\n\t- b") == "- a\n\tb")
+        #expect(apply(EditingRules.deleteBackward(in: "1. a\n    2. b", at: 12), to: "1. a\n    2. b") == "1. a\n    b")
+        #expect(EditingRules.deleteBackward(in: "- a\n\tb", at: 5) == nil)
+    }
+
+    /// Only a caret past the whole marker turns the block into text. Inside the marker, Backspace deletes one
+    /// character, as it does anywhere else.
+    @Test func backspaceInsideAMarkerDeletesOneCharacter() {
+        #expect(EditingRules.deleteBackward(in: "- [ ] x", at: 2) == nil)
+        #expect(EditingRules.deleteBackward(in: "- [ ] x", at: 5) == nil)
+        #expect(EditingRules.deleteBackward(in: "## Título", at: 2) == nil)
+        #expect(EditingRules.deleteBackward(in: "> - item", at: 2) == nil)
+        #expect(EditingRules.deleteBackward(in: "-  item", at: 2) == nil)
+        #expect(EditingRules.deleteBackward(in: "- [ ]", at: 5) == nil)
+        #expect(EditingRules.deleteBackward(in: "#Título", at: 1) == nil)
     }
 
     @Test func togglesTasks() {

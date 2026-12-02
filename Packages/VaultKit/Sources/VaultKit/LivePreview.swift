@@ -164,9 +164,9 @@ public struct LivePreview: Equatable, Sendable {
         }
     }
 
-    /// Whether syntax that never shows, like a callout's `>` and type, ends at `location`.
-    public func followsMarkerThatNeverShows(_ location: Int) -> Bool {
-        hidden.contains { $0.revealRange == nil && !$0.foldsLines && $0.range.length > 0 && NSMaxRange($0.range) == location }
+    /// Whether `location` is on a table's lines, where a `>` or `-` at the start of a line is part of a row.
+    public func isInsideTable(_ location: Int) -> Bool {
+        blocks.contains { $0.kind == .table && location >= $0.range.location && location < NSMaxRange($0.range) }
     }
 
     static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool, includingEnd: Bool = false) -> Bool {

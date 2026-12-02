@@ -34,28 +34,29 @@ public enum EditingRules {
         return TextEdit(range: NSRange(location: caret, length: 0), replacement: insertion, caret: caret + (insertion as NSString).length)
     }
 
-    /// Removes the innermost marker right before the caret: `> - item` becomes `> item`, then `item`. Ordered list
-    /// numbers stay visible in the editor, so Backspace edits them as text. The editor uses it only after a marker
-    /// that never shows, like a callout's type. Works from the line alone, without parsing the note.
+    /// Backspace with the caret right after a line's whole marker, at the start of its text, turns the block into
+    /// plain text, as in Notion: `## Título`, `- [ ] item`, `1. item` and `> item` become `item`. Only the innermost
+    /// marker goes, so `> - item` becomes `> item`, a nested item keeps its indentation and a callout becomes a plain
+    /// quote. Nil anywhere else, and in code or the frontmatter. Works from the line alone, without parsing the note.
     public static func deleteBackward(in text: String, at caret: Int) -> TextEdit? {
         let nsText = text as NSString
         let line = contentRange(ofLineAt: caret, in: nsText)
-        let beforeCaret = NSRange(location: line.location, length: caret - line.location)
-        guard beforeCaret.length > 0,
-              let match = markerOnly.firstMatch(in: text, options: [.anchored], range: beforeCaret),
-              match.range == beforeCaret,
+        guard caret > line.location,
+              let match = lineMarker.firstMatch(in: text, options: [.anchored], range: line),
+              NSMaxRange(match.range) == caret,
               !isInsideFencedCode(nsText, at: line.location) else { return nil }
 
-        let quote = match.range(at: 1)
-        let marker = NSRange(location: NSMaxRange(quote), length: caret - NSMaxRange(quote))
-        // A numbered task keeps its number, which shows, and loses its box, which doesn't.
-        let numberedBox = match.range(at: 2)
-        if numberedBox.location != NSNotFound {
-            return TextEdit(range: numberedBox, replacement: "", caret: numberedBox.location)
+        let marker = [match.range(at: 2), match.range(at: 3)].first { $0.location != NSNotFound }
+        let removed: NSRange
+        if let marker {
+            removed = NSRange(location: marker.location, length: caret - marker.location)
+        } else {
+            // The innermost `>` and the space after it.
+            let quote = match.range(at: 1)
+            let last = (nsText.substring(with: quote) as NSString).range(of: ">", options: .backwards)
+            guard last.location != NSNotFound else { return nil }
+            removed = NSRange(location: quote.location + last.location, length: NSMaxRange(quote) - quote.location - last.location)
         }
-        let removed = marker.length > 0 ? marker : quote
-        let isOrdered = nsText.substring(with: marker).trimmingCharacters(in: .whitespaces).first?.isNumber == true
-        guard removed.length > 0, !isOrdered else { return nil }
         return TextEdit(range: removed, replacement: "", caret: removed.location)
     }
 
@@ -224,10 +225,10 @@ public enum EditingRules {
         return NSRange(location: blockEnd, length: NSMaxRange(selection) - blockEnd)
     }
 
-    /// Quote marks (group 1), then at most one list, task, heading or callout marker, and nothing else. Group 2 is a
-    /// numbered task's box.
-    private static let markerOnly = try! NSRegularExpression(
-        pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*(?:[-*+][ \t]+(?:\(TaskBox.pattern)[ \t]+)?|\\d{1,9}[.)][ \t]+(\(TaskBox.pattern)[ \t]+)?|#{1,6}[ \t]+)|\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*)?"
+    /// A line's markers: quote marks (group 1), then indentation and a list, task or heading marker (group 2, without
+    /// the indentation), or a callout's type (group 3).
+    private static let lineMarker = try! NSRegularExpression(
+        pattern: "((?:[ \t]{0,3}>[ \t]?)*)(?:[ \t]*((?:[-*+]|\\d{1,9}[.)])[ \t]+(?:\(TaskBox.pattern)[ \t]+)?|#{1,6}[ \t]+)|(\\[![A-Za-z][\\w-]*\\][+-]?[ \t]*))?"
     )
 
     /// A task's line up to its box, in a quote or not, with the character in the box as group 1. An item can start on

@@ -184,6 +184,7 @@ struct MarkdownEditor: NSViewRepresentable {
         private let tracker = LivePreviewTracker("")
         /// Edits not styled yet, because an accent was being composed.
         private var pendingEdit: LivePreviewTracker.Edit?
+        /// Set for a base's YAML, where Tab types spaces and Backspace only deletes.
         var tabInsertsSpaces = false
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
@@ -249,9 +250,22 @@ struct MarkdownEditor: NSViewRepresentable {
                 card.onEnd(true)
                 return true
             }
+            if commandSelector == #selector(NSResponder.deleteBackward(_:)), let edit = markerRemoval(in: textView) {
+                let caret = edit.caret.map { [NSRange(location: $0, length: 0)] }
+                return textView.applyEdits([edit], to: textView.string, actionName: "Typing", selecting: caret)
+            }
             guard tabInsertsSpaces, commandSelector == #selector(NSResponder.insertTab(_:)) else { return false }
             textView.insertText("  ", replacementRange: textView.selectedRange())
             return true
+        }
+
+        /// Backspace at the start of a block's text turns the block into plain text, as in the visual editor. Not in
+        /// a base's YAML, code or a table.
+        private func markerRemoval(in textView: NSTextView) -> TextEdit? {
+            let selection = textView.selectedRange()
+            guard !tabInsertsSpaces, selection.length == 0, pendingEdit == nil, !textView.hasMarkedText(),
+                  !tracker.isInsideCode(selection.location), !tracker.isInsideTable(selection.location) else { return nil }
+            return EditingRules.deleteBackward(in: textView.string, at: selection.location)
         }
 
         /// A composition can end without inserting anything new, as when a click lands mid-accent.

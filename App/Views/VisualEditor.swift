@@ -662,12 +662,10 @@ struct VisualEditor: NSViewRepresentable {
             return true
         }
 
-        /// Backspace right after a marker that never shows, like a callout's type, removes the whole marker, since
-        /// deleting characters nobody sees would change nothing on screen. Elsewhere it deletes one character, as in
-        /// Obsidian, where list, heading and quote markers show around the caret.
+        /// Backspace at the start of a block's text turns the block into plain text, as in Notion (see
+        /// `EditingRules.deleteBackward`). In code and tables a marker is text, so Backspace deletes one character.
         private func markerRemoval(before caret: Int, in text: String) -> TextEdit? {
-            guard pendingEdit == nil, caret > 0,
-                  tracker.preview(touching: [NSRange(location: caret - 1, length: 0)]).followsMarkerThatNeverShows(caret) else { return nil }
+            guard pendingEdit == nil, !tracker.isInsideCode(caret), !tracker.isInsideTable(caret) else { return nil }
             return EditingRules.deleteBackward(in: text, at: caret)
         }
 
