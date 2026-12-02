@@ -105,6 +105,49 @@ import Testing
         #expect(!isInside("---\ntitle: ⟦x⟧\n---\nbody"))
     }
 
+    /// The editor passes its own analysis, kept up to date as you type, and it has to give the same answers as a fresh one.
+    @Test func theEditorsAnalysisGivesTheSameAnswers() {
+        let text = NSMutableString(string: """
+            ---
+            title: Note
+            ---
+            See [the ref][r], [[Note]], ![[image.png]], https://example.com, `code`, $x^2$ and %%hidden%%.
+
+            | a | b |
+            |---|---|
+            | [label](https://b.com) | ![alt](d.png) |
+
+                indented code
+
+            ```swift
+            let fenced = 1
+            ```
+
+            [r]: https://ref.com
+
+            ```
+            open
+            """)
+        let tracker = LivePreviewTracker(text)
+        for word in ["Note]]", "label", "indented", "fenced"] {
+            let location = text.range(of: word).location
+            text.insert("x", at: location)
+            tracker.update(text, after: .init(range: NSRange(location: location, length: 1), changeInLength: 1))
+        }
+        let note = text as String
+        for word in ["ref]", "alt", "xNote", "xindented"] {
+            #expect(LinkPaste.isInsideLinkOrCode(NSRange(location: text.range(of: word).location + 1, length: 0), in: note, analysis: tracker), "\(word)")
+        }
+        for location in 0...text.length {
+            for length in [0, 3] where location + length <= text.length {
+                let selection = NSRange(location: location, length: length)
+                let context = Comment(rawValue: MarkdownFormattingTests.mark(note, selection))
+                #expect(LinkPaste.isInsideLinkOrCode(selection, in: note, analysis: tracker) == LinkPaste.isInsideLinkOrCode(selection, in: note), context)
+                #expect(LinkPaste.link(pasting: "https://x.com", in: note, selection: selection, analysis: tracker) == LinkPaste.link(pasting: "https://x.com", in: note, selection: selection), context)
+            }
+        }
+    }
+
     @Test func addressesWithBlankSpaceGoBetweenAngleBrackets() {
         let made = link("https://example.com/my file.pdf", over: "⟦the file⟧")
         #expect(made == "[the file](<https://example.com/my file.pdf>)")

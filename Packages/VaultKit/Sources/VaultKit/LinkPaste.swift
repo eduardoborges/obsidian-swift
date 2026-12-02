@@ -18,45 +18,50 @@ public enum LinkPaste {
 
     /// `[text](address)` to replace the selected text when `pasted` is a web address. Nil when Paste should behave
     /// as usual: nothing selected, a selection spanning lines, a paste that isn't a single web address, or a selection
-    /// touching a link, an embed, code, a formula, a comment, a footnote or the frontmatter.
-    public static func link(pasting pasted: String, in text: String, selection: NSRange) -> String? {
+    /// touching a link, an embed, code, a formula, a comment, a footnote or the frontmatter. `analysis` is the editor's,
+    /// caught up with `text`, or nil to analyze the whole note here.
+    public static func link(pasting pasted: String, in text: String, selection: NSRange, analysis: LivePreviewTracker? = nil) -> String? {
         let nsText = text as NSString
         guard selection.length > 0, NSMaxRange(selection) <= nsText.length, let address = webAddress(in: pasted) else { return nil }
         let selected = nsText.substring(with: selection)
         guard !selected.contains(where: \.isNewline) else { return nil }
-        let preview = LivePreview.analyze(text)
-        let excluded = preview.styles.filter { span in
+        let syntax = Syntax(around: selection, in: nsText, analysis: analysis)
+        let excluded = syntax.preview.styles.filter { span in
             switch span.role {
             case .frontmatter, .comment, .footnote: true
             default: false
             }
-        }.map(\.range) + preview.math.map(\.range) + linksAndCode(in: text)
+        }.map(\.range) + syntax.preview.math.map(\.range) + syntax.linksAndCode
         guard !excluded.contains(where: { NSIntersectionRange($0, selection).length > 0 }) else { return nil }
         return "[\(label(selected))](\(destination(address)))"
     }
 
     /// Whether a paste over `selection` lands inside a link, an embed or code: the caret, or either end of the
-    /// selection, falls within one. A selection that takes in a whole link isn't inside it.
-    public static func isInsideLinkOrCode(_ selection: NSRange, in text: String) -> Bool {
+    /// selection, falls within one. A selection that takes in a whole link isn't inside it. `analysis` is as for
+    /// `link(pasting:in:selection:analysis:)`.
+    public static func isInsideLinkOrCode(_ selection: NSRange, in text: String, analysis: LivePreviewTracker? = nil) -> Bool {
+        let nsText = text as NSString
         let ends = [selection.location, NSMaxRange(selection)]
-        if linksAndCode(in: text).contains(where: { span in ends.contains { span.location < $0 && $0 < NSMaxRange(span) } }) {
+        let syntax = Syntax(around: selection, in: nsText, analysis: analysis)
+        if syntax.linksAndCode.contains(where: { span in ends.contains { span.location < $0 && $0 < NSMaxRange(span) } }) {
             return true
         }
         // The parse leaves the end of a code block nobody has closed yet out of the block.
-        let nsText = text as NSString
         return selection.location == nsText.length && AttachmentImporter.endsInOpenCode(nsText)
     }
 
-    /// Markdown links and images, wikilinks, embeds, bare URLs and code, including images in a table, which the live
-    /// preview's embeds leave out.
-    static func linksAndCode(in text: String) -> [NSRange] {
-        let note = ParsedNote(text, readsMath: true)
-        let comments = note.comments()
-        var collector = SpanCollector(text: text, map: note.map, comments: comments, math: note.math, footnotes: [])
-        collector.visit(note.document)
-        collector.addObsidianSyntax(InlineScanner.matches(in: text), comments: comments)
-        let linksAndImages = collector.linkRanges.map { NSRange($0, in: text) }
-        return linksAndImages + collector.spans.filter { $0.role == .link || $0.role == .code }.map(\.range)
+    /// The analysis of the blocks around a selection, which is all a paste there looks at.
+    private struct Syntax {
+        let preview: LivePreview
+        /// Markdown links and images, wikilinks, embeds, bare URLs and code.
+        let linksAndCode: [NSRange]
+
+        init(around selection: NSRange, in text: NSString, analysis: LivePreviewTracker?) {
+            let analysis = analysis ?? LivePreviewTracker(text)
+            preview = analysis.preview(touching: [selection])
+            linksAndCode = preview.styles.filter { $0.role == .link || $0.role == .code }.map(\.range)
+                + analysis.markdownLinks(touching: [selection])
+        }
     }
 
     /// The link's text, with brackets escaped unless they pair up and a trailing backslash doubled, so neither ends

@@ -24,6 +24,7 @@ import Testing
             let full = LivePreview.analyze(text as String)
             let context = "seed \(seed), step \(step), edits \(history.suffix(3)), text \((text as String).debugDescription)"
             try #require(tracker.preview == full, Comment(rawValue: context))
+            #expect(tracker.markdownLinks(touching: [NSRange(location: 0, length: text.length)]) == Self.markdownLinks(in: text as String), Comment(rawValue: context))
             #expect(NSLocationInRange(edit.range.location, updated) || edit.range.location == NSMaxRange(updated), Comment(rawValue: context))
             #expect(NSMaxRange(edit.range) <= NSMaxRange(updated), Comment(rawValue: context))
             expectSlice(tracker.preview(in: updated), of: full, coversExactly: updated, context)
@@ -46,6 +47,14 @@ import Testing
                 try #require(tracker.preview == LivePreview.analyze(text as String), "\(item.path) after \(history.suffix(3))")
             }
         }
+    }
+
+    /// The Markdown links and images, whole, from a parse of the whole note.
+    static func markdownLinks(in text: String) -> [NSRange] {
+        let note = ParsedNote(text, readsMath: true)
+        var collector = SpanCollector(text: text, map: note.map, comments: note.comments(), math: note.math, footnotes: [])
+        collector.visit(note.document)
+        return collector.linkRanges.map { NSRange($0, in: text) }
     }
 
     /// The restyle only rewrites `range`, so what it applies has to stay inside it and nothing else may reach into it.
