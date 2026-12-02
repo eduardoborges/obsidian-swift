@@ -9,7 +9,33 @@ private func context(_ text: String) -> LinkCompletionContext? {
     return LinkCompletion.context(in: text.replacingOccurrences(of: "‸", with: ""), caret: caret)
 }
 
+/// Whether the editor's list for the link or tag at the end of `text`, or at its `‸`, starts on its first row.
+private func selectsFirstRow(_ text: String) -> Bool? {
+    let marker = text.range(of: "‸")
+    let caret = marker.map { NSRange($0, in: text).location } ?? (text as NSString).length
+    let plain = text.replacingOccurrences(of: "‸", with: "")
+    return LinkCompletion.context(in: plain, caret: caret).map {
+        LinkCompletion.editorListSelectsFirstRow(for: $0, in: plain, caret: caret)
+    }
+}
+
 @Suite struct LinkCompletionContextTests {
+    @Test func selectsNoRowForABareLinkOrOneToAHeadingOrBlockHere() {
+        #expect(selectsFirstRow("See [[") == false)
+        #expect(selectsFirstRow("Foto: ![[") == false)
+        #expect(selectsFirstRow("[[#") == false)
+        #expect(selectsFirstRow("[[^") == false)
+        #expect(selectsFirstRow("[[‸Treino]]") == false)
+        #expect(selectsFirstRow("[[^pa") == true)
+        #expect(selectsFirstRow("[[#^") == true)
+        #expect(selectsFirstRow("[[^^") == true)
+        #expect(selectsFirstRow("[[##") == true)
+        #expect(selectsFirstRow("[[Treino#") == true)
+        #expect(selectsFirstRow("[[B") == true)
+        #expect(selectsFirstRow("[[ ") == true)
+        #expect(selectsFirstRow("#gu") == true)
+    }
+
     @Test func findsTheFileBeingLinked() throws {
         let link = try #require(context("See [[Tre"))
         #expect(link.kind == .file(query: "Tre"))
@@ -236,3 +262,93 @@ private func context(_ text: String) -> LinkCompletionContext? {
     }
 }
 
+
+@Suite struct PropertyLinkCompletionTests {
+    static let files = LinkCompletionCatalogTests.files
+    let formatter = LinkFormatter(resolver: LinkResolver(tree: files))
+
+    /// The link context of a property's field holding `text`, with the caret at its `‸` or at its end.
+    private func context(_ text: String) -> LinkCompletionContext? {
+        let marker = text.range(of: "‸")
+        let plain = text.replacingOccurrences(of: "‸", with: "")
+        let caret = marker.map { NSRange($0, in: text).location } ?? (plain as NSString).length
+        return LinkCompletion.propertyLinkContext(in: plain, caret: caret)
+    }
+
+    @Test func suggestsOnlyOnceTheValueStartsALink() throws {
+        let link = try #require(context("[[Tre"))
+        #expect(link.kind == .file(query: "Tre"))
+        #expect(link.range == NSRange(location: 0, length: 5))
+        #expect(link.ending == .open)
+        #expect(context("[[")?.kind == .file(query: ""))
+        #expect(context("See [[Tre") == nil)
+        #expect(context(" [[Tre") == nil)
+        #expect(context("![[foto") == nil)
+        #expect(context("Treino") == nil)
+    }
+
+    @Test func readsUpToTheCaretOrTheClosingBrackets() throws {
+        #expect(context("[[Treino]]")?.kind == .file(query: "Treino"))
+        #expect(context("[[Tre‸ino]]")?.kind == .file(query: "Tre"))
+        #expect(context("[‸[Treino]]")?.kind == .file(query: ""))
+        let closed = try #require(context("[[Treino]] and more"))
+        // A pick replaces the whole value.
+        #expect(closed.range == NSRange(location: 0, length: 19))
+    }
+
+    @Test func readsHeadingsAndBlocks() {
+        #expect(context("[[Treino#Sem")?.kind == .heading(target: "Treino", query: "Sem"))
+        #expect(context("[[Treino#‸]]")?.kind == .heading(target: "Treino", query: ""))
+        #expect(context("[[Treino#^ab")?.kind == .block(target: "Treino", query: "ab"))
+        #expect(context("[[#Pla")?.kind == .heading(target: "", query: "Pla"))
+        #expect(context("[[^x")?.kind == .block(target: "", query: "x"))
+        #expect(context("[[##pla")?.kind == .vaultHeading(query: "pla"))
+        #expect(context("[[^^pla")?.kind == .vaultBlock(query: "pla"))
+    }
+
+    @Test func selectsNoRowForABareLinkOrABlockLink() {
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[["))
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[^"))
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[^para"))
+        #expect(!LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[^^para"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[T"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[#Pla"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[#^ab"))
+        #expect(LinkCompletion.propertyLinkListSelectsFirstRow(for: "[[Treino#^ab"))
+    }
+
+    @Test func stopsAtAPipe() {
+        #expect(context("[[Treino|Aca") == nil)
+        #expect(context("[[Tre[x") == nil)
+    }
+
+    @Test func readsTheTagTypedInTheTagsField() throws {
+        let tag = try #require(LinkCompletion.propertyTagContext(in: "proj"))
+        #expect(tag.kind == .tag(query: "proj"))
+        #expect(tag.range == NSRange(location: 0, length: 4))
+        #expect(LinkCompletion.propertyTagContext(in: "#ideia/vi")?.kind == .tag(query: "ideia/vi"))
+        #expect(LinkCompletion.propertyTagContext(in: "#ideia/vi")?.range == NSRange(location: 0, length: 9))
+        #expect(LinkCompletion.propertyTagContext(in: "") == nil)
+        #expect(LinkCompletion.propertyTagContext(in: "#") == nil)
+        #expect(LinkCompletion.propertyTagContext(in: "  ") == nil)
+    }
+
+    @Test func writesTheWholeValue() throws {
+        let treino = Self.files[2]
+        let file = LinkSuggestion(kind: .file(treino))
+        #expect(try #require(context("[[Tre")).propertyValue(of: file, in: "[[Tre", formatter: formatter, notePath: "Nota.md") == "[[Treino]]")
+        #expect(try #require(context("[[Tr‸eino velho]]")).propertyValue(of: file, in: "[[Treino velho]]", formatter: formatter, notePath: "Nota.md") == "[[Treino]]")
+        let alias = LinkSuggestion(kind: .alias("Academia", file: treino))
+        #expect(try #require(context("[[acad")).propertyValue(of: alias, in: "[[acad", formatter: formatter, notePath: "Nota.md") == "[[Treino|Academia]]")
+        let heading = LinkSuggestion(kind: .heading(.init(level: 2, text: "Plano"), file: Self.files[6]))
+        #expect(try #require(context("[[#Pl")).propertyValue(of: heading, in: "[[#Pl", formatter: formatter, notePath: "Nota.md") == "[[#Plano]]")
+        let tag = LinkSuggestion(kind: .tag("ideia/visual", count: 2))
+        #expect(try #require(LinkCompletion.propertyTagContext(in: "#ide")).propertyValue(of: tag, in: "#ide", formatter: formatter, notePath: "Nota.md") == "ideia/visual")
+    }
+
+    @Test func closesALinkLeftOpen() {
+        #expect(LinkCompletion.closingPropertyLink("[[Nova ideia") == "[[Nova ideia]]")
+        #expect(LinkCompletion.closingPropertyLink("[[Treino]]") == "[[Treino]]")
+        #expect(LinkCompletion.closingPropertyLink("Treino") == "Treino")
+    }
+}

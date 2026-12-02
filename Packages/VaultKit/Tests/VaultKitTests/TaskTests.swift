@@ -117,8 +117,12 @@ import Testing
         let text = "- [/] a\n1. [ ] b\n2. [x] c\n- [-] d\n3. e\n"
         let preview = LivePreview.analyze(text)
         #expect(preview.blocks.map(\.kind) == [.task(isDone: true), .task(isDone: false), .task(isDone: true), .task(isDone: true), .ordered])
-        // Numbers show and boxes hide.
-        #expect(visible(text, caret: 0) == "a\n1. b\n2. c\nd\n3. e\n")
+        // Numbers show and boxes hide, until the caret is on the number or the box.
+        #expect(visible(text, caret: (text as NSString).length) == "a\n1. b\n2. c\nd\n3. e\n")
+        let numbered = (text as NSString).range(of: "1. [ ]")
+        #expect(visible(text, caret: numbered.location) == "a\n1. [ ] b\n2. c\nd\n3. e\n")
+        #expect(visible(text, caret: NSMaxRange(numbered)) == "a\n1. [ ] b\n2. c\nd\n3. e\n")
+        #expect(visible(text, caret: NSMaxRange(numbered) + 1) == "a\n1. b\n2. c\nd\n3. e\n")
         let boxes = preview.hidden.filter(\.holdsCheckbox).map { (text as NSString).substring(with: $0.range) }
         #expect(boxes == ["[ ] ", "[x] "])
         // The checkbox goes where the box is, after the number.
@@ -128,7 +132,9 @@ import Testing
 
     @Test func aBoxWithNothingAfterItIsATask() {
         #expect(LivePreview.analyze("- [ ]").blocks.map(\.kind) == [.task(isDone: false)])
-        #expect(visible("- [ ]", caret: 5) == "")
+        #expect(visible("- [ ]\n", caret: 6) == "\n")
+        // Right after the `]` the caret is still on the box, which shows.
+        #expect(visible("- [ ]", caret: 5) == "- [ ]")
     }
 
     // MARK: Reading view

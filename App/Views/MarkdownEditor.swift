@@ -28,6 +28,9 @@ struct MarkdownEditor: NSViewRepresentable {
     var pairing = EditingRules.Pairing.off
     /// The vault's Convert pasted HTML to Markdown setting. A base's YAML takes HTML as text.
     var convertsPastedHTML = false
+    /// The vault and the note's path, for the link and tag suggestions. A base's YAML gets none.
+    var vault: VaultModel?
+    var notePath = ""
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -41,6 +44,12 @@ struct MarkdownEditor: NSViewRepresentable {
         }
         textView.onCompositionEnd = { [weak coordinator = context.coordinator] in
             DispatchQueue.main.async { coordinator?.compositionEnded() }
+        }
+        if vault != nil, !editsYAML {
+            context.coordinator.suggester.attach(textView)
+            textView.onResignFirstResponder = { [weak coordinator = context.coordinator] in
+                coordinator?.suggester.close()
+            }
         }
         textView.delegate = context.coordinator
         textView.textStorage?.delegate = context.coordinator
@@ -81,6 +90,8 @@ struct MarkdownEditor: NSViewRepresentable {
         context.coordinator.text = $text
         context.coordinator.isComposing = $isComposing
         context.coordinator.tabInsertsSpaces = editsYAML
+        context.coordinator.suggester.vault = vault
+        context.coordinator.suggester.notePath = notePath
         session?.editor = context.coordinator
         guard let textView = scrollView.documentView as? ReadableTextView else { return }
         textView.readableLineLength = readableLineLength
@@ -94,6 +105,7 @@ struct MarkdownEditor: NSViewRepresentable {
         }
         // The binding lags behind while an accent is being composed, so don't push it back mid-composition.
         if textView.string != text, !textView.hasMarkedText() {
+            context.coordinator.suggester.close()
             textView.string = text
             textView.undoManager?.removeAllActions()
         }
@@ -118,6 +130,7 @@ struct MarkdownEditor: NSViewRepresentable {
     /// A composition cut short by closing the editor never ends, and the note would wait for it to reload.
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         coordinator.isComposing.wrappedValue = false
+        coordinator.suggester.close()
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
@@ -132,6 +145,8 @@ struct MarkdownEditor: NSViewRepresentable {
         var tabInsertsSpaces = false
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
+        /// Suggests links after `[[` and tags after `#`, once attached to the text view.
+        let suggester = LinkSuggester()
 
         init(text: Binding<String>, isComposing: Binding<Bool>) {
             self.text = text
@@ -147,9 +162,19 @@ struct MarkdownEditor: NSViewRepresentable {
             if let storage = textView.textStorage {
                 restyle(storage)
             }
+            suggester.textDidChange(isInCode: tracker.isInsideCode)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            // While an edit is still unstyled, the tracker can't say what's code.
+            guard pendingEdit == nil else { return }
+            suggester.selectionDidChange(isInCode: tracker.isInsideCode)
         }
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if suggester.handle(commandSelector) {
+                return true
+            }
             guard tabInsertsSpaces, commandSelector == #selector(NSResponder.insertTab(_:)) else { return false }
             textView.insertText("  ", replacementRange: textView.selectedRange())
             return true
@@ -164,6 +189,7 @@ struct MarkdownEditor: NSViewRepresentable {
             }
             isComposing.wrappedValue = false
             restyle(storage)
+            suggester.textDidChange(isInCode: tracker.isInsideCode)
         }
 
         func textStorage(
@@ -194,6 +220,7 @@ struct MarkdownEditor: NSViewRepresentable {
 private final class ReadableTextView: MarkdownTextView {
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
+    var onResignFirstResponder: (() -> Void)?
     /// Obsidian's Readable line length. Off, the lines fill the window.
     var readableLineLength = true {
         didSet {
@@ -214,6 +241,14 @@ private final class ReadableTextView: MarkdownTextView {
     override func unmarkText() {
         super.unmarkText()
         onCompositionEnd?()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onResignFirstResponder?()
+        }
+        return resigned
     }
 
     override func setFrameSize(_ newSize: NSSize) {

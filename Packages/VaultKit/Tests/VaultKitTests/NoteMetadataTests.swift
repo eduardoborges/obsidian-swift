@@ -66,6 +66,66 @@ import Testing
         #expect(NoteMetadata(text: "a^b no\nsim ^ok  \n`x ^codigo`").blockIDs == ["ok"])
     }
 
+    /// Obsidian's metadata cache reads the links and tags in a comment, but a block comment has no headings or
+    /// blocks of its own.
+    @Test func countsTheLinksAndTagsInACommentButNotItsHeadingsOrBlockIDs() {
+        let text = """
+        # Visível
+
+        Linha %%[[Oculto]] #escondida ![[Figura.png]]%% com [[Aberto]] #visivel
+
+        %%
+        # Dentro do bloco
+        [[No bloco]] #nobloco [md](Alvo.md)
+        id escondido ^bloqueado
+        %%
+
+        ## Título %%com nota%% fim
+
+        Parágrafo com id ^real
+        """
+        let metadata = NoteMetadata(text: text)
+        #expect(metadata.headings.map(\.text) == ["Visível", "Título %%com nota%% fim"])
+        #expect(metadata.blockIDs == ["real"])
+        #expect(metadata.links.map(\.target) == ["Oculto", "Figura.png", "Aberto", "No bloco", "Alvo.md"])
+        #expect(metadata.tags == ["escondida", "visivel", "nobloco"])
+    }
+
+    @Test func countsWhatComesAfterAComment() {
+        // A block comment ends the paragraph above it, and the text after its closing `%%` is a block of its own.
+        let text = "texto\n%%\n## Depois do texto\noculto ^oculto\n%%\n\n%%\ncomentário\n%% visível ^visivel\n\n## Real\n"
+        let metadata = NoteMetadata(text: text)
+        #expect(metadata.headings.map(\.text) == ["Real"])
+        #expect(metadata.blockIDs == ["visivel"])
+    }
+
+    @Test func anUnclosedCommentHidesTheHeadingsAfterItButNotTheLinks() {
+        let metadata = NoteMetadata(text: "# Antes\n\n%%\n# Depois\n[[Ligada]] ^depois\n")
+        #expect(metadata.headings.map(\.text) == ["Antes"])
+        #expect(metadata.blockIDs == [])
+        #expect(metadata.links.map(\.target) == ["Ligada"])
+    }
+
+    @Test func aLineWithAnotherPercentSignOpensNoBlockComment() {
+        let metadata = NoteMetadata(text: "%% 50% pronto\n# Título\n[[Ligada]] ^blk\n\ntexto\n%%\n# Escondido\n")
+        #expect(metadata.headings.map(\.text) == ["Título"])
+        #expect(metadata.blockIDs == ["blk"])
+    }
+
+    @Test func readsAPercentPairInAFormulaAsText() {
+        let metadata = NoteMetadata(text: "$$\n%% a\n$$\n\n# Depois\n\nfim ^fim\n")
+        #expect(metadata.headings.map(\.text) == ["Depois"])
+        #expect(metadata.blockIDs == ["fim"])
+    }
+
+    @Test func leavesOutTheFixturesHiddenHeadingAndBlockID() throws {
+        let metadata = try metadata("Projetos/Revisão de PRs.md")
+        #expect(metadata.headings.map(\.text) == ["Revisão de PRs"])
+        #expect(metadata.blockIDs == ["pr-13", "resumo", "citacao"])
+        #expect(metadata.links.map(\.target) == ["Modelos"])
+        #expect(metadata.tags == ["projeto", "rascunho"])
+    }
+
     @Test func readsAliasesAsListOrText() throws {
         #expect(try metadata("Bem-vindo.md").aliases == ["Home", "Início"])
         #expect(try metadata("Áreas/Saúde/Treino.md").aliases == ["Academia"])

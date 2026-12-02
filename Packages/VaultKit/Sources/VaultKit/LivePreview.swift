@@ -7,7 +7,7 @@ public struct LivePreview: Equatable, Sendable {
     public struct HiddenSyntax: Equatable, Sendable {
         public let range: NSRange
         /// The syntax shows while the caret is inside this range. `nil` keeps it hidden for good,
-        /// as with list bullets and heading marks.
+        /// as with a list's indentation and a callout's `>`.
         public let revealRange: NSRange?
         /// Also reveal with the caret at the very start of `revealRange` (line-level syntax).
         public let revealsAtStart: Bool
@@ -23,10 +23,13 @@ public struct LivePreview: Equatable, Sendable {
         /// The `#` before a heading or block in a wikilink, which the editor draws as `LinkSubpath.separator`, so
         /// `[[Note#Plan]]` reads `Note › Plan` as in reading view.
         public let holdsSubpathSeparator: Bool
+        /// A list item's, heading's or quote's marker at the start of its line. While it's hidden, a caret that lands
+        /// in it goes on to the text after it (see `LivePreview.snappedCaret(_:movingBackward:leaving:)`).
+        public let isLineMarker: Bool
 
         init(
             range: NSRange, revealRange: NSRange?, revealsAtStart: Bool, revealsAtEnd: Bool = false,
-            foldsLines: Bool = false, holdsCheckbox: Bool = false, holdsSubpathSeparator: Bool = false
+            foldsLines: Bool = false, holdsCheckbox: Bool = false, holdsSubpathSeparator: Bool = false, isLineMarker: Bool = false
         ) {
             self.range = range
             self.revealRange = revealRange
@@ -35,12 +38,27 @@ public struct LivePreview: Equatable, Sendable {
             self.foldsLines = foldsLines
             self.holdsCheckbox = holdsCheckbox
             self.holdsSubpathSeparator = holdsSubpathSeparator
+            self.isLineMarker = isLineMarker
+        }
+
+        /// The same syntax with `transform` applied to its ranges.
+        func mapRanges(_ transform: (NSRange) -> NSRange) -> Self {
+            Self(
+                range: transform(range), revealRange: revealRange.map(transform), revealsAtStart: revealsAtStart,
+                revealsAtEnd: revealsAtEnd, foldsLines: foldsLines, holdsCheckbox: holdsCheckbox,
+                holdsSubpathSeparator: holdsSubpathSeparator, isLineMarker: isLineMarker
+            )
         }
 
         /// False while `selection` is the caret or selection and touches `revealRange`.
         public func isHidden(for selection: NSRange) -> Bool {
             guard let revealRange else { return true }
             return !LivePreview.selection(selection, touches: revealRange, includingStart: revealsAtStart, includingEnd: revealsAtEnd)
+        }
+
+        /// Whether a caret can't stop in this syntax: it never shows, or it's a line marker `isHidden` says is hidden.
+        func keepsCaretOut(_ isHidden: (Self) -> Bool) -> Bool {
+            revealRange == nil || (isLineMarker && isHidden(self))
         }
     }
 
@@ -62,8 +80,9 @@ public struct LivePreview: Equatable, Sendable {
         public let kind: Kind
         /// The lines the block covers, line breaks included. For list items, only the first line.
         public let range: NSRange
-        /// The hidden prefix (`- [ ] `, `# `). Bullets and checkboxes are drawn in its place. A numbered item's
-        /// number, or a numbered task's box. For a code block the editor draws, the opening fence's line.
+        /// The hidden prefix (`- [ ] `, `# `), with a list item's indentation. Bullets and checkboxes are drawn in its
+        /// place while it hides. A numbered item's number, or a numbered task's box. For a code block the editor
+        /// draws, the opening fence's line.
         public let markerRange: NSRange
         /// Nesting level of a list item, or of a quote or callout inside another one.
         public let depth: Int
@@ -115,15 +134,16 @@ public struct LivePreview: Equatable, Sendable {
         hiddenSyntax(for: selection).map(\.range)
     }
 
-    /// Moves a caret out of syntax that never shows, so typing can't land inside a hidden `- [ ] `.
-    /// Going backward it jumps to the end of the previous line; going forward, past the marker. On the note's first
-    /// line there is no line above, so it goes forward instead.
-    public func snappedCaret(_ location: Int, movingBackward: Bool) -> Int {
+    /// Moves a caret out of syntax that never shows, like a list's indentation, so typing can't land in it, and out
+    /// of the line markers `isHidden` names, so a click or Up/Down that lands in a hidden `- [ ] ` goes on to the
+    /// text. Going backward it jumps to the end of the previous line; going forward, past the marker. On the note's
+    /// first line there is no line above, so it goes forward instead.
+    public func snappedCaret(_ location: Int, movingBackward: Bool, leaving isHidden: (HiddenSyntax) -> Bool = { _ in false }) -> Int {
         var caret = location
         var backward = movingBackward
         // Markers can nest (`> - [ ] `), so keep snapping until the caret settles.
         for _ in 0..<8 {
-            guard let marker = hidden.first(where: { $0.revealRange == nil && $0.range.contains(caret) }) else { break }
+            guard let marker = hidden.first(where: { $0.range.contains(caret) && $0.keepsCaretOut(isHidden) }) else { break }
             // A marker at the start of the note has no line above, so from there on the caret goes forward. Turning
             // back would put it in the marker it just left, as with `> - ` on the first line.
             backward = backward && marker.range.location > 0
@@ -141,6 +161,11 @@ public struct LivePreview: Equatable, Sendable {
                 return false
             }
         }
+    }
+
+    /// Whether syntax that never shows, like a callout's `>` and type, ends at `location`.
+    public func followsMarkerThatNeverShows(_ location: Int) -> Bool {
+        hidden.contains { $0.revealRange == nil && !$0.foldsLines && $0.range.length > 0 && NSMaxRange($0.range) == location }
     }
 
     static func selection(_ selection: NSRange, touches range: NSRange, includingStart: Bool, includingEnd: Bool = false) -> Bool {
@@ -291,7 +316,13 @@ struct Analyzer {
         let marker = match(Patterns.headingMarker, at: range.location, limit: NSMaxRange(line))?.range
         blocks.append(.init(kind: .heading(level: level), range: line, markerRange: marker ?? NSRange(location: range.location, length: 0), depth: 0))
         if let marker {
-            hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
+            // As in Obsidian, the marks show while the caret is anywhere on the heading's line, and always when
+            // nothing else is on it.
+            let content = lineContent(line)
+            let trimmed = { [nsText] (range: NSRange) in nsText.substring(with: range).trimmingCharacters(in: .whitespaces) }
+            if trimmed(content) != trimmed(marker) {
+                hidden.append(.init(range: marker, revealRange: content, revealsAtStart: true, revealsAtEnd: true, isLineMarker: true))
+            }
         } else if let underline = Self.setextUnderline(of: range, in: nsText) {
             // The `===` or `---` line under a setext heading folds away until the caret goes into the heading.
             let heading = NSRange(location: line.location, length: NSMaxRange(underline) - line.location)
@@ -340,7 +371,8 @@ struct Analyzer {
 
     /// A quote, or a callout when its first line names a type right after its own `>`. The outermost quote hides
     /// the `>` of every line, its nested quotes' included, so a quote inside another one only hides its callout's
-    /// type and draws as a box or bar inside the outer one.
+    /// type and draws as a box or bar inside the outer one. As in Obsidian, a quote's `>` shows while the caret is on
+    /// its line. A callout's never does, since the editor draws callouts in place.
     private mutating func addQuote(_ range: NSRange, depth: Int) {
         let block = linesRange(range)
         var kind = LivePreview.Block.Kind.quote
@@ -372,7 +404,11 @@ struct Analyzer {
                 guard quoteLevels(in: marker) > 0 else { continue }
                 quoteMarksInComments.insert(marker)
             }
-            hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
+            if case .quote = kind {
+                hidden.append(.init(range: marker, revealRange: line, revealsAtStart: true, revealsAtEnd: true, isLineMarker: true))
+            } else {
+                hidden.append(.init(range: marker, revealRange: nil, revealsAtStart: false))
+            }
         }
         blocks.append(.init(kind: kind, range: block, markerRange: firstMarker, depth: depth))
     }
@@ -427,24 +463,27 @@ struct Analyzer {
             isOrdered ? .ordered : .bullet
         }
 
-        // Ordered lists keep their visible number, so only the indentation and a task's box hide.
-        let hiddenRange = isOrdered
-            ? NSRange(location: indentStart, length: range.location - indentStart)
-            : NSRange(location: indentStart, length: NSMaxRange(marker) - indentStart)
-        if hiddenRange.length > 0 {
-            hidden.append(.init(range: hiddenRange, revealRange: nil, revealsAtStart: false))
+        let indentation = NSRange(location: indentStart, length: range.location - indentStart)
+        if indentation.length > 0 {
+            hidden.append(.init(range: indentation, revealRange: nil, revealsAtStart: false))
         }
+        // As in Obsidian, the marker shows as written while the caret is on a bullet's `-`, or anywhere from a task's
+        // `-` or number through its `]`. At the start of the item's text it stays a bullet or a checkbox.
+        let revealEnd = status.location != NSNotFound ? NSMaxRange(status) + 1 : marker.location + 1
+        let reveal = NSRange(location: marker.location, length: revealEnd - marker.location)
         guard isOrdered else {
-            blocks.append(.init(kind: kind, range: line, markerRange: hiddenRange, depth: depth))
+            hidden.append(.init(range: marker, revealRange: reveal, revealsAtStart: true, revealsAtEnd: true, isLineMarker: true))
+            blocks.append(.init(kind: kind, range: line, markerRange: NSUnionRange(indentation, marker), depth: depth))
             return
         }
+        // Ordered lists keep their visible number, so only the indentation and a task's box hide.
         guard status.location != NSNotFound else {
             blocks.append(.init(kind: kind, range: line, markerRange: marker, depth: depth))
             return
         }
         // From `[` through the spacing after `]`.
         let boxWithSpacing = NSRange(location: status.location - 1, length: NSMaxRange(marker) - status.location + 1)
-        hidden.append(.init(range: boxWithSpacing, revealRange: nil, revealsAtStart: false, holdsCheckbox: true))
+        hidden.append(.init(range: boxWithSpacing, revealRange: reveal, revealsAtStart: true, revealsAtEnd: true, holdsCheckbox: true, isLineMarker: true))
         blocks.append(.init(kind: kind, range: line, markerRange: boxWithSpacing, depth: depth))
     }
 
@@ -596,6 +635,15 @@ struct Analyzer {
 
     private func lineRange(at location: Int) -> NSRange {
         nsText.lineRange(for: NSRange(location: min(location, nsText.length), length: 0))
+    }
+
+    /// `line` without its line break.
+    private func lineContent(_ line: NSRange) -> NSRange {
+        var end = NSMaxRange(line)
+        while end > line.location, [0x0A, 0x0D, 0x2028, 0x2029].contains(nsText.character(at: end - 1)) {
+            end -= 1
+        }
+        return NSRange(location: line.location, length: end - line.location)
     }
 
     private func linesRange(_ range: NSRange) -> NSRange {

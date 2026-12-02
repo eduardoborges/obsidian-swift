@@ -110,6 +110,95 @@ import Testing
         #expect(NoteBlocks.blocks(in: "> ```\n> code ^x").first?.id == nil)
     }
 
+    /// Obsidian leaves comments out of the blocks it suggests and out of each block's text.
+    @Test func leavesCommentsOut() throws {
+        let text = """
+            %% Só para mim. %%
+
+            Texto %%nota%% visível
+
+            %%
+            Parágrafo escondido
+
+            - item escondido ^oculto
+            %%
+
+            > %%
+            > citação escondida
+            > %%
+
+            > Citação %%com nota%%
+
+            %%
+            comentário
+            %% depois ^depois
+
+            Fim
+            """
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["Texto visível", "Citação", "depois", "Fim"])
+        #expect(blocks.map(\.id) == [nil, nil, "depois", nil])
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
+    /// The parser carries a paragraph on into a block comment right under it, but Obsidian ends the paragraph there.
+    /// A new id goes before the comment, and an `^id` line after the comment names the comment.
+    @Test func endsAParagraphWhereABlockCommentUnderItStarts() throws {
+        let text = "Parágrafo\n%%\nnota\n%%\n\n^comentario\n\nOutro\n%%\nsem fim ^oculto\n"
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["Parágrafo", "Outro"])
+        #expect(blocks.map(\.id) == [nil, nil])
+        #expect(blocks.map { (text as NSString).substring(with: $0.range) } == ["Parágrafo", "Outro"])
+        #expect(TextEdit.applying([NoteBlocks.edit(adding: "a1b2c3", to: blocks[0], in: text)], to: text).hasPrefix("Parágrafo ^a1b2c3\n%%"))
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
+    @Test func splitsAParagraphWhereABlockCommentInsideItStarts() throws {
+        let text = "linha\n%%\nnota\n%%\nmais texto\n"
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["linha", "mais texto"])
+        #expect(blocks.map { (text as NSString).substring(with: $0.range) } == ["linha", "mais texto"])
+        #expect(TextEdit.applying([NoteBlocks.edit(adding: "a1b2c3", to: blocks[1], in: text)], to: text) == "linha\n%%\nnota\n%%\nmais texto ^a1b2c3\n")
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
+    @Test func splitsAParagraphAtEachBlockComment() throws {
+        let text = "um\n%%\nx\n%%\ndois\n%%\ny\n%% três\nquatro\n"
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["um", "dois", "três quatro"])
+        #expect(blocks.map { (text as NSString).substring(with: $0.range) } == ["um", "dois", "três\nquatro"])
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
+    @Test func splitsAListItemsParagraphAtABlockComment() throws {
+        let text = "- item\n  %%\n  nota\n  %%\n  mais\n- outro\n"
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["item", "mais", "outro"])
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
+    /// After a block comment, an `^id` line names the comment, not the text above it.
+    @Test func anIDLineRightAfterABlockCommentNamesNoParagraph() throws {
+        let text = "texto\n%%\nnota\n%%\n^depois\n"
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["texto"])
+        #expect(blocks.map(\.id) == [nil])
+        #expect(AnchorLocator.locate(.block("depois"), in: text)?.line == 4)
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
+    /// In Obsidian, a `%%note%%` that closes on its own line doesn't end the paragraph above it, so a new id goes after
+    /// the comment, where Obsidian reads it.
+    @Test func keepsAOneLineCommentInItsParagraph() throws {
+        let text = "Texto\n%%nota%%\n\n- item\n  %%nota%%\n"
+        let blocks = NoteBlocks.blocks(in: text)
+        #expect(blocks.map(\.text) == ["Texto", "item"])
+        #expect(NoteBlocks.blocks(in: "antes\n%%nota%%\ndepois\n").map(\.text) == ["antes depois"])
+        #expect(TextEdit.applying([NoteBlocks.edit(adding: "a1b2c3", to: blocks[0], in: text)], to: text) == "Texto\n%%nota%% ^a1b2c3\n\n- item\n  %%nota%%\n")
+        #expect(TextEdit.applying([NoteBlocks.edit(adding: "a1b2c3", to: blocks[1], in: text)], to: text) == "Texto\n%%nota%%\n\n- item\n  %%nota%% ^a1b2c3\n")
+        try expectEachNewIDNamesItsBlock(in: text)
+    }
+
     /// Gives each block without an id a new one, then reads the note again: the block has the id and every other
     /// block reads as before, a link to the id lands on the block's first line, and a second pick finds the id.
     private func expectEachNewIDNamesItsBlock(in text: String, sourceLocation: SourceLocation = #_sourceLocation) throws {

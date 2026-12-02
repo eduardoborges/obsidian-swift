@@ -17,8 +17,9 @@ import VaultKit
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
-/// and the selection's length when text is selected, as after a rename updates links in the open note. In source
-/// mode these steps work on the source editor.
+/// and the selection's length when text is selected, as after a rename updates links in the open note. `resign` takes
+/// the keyboard away from the editor, as a click in the sidebar does, and `after=` and `select=` give it back. In
+/// source mode these steps work on the source editor.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
 /// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
@@ -83,8 +84,10 @@ import VaultKit
 /// `editmenu` prints the Edit menu's shortcuts (see `drivePaste`). `droptext=TEXT`, `dropurl=URL`, `drophtml=PATH` and
 /// the other drop steps drop text from another app, and `dragto=TEXT` drags the selection to the first `TEXT` (see `driveDrops`).
 ///
-/// After typing `[[` or `#`, `suggest` prints the link or tag suggestions, `suggestpick=N` picks one and
-/// `suggesthover=N` hovers over one (see `driveSuggestions`). `key=tab` sends Tab too.
+/// After typing `[[` or `#`, in either editor or in a property's field, `suggest` prints the link or tag
+/// suggestions, `suggestpick=N` picks one and `suggesthover=N` hovers over one. `ftype=TEXT` types into the field
+/// that has the keyboard, as after `propfocus=KEY`, and `scrollby=POINTS` scrolls the note (see `driveSuggestions`).
+/// `key=tab` sends Tab too.
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
@@ -345,7 +348,7 @@ enum EditorDriver {
                 guard await driveFormatting(command, argument) else { return }
                 continue
             }
-            if ["suggest", "suggestpick", "suggesthover"].contains(command) {
+            if ["suggest", "suggestpick", "suggesthover", "ftype", "scrollby"].contains(command) {
                 guard await driveSuggestions(command, argument) else { return }
                 continue
             }
@@ -453,12 +456,19 @@ enum EditorDriver {
                 await bench(lines: Int(argument) ?? 5000, in: textView)
             case "walk":
                 let before = textView.string
-                let markers = LivePreview.analyze(before).hidden.filter { $0.revealRange == nil }.map(\.range)
+                let markers = LivePreview.analyze(before).hidden.filter { $0.revealRange == nil || $0.isLineMarker }
                 var stuck = 0
+                // Syntax that never shows can't hold the caret, and a list, heading or quote marker shows once it does.
                 func check() {
                     let caret = textView.selectedRange().location
-                    if markers.contains(where: { $0.location <= caret && caret < NSMaxRange($0) }) { stuck += 1 }
+                    let isStuck = markers.contains { marker in
+                        marker.range.location <= caret && caret < NSMaxRange(marker.range)
+                            && (marker.revealRange == nil || textView.textStorage?.attribute(.liveHidden, at: marker.range.location, effectiveRange: nil) != nil)
+                    }
+                    if isStuck { stuck += 1 }
                 }
+                // As in typing, so the markers show around the caret.
+                textView.window?.makeFirstResponder(textView)
                 for location in 0...(before as NSString).length {
                     textView.setSelectedRange(NSRange(location: location, length: 0))
                     check()
@@ -480,6 +490,7 @@ enum EditorDriver {
             case "undo": textView.undoManager?.undo()
             case "redo": textView.undoManager?.redo()
             case "selectall": textView.selectAll(nil)
+            case "resign": textView.window?.makeFirstResponder(nil)
             case "undostate":
                 let undoManager = textView.undoManager
                 let selection = textView.selectedRange()

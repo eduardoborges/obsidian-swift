@@ -14,10 +14,69 @@ import Testing
             .joined()
     }
 
-    @Test func hidesHeadingAndListMarkersForGood() {
+    /// The text left visible with no caret in the note, as the editor shows it without the keyboard.
+    func visibleAway(_ text: String) -> String {
+        let hidden = LivePreview.analyze(text).hidden.map(\.range)
+        let nsText = text as NSString
+        return (0..<nsText.length)
+            .filter { index in !hidden.contains { $0.contains(index) } }
+            .map { nsText.substring(with: NSRange(location: $0, length: 1)) }
+            .joined()
+    }
+
+    /// As in Obsidian: a heading's marks show with the caret anywhere on its line, a bullet with the caret on its
+    /// `-`, and a task with the caret anywhere from its `-` through its `]`.
+    @Test func showsHeadingAndListMarkersAroundTheCaret() {
         let text = "# Title\n- item\n- [x] done\n"
-        #expect(visible(text, caret: 0) == "Title\nitem\ndone\n")
-        #expect(visible(text, caret: 9) == "Title\nitem\ndone\n")
+        let nsText = text as NSString
+        let item = nsText.range(of: "- item").location
+        let task = nsText.range(of: "- [x]").location
+        #expect(visible(text, caret: nsText.length) == "Title\nitem\ndone\n")
+        #expect(visible(text, caret: 0) == "# Title\nitem\ndone\n")
+        #expect(visible(text, caret: 7) == "# Title\nitem\ndone\n")
+        #expect(visible(text, caret: item) == "Title\n- item\ndone\n")
+        #expect(visible(text, caret: item + 1) == "Title\n- item\ndone\n")
+        #expect(visible(text, caret: item + 2) == "Title\nitem\ndone\n")
+        #expect(visible(text, caret: task) == "Title\nitem\n- [x] done\n")
+        #expect(visible(text, caret: task + 5) == "Title\nitem\n- [x] done\n")
+        #expect(visible(text, caret: task + 6) == "Title\nitem\ndone\n")
+    }
+
+    /// A heading's marks show on a line that holds nothing else, as in Obsidian, so an empty heading isn't a blank line.
+    @Test func showsTheMarksOfAnEmptyHeading() {
+        #expect(visibleAway("# \ntexto") == "# \ntexto")
+        #expect(visibleAway("##\ntexto") == "##\ntexto")
+    }
+
+    /// The caret on a quote's line shows that line's `>`, with any nested ones, and leaves the other lines' hidden.
+    @Test func showsAQuotesMarksOnTheCaretsLine() {
+        let text = "> um\n> > dois\n> três"
+        let nsText = text as NSString
+        #expect(visibleAway(text) == "um\ndois\ntrês")
+        #expect(visible(text, caret: 0) == "> um\ndois\ntrês")
+        #expect(visible(text, caret: nsText.range(of: "dois").location) == "um\n> > dois\ntrês")
+        #expect(visible(text, caret: nsText.length) == "um\ndois\n> três")
+        // A callout's never show, since the editor draws it in place.
+        #expect(visible("> [!tip] Dica\n> corpo", caret: 0) == "Dica\ncorpo")
+    }
+
+    /// Backspace removes a whole marker only where it never shows, after a callout's `>` or type. After a list,
+    /// heading or quote marker, which show around the caret, it deletes one character, as in Obsidian.
+    @Test func tellsWhichMarkersNeverShow() {
+        let callout = LivePreview.analyze("> [!tip] Dica\n> corpo")
+        #expect(callout.followsMarkerThatNeverShows(9))
+        #expect(callout.followsMarkerThatNeverShows(16))
+        #expect(!callout.followsMarkerThatNeverShows(10))
+        #expect(LivePreview.analyze("> > [!todo]- Dentro").followsMarkerThatNeverShows(13))
+        for (text, caret) in [("# Título", 2), ("- [ ] tarefa", 6), ("- item", 2), ("1. [ ] item", 7), ("> citação", 2)] {
+            #expect(!LivePreview.analyze(text).followsMarkerThatNeverShows(caret), "\(text)")
+        }
+    }
+
+    /// The indentation of a nested item stays hidden, with the paragraph indent in its place.
+    @Test func keepsANestedItemsIndentationHidden() {
+        let text = "- a\n\t- b"
+        #expect(visible(text, caret: 5) == "a\n- b")
     }
 
     @Test func revealsInlineSyntaxOnlyAroundTheCaret() {
@@ -169,9 +228,9 @@ import Testing
     @Test func hidesTheQuoteMarksOfTheLinesACommentCovers() {
         #expect(visible("> [!note] Bloco\n> %%\n> comentário\n> %%\n> fim", caret: 0) == "Bloco\n%%\ncomentário\n%%\nfim")
         // As many `>` as the comment's first line has before `%%`. The others are the comment's text.
-        #expect(visible("> %%\n> > mais fundo\n> %%\n> visível", caret: 0) == "%%\n> mais fundo\n%%\nvisível")
-        #expect(visible("> a\n%%\n> b\n%%", caret: 0) == "a\n%%\n> b\n%%")
-        #expect(visible("- %%\n  > q\n  %%\n  > r", caret: 0).hasPrefix("%%\n  > q\n"))
+        #expect(visibleAway("> %%\n> > mais fundo\n> %%\n> visível") == "%%\n> mais fundo\n%%\nvisível")
+        #expect(visibleAway("> a\n%%\n> b\n%%") == "a\n%%\n> b\n%%")
+        #expect(visibleAway("- %%\n  > q\n  %%\n  > r").hasPrefix("%%\n  > q\n"))
     }
 
     @Test func leavesACommentInALinkLabelOutOfTheLink() {
@@ -211,7 +270,7 @@ import Testing
 
     @Test func hidesFrontmatterUntilTheCaretEntersIt() {
         let text = "---\ntags: [a]\n---\n# Title"
-        #expect(visible(text, caret: 19) == "Title")
+        #expect(visible(text, caret: 19) == "# Title")
         #expect(visible(text, caret: 5) == "---\ntags: [a]\n---\nTitle")
     }
 
@@ -227,7 +286,7 @@ import Testing
         let text = "- a\n\t- b\n- [ ] c\n1. d\n"
         let kinds = LivePreview.analyze(text).blocks.map { "\($0.kind) \($0.depth)" }
         #expect(kinds == ["bullet 0", "bullet 1", "task(isDone: false) 0", "ordered 0"])
-        #expect(visible(text, caret: 0) == "a\nb\nc\n1. d\n")
+        #expect(visible(text, caret: (text as NSString).length) == "a\nb\nc\n1. d\n")
     }
 
     @Test func foldsOnlyFencesAndFrontmatter() {
@@ -240,13 +299,13 @@ import Testing
         // cmark-gfm places the bold on the second line near the top of the note instead. The table itself hides
         // behind its grid.
         let text = "# Title\n\nIntro **bold**\nsecond **b** [x](y)\n| a | *b* |\n| --- | --- |\n| 1 | **2** |\n"
-        #expect(visible(text, caret: 0) == "Title\n\nIntro **bold**\nsecond **b** [x](y)\n")
+        #expect(visible(text, caret: 0) == "# Title\n\nIntro **bold**\nsecond **b** [x](y)\n")
         #expect(LivePreview.analyze(text).styles.filter { $0.role == .strong }.map(\.range) == [(text as NSString).range(of: "**2**")])
     }
 
     @Test func hidesTheIndentOfAListNestedInAQuote() {
         let text = "> - um\n>   - dois\n>   1. três\n> > - a\n> >   - b\n"
-        #expect(visible(text, caret: 0) == "um\ndois\n1. três\na\nb\n")
+        #expect(visibleAway(text) == "um\ndois\n1. três\na\nb\n")
         let depths = LivePreview.analyze(text).blocks.filter { $0.kind == .bullet || $0.kind == .ordered }.map(\.depth)
         #expect(depths == [0, 1, 1, 0, 1])
     }
@@ -255,34 +314,52 @@ import Testing
         #expect(visible("1. um\n2. dois", caret: 0) == "1. um\n2. dois")
     }
 
+    /// As after a click: with every line marker hidden, a caret that lands in one goes on to the text.
+    private let allHidden: (LivePreview.HiddenSyntax) -> Bool = { _ in true }
+
     @Test func snapsTheCaretOutOfHiddenMarkers() {
         let preview = LivePreview.analyze("texto\n- [ ] item")
         // `- [ ] ` spans 6..<12. Inside it, going forward lands after it; going back, at the end of the line above.
-        #expect(preview.snappedCaret(8, movingBackward: false) == 12)
-        #expect(preview.snappedCaret(11, movingBackward: true) == 5)
-        #expect(preview.snappedCaret(12, movingBackward: true) == 12)
+        #expect(preview.snappedCaret(8, movingBackward: false, leaving: allHidden) == 12)
+        #expect(preview.snappedCaret(11, movingBackward: true, leaving: allHidden) == 5)
+        #expect(preview.snappedCaret(12, movingBackward: true, leaving: allHidden) == 12)
+        // A step goes into the marker, which shows around the caret.
+        #expect(preview.snappedCaret(11, movingBackward: true) == 11)
+    }
+
+    @Test func snapsPastANestedItemsIndentation() {
+        let preview = LivePreview.analyze("- a\n\t- b")
+        // The tab at 4 never shows. Forward, the caret stops at the `-`, which shows.
+        #expect(preview.snappedCaret(4, movingBackward: false) == 5)
+        #expect(preview.snappedCaret(4, movingBackward: false, leaving: allHidden) == 7)
+        #expect(preview.snappedCaret(5, movingBackward: true) == 5)
     }
 
     @Test func snapsThroughNestedMarkers() {
         let preview = LivePreview.analyze("> - item")
-        #expect(preview.snappedCaret(0, movingBackward: false) == 4)
+        #expect(preview.snappedCaret(0, movingBackward: false, leaving: allHidden) == 4)
+        #expect(preview.snappedCaret(0, movingBackward: false) == 0)
     }
 
     @Test func snapsForwardFromNestedMarkersOnTheFirstLine() {
-        #expect(LivePreview.analyze("> - a\n").snappedCaret(3, movingBackward: true) == 4)
-        #expect(LivePreview.analyze("> - a\n").snappedCaret(1, movingBackward: true) == 4)
-        #expect(LivePreview.analyze(">   - b\n").snappedCaret(5, movingBackward: true) == 6)
-        #expect(LivePreview.analyze("x\n> - a\n>   - b\n").snappedCaret(13, movingBackward: true) == 7)
+        #expect(LivePreview.analyze("> - a\n").snappedCaret(3, movingBackward: true, leaving: allHidden) == 4)
+        #expect(LivePreview.analyze("> - a\n").snappedCaret(1, movingBackward: true, leaving: allHidden) == 4)
+        #expect(LivePreview.analyze(">   - b\n").snappedCaret(5, movingBackward: true, leaving: allHidden) == 6)
+        #expect(LivePreview.analyze("x\n> - a\n>   - b\n").snappedCaret(13, movingBackward: true, leaving: allHidden) == 7)
 
         for text in ["> - a\n", ">   - b\n", "> - [ ] a\n", "> > - a\n>   - b\n", "> > > > - a\n", "> > > - [ ] a\n", "x\n> - a\n>   - b\n"] {
             let preview = LivePreview.analyze(text)
             let tracker = LivePreviewTracker(NSMutableString(string: text))
             let markers = preview.hidden.filter { $0.revealRange == nil }.map(\.range)
+            let lineMarkers = markers + preview.hidden.filter(\.isLineMarker).map(\.range)
             for location in 0...(text as NSString).length {
                 for backward in [false, true] {
                     let caret = preview.snappedCaret(location, movingBackward: backward)
                     #expect(!markers.contains { $0.contains(caret) }, "\(text.debugDescription) \(location) backward \(backward) -> \(caret)")
                     #expect(tracker.snappedCaret(location, movingBackward: backward) == caret, "\(text.debugDescription) \(location)")
+                    let clicked = preview.snappedCaret(location, movingBackward: backward, leaving: allHidden)
+                    #expect(!lineMarkers.contains { $0.contains(clicked) }, "\(text.debugDescription) \(location) backward \(backward) -> \(clicked)")
+                    #expect(tracker.snappedCaret(location, movingBackward: backward, leaving: allHidden) == clicked, "\(text.debugDescription) \(location)")
                 }
             }
         }

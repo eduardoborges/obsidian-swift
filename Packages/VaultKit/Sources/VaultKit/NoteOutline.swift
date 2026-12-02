@@ -209,10 +209,7 @@ public enum NoteOutline {
     }
 
     private static func parsedHeadings(in note: ParsedNote) -> [ParsedHeading] {
-        // A `%%` inside a formula is text, and only a parse that reads formulas knows where they are. That parse
-        // masks them, though, so the headings come from the plain one.
-        let readsFormulas = note.text.contains("%%") && note.text.contains("$")
-        let comments = CommentRanges(ranges: (readsFormulas ? ParsedNote(note.text, readsMath: true) : note).comments())
+        let comments = CommentRanges(ranges: note.commentsOutsideFormulas())
         return note.document.children.compactMap { child -> ParsedHeading? in
             guard let heading = child as? Markdown.Heading,
                   let range = heading.range.flatMap(note.map.range(of:)),

@@ -226,6 +226,8 @@ struct VisualEditor: NSViewRepresentable {
         /// The selection the hidden syntax shows for. A restyle rewrites only the blocks around an edit, so
         /// everywhere else the `.liveHidden` attributes still match this selection, moved along with the edits.
         private var appliedSelection = NSRange(location: 0, length: 0)
+        /// Whether the text had the keyboard when the hidden syntax was shown for `appliedSelection`.
+        private var appliedKeyboard = false
         let panel: PropertiesPanelModel
         /// Shows `panel` above the first line, created once so a field keeps the keyboard while its edit lands.
         private var header: PropertiesHeaderHost?
@@ -281,6 +283,10 @@ struct VisualEditor: NSViewRepresentable {
             textView.onResignFirstResponder = { [weak self] in
                 self?.suggester.close()
                 self?.pagePreview.close()
+            }
+            // Once the window's responder has changed, and after a click that gave the keyboard has moved the caret.
+            textView.onKeyboardChange = { [weak self] in
+                DispatchQueue.main.async { self?.updateHiddenSyntax() }
             }
             textView.textStorage?.delegate = self
             // Text typed under a table moves to its own line first, and pairs from the next keystroke on.
@@ -359,7 +365,7 @@ struct VisualEditor: NSViewRepresentable {
         /// as properties shows as YAML in the text instead, where it can be fixed, and so does a selection inside it.
         private func updateHeader() {
             guard let textView else { return }
-            let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection) } ?? false
+            let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection, hasKeyboard: appliedKeyboard) } ?? false
             let shows = panel.isVisible && panel.properties.problem == nil && !showsYAML
             if shows, header == nil {
                 let host = PropertiesHeaderHost(model: panel)
@@ -376,12 +382,20 @@ struct VisualEditor: NSViewRepresentable {
             }
         }
 
-        /// Whether `syntax` hides now. The frontmatter follows the vault's display setting instead of the caret: the
-        /// panel stands for it unless the setting shows it as YAML or it can't be read, and it shows while a
-        /// selection lies inside it, as after a search result there.
-        private func isHidden(_ syntax: LivePreview.HiddenSyntax, for selection: NSRange) -> Bool {
+        /// Whether the text view is its window's first responder.
+        private var hasKeyboard: Bool {
+            guard let textView else { return false }
+            return textView.window?.firstResponder === textView
+        }
+
+        /// Whether `syntax` hides now. As in Obsidian, the caret shows the syntax around it only while the text has
+        /// the keyboard. A selection shows it either way, so a match Find selected reads as written.
+        /// The frontmatter follows the vault's display setting instead of the caret: the panel stands for it unless
+        /// the setting shows it as YAML or it can't be read, and it shows while a selection lies inside it, as after
+        /// a search result there.
+        private func isHidden(_ syntax: LivePreview.HiddenSyntax, for selection: NSRange, hasKeyboard: Bool) -> Bool {
             guard syntax.range.location == 0, syntax.foldsLines, syntax == tracker.frontmatter else {
-                return syntax.isHidden(for: selection)
+                return (!hasKeyboard && selection.length == 0) || syntax.isHidden(for: selection)
             }
             guard panel.settings.display != .source, panel.properties.problem == nil else { return false }
             let end = NSMaxRange(syntax.range)
@@ -400,7 +414,7 @@ struct VisualEditor: NSViewRepresentable {
             }
             storage.beginEditing()
             storage.removeAttribute(.liveHidden, range: frontmatter.range)
-            if isHidden(frontmatter, for: textView.selectedRange()) {
+            if isHidden(frontmatter, for: textView.selectedRange(), hasKeyboard: hasKeyboard) {
                 storage.addAttribute(.liveHidden, value: LiveHidden.folded.rawValue, range: frontmatter.range)
             }
             storage.endEditing()
@@ -424,12 +438,18 @@ struct VisualEditor: NSViewRepresentable {
             updateHeader()
         }
 
+        /// Where a caret put at `location` lands: past syntax that never shows and past any list, heading or quote
+        /// marker, on the line's text.
+        private func caretOnText(at location: Int) -> Int {
+            tracker.snappedCaret(location, movingBackward: false) { _ in true }
+        }
+
         /// Gives the keyboard to the text, at the start of the note's body.
         private func focusBody() {
             guard let textView else { return }
             textView.window?.makeFirstResponder(textView)
             let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
-            textView.setSelectedRange(NSRange(location: tracker.snappedCaret(start, movingBackward: false), length: 0))
+            textView.setSelectedRange(NSRange(location: caretOnText(at: start), length: 0))
         }
 
         /// Up on the first line of the body goes to the last property you can type in, as in Obsidian. The first
@@ -465,7 +485,7 @@ struct VisualEditor: NSViewRepresentable {
             restyle()
             folds.load()
             let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
-            let caret = folds.snappedCaret(tracker.snappedCaret(start, movingBackward: false), movingBackward: false)
+            let caret = folds.snappedCaret(caretOnText(at: start), movingBackward: false)
             textView.setSelectedRange(NSRange(location: caret, length: 0))
             updateHiddenSyntax()
         }
@@ -474,7 +494,7 @@ struct VisualEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
             if !skipsFrontmatterGuard, let frontmatter = tracker.frontmatter,
-               isHidden(frontmatter, for: textView.selectedRange()),
+               isHidden(frontmatter, for: textView.selectedRange(), hasKeyboard: hasKeyboard),
                EditingRules.cutsIntoFrontmatter(
                    range, blockEnd: NSMaxRange(frontmatter.range), afterSelectAll: (textView as? LiveTextView)?.hasSelectedAll == true
                ),
@@ -558,7 +578,7 @@ struct VisualEditor: NSViewRepresentable {
 
             let edit: TextEdit? = switch selector {
             case #selector(NSResponder.insertNewline(_:)): EditingRules.newline(in: textView.string, at: caret)
-            case #selector(NSResponder.deleteBackward(_:)): EditingRules.deleteBackward(in: textView.string, at: caret)
+            case #selector(NSResponder.deleteBackward(_:)): markerRemoval(before: caret, in: textView.string)
             case #selector(NSResponder.insertTab(_:)): EditingRules.indent(in: textView.string, at: caret, outdent: false)
             case #selector(NSResponder.insertBacktab(_:)): EditingRules.indent(in: textView.string, at: caret, outdent: true)
             default: nil
@@ -569,6 +589,15 @@ struct VisualEditor: NSViewRepresentable {
             }
             apply(edit)
             return true
+        }
+
+        /// Backspace right after a marker that never shows, like a callout's type, removes the whole marker, since
+        /// deleting characters nobody sees would change nothing on screen. Elsewhere it deletes one character, as in
+        /// Obsidian, where list, heading and quote markers show around the caret.
+        private func markerRemoval(before caret: Int, in text: String) -> TextEdit? {
+            guard pendingEdit == nil, caret > 0,
+                  tracker.preview(touching: [NSRange(location: caret - 1, length: 0)]).followsMarkerThatNeverShows(caret) else { return nil }
+            return EditingRules.deleteBackward(in: text, at: caret)
         }
 
         /// Tab and Shift-Tab over selected list items move them all as one Undo step. Items that can't move swallow
@@ -612,26 +641,33 @@ struct VisualEditor: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, willChangeSelectionFromCharacterRange old: NSRange, toCharacterRange new: NSRange) -> NSRange {
             if textView.undoManager?.isUndoing == true, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter,
-               isHidden(frontmatter, for: old), new.location < NSMaxRange(frontmatter.range), NSMaxRange(new) <= NSMaxRange(frontmatter.range) {
+               isHidden(frontmatter, for: old, hasKeyboard: appliedKeyboard), new.location < NSMaxRange(frontmatter.range),
+               NSMaxRange(new) <= NSMaxRange(frontmatter.range) {
                 // Undo selects the text it puts back. Inside folded frontmatter, as after a property edit, the selection
                 // stays out of it, so the panel still stands for the block and typing can't replace it unseen.
                 let end = NSMaxRange(frontmatter.range)
-                return old.location >= end ? old : NSRange(location: tracker.snappedCaret(end, movingBackward: false), length: 0)
+                return old.location >= end ? old : NSRange(location: caretOnText(at: end), length: 0)
             }
             if new.length > 0, !isEditing, pendingEdit == nil, let frontmatter = tracker.frontmatter, self.textView?.isSelectingAll != true,
-               isHidden(frontmatter, for: old) || isHidden(frontmatter, for: new) {
+               isHidden(frontmatter, for: old, hasKeyboard: appliedKeyboard) || isHidden(frontmatter, for: new, hasKeyboard: hasKeyboard) {
                 // Folded frontmatter doesn't show as selected, so typing would replace it unseen. Only Select All
                 // takes it, along with the whole note.
                 let clamped = EditingRules.selectionOutsideFrontmatter(new, blockEnd: NSMaxRange(frontmatter.range))
-                return clamped.length > 0 ? clamped : NSRange(location: tracker.snappedCaret(clamped.location, movingBackward: false), length: 0)
+                return clamped.length > 0 ? clamped : NSRange(location: caretOnText(at: clamped.location), length: 0)
             }
             guard new.length == 0, !isEditing, pendingEdit == nil else { return new }
-            // Only a step left goes back to the line above. Clicks and up or down arrows land on the content.
-            let isStepBack = old.length == 0 && new.location == old.location - 1
-            var snapped = tracker.snappedCaret(new.location, movingBackward: isStepBack)
+            // A step left or right can go into a list, heading or quote marker, which then shows, as in Obsidian.
+            // Clicks and up or down arrows land on the text past a marker they can't see. Only a step left goes back
+            // to the line above.
+            let isStep = old.length == 0 && self.textView?.isStepping == true
+            let isStepBack = isStep && new.location < old.location
+            var snapped = tracker.snappedCaret(new.location, movingBackward: isStepBack) { [appliedSelection, appliedKeyboard] syntax in
+                !isStep && isHidden(syntax, for: appliedSelection, hasKeyboard: appliedKeyboard)
+            }
             // Typing into folded frontmatter would change properties nobody sees.
-            if let frontmatter = tracker.frontmatter, snapped < NSMaxRange(frontmatter.range), isHidden(frontmatter, for: old) {
-                snapped = tracker.snappedCaret(NSMaxRange(frontmatter.range), movingBackward: false)
+            if let frontmatter = tracker.frontmatter, snapped < NSMaxRange(frontmatter.range),
+               isHidden(frontmatter, for: old, hasKeyboard: appliedKeyboard) {
+                snapped = caretOnText(at: NSMaxRange(frontmatter.range))
             }
             // Nor can it go into what a fold hides.
             snapped = folds.snappedCaret(snapped, movingBackward: new.location < old.location)
@@ -700,16 +736,17 @@ struct VisualEditor: NSViewRepresentable {
             let range = tracker.update(storage.mutableString, after: edit)
             let changed = tracker.preview(in: range)
             let selection = textView.selectedRange()
+            let hasKeyboard = hasKeyboard
             // Whether the frontmatter reads as properties decides whether it folds.
             readProperties()
             let reopened = folds.textDidChange(edit)
 
             storage.beginEditing()
             LiveStyles.apply(changed, resolver: resolver, to: storage, in: range)
-            for syntax in changed.hidden where isHidden(syntax, for: selection) {
+            for syntax in changed.hidden where isHidden(syntax, for: selection, hasKeyboard: hasKeyboard) {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
-            showHiddenSyntax(for: selection, outside: range, in: storage)
+            showHiddenSyntax(for: selection, hasKeyboard: hasKeyboard, outside: range, in: storage)
             folds.applyAttributes(in: range, to: storage)
             widgets.restyle(changed, in: range, after: edit, storage: storage)
             storage.endEditing()
@@ -728,7 +765,7 @@ struct VisualEditor: NSViewRepresentable {
             guard range.length > 0 else { return }
             storage.beginEditing()
             storage.removeAttribute(.liveHidden, range: range)
-            for syntax in tracker.preview(in: range).hidden where isHidden(syntax, for: appliedSelection) {
+            for syntax in tracker.preview(in: range).hidden where isHidden(syntax, for: appliedSelection, hasKeyboard: appliedKeyboard) {
                 let overlap = NSIntersectionRange(syntax.range, range)
                 if overlap.length > 0 {
                     storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: overlap)
@@ -764,13 +801,15 @@ struct VisualEditor: NSViewRepresentable {
             storage.endEditing()
         }
 
-        /// Reveals the syntax around the caret and hides it again once the caret leaves.
+        /// Reveals the syntax around the caret and hides it again once the caret leaves or the text gives up the
+        /// keyboard.
         private func updateHiddenSyntax() {
             guard !isEditing, pendingEdit == nil, let textView, let storage = textView.textStorage else { return }
             let selection = textView.selectedRange()
-            guard selection != appliedSelection else { return }
+            let hasKeyboard = hasKeyboard
+            guard selection != appliedSelection || hasKeyboard != appliedKeyboard else { return }
             storage.beginEditing()
-            showHiddenSyntax(for: selection, outside: nil, in: storage)
+            showHiddenSyntax(for: selection, hasKeyboard: hasKeyboard, outside: nil, in: storage)
             storage.endEditing()
             updateHeader()
             widgets.setNeedsPositioning()
@@ -778,13 +817,16 @@ struct VisualEditor: NSViewRepresentable {
 
         /// Moves the `.liveHidden` attributes from `appliedSelection` to `selection`, outside `restyled`, which
         /// already has them. Only the syntax in the blocks either selection touches can change.
-        private func showHiddenSyntax(for selection: NSRange, outside restyled: NSRange?, in storage: NSTextStorage) {
-            defer { appliedSelection = selection }
+        private func showHiddenSyntax(for selection: NSRange, hasKeyboard: Bool, outside restyled: NSRange?, in storage: NSTextStorage) {
+            defer {
+                appliedSelection = selection
+                appliedKeyboard = hasKeyboard
+            }
             let candidates = tracker.preview(touching: [appliedSelection, selection]).hidden.filter { syntax in
                 restyled.map { !NSLocationInRange(syntax.range.location, $0) } ?? true
             }
             let changed = candidates
-                .filter { isHidden($0, for: appliedSelection) != isHidden($0, for: selection) }
+                .filter { isHidden($0, for: appliedSelection, hasKeyboard: appliedKeyboard) != isHidden($0, for: selection, hasKeyboard: hasKeyboard) }
                 .map(\.range)
             guard !changed.isEmpty else { return }
 
@@ -793,7 +835,7 @@ struct VisualEditor: NSViewRepresentable {
             }
             // Hidden syntax can overlap, like a quote's `>` and the fence line it starts, so whatever stays hidden
             // over the cleared characters goes back on in order and the last one wins, as in a full restyle.
-            for syntax in candidates where isHidden(syntax, for: selection) {
+            for syntax in candidates where isHidden(syntax, for: selection, hasKeyboard: hasKeyboard) {
                 for range in changed {
                     let overlap = NSIntersectionRange(syntax.range, range)
                     if overlap.length > 0 {
@@ -819,7 +861,7 @@ extension VisualEditor.Coordinator {
         let preview = LivePreview.analyze(storage.string)
         copy.beginEditing()
         LiveStyles.apply(preview, resolver: resolver, to: copy, in: NSRange(location: 0, length: copy.length))
-        for syntax in preview.hidden where isHidden(syntax, for: textView.selectedRange()) {
+        for syntax in preview.hidden where isHidden(syntax, for: textView.selectedRange(), hasKeyboard: hasKeyboard) {
             copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
         }
         folds.applyAttributes(in: NSRange(location: 0, length: copy.length), to: copy)
@@ -871,6 +913,10 @@ enum LiveStyles {
                 let container = nesting.containers[index]
                 let indent = listIndent * CGFloat(block.depth + 1) + (container.map { $0.textIndent - listInsetInQuote } ?? 0)
                 setIndent(indent, on: block.range, in: storage, trailing: -(container?.textTrailing ?? 0), spacing: container?.isCallout == true ? 2 : 0)
+                // The marker shows only around the caret, dimmed as Obsidian's list markers are. A number always shows.
+                if block.kind != .ordered {
+                    storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: block.markerRange)
+                }
                 if case .task(isDone: true) = block.kind {
                     let content = NSRange(location: NSMaxRange(block.markerRange), length: NSMaxRange(block.range) - NSMaxRange(block.markerRange))
                     storage.addAttributes([
@@ -1172,12 +1218,12 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
             switch block.kind {
             case .bullet:
-                guard let rect = markerRect(for: block) else { continue }
+                guard drawsMarker(of: block), let rect = markerRect(for: block) else { continue }
                 let dot = NSRect(x: rect.midX - 2.5, y: rect.midY - 2.5, width: 5, height: 5).offsetBy(dx: origin.x, dy: origin.y)
                 NSColor.secondaryLabelColor.setFill()
                 NSBezierPath(ovalIn: dot).fill()
             case .task(let isDone):
-                guard let rect = markerRect(for: block) else { continue }
+                guard drawsMarker(of: block), let rect = markerRect(for: block) else { continue }
                 let symbol = isDone ? "checkmark.square.fill" : "square"
                 let color = isDone ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
                 drawSymbol(symbol, color: color, in: rect.offsetBy(dx: origin.x, dy: origin.y))
@@ -1238,6 +1284,14 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         // Until the restyle after an edit, the analysis can describe a longer text.
         return tracker.blocks(in: characters).filter { NSMaxRange($0.range) <= storage.length }
+    }
+
+    /// Whether a list item's bullet or checkbox draws, which it does only while its marker hides. With the caret on
+    /// the marker, the marker shows as written instead.
+    func drawsMarker(of block: LivePreview.Block) -> Bool {
+        guard let storage = textStorage, block.markerRange.length > 0 else { return false }
+        let last = NSMaxRange(block.markerRange) - 1
+        return last < storage.length && storage.attribute(.liveHidden, at: last, effectiveRange: nil) != nil
     }
 
     /// Where a bullet, checkbox or callout icon goes: a square in the indent, left of the first visible character.
@@ -1311,10 +1365,15 @@ final class LiveTextView: MarkdownTextView {
     var onCompositionStart: (() -> Void)?
     var onCompositionEnd: (() -> Void)?
     var onResignFirstResponder: (() -> Void)?
+    /// Runs when the text takes the keyboard or gives it up.
+    var onKeyboardChange: (() -> Void)?
     /// Gets a composition's first text before it goes in.
     var onCompositionWillStart: ((String) -> Void)?
     /// Set while composed text goes in, which the delegate mustn't turn down or replace.
     private(set) var isSettingMarkedText = false
+    /// Set while Left or Right moves the caret one character, the one move that can stop in a hidden list, heading
+    /// or quote marker and show it.
+    private(set) var isStepping = false
     /// Set while Select All runs. It's the one selection the delegate lets take folded frontmatter.
     private(set) var isSelectingAll = false
     /// Whether Select All made the selection, with no other selection or edit since. Only then may typing replace
@@ -1372,10 +1431,19 @@ final class LiveTextView: MarkdownTextView {
         super.viewWillMove(toWindow: newWindow)
     }
 
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            onKeyboardChange?()
+        }
+        return became
+    }
+
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
             onResignFirstResponder?()
+            onKeyboardChange?()
         }
         return resigned
     }
@@ -1398,6 +1466,17 @@ final class LiveTextView: MarkdownTextView {
     override func unmarkText() {
         super.unmarkText()
         onCompositionEnd?()
+    }
+
+    override func moveLeft(_ sender: Any?) { step { super.moveLeft(sender) } }
+    override func moveRight(_ sender: Any?) { step { super.moveRight(sender) } }
+    override func moveBackward(_ sender: Any?) { step { super.moveBackward(sender) } }
+    override func moveForward(_ sender: Any?) { step { super.moveForward(sender) } }
+
+    private func step(_ move: () -> Void) {
+        isStepping = true
+        defer { isStepping = false }
+        move()
     }
 
     override func selectAll(_ sender: Any?) {
@@ -1524,7 +1603,7 @@ final class LiveTextView: MarkdownTextView {
             let band = NSRect(x: 0, y: inContainer.y - 20, width: container.size.width, height: 40)
             let characters = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), actualGlyphRange: nil)
             for block in tracker.blocks(in: characters) where !layout.isFolded(at: block.range.location) {
-                guard case .task = block.kind, let rect = layout.markerRect(for: block),
+                guard case .task = block.kind, layout.drawsMarker(of: block), let rect = layout.markerRect(for: block),
                       rect.insetBy(dx: -4, dy: -4).contains(inContainer) else { continue }
                 onToggleTask?(block.range.location)
                 return
@@ -1548,7 +1627,7 @@ final class LiveTextView: MarkdownTextView {
               storage.attribute(.liveHidden, at: index, effectiveRange: &run) != nil {
             index = NSMaxRange(run)
         }
-        index = tracker?.snappedCaret(index, movingBackward: false) ?? index
+        index = tracker?.snappedCaret(index, movingBackward: false, leaving: { _ in true }) ?? index
         return (delegate as? VisualEditor.Coordinator)?.folds.snappedCaret(index, movingBackward: false) ?? index
     }
 

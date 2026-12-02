@@ -29,7 +29,8 @@ public struct IndexedLink: Hashable, Sendable {
 }
 
 /// What a note links to and how it can be found: its tags, headings, block ids and aliases.
-/// Links and tags inside code don't count, as in Obsidian.
+/// Links and tags inside code don't count, as in Obsidian. Links and tags inside a `%%comment%%` do count, but its
+/// headings and block ids don't.
 public struct NoteMetadata: Equatable, Sendable {
     public struct Heading: Equatable, Sendable {
         public let level: Int
@@ -142,9 +143,11 @@ struct BodyScan {
     private(set) var syntax: [Range<String.Index>] = []
     /// `[[…]]` in the frontmatter, where property links sit.
     private(set) var frontmatterLinks: [(range: Range<String.Index>, link: WikiLink)] = []
+    private let comments: CommentRanges<String.Index>
 
     init(note: ParsedNote) {
         self.note = note
+        comments = CommentRanges(ranges: note.commentsOutsideFormulas())
         if let frontmatter = note.frontmatter {
             excluded.append(frontmatter.blockRange)
         }
@@ -174,8 +177,11 @@ struct BodyScan {
         }
         links.sort { $0.range.lowerBound < $1.range.lowerBound }
         for match in note.text.matches(of: Self.blockIDPattern) where !isExcluded(match.range) {
-            blockIDs.append(String(match.output.id))
             syntax.append(match.range)
+            // A block id in a comment names no block.
+            if !comments.holds(match.output.id.startIndex) {
+                blockIDs.append(String(match.output.id))
+            }
         }
         // The parser leaves reference definitions out of the tree, so they're found in the text.
         if note.text.contains("]:") {
@@ -189,6 +195,8 @@ struct BodyScan {
         let range = markup.range.flatMap(note.map.range(of:))
         switch markup {
         case let heading as Markdown.Heading:
+            // A heading in a comment is text, but its links still count.
+            if let range, comments.holds(range.lowerBound) { break }
             let written = range.map { AnchorLocator.writtenText(of: note.text[$0]).trimmingCharacters(in: .whitespaces) }
             headings.append(.init(level: heading.level, text: heading.plainText.trimmingCharacters(in: .whitespaces), written: written))
         case is InlineCode, is CodeBlock, is HTMLBlock, is InlineHTML:

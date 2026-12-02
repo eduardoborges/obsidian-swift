@@ -34,9 +34,9 @@ public enum EditingRules {
         return TextEdit(range: NSRange(location: caret, length: 0), replacement: insertion, caret: caret + (insertion as NSString).length)
     }
 
-    /// Backspace right after a hidden marker removes the innermost one: `> - item` becomes `> item`,
-    /// then `item`. Ordered list numbers stay visible in the editor, so Backspace edits them as text.
-    /// Works from the line alone, without parsing the note, since it runs on every Backspace.
+    /// Removes the innermost marker right before the caret: `> - item` becomes `> item`, then `item`. Ordered list
+    /// numbers stay visible in the editor, so Backspace edits them as text. The editor uses it only after a marker
+    /// that never shows, like a callout's type. Works from the line alone, without parsing the note.
     public static func deleteBackward(in text: String, at caret: Int) -> TextEdit? {
         let nsText = text as NSString
         let line = contentRange(ofLineAt: caret, in: nsText)

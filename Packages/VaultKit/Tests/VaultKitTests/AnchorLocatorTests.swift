@@ -74,6 +74,42 @@ import Testing
         #expect(locate("Real", in: text)?.line == 4)
     }
 
+    @Test func skipsHeadingsAndBlockIDsInComments() {
+        let text = "# Nota\n\n%%\n## Escondido\ntexto ^oculto\n%%\n\n## Visível\nfim ^fim\n"
+        #expect(locate("Escondido", in: text) == nil)
+        #expect(locate("Nota#Escondido", in: text) == nil)
+        #expect(locate("^oculto", in: text) == nil)
+        #expect(locate("Visível", in: text)?.line == 7)
+        #expect(locate("^fim", in: text)?.text == "fim ^fim")
+    }
+
+    @Test func aHeadingInACommentDoesntEndTheSectionAbove() throws {
+        let text = "## Plano\nantes\n%%\n## Escondido\n%%\ndepois\n## Outro\n"
+        let section = try #require(AnchorLocator.section(under: ["Plano"], in: text))
+        #expect(text[section] == "antes\n%%\n## Escondido\n%%\ndepois\n")
+    }
+
+    @Test func aLineWithAnotherPercentSignOpensNoBlockComment() {
+        let text = "%% 50% pronto\n# Título\n[[Ligada]] ^blk\n\ntexto\n%%\n# Escondido\n"
+        #expect(locate("Título", in: text)?.line == 1)
+        #expect(locate("^blk", in: text)?.text == "[[Ligada]] ^blk")
+        #expect(locate("Escondido", in: text) == nil)
+    }
+
+    /// Obsidian ends a paragraph where a block comment starts, so an id after the comment names only the text after it.
+    @Test func anIDAfterABlockCommentNamesOnlyTheTextAfterIt() {
+        let text = "linha\n%%\nnota\n%%\nmais texto ^abc123\n"
+        #expect(locate("^abc123", in: text)?.text == "mais texto ^abc123")
+        #expect(locate("^abc123", in: text)?.line == 4)
+        #expect(locate("^xyz", in: "- item\n  %%\n  nota\n  %%\n  mais ^xyz\n")?.text == "  mais ^xyz")
+    }
+
+    @Test func readsAPercentPairInAFormulaAsText() {
+        let text = "$$\n%% a\n$$\n\n# Depois\n\nfim ^fim\n"
+        #expect(locate("Depois", in: text)?.line == 4)
+        #expect(locate("^fim", in: text)?.line == 6)
+    }
+
     @Test func findsAHeadingInsideACallout() {
         #expect(locate("Inside", in: "Text\n\n> [!note]\n> ## Inside\n> More\n")?.text == "> ## Inside")
     }

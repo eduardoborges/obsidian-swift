@@ -20,7 +20,10 @@ struct NoteView: View {
         self.vault = vault
         let settings = PropertySettings(root: vault.root)
         _propertySettings = State(initialValue: settings)
-        _properties = State(initialValue: PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver))
+        let properties = PropertiesPanelModel(settings: settings, notePath: note.item.path, resolver: vault.resolver)
+        properties.suggester = PropertySuggester(vault: vault, notePath: note.item.path)
+        properties.suggester?.note = note
+        _properties = State(initialValue: properties)
         _folding = State(initialValue: NoteFolding(path: note.item.path, vault: vault))
     }
 
@@ -34,7 +37,8 @@ struct NoteView: View {
                     selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
                     onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus,
                     session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck,
-                    pairing: EditingRules.Pairing(vault.config.app), convertsPastedHTML: vault.config.app.autoConvertHtml
+                    pairing: EditingRules.Pairing(vault.config.app), convertsPastedHTML: vault.config.app.autoConvertHtml,
+                    vault: vault, notePath: note.item.path
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
                     // Stores the folds' lines, which typing here moved, once rather than on every keystroke.

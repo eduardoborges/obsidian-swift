@@ -12,7 +12,7 @@ public enum AnchorLocator {
         public let line: Int
     }
 
-    /// Nil when the note has no such heading or block, or only has it inside code.
+    /// Nil when the note has no such heading or block, or only has it inside code or a comment.
     public static func locate(_ subpath: LinkSubpath, in text: String) -> Anchor? {
         let note = ParsedNote(text)
         let found: Range<String.Index>? = switch subpath {
@@ -101,10 +101,11 @@ public enum AnchorLocator {
     }
 
     private static func headings(in note: ParsedNote) -> [Heading] {
+        let comments = CommentRanges(ranges: note.commentsOutsideFormulas())
         var headings: [Heading] = []
         func visit(_ markup: Markup) {
             if let heading = markup as? Markdown.Heading {
-                if let range = heading.range.flatMap(note.map.range(of:)) {
+                if let range = heading.range.flatMap(note.map.range(of:)), !comments.holds(range.lowerBound) {
                     let written = writtenText(of: note.text[range])
                     headings.append(Heading(level: heading.level, keys: [key(heading.plainText), key(written)], range: range))
                 }
@@ -144,8 +145,9 @@ public enum AnchorLocator {
     private static func block(_ id: String, in note: ParsedNote) -> Range<String.Index>? {
         let id = id.lowercased()
         let code = codeRanges(in: note)
+        let comments = CommentRanges(ranges: note.commentsOutsideFormulas())
         let match = note.text.matches(of: BodyScan.blockIDPattern).first { match in
-            match.output.id.lowercased() == id && !code.contains { $0.overlaps(match.range) }
+            match.output.id.lowercased() == id && !code.contains { $0.overlaps(match.range) } && !comments.holds(match.output.id.startIndex)
         }
         // The `^`, not the space the match starts with, which on an indented line of its own lies outside any block.
         guard let found = match?.output.id else { return nil }
@@ -166,7 +168,10 @@ public enum AnchorLocator {
                note.text[range].trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "^" + id {
                 return children[index - 1].range
             }
-            if block is Paragraph || block is Markdown.Heading || block is Table {
+            if block is Paragraph {
+                return NoteBlocks.paragraphParts(of: range, in: note.text, comments: comments).first { $0.contains(location) } ?? range
+            }
+            if block is Markdown.Heading || block is Table {
                 return range
             }
             parent = block
