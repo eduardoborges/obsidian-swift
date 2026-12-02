@@ -824,6 +824,7 @@ struct VisualEditor: NSViewRepresentable {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
             showHiddenSyntax(for: selection, hasKeyboard: hasKeyboard, outside: range, in: storage)
+            LiveStyles.hangShownMarkers(changed.blocks, in: storage)
             folds.applyAttributes(in: range, to: storage)
             widgets.restyle(changed, in: range, after: edit, storage: storage)
             storage.endEditing()
@@ -845,12 +846,14 @@ struct VisualEditor: NSViewRepresentable {
             guard range.length > 0 else { return }
             storage.beginEditing()
             storage.removeAttribute(.liveHidden, range: range)
-            for syntax in tracker.preview(in: range).hidden where isHidden(syntax, for: appliedSelection, hasKeyboard: appliedKeyboard) {
+            let preview = tracker.preview(in: range)
+            for syntax in preview.hidden where isHidden(syntax, for: appliedSelection, hasKeyboard: appliedKeyboard) {
                 let overlap = NSIntersectionRange(syntax.range, range)
                 if overlap.length > 0 {
                     storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: overlap)
                 }
             }
+            LiveStyles.hangShownMarkers(preview.blocks, in: storage)
             folds.applyAttributes(in: range, to: storage)
             storage.endEditing()
             widgets.setNeedsPositioning()
@@ -900,6 +903,7 @@ struct VisualEditor: NSViewRepresentable {
             }
             appliedSelection = selection
             appliedKeyboard = hasKeyboard
+            LiveStyles.hangShownMarkers(preview.blocks, in: storage)
             folds.applyAttributes(in: whole, to: storage)
             widgets.restyle(preview, in: whole, after: nil, storage: storage)
             storage.endEditing()
@@ -963,6 +967,7 @@ struct VisualEditor: NSViewRepresentable {
                     }
                 }
             }
+            LiveStyles.hangShownMarkers(tracker.preview(touching: changed).blocks, in: storage)
             // A selection across a fold leaves it folded.
             for range in changed {
                 folds.applyAttributes(in: range, to: storage)
@@ -984,6 +989,7 @@ extension VisualEditor.Coordinator {
         for syntax in preview.hidden where isHidden(syntax, for: textView.selectedRange(), hasKeyboard: hasKeyboard) {
             copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
         }
+        LiveStyles.hangShownMarkers(preview.blocks, in: copy)
         folds.applyAttributes(in: NSRange(location: 0, length: copy.length), to: copy)
         widgets.addAnchors(for: preview.embeds, to: copy)
         copy.endEditing()
@@ -1024,6 +1030,25 @@ enum LiveStyles {
     /// How far left of a quote's or callout's text the lists inside it start, so their bullets line up with it.
     static func listInsetInQuote(_ typography: Typography) -> CGFloat {
         typography.scaled(8)
+    }
+
+    /// Hangs the `- ` or `- [ ] ` of each list item in `blocks` left of its text while it shows around the caret, as
+    /// Obsidian does, so the text stays put when the bullet turns back into Markdown. Runs once `.liveHidden` is set.
+    static func hangShownMarkers(_ blocks: [LivePreview.Block], in storage: NSTextStorage) {
+        for block in blocks {
+            switch block.kind {
+            case .bullet, .task: break
+            default: continue
+            }
+            guard block.markerRange.length > 0, NSMaxRange(block.markerRange) <= storage.length,
+                  let style = storage.attribute(.paragraphStyle, at: block.range.location, effectiveRange: nil) as? NSParagraphStyle
+            else { continue }
+            let shows = storage.attribute(.liveHidden, at: NSMaxRange(block.markerRange) - 1, effectiveRange: nil) == nil
+            let indent = style.headIndent - (shows ? ceil(storage.attributedSubstring(from: block.markerRange).size().width) : 0)
+            guard style.firstLineHeadIndent != indent, let hung = style.mutableCopy() as? NSMutableParagraphStyle else { continue }
+            hung.firstLineHeadIndent = indent
+            storage.addAttribute(.paragraphStyle, value: hung, range: block.range)
+        }
     }
 
     /// Restyles `range`, which has to hold whole blocks: everything in `preview` falls inside it.
