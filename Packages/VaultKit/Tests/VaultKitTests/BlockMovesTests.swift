@@ -393,6 +393,30 @@ import Testing
         #expect(move(.down, "# P1\n## S2|\ns2\n# P2\n## S3\ns3\n# P3\np3", folded: ["## S2", "# P2"]) == "# P1\n# P2\n## S3\ns3\n# P3\np3\n## S2|\ns2")
     }
 
+    /// A heading's line alone, moving away from the lines under it, leaves them in the folded section above. No place
+    /// further on fixes that, so the move stops at once rather than trying every line of a long note.
+    @Test func aMoveNoPlaceCanFixStopsAtOnce() {
+        let body = (1...3000).map { "b\($0)" }.joined(separator: "\n")
+        let note = "# A\na\n# B\n" + body
+        let caret = NSRange(location: ("# A\na\n# B" as NSString).length, length: 0)
+        for direction in [BlockMoves.Direction.up, .down] {
+            let clock = ContinuousClock()
+            let elapsed = clock.measure {
+                #expect(BlockMoves.move(direction, in: note, selection: caret, blocks: LivePreview.analyze(note).blocks, folded: Self.folds(["# A"], in: note)) == nil)
+            }
+            #expect(elapsed < .seconds(2), "\(direction)")
+        }
+    }
+
+    /// A fold whose kind changed while it was folded, as a callout whose sign went from `+` to `-`, still moves along.
+    @Test func aFoldWhoseKindChangedStillMoves() throws {
+        let (text, selection) = MarkdownFormattingTests.unmark("p|\n> [!faq]- Q\n> x\n\nafter")
+        let fold = try #require(FoldRanges(text.replacing("]-", with: "]+")).folds.first)
+        let move = try #require(BlockMoves.move(.down, in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: [fold]))
+        #expect(move.foldsBefore == [fold])
+        #expect(move.foldsAfter.map(\.header.location) == [0])
+    }
+
     @Test func aLineGoesPastAFoldedSectionToTheNextOne() {
         // Down, it lands under the heading that ends the folded section.
         #expect(move(.down, "## A\ntext a|\n## B\ntext b\n## C\nc", folded: ["## B"]) == "## A\n## B\ntext b\n## C\ntext a|\nc")
@@ -443,7 +467,7 @@ import Testing
     }
 
     /// Each of `folded` hides, after `move`, the lines it hides in `note`, where its first line went, and so do the
-    /// copies Duplicate Line made. The move reports those folds as they are afterwards, and Undo and Redo get them back.
+    /// copies Duplicate Line made. The move reports those folds as they are afterwards, and the folds before it fit the note Undo brings back.
     private static func expectFoldsKeepTheirLines(_ folded: [FoldRanges.Fold], from note: String, after move: BlockMoves.Move, copies: Bool) throws {
         let before = note as NSString
         let text = TextEdit.applying(move.change.edits, to: note)
