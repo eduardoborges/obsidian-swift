@@ -28,7 +28,8 @@ public enum BlockMoves {
     }
 
     /// The edits, plus the folds before them and the same folds after them, so the editor can fold them again and
-    /// Undo and Redo can put them back.
+    /// Undo and Redo can put them back. For Duplicate Line, the folds after it also hold the copies of the folds it
+    /// copied.
     public struct Move: Equatable, Sendable {
         public let change: TextChange
         public let foldsBefore: [FoldRanges.Fold]
@@ -48,21 +49,22 @@ public enum BlockMoves {
 
     /// Puts a copy of the caret's line, or of the selected lines, right below them, with the caret or the selection in
     /// the copy. A selection inside one line gets its copy right after it instead. Lines go as `move` moves them: with
-    /// the lines nested under a list item, and whole when folded, a table or a code block. Nil when the selection
-    /// reaches the frontmatter.
+    /// the lines nested under a list item, and whole when folded, a table or a code block. The copy of a folded block
+    /// comes in folded, as Notion duplicates a collapsed block. Nil when the selection reaches the frontmatter.
     public static func duplicate(
         in text: String, selection: NSRange, blocks: [LivePreview.Block], folded: [FoldRanges.Fold] = []
-    ) -> TextChange? {
+    ) -> Move? {
         let nsText = text as NSString
         guard NSMaxRange(selection) <= nsText.length else { return nil }
         if selection.length > 0 {
             let selected = nsText.substring(with: selection)
             if !selected.contains(where: \.isNewline) {
                 let end = NSMaxRange(selection)
-                return TextChange(
+                let change = TextChange(
                     edits: [TextEdit(range: NSRange(location: end, length: 0), replacement: selected)],
                     selection: NSRange(location: end, length: selection.length)
                 )
+                return Move(change: change, foldsBefore: [], foldsAfter: [])
             }
         }
         let layout = LineLayout(text: text, blocks: blocks, folded: folded)
@@ -117,6 +119,8 @@ private struct LineLayout {
         let selection: NSRange
         /// Where the text the edits take apart goes.
         let places: [Relocation]
+        /// Where Duplicate Line puts its copy.
+        var copy: Relocation?
     }
 
     let text: NSString
@@ -369,8 +373,8 @@ private struct LineLayout {
 
     // MARK: Folds
 
-    /// The move `candidate` makes, if every folded fold hides the same lines afterwards as the fold's first line folds
-    /// now. Reading view and the editor after a switch fold those lines, since folds are kept
+    /// The move `candidate` makes, if every folded fold, and every copy of one, hides the same lines afterwards as the
+    /// fold's first line folds now. Reading view and the editor after a switch fold those lines, since folds are kept
     /// by the line they start on. Nil when a fold would hide other lines.
     private func checked(_ candidate: Candidate) -> BlockMoves.Move? {
         let change = TextChange(edits: candidate.edits, selection: candidate.selection)
@@ -382,19 +386,27 @@ private struct LineLayout {
         let after = FoldRanges(newText, blocks: LivePreview.analyze(newText as String).blocks)
         var foldsBefore: [FoldRanges.Fold] = []
         var foldsAfter: [FoldRanges.Fold] = []
+        var copies: [FoldRanges.Fold] = []
         for fold in folded {
             let natural = Self.fold(like: fold, at: fold.header.location, in: before)
             let hides = hidden(by: natural, in: text)
             guard let header = location(of: fold.header.location, after: candidate) else { return nil }
             let moved = Self.fold(like: fold, at: header, in: after)
             guard hidden(by: moved, in: newText) == hides else { return nil }
+            if let copy = candidate.copy, NSLocationInRange(fold.header.location, copy.from) {
+                let copied = Self.fold(like: fold, at: copy.map(fold.header.location), in: after)
+                guard hidden(by: copied, in: newText) == hides else { return nil }
+                if let copied, natural == fold {
+                    copies.append(copied)
+                }
+            }
             // A fold that hides less than its section, as after typing under it, stays as the editor keeps it.
             if let moved, natural == fold {
                 foldsBefore.append(fold)
                 foldsAfter.append(moved)
             }
         }
-        return BlockMoves.Move(change: change, foldsBefore: foldsBefore, foldsAfter: foldsAfter)
+        return BlockMoves.Move(change: change, foldsBefore: foldsBefore, foldsAfter: foldsAfter + copies)
     }
 
     /// Where the line starting at `location` starts after `candidate`'s edits. Text inserted where it starts goes
@@ -502,7 +514,7 @@ private struct LineLayout {
 
     // MARK: Duplicating
 
-    func duplicate(selection: NSRange) -> TextChange? {
+    func duplicate(selection: NSRange) -> BlockMoves.Move? {
         let selected = selectedLines(selection)
         let unit: ClosedRange<Int>
         if wholes.contains(where: { $0.inner?.encloses(selected) == true }) {
@@ -513,18 +525,24 @@ private struct LineLayout {
         }
         let unitRange = span(unit)
         let end = NSMaxRange(unitRange)
-        // The note's last line has no break, so the copy gets one in front, like the line above. A table also gets a
-        // blank line, or the copy would join it.
-        var lineBreak = ""
-        if !hasBreak(unit.upperBound) {
-            lineBreak = unit.upperBound > 0 ? breakText(of: unit.upperBound - 1) : "\n"
-            if table(endingOn: unit.upperBound) != nil {
-                lineBreak += lineBreak
-            }
+        // The note's last line has no break, so the copy gets one in front, like the line above. A table there also
+        // gets a blank line, or the copy would join it, and so does a folded callout anywhere, whose copy has to be a
+        // callout of its own to fold.
+        let lineStyle = hasBreak(unit.upperBound) ? breakText(of: unit.upperBound) : unit.upperBound > 0 ? breakText(of: unit.upperBound - 1) : "\n"
+        var lineBreak = hasBreak(unit.upperBound) ? "" : lineStyle
+        if (!lineBreak.isEmpty && table(endingOn: unit.upperBound) != nil) || endsWithFoldedCallout(unit) {
+            lineBreak += lineStyle
         }
         let copy = Relocation(from: unitRange, to: end + lineBreak.utf16.count, length: unitRange.length, shift: nil)
         let edit = TextEdit(range: NSRange(location: end, length: 0), replacement: lineBreak + substring(unitRange))
-        return TextChange(edits: [edit], selection: copy.map(selection))
+        return checked(Candidate(edits: [edit], selection: copy.map(selection), places: [], copy: copy))
+    }
+
+    /// Whether `unit` ends with the last line of a folded callout outside other quotes.
+    private func endsWithFoldedCallout(_ unit: ClosedRange<Int>) -> Bool {
+        zip(folded, folds).contains { fold, lines in
+            fold.isCallout && unit.contains(lines.lowerBound) && lines.upperBound == unit.upperBound && shape(of: lines.lowerBound).quotes == 1
+        }
     }
 
     // MARK: Units

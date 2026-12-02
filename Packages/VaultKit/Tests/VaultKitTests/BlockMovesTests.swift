@@ -39,10 +39,10 @@ import Testing
     func duplicate(_ marked: String, folded: [String] = []) -> String? {
         let (text, selection, caret) = Self.unmark(marked)
         let blocks = LivePreview.analyze(text).blocks
-        guard let change = BlockMoves.duplicate(in: text, selection: selection, blocks: blocks, folded: Self.folds(folded, in: text)) else {
+        guard let copy = BlockMoves.duplicate(in: text, selection: selection, blocks: blocks, folded: Self.folds(folded, in: text)) else {
             return nil
         }
-        return Self.mark(TextEdit.applying(change.edits, to: text), change.selection, caret: caret)
+        return Self.mark(TextEdit.applying(copy.change.edits, to: text), copy.change.selection, caret: caret)
     }
 
     // MARK: Lines
@@ -322,6 +322,42 @@ import Testing
         }
     }
 
+    /// Duplicate Line folds the copy of a folded block in the same Undo step: Undo takes the copy away and leaves the
+    /// original folded, and Redo brings the copy back folded.
+    @Test func aFoldedCopyGoesAndComesBackWithUndoAndRedo() throws {
+        let cases: [(String, [String])] = [
+            ("# A|\ntext a\n# B\ntext b", ["# A"]),
+            ("# A|\ntext a", ["# A"]),
+            ("- A|\n  - A1\n- B", ["- A"]),
+            ("> [!faq]- Q|\n> answer", ["> [!faq]"]),
+        ]
+        for (marked, folded) in cases {
+            let (text, selection) = MarkdownFormattingTests.unmark(marked)
+            let before = FoldState(Self.folds(folded, in: text))
+            let copy = try #require(
+                BlockMoves.duplicate(in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: before.folds), "\(marked)"
+            )
+            var current = text
+            var state = before
+            let redo = Array(copy.change.edits.reversed())
+            let undo = Self.apply(redo, to: &current, folds: &state).reversed()
+            state.restore(copy.foldsAfter, in: current)
+            #expect(state.folds.count == 2 * before.folds.count, "\(marked)")
+            let after = state
+            let copied = current
+
+            _ = Self.apply(Array(undo), to: &current, folds: &state)
+            #expect(current == text, "\(marked)")
+            state.restore(copy.foldsBefore, in: current)
+            #expect(state == before, "\(marked) after Undo")
+
+            _ = Self.apply(redo, to: &current, folds: &state)
+            #expect(current == copied, "\(marked)")
+            state.restore(copy.foldsAfter, in: current)
+            #expect(state == after, "\(marked) after Redo")
+        }
+    }
+
     /// Makes `edits` one at a time, moving the folds along as the editor does, and returns what takes each back.
     private static func apply(_ edits: [TextEdit], to text: inout String, folds: inout FoldState) -> [TextEdit] {
         var inverses: [TextEdit] = []
@@ -397,6 +433,9 @@ import Testing
                             moves += 1
                         }
                     }
+                    if let copy = BlockMoves.duplicate(in: note, selection: selection, blocks: blocks, folded: folded) {
+                        try Self.expectFoldsKeepTheirLines(folded, from: note, after: copy, copies: true)
+                    }
                 }
             }
         }
@@ -459,6 +498,28 @@ import Testing
         #expect(duplicate("# A|\ntext\n# B", folded: ["# A"]) == "# A\ntext\n# A|\ntext\n# B")
         #expect(duplicate("```|\ncode\n```") == "```\ncode\n```\n```|\ncode\n```")
         #expect(duplicate("```\nco|de\n```") == "```\ncode\nco|de\n```")
+    }
+
+    @Test func aFoldedBlocksCopyComesInFolded() throws {
+        func copies(_ marked: String, folded: [String]) throws -> [String] {
+            let (text, selection) = MarkdownFormattingTests.unmark(marked)
+            let copy = try #require(BlockMoves.duplicate(in: text, selection: selection, blocks: LivePreview.analyze(text).blocks, folded: Self.folds(folded, in: text)))
+            let after = TextEdit.applying(copy.change.edits, to: text) as NSString
+            #expect(copy.foldsAfter.allSatisfy { FoldRanges(after as String).folds.contains($0) })
+            return copy.foldsAfter.map { "\(after.substring(with: $0.header))\(after.substring(with: $0.body))" }
+        }
+        #expect(try copies("# A|\ntext\n# B", folded: ["# A"]) == ["# A\ntext\n", "# A\ntext\n"])
+        #expect(try copies("- A|\n  - A1\n- B", folded: ["- A"]) == ["- A\n  - A1\n", "- A\n  - A1\n"])
+        // At the end of the note, the original's fold gets the line break the copy adds.
+        #expect(try copies("# A|\ntext", folded: ["# A"]) == ["# A\ntext\n", "# A\ntext"])
+    }
+
+    @Test func aFoldedCalloutsCopyIsACalloutOfItsOwn() {
+        let callout = "> [!faq]- Q\n> answer"
+        #expect(duplicate("> [!faq]- Q|\n> answer\n\nnext", folded: ["> [!faq]"]) == "\(callout)\n\n> [!faq]- Q|\n> answer\n\nnext")
+        #expect(duplicate("> [!faq]- Q|\n> answer", folded: ["> [!faq]"]) == "\(callout)\n\n> [!faq]- Q|\n> answer")
+        // An open callout's lines copy as Obsidian copies lines.
+        #expect(duplicate("⟦> [!faq]- Q\n> answer⟧\n\nnext") == "\(callout)\n⟦\(callout)⟧\n\nnext")
     }
 
     @Test func duplicateLeavesTheFrontmatterAlone() {
