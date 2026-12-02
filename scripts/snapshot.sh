@@ -10,7 +10,8 @@
 # and OS_OPENING=1 runs the vault's Default file to open over the note given, as a launch does. OS_LAUNCH_LINK runs
 # an obsidian-swift:// link as if it had launched the app. The font size starts from the vault's appearance.json or
 # the default, and the zoom level at 0, unless OS_KEEP_FONT_SIZE=1 reads and keeps the ones the app stores for the
-# vault, as it does for a vault opened by hand.
+# vault, as it does for a vault opened by hand. OS_KEEP_FOLDS=1 does the same for the notes' folds, so a run can
+# reopen a note the run before it folded.
 # To capture from several worktrees at once, build each one with its own bundle identifier
 # (xcodebuild ... PRODUCT_BUNDLE_IDENTIFIER=dev.obsidianswift.app.t1). Each build then has its own container and
 # defaults, so two runs never share the vault copy or the window state.
@@ -70,7 +71,7 @@ open -g -n --stdout "$log" --stderr "$log" \
   --env OS_APPEARANCE="$appearance" --env OS_EXPAND="${OS_EXPAND:-}" --env OS_DRIVE="${OS_DRIVE:-}" \
   --env OS_QUICK_OPEN="${OS_QUICK_OPEN:-}" --env OS_BACKLINKS="${OS_BACKLINKS:-}" --env OS_SEARCH="${OS_SEARCH:-}" \
   --env OS_SORT="${OS_SORT:-}" --env OS_FILTER="${OS_FILTER:-}" --env OS_SETTINGS="${OS_SETTINGS:-}" \
-  --env OS_KEEP_FONT_SIZE="${OS_KEEP_FONT_SIZE:-}" \
+  --env OS_KEEP_FONT_SIZE="${OS_KEEP_FONT_SIZE:-}" --env OS_KEEP_FOLDS="${OS_KEEP_FOLDS:-}" \
   --env OS_OPENING="${OS_OPENING:-}" --env OS_LAUNCH_LINK="${OS_LAUNCH_LINK:-}" \
   --env OS_PRINT_WINDOW=1 \
   "$app"

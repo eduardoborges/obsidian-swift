@@ -37,7 +37,7 @@ struct NoteView: View {
                     place: anchor?.place, onPlace: clearAnchor,
                     session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck,
                     pairing: EditingRules.Pairing(vault.config.app), convertsPastedHTML: vault.config.app.autoConvertHtml,
-                    vault: vault, notePath: note.item.path, inlineTitle: inlineTitle
+                    vault: vault, notePath: note.item.path, inlineTitle: inlineTitle, folding: folding, foldKinds: vault.foldKinds
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
                     // Stores the folds' lines, which typing here moved, once rather than on every keystroke.

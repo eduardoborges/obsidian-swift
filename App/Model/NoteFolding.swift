@@ -49,7 +49,7 @@ final class NoteFolding {
         self.path = path
         self.vault = vault
         // A window `Snapshot` set up reads and changes nothing that's stored, as with the workspace.
-        readsStore = vault.keepsWorkspace
+        readsStore = vault.keepsFolds
         let stored = readsStore ? vault.root.flatMap { FoldStore.folds(for: path(), in: $0) } : nil
         lines = stored?.lines ?? []
         lineCount = stored?.lineCount ?? 0

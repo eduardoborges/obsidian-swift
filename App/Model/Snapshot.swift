@@ -14,7 +14,8 @@ import VaultKit
 /// `ExplorerSortOrder` raw value, like `byModifiedTime`), `OS_FILTER` (types in the file explorer's filter),
 /// `OS_SETTINGS` (`editor`, `files` or `appearance` opens the Settings window on that tab, and its window is the
 /// one printed), `OS_KEEP_FONT_SIZE` (`1` reads and keeps the font size and zoom level this Mac stores for the vault,
-/// as for a vault the user opened, so a run sees what the run before it stored), `OS_OPENING` (`1` runs the vault's
+/// as for a vault the user opened, so a run sees what the run before it stored), `OS_KEEP_FOLDS` (`1` does the same
+/// for the notes' folds), `OS_OPENING` (`1` runs the vault's
 /// Default file to open over what `OS_OPEN` opened, as a launch does over the window it brings back, and prints what
 /// shows then), `OS_LAUNCH_LINK` (a link this app handles, like `obsidian-swift://open?file=Sintaxe`, that runs as if
 /// it had launched the app), `OS_DRIVE` (edits to replay, see
@@ -37,6 +38,7 @@ enum Snapshot {
             if environment["OS_KEEP_FONT_SIZE"] == "1" {
                 vault.restoreAppearance()
             }
+            vault.keepsFoldsInSnapshot = environment["OS_KEEP_FOLDS"] == "1"
         }
         if environment["OS_EXPAND"] == "all" {
             vault.expandedFolders = Set(vault.tree.allFolderPaths)

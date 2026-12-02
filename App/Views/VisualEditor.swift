@@ -227,6 +227,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.pagePreview.close()
         // Before reading view, which may show the note next, reads the folds.
         coordinator.folds.save()
+        (scrollView.documentView as? MarkdownTextView)?.removeUndoSteps()
     }
 
     @MainActor
@@ -1897,10 +1898,6 @@ final class LiveTextView: MarkdownTextView {
 
     override var foldedLines: [FoldRanges.Fold] {
         (delegate as? VisualEditor.Coordinator)?.folds.state.folds ?? []
-    }
-
-    override func refold(headersAt locations: [Int]) {
-        (delegate as? VisualEditor.Coordinator)?.folds.fold(headersAt: locations)
     }
 
     override func restoreFolds(_ folds: [FoldRanges.Fold]) {

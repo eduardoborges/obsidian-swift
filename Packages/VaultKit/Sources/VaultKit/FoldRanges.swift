@@ -86,7 +86,12 @@ public struct FoldRanges: Equatable, Sendable {
             folds += items
         }
         if kinds.contains(.headings) {
-            folds += Self.sections(of: blocks, outside: items, in: text)
+            folds += Self.sections(of: blocks, outside: items, in: text).compactMap { section in
+                guard section.isATX else { return nil }
+                let start = NSMaxRange(section.heading)
+                let body = Self.trimmingBlankLines(NSRange(location: start, length: max(section.end - start, 0)), in: text)
+                return body.length > 0 ? Fold(kind: .heading(level: section.level), header: section.heading, body: body) : nil
+            }
         }
         self.folds = folds.sorted { $0.header.location < $1.header.location }
     }
@@ -103,47 +108,58 @@ public struct FoldRanges: Equatable, Sendable {
 
     // MARK: Headings
 
-    /// The folds of the headings outside lists, quotes and callouts. A section ends at the next such heading of the
-    /// same or a higher level. Setext headings end sections too, though only `#` headings fold.
-    private static func sections(of blocks: [LivePreview.Block], outside items: [Fold], in text: NSString) -> [Fold] {
-        struct Heading {
-            let level: Int
-            let line: NSRange
-            let isATX: Bool
+    /// A heading outside lists, quotes and callouts, and where its section ends: at the next such heading of the
+    /// same or a higher level, or at the end of the note.
+    struct Section {
+        let level: Int
+        /// The heading's line, or both lines of a setext heading.
+        let heading: NSRange
+        let end: Int
+        /// Only `#` headings fold, though setext headings end sections too.
+        let isATX: Bool
+    }
+
+    /// The note's sections, in order, from its live preview's blocks.
+    static func sections(in text: NSString, blocks: [LivePreview.Block]) -> [Section] {
+        let blocks = blocks.filter { NSMaxRange($0.range) <= text.length }
+        let items = blocks.compactMap { block -> Fold? in
+            switch block.kind {
+            case .bullet, .ordered, .task: listItem(on: block.range, in: text)
+            default: nil
+            }
         }
-        let headings: [Heading] = blocks.compactMap { block in
+        return sections(of: blocks, outside: items, in: text)
+    }
+
+    private static func sections(of blocks: [LivePreview.Block], outside items: [Fold], in text: NSString) -> [Section] {
+        let headings: [Section] = blocks.compactMap { block in
             guard case .heading(let level) = block.kind else { return nil }
             let line = block.range
             guard !items.contains(where: { NSLocationInRange(line.location, $0.body) }) else { return nil }
             let first = firstCharacter(after: line.location, limit: NSMaxRange(line), in: text)
             guard let first, first.column <= 3 else { return nil }
             if first.character == Code.hash {
-                return Heading(level: level, line: line, isATX: true)
+                return Section(level: level, heading: line, end: text.length, isATX: true)
             }
             // A heading in a quote or on a list item's line, as in `> # A` or `- # A`, isn't a section's.
             if first.character == Code.greaterThan || isListMarker(at: first.index, limit: NSMaxRange(line), in: text) {
                 return nil
             }
-            return Heading(level: level, line: line, isATX: false)
+            return Section(level: level, heading: line, end: text.length, isATX: false)
         }
 
-        var folds: [Fold] = []
+        var sections: [Section] = []
         // The headings after the one at hand that could still end a section, nearest last.
-        var later: [Heading] = []
+        var later: [Section] = []
         for heading in headings.reversed() {
             while let next = later.last, next.level > heading.level {
                 later.removeLast()
             }
-            let end = later.last?.line.location ?? text.length
-            later.append(heading)
-            guard heading.isATX else { continue }
-            let start = NSMaxRange(heading.line)
-            let body = trimmingBlankLines(NSRange(location: start, length: max(end - start, 0)), in: text)
-            if body.length > 0 {
-                folds.append(Fold(kind: .heading(level: heading.level), header: heading.line, body: body))
-            }
+            let section = Section(level: heading.level, heading: heading.heading, end: later.last?.heading.location ?? text.length, isATX: heading.isATX)
+            later.append(section)
+            sections.append(section)
         }
-        return folds.reversed()
+        return sections.reversed()
     }
 
     // MARK: List items

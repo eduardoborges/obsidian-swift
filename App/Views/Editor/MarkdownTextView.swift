@@ -49,9 +49,13 @@ class MarkdownTextView: NSTextView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             NoteEditorFocus.shared.editorLostKeyboard(self)
+            lastUndoManager = undoManager
         }
         super.viewWillMove(toWindow: newWindow)
     }
+
+    /// The Undo stack this text view had in its window, for `removeUndoSteps` once it's out of the window.
+    private weak var lastUndoManager: UndoManager?
 
     // MARK: Typing
 
@@ -354,10 +358,22 @@ class MarkdownTextView: NSTextView {
     /// The folds the editor has folded, which the line moves carry and jump over whole.
     var foldedLines: [FoldRanges.Fold] { [] }
 
-    /// Folds again the folds starting at `locations`, after a line move carried or jumped over them.
-    func refold(headersAt locations: [Int]) {}
+    /// The folds the editor keeps without hiding their lines, which the line moves keep or unfold.
+    var keptFolds: [FoldRanges.Fold] { [] }
 
-    /// Folds `folds` again as they were, once Undo or Redo of a line move brings back the text they were folded in.
+    /// Takes this text view's steps off the window's Undo stack, where they'd act on it after it's gone, as after
+    /// a switch to reading view.
+    func removeUndoSteps() {
+        guard let undoManager = undoManager ?? lastUndoManager else { return }
+        breakUndoCoalescing()
+        undoManager.removeAllActions(withTarget: self)
+        if let textStorage {
+            undoManager.removeAllActions(withTarget: textStorage)
+        }
+    }
+
+    /// Folds `folds` again as they are, after a line move or a copy put their lines in a new place, or Undo or Redo of
+    /// one brought back the text they were folded in.
     func restoreFolds(_ folds: [FoldRanges.Fold]) {}
 
     /// Text goes in where it's dropped (see `dropText`). Drags of files are left to the text view.

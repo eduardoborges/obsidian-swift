@@ -212,7 +212,18 @@ final class VaultModel {
     #if DEBUG
     /// How many times `reloadTree` scanned the vault on the main thread, for `drive=files`.
     @ObservationIgnored private(set) var mainThreadScans = 0
+    /// Set by `OS_KEEP_FOLDS`, so a snapshot run reads and keeps the folds this Mac stores.
+    @ObservationIgnored var keepsFoldsInSnapshot = false
     #endif
+
+    /// Whether notes read and keep the folds this Mac stores, as in a vault the user opened.
+    var keepsFolds: Bool {
+        #if DEBUG
+        keepsWorkspace || keepsFoldsInSnapshot
+        #else
+        keepsWorkspace
+        #endif
+    }
 
     var selection: String? {
         didSet {
