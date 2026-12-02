@@ -1,8 +1,9 @@
 import SwiftUI
 import VaultKit
 
-/// The Obsidian Appearance setting the app applies: the font size. Obsidian keeps it on each device, not in the
-/// vault, and this app does the same, for each vault on this Mac.
+/// The Obsidian Appearance setting the app applies, the font size, and Show inline title. Obsidian keeps the font
+/// size on each device, not in the vault, and this app does the same, for each vault on this Mac. Show inline title
+/// is in the vault's `app.json`, where Obsidian lists it under Editor.
 struct AppearanceSettingsTab: View {
     let vault: VaultModel
 
@@ -23,6 +24,12 @@ struct AppearanceSettingsTab: View {
                 } label: {
                     Text("Font size")
                     Text("The size of the text in the editor and reading view. View › Increase Font Size and Decrease Font Size also change it. Each vault has its own size on this Mac, as Obsidian keeps it on each device.")
+                }
+            }
+            Section("Interface") {
+                Toggle(isOn: SettingBindings(vault: vault)[\.showInlineTitle]) {
+                    Text("Show inline title")
+                    Text("Shows the note's name above its text, where you can rename it. A new note starts there.")
                 }
             }
         }

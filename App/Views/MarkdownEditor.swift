@@ -38,6 +38,8 @@ struct MarkdownEditor: NSViewRepresentable {
     @Environment(\.typography) private var typography
     /// Set when the editor edits a canvas text card in place.
     var card: CardEditing?
+    /// The note's name above the text, when the vault shows it.
+    var inlineTitle: InlineTitle?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -127,6 +129,7 @@ struct MarkdownEditor: NSViewRepresentable {
         textView.convertsPastedHTML = convertsPastedHTML
         textView.dropsPlainText = editsYAML
         context.coordinator.setTypography(typography)
+        context.coordinator.updateTitle(inlineTitle, in: textView)
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
         if spellcheck != context.coordinator.appliedSpellcheck {
             context.coordinator.appliedSpellcheck = spellcheck
@@ -205,6 +208,38 @@ struct MarkdownEditor: NSViewRepresentable {
 
         var place: NotePlace? {
             restoringPlace ?? textView?.notePlace
+        }
+
+        private var titleView: InlineTitleView?
+
+        /// Shows `title` above the text, or takes the title away for nil. A card or a base never has one.
+        fileprivate func updateTitle(_ title: InlineTitle?, in textView: ReadableTextView) {
+            guard let title, card == nil, !tabInsertsSpaces else {
+                if textView.titleView != nil { textView.titleView = nil }
+                titleView = nil
+                return
+            }
+            if let titleView {
+                titleView.update(title, typography: typography)
+                return
+            }
+            let view = InlineTitleView(title: title, typography: typography)
+            view.onLeave = { [weak self] in self?.focusBody() }
+            view.onResize = { [weak textView] in
+                DispatchQueue.main.async { textView?.updateInsets() }
+            }
+            titleView = view
+            textView.titleView = view
+            view.update(title, typography: typography)
+        }
+
+        /// Gives the keyboard to the text, at the start of the note's body, past the frontmatter.
+        private func focusBody() {
+            guard let textView else { return }
+            textView.window?.makeFirstResponder(textView)
+            let start = tracker.frontmatter.map { NSMaxRange($0.range) } ?? 0
+            textView.setSelectedRange(NSRange(location: start, length: 0))
+            textView.scrollRangeToVisible(NSRange(location: start, length: 0))
         }
 
         /// Puts back the selection, then the line at the top, as Obsidian does.
@@ -366,11 +401,29 @@ private final class ReadableTextView: MarkdownTextView {
         updateInsets()
     }
 
-    private func updateInsets() {
-        let readable = NSSize(width: Typography.sideInset(forWidth: frame.width, readable: readableLineLength), height: 28)
+    /// The note's inline title, above the first line.
+    var titleView: InlineTitleView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let titleView { addSubview(titleView) }
+            updateInsets()
+        }
+    }
+
+    func updateInsets() {
+        var readable = NSSize(width: Typography.sideInset(forWidth: frame.width, readable: readableLineLength), height: 28)
+        if let titleView {
+            let padding = textContainer?.lineFragmentPadding ?? 0
+            let width = max(frame.width - 2 * (readable.width + padding), 100)
+            let height = titleView.height(forWidth: width)
+            titleView.frame = NSRect(x: readable.width + padding, y: readable.height, width: width, height: height)
+            readable.height += height + 16
+        }
         let inset = margins ?? readable
         if textContainerInset != inset {
             textContainerInset = inset
+            // Without a change of size, TextKit 2 leaves the lines where they were.
+            textLayoutManager?.textViewportLayoutController.layoutViewport()
         }
     }
 }

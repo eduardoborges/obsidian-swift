@@ -37,7 +37,7 @@ struct NoteView: View {
                     place: anchor?.place, onPlace: clearAnchor,
                     session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck,
                     pairing: EditingRules.Pairing(vault.config.app), convertsPastedHTML: vault.config.app.autoConvertHtml,
-                    vault: vault, notePath: note.item.path
+                    vault: vault, notePath: note.item.path, inlineTitle: inlineTitle
                 )
                     .ignoresSafeArea(edges: hasBanner ? [] : .top)
                     // Stores the folds' lines, which typing here moved, once rather than on every keystroke.
@@ -51,7 +51,8 @@ struct NoteView: View {
                     anchor: anchor, onAnchor: clearAnchor, session: note, properties: properties,
                     propertiesDisplay: propertySettings.display, readableLineLength: vault.config.readableLineLength,
                     spellcheck: vault.config.spellcheck, folding: folding, foldKinds: vault.foldKinds,
-                    gutter: GutterOptions(showsLineNumbers: vault.config.showLineNumber, showsIndentGuides: vault.config.showIndentGuide)
+                    gutter: GutterOptions(showsLineNumbers: vault.config.showLineNumber, showsIndentGuides: vault.config.showIndentGuide),
+                    inlineTitle: inlineTitle
                 ) { link in
                     vault.follow(link, from: note.item.path)
                 }
@@ -63,7 +64,7 @@ struct NoteView: View {
                 // Text scrolls under the toolbar, but not under a banner, which would hide the first lines.
                 .ignoresSafeArea(edges: hasBanner ? [] : .top)
             case .reading:
-                ReadingView(note: note, vault: vault, properties: properties, folding: folding)
+                ReadingView(note: note, vault: vault, properties: properties, folding: folding, inlineTitle: inlineTitle)
             }
         }
         .focusedSceneValue(\.propertiesPanel, canAddProperty ? properties : nil)
@@ -143,6 +144,24 @@ struct NoteView: View {
 
     private var takesFocus: Bool {
         vault.pendingFocus == note.item.path
+    }
+
+    /// Obsidian's inline title, while the vault's Show inline title setting is on. It renames the note it was
+    /// made for, as the note was when editing the title began.
+    private var inlineTitle: InlineTitle? {
+        guard vault.config.app.showInlineTitle else { return nil }
+        let item = note.item
+        return InlineTitle(
+            name: FileOperations.editableName(of: item),
+            problem: { [vault] name in vault.renameProblem(item, to: name) },
+            rename: { [vault] name in Task { await vault.rename(item, to: name) } },
+            takesFocus: vault.pendingTitleFocus == item.path,
+            onFocus: { [vault] in
+                if vault.pendingTitleFocus == item.path {
+                    vault.pendingTitleFocus = nil
+                }
+            }
+        )
     }
 
     private func clearFocus() {

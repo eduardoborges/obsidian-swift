@@ -77,6 +77,8 @@ struct VisualEditor: NSViewRepresentable {
     var gutter = GutterOptions()
     /// Set when the editor edits a canvas text card in place.
     var card: CardEditing?
+    /// The note's name above the text, when the vault shows it.
+    var inlineTitle: InlineTitle?
     let onFollow: (NoteLink) -> Void
     @Environment(\.typography) private var typography
 
@@ -168,6 +170,7 @@ struct VisualEditor: NSViewRepresentable {
         }
         coordinator.update(resolver, notePath: notePath)
         coordinator.setTypography(typography)
+        coordinator.updateTitle(inlineTitle)
         coordinator.updateDisplay()
         coordinator.folds.update(foldKinds)
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
@@ -442,6 +445,30 @@ struct VisualEditor: NSViewRepresentable {
             if textView.header !== wanted {
                 textView.header = wanted
             }
+        }
+
+        private var titleView: InlineTitleView?
+
+        /// Shows `title` above the text, or takes the title away for nil. A card never has one.
+        func updateTitle(_ title: InlineTitle?) {
+            guard let textView else { return }
+            guard let title, card == nil else {
+                if textView.titleView != nil { textView.titleView = nil }
+                titleView = nil
+                return
+            }
+            if let titleView {
+                titleView.update(title, typography: typography)
+                return
+            }
+            let view = InlineTitleView(title: title, typography: typography)
+            view.onLeave = { [weak self] in self?.focusBody() }
+            view.onResize = { [weak textView] in
+                DispatchQueue.main.async { textView?.layoutHeader() }
+            }
+            titleView = view
+            textView.titleView = view
+            view.update(title, typography: typography)
         }
 
         /// Whether the text view is its window's first responder.
@@ -1702,6 +1729,15 @@ final class LiveTextView: MarkdownTextView {
         }
     }
 
+    /// The note's inline title, above the header.
+    var titleView: InlineTitleView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let titleView { addSubview(titleView) }
+            layoutHeader()
+        }
+    }
+
     private static let topMargin: CGFloat = 28
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -1720,11 +1756,16 @@ final class LiveTextView: MarkdownTextView {
             shift = left - side
         }
         containerShift = shift
-        let top = margins?.height ?? Self.topMargin
+        var top = margins?.height ?? Self.topMargin
         let padding = textContainer?.lineFragmentPadding ?? 0
+        let width = max(bounds.width - 2 * (side + padding), 100)
+        if let titleView {
+            let height = titleView.height(forWidth: width)
+            titleView.frame = NSRect(x: side + shift + padding, y: top, width: width, height: height)
+            top += height + 16
+        }
         var headerHeight: CGFloat = 0
         if let header {
-            let width = max(bounds.width - 2 * (side + padding), 100)
             header.frame.size.width = width
             headerHeight = (header as? PropertiesHeaderHost)?.height(forWidth: width) ?? header.fittingSize.height
             header.frame = NSRect(x: side + shift + padding, y: top, width: width, height: headerHeight)
