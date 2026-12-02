@@ -127,6 +127,8 @@ import VaultKit
 /// Settings window and the View menu do (see `driveAppearance`).
 /// `searchresults=QUERY` prints what the sidebar's search finds, and `searchopen=QUERY>PATH>N` opens one of the lines
 /// it found. `backlinks` prints the open file's linked mentions and `backlinkopen=PATH>N` opens one (see `driveSearch`).
+///
+/// `returnmenu` prints the menu items ⌘↩ reaches (see `driveNotion`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     /// The source editor, which the text steps use in source mode.
@@ -432,6 +434,10 @@ enum EditorDriver {
             }
             if searchSteps.contains(command) {
                 guard await driveSearch(command, argument) else { return }
+                continue
+            }
+            if notionSteps.contains(command) {
+                guard await driveNotion(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

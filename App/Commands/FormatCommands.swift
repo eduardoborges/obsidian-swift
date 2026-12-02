@@ -32,6 +32,8 @@ struct FormatCommands: Commands {
                 item("Bullet List", #selector(MarkdownTextView.formatBulletList(_:)))
                 item("Numbered List", #selector(MarkdownTextView.formatNumberedList(_:)))
                 item("Toggle Checklist", #selector(MarkdownTextView.toggleChecklist(_:)), shortcut: "l")
+                // The same command on Notion's shortcut for checking a to-do, since a menu item holds one shortcut.
+                item("Toggle Checkbox Status", #selector(MarkdownTextView.toggleChecklist(_:)), shortcut: KeyboardShortcut(.return, modifiers: .command))
                 item("Quote", #selector(MarkdownTextView.formatQuote(_:)))
             }
             Section {
