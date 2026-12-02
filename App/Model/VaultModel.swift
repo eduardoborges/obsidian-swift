@@ -150,6 +150,8 @@ final class VaultModel {
     @ObservationIgnored var focusAfterTitleRename: String?
     /// The path of a new note whose inline title takes the keyboard, with its name selected, once it appears.
     var pendingTitleFocus: String?
+    /// The open note whose inline title File › Rename asked for. Cleared once the title answers.
+    var pendingTitleRename: String?
     var isChoosingVault = false
     /// Shows Insert Template's list of templates.
     var isChoosingTemplate = false

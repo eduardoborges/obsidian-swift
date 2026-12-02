@@ -76,7 +76,8 @@ import VaultKit
 ///
 /// `rename=PATH>NAME`, `move=PATH>FOLDER`, `delete=PATH` and `newfolder` change files the way the File menu does,
 /// `deletepicked`, `movepicked=FOLDER` and `groupselection` do it for the rows picked in the sidebar, and further
-/// steps answer the questions they ask (see `driveFiles`).
+/// steps answer the questions they ask (see `driveFiles`). `renaming` prints where File › Rename sent a rename, and
+/// `renaming=list` runs it as the file list would (see `driveRename`).
 ///
 /// On a note's properties panel, in either view, `props`, `prop=KEY/TEXT`, `propadd=KEY` and the other `prop…` steps
 /// read and edit properties, and `menukey=;` prints the menu items ⌘; reaches (see `driveProperties`).
@@ -451,6 +452,10 @@ enum EditorDriver {
             }
             if notionSteps.contains(command) {
                 guard await driveNotion(command, argument) else { return }
+                continue
+            }
+            if renameSteps.contains(command) {
+                guard await driveRename(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

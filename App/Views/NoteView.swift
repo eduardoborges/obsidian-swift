@@ -160,6 +160,13 @@ struct NoteView: View {
                 if vault.pendingTitleFocus == item.path {
                     vault.pendingTitleFocus = nil
                 }
+            },
+            isRenameRequested: vault.pendingTitleRename == item.path,
+            onRenameRequest: { [vault] tookKeyboard in
+                guard vault.pendingTitleRename == item.path else { return }
+                vault.pendingTitleRename = nil
+                // Scrolled down, Obsidian renames in the view's header instead.
+                if !tookKeyboard { vault.isRenamingTitle = true }
             }
         )
     }
