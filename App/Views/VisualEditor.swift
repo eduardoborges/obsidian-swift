@@ -227,6 +227,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.pagePreview.close()
         // Before reading view, which may show the note next, reads the folds.
         coordinator.folds.save()
+        (scrollView.documentView as? MarkdownTextView)?.removeUndoSteps()
     }
 
     @MainActor

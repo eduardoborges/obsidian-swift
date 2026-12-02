@@ -180,6 +180,7 @@ struct MarkdownEditor: NSViewRepresentable {
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         coordinator.isComposing.wrappedValue = false
         coordinator.suggester.close()
+        (scrollView.documentView as? MarkdownTextView)?.removeUndoSteps()
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate, NotePlaceSource {
