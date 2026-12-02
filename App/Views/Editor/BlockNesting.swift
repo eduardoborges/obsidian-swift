@@ -16,22 +16,23 @@ nonisolated struct BlockNesting {
         let textTrailing: CGFloat
         let isCallout: Bool
 
-        static let calloutIndent: CGFloat = 36
-        static let calloutTrailing: CGFloat = 14
-        static let quoteIndent: CGFloat = 20
-        /// How far a nested box starts left of the text around it, so their edges don't line up.
-        static let nestedOverhang: CGFloat = 4
+        /// These distances were picked for 15-point text and grow and shrink with the font size.
+        init(isCallout: Bool, inside parent: Frame?, typography: Typography) {
+            let calloutIndent = typography.scaled(36)
+            let calloutTrailing = typography.scaled(14)
+            let quoteIndent = typography.scaled(20)
+            // How far a nested box starts left of the text around it, so their edges don't line up.
+            let nestedOverhang = typography.scaled(4)
 
-        init(isCallout: Bool, inside parent: Frame?) {
             self.isCallout = isCallout
-            boxInset = parent.map { max($0.textIndent - Self.nestedOverhang, 0) } ?? 0
+            boxInset = parent.map { max($0.textIndent - nestedOverhang, 0) } ?? 0
             if isCallout {
-                boxTrailing = parent.map { max($0.textTrailing - Self.nestedOverhang, 0) } ?? 0
-                textIndent = boxInset + Self.calloutIndent
-                textTrailing = boxTrailing + Self.calloutTrailing
+                boxTrailing = parent.map { max($0.textTrailing - nestedOverhang, 0) } ?? 0
+                textIndent = boxInset + calloutIndent
+                textTrailing = boxTrailing + calloutTrailing
             } else {
                 boxTrailing = parent?.boxTrailing ?? 0
-                textIndent = boxInset + Self.quoteIndent
+                textIndent = boxInset + quoteIndent
                 textTrailing = parent?.textTrailing ?? 0
             }
         }
@@ -43,7 +44,7 @@ nonisolated struct BlockNesting {
     private(set) var containers: [Int: Frame] = [:]
 
     /// `blocks` in the order of the note, with each quote before what's inside it, as `LivePreview` lists them.
-    init(_ blocks: [LivePreview.Block]) {
+    init(_ blocks: [LivePreview.Block], typography: Typography) {
         var open: [(range: NSRange, frame: Frame)] = []
         for (index, block) in blocks.enumerated() {
             while let innermost = open.last, !NSLocationInRange(block.range.location, innermost.range) {
@@ -55,7 +56,7 @@ nonisolated struct BlockNesting {
             }
             switch block.kind {
             case .quote, .callout:
-                let frame = Frame(isCallout: block.kind != .quote, inside: parent)
+                let frame = Frame(isCallout: block.kind != .quote, inside: parent, typography: typography)
                 frames[index] = frame
                 open.append((block.range, frame))
             default:

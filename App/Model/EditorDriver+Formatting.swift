@@ -18,7 +18,7 @@ extension EditorDriver {
 
     /// The menu bar items whose shortcut is `key` with `modifiers`, in menu order. An uppercase key equivalent
     /// means the lowercase key with ⇧.
-    private static func menuItems(withShortcut key: String, _ modifiers: NSEvent.ModifierFlags) -> [NSMenuItem] {
+    static func menuItems(withShortcut key: String, _ modifiers: NSEvent.ModifierFlags) -> [NSMenuItem] {
         func shortcut(of item: NSMenuItem) -> (key: String, modifiers: NSEvent.ModifierFlags) {
             var mask = item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
             if item.keyEquivalent != item.keyEquivalent.lowercased() { mask.insert(.shift) }
@@ -60,6 +60,65 @@ extension EditorDriver {
         "cut": (#selector(NSText.cut(_:)), 0),
     ]
 
+    /// `find=` in reading view, where the commands go to its find bar. `find=type:TEXT` types into whatever has the
+    /// keyboard, as the bar's field after `find=show`, `find=close` presses Done and `find=select:TEXT` selects the
+    /// first `TEXT` in the note, as a drag over it does, and gives that text the keyboard. Each prints whether the bar
+    /// is showing, its text, the matches and the current one, what the bar says and what has the keyboard.
+    private static func driveReadingFind(_ argument: String) async -> Bool {
+        let window = NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible)
+        guard let finder = vault?.readingFinder else {
+            print("drive=error no reading view find")
+            return false
+        }
+        if argument.hasPrefix("type:") {
+            guard let field = window?.firstResponder as? NSTextView, field.isFieldEditor else {
+                print("drive=error no field has the keyboard")
+                return false
+            }
+            field.insertText(String(argument.dropFirst(5)), replacementRange: field.selectedRange())
+        } else if argument == "close" {
+            finder.close()
+        } else if argument.hasPrefix("select:") {
+            guard selectInReadingView(String(argument.dropFirst(7)), finder: finder) else { return false }
+        } else if argument != "state" {
+            guard let action = findActions[argument] else {
+                print("drive=error unknown find: \(argument)")
+                return false
+            }
+            // What the menu item runs.
+            finder.perform(action)
+        }
+        try? await Task.sleep(for: .milliseconds(400))
+        let responder = window?.firstResponder.map { "\(type(of: $0))" } ?? "none"
+        let current = finder.current.map { "\($0 + 1)" } ?? "none"
+        print("drive=find \(argument) bar=\(finder.isShowing ? "shown" : "hidden") query=\(finder.query.debugDescription) matches=\(finder.matches.count) current=\(current) status=\(finder.status.debugDescription) responder=\(responder)")
+        return true
+    }
+
+    /// Selects the first `text` in reading view's text through the accessibility API, which sets the same selection a
+    /// drag does, and gives that text the keyboard.
+    private static func selectInReadingView(_ text: String, finder: ReadingFinder) -> Bool {
+        func views(in view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap(views)
+        }
+        guard let scrollView = finder.scrollView else {
+            print("drive=error no reading view")
+            return false
+        }
+        for view in views(in: scrollView) where !(view is NSText) {
+            let value = (view.accessibilityValue() as? String) ?? (view.accessibilityValue() as? NSAttributedString)?.string
+            guard let value, view.acceptsFirstResponder else { continue }
+            let range = (value as NSString).range(of: text)
+            guard range.location != NSNotFound else { continue }
+            view.window?.makeFirstResponder(view)
+            view.setAccessibilitySelectedTextRange(range)
+            print("drive=find selected=\((view.accessibilitySelectedText() ?? "").debugDescription)")
+            return true
+        }
+        print("drive=error not in reading view: \(text)")
+        return false
+    }
+
     /// Steps for tasks, lists and formatting. `rtoggle=TEXT` toggles the task on the first line holding `TEXT`
     /// through reading view's writer, as a click on its box does. `line=TEXT` prints the line of the open note that
     /// holds `TEXT`, as the note's text has it, and the editor's selection. `format=NAME` sends a Format or Edit menu
@@ -74,7 +133,8 @@ extension EditorDriver {
     /// optional `shift+`, `opt+` or `ctrl+` (`cmdkey=b`, `cmdkey=shift+g`), and prints its title and whether it was
     /// enabled. The step looks the item up itself, because AppKit never matches a synthetic ⇧ key event to its item.
     /// Under scripts/snapshot.sh the app is never active and has no key window, so a Format or Find command reached
-    /// through `cmdkey=` beeps. `format=` and `find=` act on the note's window instead.
+    /// through `cmdkey=` beeps. `format=` and `find=` act on the note's window instead. In reading view, `find=` goes to
+    /// its find bar (see `driveReadingFind`).
     static func driveFormatting(_ command: String, _ argument: String) async -> Bool {
         if command == "format" {
             guard let (action, tag) = formatActions[argument] else {
@@ -97,6 +157,9 @@ extension EditorDriver {
             let line = text.lineRange(for: NSRange(location: min(selection.location, text.length), length: 0))
             print("drive=format \(argument) line=\(text.substring(with: line).trimmingCharacters(in: .newlines).debugDescription) selection=\(selection) undo=\(editor.undoManager?.undoActionName ?? "")")
             return true
+        }
+        if command == "find", vault?.mode == .reading, vault?.openNote != nil {
+            return await driveReadingFind(argument)
         }
         if command == "find" {
             if argument.hasPrefix("type:") {

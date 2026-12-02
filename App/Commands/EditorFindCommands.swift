@@ -1,11 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Edit › Find's commands for the note being edited, which open the editor's find bar and step through its matches.
-/// Use Selection for Find has no shortcut, since ⌘E switches to reading view. While a PDF has the keyboard, its own
-/// Find takes ⌘F and ⌘G, so these have no shortcuts then.
+/// Where Edit › Find finds.
+enum FindTarget {
+    /// The note's editor, or a base's source, through the editor's find bar.
+    case editor
+    /// Reading view's find bar, which can't replace and has no Use Selection for Find, as in Obsidian. It opens with the
+    /// selected text instead.
+    case readingView
+
+    func performs(_ action: NSTextFinder.Action) -> Bool {
+        switch self {
+        case .editor: true
+        case .readingView: [.showFindInterface, .nextMatch, .previousMatch].contains(action)
+        }
+    }
+}
+
+/// Edit › Find's commands for the note or base source on screen, which open the find bar and step through its
+/// matches. Use Selection for Find has no shortcut, since ⌘E switches to reading view. While a PDF has the keyboard,
+/// its own Find takes ⌘F and ⌘G, so these have no shortcuts then.
 struct EditorFindButtons: View {
-    let isEnabled: Bool
+    /// Nil where there's nothing to find in.
+    let target: FindTarget?
+    let vault: VaultModel
 
     var body: some View {
         item("Find…", .showFindInterface, KeyboardShortcut("f"))
@@ -16,9 +34,18 @@ struct EditorFindButtons: View {
     }
 
     private func item(_ title: String, _ action: NSTextFinder.Action, _ shortcut: KeyboardShortcut?) -> some View {
-        Button(title) { Self.perform(action) }
+        let isEnabled = target?.performs(action) == true
+        return Button(title) { perform(action) }
             .keyboardShortcut(isEnabled ? shortcut : nil)
             .disabled(!isEnabled)
+    }
+
+    private func perform(_ action: NSTextFinder.Action) {
+        switch target {
+        case .editor: Self.perform(action)
+        case .readingView: vault.readingFinder?.perform(action)
+        case nil: break
+        }
     }
 
     /// Sends the action to the editor with the keyboard in `window`, or to the note's editor there when the keyboard is

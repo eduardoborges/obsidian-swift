@@ -1,17 +1,20 @@
 import AppKit
 import VaultKit
 
+/// The editors' fonts at a font size.
+nonisolated extension Typography {
+    var bodyFont: NSFont { .systemFont(ofSize: bodySize) }
+    var codeFont: NSFont { .monospacedSystemFont(ofSize: codeSize, weight: .regular) }
+
+    var baseAttributes: [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        return [.font: bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
+    }
+}
+
 /// Fonts and colors for Markdown syntax, shared by the source and visual editors.
 enum MarkdownStyles {
-    static let baseFont = NSFont.systemFont(ofSize: Typography.bodySize)
-
-    static let baseAttributes: [NSAttributedString.Key: Any] = {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = Typography.lineSpacing
-        return [.font: baseFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
-    }()
-
-    static let codeFont = NSFont.monospacedSystemFont(ofSize: Typography.codeSize, weight: .regular)
 
     /// `%%Comments%%` stay readable for editing, a step dimmer than the text around them.
     static let commentColor = NSColor.secondaryLabelColor
@@ -33,18 +36,18 @@ enum MarkdownStyles {
     }
 
     /// Restyles `range`, the whole note by default, from scratch. The spans have to fall inside it.
-    static func apply(_ spans: [SyntaxSpan], to storage: NSTextStorage, in range: NSRange? = nil) {
-        storage.setAttributes(baseAttributes, range: range ?? NSRange(location: 0, length: storage.length))
+    static func apply(_ spans: [SyntaxSpan], typography: Typography, to storage: NSTextStorage, in range: NSRange? = nil) {
+        storage.setAttributes(typography.baseAttributes, range: range ?? NSRange(location: 0, length: storage.length))
 
         for span in spans {
             switch span.role {
             case .frontmatter:
                 storage.addAttributes([
-                    .font: codeFont,
+                    .font: typography.codeFont,
                     .foregroundColor: NSColor.secondaryLabelColor,
                 ], range: span.range)
             case .heading(let level):
-                storage.addAttribute(.font, value: NSFont.systemFont(ofSize: Typography.headingSize(level: level), weight: .bold), range: span.range)
+                storage.addAttribute(.font, value: NSFont.systemFont(ofSize: typography.headingSize(level: level), weight: .bold), range: span.range)
             case .strong:
                 addTrait(.boldFontMask, to: storage, in: span.range)
             case .emphasis:
@@ -56,7 +59,7 @@ enum MarkdownStyles {
                 ], range: span.range)
             case .code:
                 storage.addAttributes([
-                    .font: codeFont,
+                    .font: typography.codeFont,
                     .backgroundColor: NSColor.quaternarySystemFill,
                 ], range: span.range)
             case .link:
@@ -93,9 +96,10 @@ enum MarkdownStyles {
         return (color, base.withAlphaComponent(0.3))
     })
 
+    /// Every character in `range` has a font, which `apply` sets first.
     static func addTrait(_ trait: NSFontTraitMask, to storage: NSTextStorage, in range: NSRange) {
         storage.enumerateAttribute(.font, in: range) { value, subrange, _ in
-            let font = value as? NSFont ?? baseFont
+            guard let font = value as? NSFont else { return }
             storage.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: trait), range: subrange)
         }
     }

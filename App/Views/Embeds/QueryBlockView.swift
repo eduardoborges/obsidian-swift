@@ -8,6 +8,7 @@ struct QueryBlockView: View {
     let query: String
     let context: BlockContext
     @State private var model = QueryBlockModel()
+    @Environment(\.typography) private var typography
 
     /// The rows sit in the note's stack, which lays out all of them, so a query that matches much of the vault stops
     /// here and leaves the rest to the sidebar's search.
@@ -25,7 +26,7 @@ struct QueryBlockView: View {
         } else {
             // Nothing to search without a vault, so the block shows its text.
             Text(query)
-                .font(.system(size: Typography.codeSize, design: .monospaced))
+                .font(.system(size: typography.codeSize, design: .monospaced))
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))

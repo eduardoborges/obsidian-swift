@@ -131,6 +131,7 @@ private struct PreviewDocument: View {
     @Binding var contentHeight: CGFloat
     let onOpen: () -> Void
     let onFollow: (NoteLink) -> Void
+    @Environment(\.typography) private var typography
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -140,7 +141,7 @@ private struct PreviewDocument: View {
                         .font(.title2.bold())
                     BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
                 }
-                .font(.system(size: Typography.bodySize))
+                .font(.system(size: typography.bodySize))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)

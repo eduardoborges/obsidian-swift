@@ -29,7 +29,7 @@ struct ObsidianSwiftApp: App {
                 BacklinksCommands()
                 SearchCommands(vault: vault)
                 EmbedCommands()
-                CanvasCommands()
+                CanvasCommands(vault: vault)
                 PropertyCommands()
                 FoldCommands()
                 PDFCommands()

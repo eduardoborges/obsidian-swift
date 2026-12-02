@@ -164,6 +164,7 @@ private struct CanvasStillCard: View {
     let node: CanvasNode
     let content: CanvasStillContent.Card?
     let vault: VaultModel
+    @Environment(\.typography) private var typography
 
     var body: some View {
         cardContent
@@ -175,7 +176,7 @@ private struct CanvasStillCard: View {
         switch content {
         case .markdown(let blocks, let notePath):
             BlockStack(blocks: blocks, context: BlockContext(resolver: vault.resolver, notePath: notePath, vault: vault))
-                .font(.system(size: Typography.bodySize))
+                .font(.system(size: typography.bodySize))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -297,6 +298,7 @@ enum CanvasPictureRenderer {
             vault: vault
         )
         .environment(\.colorScheme, colorScheme)
+        .environment(\.typography, vault.typography)
         let renderer = ImageRenderer(content: board)
         renderer.proposedSize = ProposedViewSize(size)
         renderer.scale = scale

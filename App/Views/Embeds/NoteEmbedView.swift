@@ -5,6 +5,20 @@ extension EnvironmentValues {
     /// The notes the blocks around show inside, outermost first. Nil for a note's own blocks, where the note the
     /// context reads from starts the chain.
     @Entry var embedChain: EmbedChain?
+    /// The find bar's matches in the note embed around, when it has any.
+    @Entry var embedFind: EmbedFind?
+}
+
+/// What an embedded note shows with the find bar's matches marked, as `ReadingFind.mark` found them.
+struct EmbedFind: Equatable {
+    let title: [FindRange]
+    let blocks: [Block]
+
+    init?(_ block: Block) {
+        guard case .foundInEmbed(_, let title, let blocks) = block else { return nil }
+        self.title = title
+        self.blocks = blocks
+    }
 }
 
 /// `![[Note]]`, `![[Note#Heading]]` or `![[Note#^id]]`: the part of the note the embed names, as reading view shows
@@ -19,11 +33,19 @@ struct NoteEmbedView: View {
         NoteEmbedContent(request: request)
             .id([request.file.path, request.subpath ?? ""])
     }
+
+    /// `Note`, or `Note › Plan › Week 1` for a heading. A block's id means nothing to read, so it's left out.
+    static func title(of file: VaultItem, subpath: LinkSubpath?) -> String {
+        guard case .headings = subpath, let subpath else { return file.name }
+        return "\(file.name) › \(subpath.displayText)"
+    }
 }
 
 private struct NoteEmbedContent: View {
     let request: EmbedRequest
     @Environment(\.embedChain) private var chain
+    @Environment(\.typography) private var typography
+    @Environment(\.embedFind) private var found
     @State private var model = NoteEmbedModel()
 
     private struct Reload: Hashable {
@@ -62,10 +84,8 @@ private struct NoteEmbedContent: View {
     private var strictLineBreaks: Bool { vault?.config.strictLineBreaks ?? false }
     private var subpath: LinkSubpath? { request.subpath.flatMap { LinkSubpath($0) } }
 
-    /// `Note`, or `Note › Plan › Week 1` for a heading. A block's id means nothing to read, so it's left out.
     private var title: String {
-        guard case .headings = subpath, let subpath else { return request.file.name }
-        return "\(request.file.name) › \(subpath.displayText)"
+        NoteEmbedView.title(of: request.file, subpath: subpath)
     }
 
     private var header: some View {
@@ -74,7 +94,8 @@ private struct NoteEmbedContent: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Button(action: request.open) {
-                Text(title)
+                Text(AttributedString(title), marking: found?.title ?? [])
+                    .findRings(found?.title.isEmpty == false)
                     .fontWeight(.semibold)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -107,15 +128,9 @@ private struct NoteEmbedContent: View {
         case .tooDeep:
             message("Embeds nested more than \(EmbedChain.maxDepth) deep don't show.", symbol: "square.stack.3d.down.right")
         case .show(let chain):
-            switch model.phase {
-            case .loading:
-                // Reading a note takes a moment. A spinner would only flash.
-                Color.clear.frame(height: 12)
-            case .shown(let blocks) where blocks.isEmpty:
-                message("This note is empty.", symbol: nil)
-            case .shown(let blocks):
+            if let blocks = shownBlocks, !blocks.isEmpty {
                 BlockStack(blocks: blocks, context: context)
-                    .font(.system(size: Typography.bodySize))
+                    .font(.system(size: typography.bodySize))
                     .environment(\.embedChain, chain)
                     .environment(\.openURL, OpenURLAction { url in
                         guard let vault, let link = NoteLink(url: url) else { return .systemAction }
@@ -124,11 +139,29 @@ private struct NoteEmbedContent: View {
                         return .handled
                     })
                     .padding(12)
-            case .missing:
-                message(missingText, symbol: "exclamationmark.triangle")
-            case .failed(let reason):
-                message("Couldn't read the note. \(reason)", symbol: "exclamationmark.triangle")
+            } else {
+                switch model.phase {
+                case .loading:
+                    // Reading a note takes a moment. A spinner would only flash.
+                    Color.clear.frame(height: 12)
+                case .shown:
+                    message("This note is empty.", symbol: nil)
+                case .missing:
+                    message(missingText, symbol: "exclamationmark.triangle")
+                case .failed(let reason):
+                    message("Couldn't read the note. \(reason)", symbol: "exclamationmark.triangle")
+                }
             }
+        }
+    }
+
+    /// The blocks to show, with the find bar's matches when they have any. The find bar reads the note itself, so its
+    /// blocks can show before this embed has read it.
+    private var shownBlocks: [Block]? {
+        switch model.phase {
+        case .loading: found?.blocks
+        case .shown(let blocks): found?.blocks ?? blocks
+        case .missing, .failed: nil
         }
     }
 
@@ -198,7 +231,7 @@ final class NoteEmbedModel {
         }
     }
 
-    nonisolated private static func read(_ url: URL, subpath: LinkSubpath?, strictLineBreaks: Bool) -> Phase {
+    nonisolated static func read(_ url: URL, subpath: LinkSubpath?, strictLineBreaks: Bool) -> Phase {
         do {
             let text = try NoteStore.load(url).text
             guard let section = NoteSections.section(subpath, in: text) else { return .missing }

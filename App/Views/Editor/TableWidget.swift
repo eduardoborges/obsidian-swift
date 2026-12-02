@@ -152,6 +152,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
     private let relay = SizeRelay()
     private let frames = TableCellFrames()
     private var maxWidth = Typography.readableWidth
+    private var typography = Typography()
     private var gridSize = CGSize.zero
     let field = TableCellField()
     /// The cell the field edits.
@@ -170,7 +171,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         self.table = table
         self.source = source
         self.host = host
-        cells = TableCells(table)
+        cells = TableCells(table, typography: typography)
         controller = NSHostingController(rootView: SizeReporting(content: TableGridView.empty, relay: relay))
         controller.sizingOptions = []
         super.init(frame: .zero)
@@ -199,7 +200,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
               let table = MarkdownTable.parse(source as NSString, in: NSRange(location: 0, length: (source as NSString).length)) else { return }
         self.source = source
         self.table = table
-        cells = TableCells(table)
+        cells = TableCells(table, typography: typography)
         frames.keep(rows: table.rowCount, columns: table.columnCount)
         if let cell = editing, cell.row >= table.rowCount || cell.column >= table.columnCount {
             // The cell went, as after Undo took back a new row.
@@ -236,6 +237,18 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         render()
     }
 
+    func setTypography(_ typography: Typography) {
+        guard typography != self.typography else { return }
+        self.typography = typography
+        cells = TableCells(table, typography: typography)
+        (field.cell as? TableCellFieldCell)?.lineSpacing = typography.lineSpacing
+        if let editing {
+            field.font = cells.font(forRow: editing.row)
+        }
+        render()
+        sizeDidChange?()
+    }
+
     var embeds: [Embed] {
         cells.rows.flatMap { $0.flatMap { $0.compactMap { if case .embed(let embed) = $0.kind { embed } else { nil } } } }
     }
@@ -256,7 +269,8 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         let widths = cells.columnWidths(fitting: maxWidth)
         controller.rootView = SizeReporting(
             content: TableGridView(cells: cells, widths: widths, context: context, frames: frames),
-            relay: relay
+            relay: relay,
+            typography: typography
         )
         measure()
     }
@@ -365,7 +379,7 @@ final class TableWidgetContent: NSView, EditorWidgetContent, NSTextFieldDelegate
         editing = cell
         field.stringValue = table.text(at: cell)
         shownText = field.stringValue
-        field.font = cell.row == 0 ? TableCells.headerFont : TableCells.bodyFont
+        field.font = cells.font(forRow: cell.row)
         field.alignment = TableCells.textAlignment(table.alignments[cell.column])
         field.setAccessibilityLabel(cell.row == 0 ? "Header, column \(cell.column + 1)" : "Row \(cell.row), column \(cell.column + 1)")
         needsFocus = true
@@ -557,6 +571,8 @@ final class TableCellField: NSTextField {
 final class TableCellFieldCell: NSTextFieldCell {
     /// Between the field's edge and its text, as the field editor lays it out.
     static let textPadding: CGFloat = 2
+    /// The grid's, at the vault's font size.
+    var lineSpacing = Typography().lineSpacing
 
     private let editor: NSTextView = {
         // The grid's Text lays out lines as string drawing does: 19 pt tall for 15 pt text, where TextKit's default
@@ -570,7 +586,7 @@ final class TableCellFieldCell: NSTextFieldCell {
     private var paragraphStyle: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.alignment = alignment
-        style.lineSpacing = Typography.lineSpacing
+        style.lineSpacing = lineSpacing
         return style
     }
 
@@ -660,19 +676,19 @@ final class TableCellFrames {
 
 /// What the grid shows: each cell's Markdown read as reading view reads it, and how wide each column can be.
 struct TableCells {
-    static let bodyFont = NSFont.systemFont(ofSize: Typography.bodySize)
-    static let headerFont = NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold)
     static let horizontalPadding: CGFloat = 12
     static let verticalPadding: CGFloat = 7
 
     let alignments: [MarkdownTable.Alignment]
     /// The header first.
     let rows: [[[InlineRun]]]
+    private let typography: Typography
     /// The narrowest each column can get without breaking a word, and its width with no line wrapping.
     private let narrowest: [CGFloat]
     private let widest: [CGFloat]
 
-    init(_ table: MarkdownTable) {
+    init(_ table: MarkdownTable, typography: Typography) {
+        self.typography = typography
         alignments = table.alignments
         let columns = table.columnCount
         // Inline footnotes are reading view's alone, so a cell shows `^[…]` as written.
@@ -695,7 +711,7 @@ struct TableCells {
         var widest = narrowest
         for (index, row) in rows.enumerated() {
             for (column, runs) in row.enumerated() {
-                let measured = Self.measure(runs, font: index == 0 ? Self.headerFont : Self.bodyFont)
+                let measured = Self.measure(runs, font: Self.font(forRow: index, typography: typography), codeFont: typography.codeFont)
                 narrowest[column] = max(narrowest[column], min(measured.word, 180) + 2 * Self.horizontalPadding)
                 widest[column] = max(widest[column], measured.line + 2 * Self.horizontalPadding)
             }
@@ -718,8 +734,17 @@ struct TableCells {
         return narrowest.indices.map { floor(narrowest[$0] + (widest[$0] - narrowest[$0]) * share) }
     }
 
+    /// The header's is semibold.
+    func font(forRow row: Int) -> NSFont {
+        Self.font(forRow: row, typography: typography)
+    }
+
+    private static func font(forRow row: Int, typography: Typography) -> NSFont {
+        .systemFont(ofSize: typography.bodySize, weight: row == 0 ? .semibold : .regular)
+    }
+
     /// How wide the runs are on one line, and their longest word. Images count at the size their link asks for.
-    private static func measure(_ runs: [InlineRun], font: NSFont) -> (line: CGFloat, word: CGFloat) {
+    private static func measure(_ runs: [InlineRun], font: NSFont, codeFont: NSFont) -> (line: CGFloat, word: CGFloat) {
         var line: CGFloat = 0
         var widestLine: CGFloat = 0
         var word: CGFloat = 0
@@ -737,7 +762,7 @@ struct TableCells {
             default:
                 break
             }
-            var runFont = run.kind == .code ? NSFont.monospacedSystemFont(ofSize: Typography.codeSize, weight: .regular) : font
+            var runFont = run.kind == .code ? codeFont : font
             if run.style.contains(.bold) {
                 runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask)
             }
@@ -767,6 +792,7 @@ struct TableGridView: View {
     let widths: [CGFloat]
     let context: BlockContext
     let frames: TableCellFrames?
+    @Environment(\.typography) private var typography
 
     static let empty = TableGridView(cells: nil, widths: [], context: BlockContext(resolver: LinkResolver(tree: [])), frames: nil)
     private nonisolated static let space = "table"
@@ -793,7 +819,7 @@ struct TableGridView: View {
             // Without it, the row dividers stretch the grid to all the width it's offered.
             .frame(width: widths.reduce(0, +))
             .coordinateSpace(.named(Self.space))
-            .font(.system(size: Typography.bodySize))
+            .font(.system(size: typography.bodySize))
             .clipShape(.rect(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
         }
@@ -805,7 +831,7 @@ struct TableGridView: View {
         return InlineText(runs: runs, context: context)
             .environment(\.inlineImageWidthLimit, max(width - 2 * TableCells.horizontalPadding, 16))
             .multilineTextAlignment(textAlignment(alignment))
-            .frame(minHeight: ceil(Typography.bodySize * 1.2), alignment: .top)
+            .frame(minHeight: ceil(typography.bodySize * 1.2), alignment: .top)
             .padding(.horizontal, TableCells.horizontalPadding)
             .padding(.vertical, TableCells.verticalPadding)
             .frame(width: width, alignment: frameAlignment(alignment))

@@ -36,6 +36,8 @@ final class VaultModel {
     private(set) var openBase: BaseDocument?
     /// The canvas on screen, whose edits go to disk before a rename or move plans its link update.
     @ObservationIgnored weak var openCanvas: CanvasViewer?
+    /// Reading view's find, while reading view is on screen, for Edit › Find.
+    @ObservationIgnored weak var readingFinder: ReadingFinder?
     /// Every file's base record, links, tags, headings and text, kept current as files change.
     @ObservationIgnored private(set) var index = VaultIndex()
     /// Goes up each time the index sees a file change, so an open base can show the new values.
@@ -47,6 +49,18 @@ final class VaultModel {
     /// The vault's Obsidian settings, read when it opens and each time the app becomes active, so menus don't
     /// read files to decide what they show.
     private(set) var config = VaultConfig()
+    /// Appearance › Font size, which Obsidian keeps on each device rather than in the vault (see `FontSize`).
+    var fontSize = FontSize.standard {
+        didSet { fontSizeStore?.save(fontSize) }
+    }
+    /// Saves `fontSize` for the next launch, for a vault the user opened. The window `Snapshot` sets up has none.
+    @ObservationIgnored var fontSizeStore: FontSizeStore?
+    /// View › Zoom In and Zoom Out's level for notes, which Obsidian keeps with each vault's window (see `ZoomLevel`).
+    var zoomLevel = ZoomLevel.standard {
+        didSet { zoomLevelStore?.save(zoomLevel) }
+    }
+    /// Saves `zoomLevel` for the next launch, as `fontSizeStore` does.
+    @ObservationIgnored var zoomLevelStore: ZoomLevelStore?
 
     var mode: NoteMode = .editing {
         didSet {
@@ -181,6 +195,7 @@ final class VaultModel {
         #endif
         if let url = VaultBookmark.restore() {
             open(url)
+            restoreAppearance()
             restoreWorkspace()
         }
     }
@@ -199,6 +214,7 @@ final class VaultModel {
             errorMessage = "The vault opened, but it won't reopen at launch: \(error.localizedDescription)"
         }
         open(url)
+        restoreAppearance()
         restoreWorkspace()
     }
 
@@ -212,6 +228,10 @@ final class VaultModel {
 
         root = url
         config = VaultConfig(vault: url)
+        fontSizeStore = nil
+        fontSize = FontSize.clamped(FontSize.written(inVault: url) ?? FontSize.standard)
+        zoomLevelStore = nil
+        zoomLevel = ZoomLevel.standard
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil

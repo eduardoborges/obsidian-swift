@@ -14,7 +14,7 @@ nonisolated extension LiveLayoutManager {
         let title = text.substring(with: NSRange(location: titleStart, length: contentsEnd - titleStart))
         guard title.allSatisfy(\.isWhitespace) else { return nil }
         return NSAttributedString(string: kind.capitalized, attributes: [
-            .font: NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: typography.bodySize, weight: .semibold),
             .foregroundColor: CalloutAppearance(kind: kind).color,
         ])
     }

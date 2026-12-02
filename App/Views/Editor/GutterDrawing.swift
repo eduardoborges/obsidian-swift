@@ -44,7 +44,7 @@ nonisolated extension LiveLayoutManager {
         // The empty line after a last line break has a fragment of its own.
         let extra = extraLineFragmentRect
         if extraLineFragmentTextContainer != nil, extra.height > 0, NSMaxRange(glyphsToShow) >= numberOfGlyphs {
-            draw(starts.count, baseline: extra.minY + origin.y + NSFont.systemFont(ofSize: Typography.bodySize).ascender)
+            draw(starts.count, baseline: extra.minY + origin.y + typography.bodyFont.ascender)
         }
     }
 
@@ -81,10 +81,11 @@ nonisolated extension LiveLayoutManager {
                 lines = lines.map { $0.union(rect) } ?? rect
             }
             guard let lines else { continue }
-            // A bullet's center is 16 points left of its item's text, and each level is one list indent further in.
+            // At 15-point text a bullet's center is 16 points left of its item's text, and each level is one list
+            // indent further in.
             let textStart = style.headIndent + container.lineFragmentPadding
             for level in 0..<block.depth {
-                let x = textStart - CGFloat(block.depth - level) * LiveStyles.listIndent - 16
+                let x = textStart - CGFloat(block.depth - level) * LiveStyles.listIndent(typography) - typography.scaled(16)
                 NSRect(x: origin.x + x, y: origin.y + lines.minY, width: 1, height: lines.height).fill()
             }
         }

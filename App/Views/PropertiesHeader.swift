@@ -6,8 +6,8 @@ import SwiftUI
 final class PropertiesHeaderHost: NSHostingView<PropertiesHeaderContent> {
     var onResize: (() -> Void)?
 
-    init(model: PropertiesPanelModel) {
-        super.init(rootView: PropertiesHeaderContent(model: model, width: nil))
+    init(model: PropertiesPanelModel, typography: Typography) {
+        super.init(rootView: PropertiesHeaderContent(model: model, width: nil, typography: typography))
     }
 
     @MainActor required init(rootView: PropertiesHeaderContent) {
@@ -21,9 +21,17 @@ final class PropertiesHeaderHost: NSHostingView<PropertiesHeaderContent> {
     /// The panel's height at `width`, where pills wrap onto more lines when the window is narrow.
     func height(forWidth width: CGFloat) -> CGFloat {
         if rootView.width != width {
-            rootView = PropertiesHeaderContent(model: rootView.model, width: width)
+            rootView.width = width
         }
         return fittingSize.height
+    }
+
+    /// The panel sits outside the window's SwiftUI tree, so it gets the font size through its root.
+    var typography: Typography {
+        get { rootView.typography }
+        set {
+            if newValue != rootView.typography { rootView.typography = newValue }
+        }
     }
 
     override func invalidateIntrinsicContentSize() {
@@ -44,10 +52,12 @@ final class PropertiesHeaderHost: NSHostingView<PropertiesHeaderContent> {
 /// The panel at the width the editor gives it, so its height accounts for wrapping.
 struct PropertiesHeaderContent: View {
     let model: PropertiesPanelModel
-    let width: CGFloat?
+    var width: CGFloat?
+    var typography: Typography
 
     var body: some View {
         PropertiesPanel(model: model)
             .frame(width: width, alignment: .leading)
+            .environment(\.typography, typography)
     }
 }

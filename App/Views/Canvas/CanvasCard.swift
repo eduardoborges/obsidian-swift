@@ -224,13 +224,14 @@ struct CanvasMarkdown: View {
     let blocks: [Block]
     let context: BlockContext
     var anchor: Anchor?
+    @Environment(\.typography) private var typography
     var onOverflowChange: (Bool) -> Void = { _ in }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 BlockStack(blocks: blocks, context: context, identifiesBlocks: true)
-                    .font(.system(size: Typography.bodySize))
+                    .font(.system(size: typography.bodySize))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 16)

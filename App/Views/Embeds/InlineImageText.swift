@@ -35,6 +35,7 @@ struct InlineImageText: View {
     @Environment(\.mathFontSize) private var mathFontSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.rendersStill) private var rendersStill
+    @Environment(\.typography) private var typography
     @State private var images: [ImageLocation: Phase] = [:]
     @State private var formulas: [WebRenderer.FormulaRequest: WebRenderer.Rendered<WebRenderer.Formula>] = [:]
     @State private var columnWidth: CGFloat?
@@ -54,7 +55,7 @@ struct InlineImageText: View {
     var body: some View {
         let locations = runs.compactMap(context.imageLocation(for:))
         composed
-            .lineSpacing(Typography.lineSpacing)
+            .lineSpacing(typography.lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: widthLimit == nil ? .infinity : nil, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
@@ -81,16 +82,21 @@ struct InlineImageText: View {
         }
     }
 
+    /// The size of the text the formulas sit in.
+    private var fontSize: CGFloat {
+        mathFontSize ?? typography.bodySize
+    }
+
     private func formulaRequest(_ tex: String, display: Bool) -> WebRenderer.FormulaRequest {
-        WebRenderer.FormulaRequest(tex: tex, display: display, fontSize: mathFontSize, appearance: .init(colorScheme))
+        WebRenderer.FormulaRequest(tex: tex, display: display, fontSize: fontSize, appearance: .init(colorScheme))
     }
 
     private var composed: Text {
-        var text = Text(verbatim: "")
+        var pieces: [Text] = []
         var pending: [InlineRun] = []
         func flushText() {
             guard !pending.isEmpty else { return }
-            text = Text("\(text)\(InlineText.attributed(pending, context: context))")
+            pieces.append(InlineText.text(pending, context: context, typography: typography))
             pending = []
         }
 
@@ -100,11 +106,11 @@ struct InlineImageText: View {
                 switch formulas[request] ?? WebRenderer.shared.cachedFormula(request) {
                 case .success(let formula)?:
                     flushText()
-                    text = Text("\(text)\(Text(Image(nsImage: formula.image)).baselineOffset(-formula.depth))")
+                    pieces.append(Text(Image(nsImage: formula.image)).baselineOffset(-formula.depth))
                 case .failure?:
                     flushText()
-                    let source = Text(run.text).font(.system(size: mathFontSize * 0.9, design: .monospaced)).foregroundStyle(.red)
-                    text = Text("\(text)\(source)")
+                    let source = Text(run.text).font(.system(size: fontSize * 0.9, design: .monospaced)).foregroundStyle(.red)
+                    pieces.append(source)
                 case nil:
                     // A picture can't wait for one, so it shows the TeX.
                     if rendersStill { pending.append(run) }
@@ -118,7 +124,7 @@ struct InlineImageText: View {
             switch images[location] {
             case .loaded(let image):
                 flushText()
-                text = Text("\(text)\(Image(nsImage: scaled(image, for: embed)))")
+                pieces.append(Text(Image(nsImage: scaled(image, for: embed))))
             case .failed:
                 pending.append(run)
             case nil:
@@ -127,7 +133,7 @@ struct InlineImageText: View {
             }
         }
         flushText()
-        return text
+        return Text(joining: pieces)
     }
 
     private func scaled(_ image: LoadedImage, for embed: Embed) -> NSImage {

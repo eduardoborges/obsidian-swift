@@ -76,6 +76,7 @@ struct VisualEditor: NSViewRepresentable {
     /// The vault's Line numbers and Indentation guides settings.
     var gutter = GutterOptions()
     let onFollow: (NoteLink) -> Void
+    @Environment(\.typography) private var typography
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing, panel: properties, onFollow: onFollow)
@@ -104,7 +105,7 @@ struct VisualEditor: NSViewRepresentable {
         // Links keep their own color, so unresolved ones stay dimmed, and get no underline, as in Obsidian.
         textView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         textView.drawsBackground = false
-        textView.typingAttributes = MarkdownStyles.baseAttributes
+        textView.typingAttributes = typography.baseAttributes
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -120,6 +121,7 @@ struct VisualEditor: NSViewRepresentable {
         context.coordinator.widgets.onEmbedsChange = onEmbedsChange
         context.coordinator.widgets.onSelectionChange = onEmbedSelection
         context.coordinator.attach(textView, layout: layout, resolver: resolver)
+        context.coordinator.setTypography(typography)
         context.coordinator.suggester.vault = vault
         context.coordinator.suggester.notePath = notePath
         context.coordinator.folds.update(foldKinds)
@@ -147,6 +149,7 @@ struct VisualEditor: NSViewRepresentable {
             textView.convertsPastedHTML = vault?.config.app.autoConvertHtml ?? false
         }
         coordinator.update(resolver)
+        coordinator.setTypography(typography)
         coordinator.updateDisplay()
         coordinator.folds.update(foldKinds)
         (scrollView.documentView as? LiveTextView)?.readableLineLength = readableLineLength
@@ -217,6 +220,10 @@ struct VisualEditor: NSViewRepresentable {
         var shownAnchor: EditorAnchor?
         /// The Spellcheck setting last put on the text view.
         var appliedSpellcheck: Bool?
+        /// The vault's font size, which the text is styled at.
+        private(set) var typography = Typography()
+        /// The font size changed during a composition, so the whole note gets restyled once it ends.
+        private var needsRestyleAll = false
 
         private weak var textView: LiveTextView?
         private var layout: LiveLayoutManager?
@@ -368,7 +375,7 @@ struct VisualEditor: NSViewRepresentable {
             let showsYAML = tracker.frontmatter.map { !isHidden($0, for: appliedSelection, hasKeyboard: appliedKeyboard) } ?? false
             let shows = panel.isVisible && panel.properties.problem == nil && !showsYAML
             if shows, header == nil {
-                let host = PropertiesHeaderHost(model: panel)
+                let host = PropertiesHeaderHost(model: panel, typography: typography)
                 host.onResize = { [weak textView] in
                     // After the layout pass that changed the size, which this can't start again.
                     DispatchQueue.main.async { textView?.layoutHeader() }
@@ -742,7 +749,7 @@ struct VisualEditor: NSViewRepresentable {
             let reopened = folds.textDidChange(edit)
 
             storage.beginEditing()
-            LiveStyles.apply(changed, resolver: resolver, to: storage, in: range)
+            LiveStyles.apply(changed, resolver: resolver, typography: typography, to: storage, in: range)
             for syntax in changed.hidden where isHidden(syntax, for: selection, hasKeyboard: hasKeyboard) {
                 storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
             }
@@ -755,6 +762,9 @@ struct VisualEditor: NSViewRepresentable {
             folds.reveal(NSRange(location: textView.selectedRange().location, length: 0))
             updateHeader()
             colorLinks()
+            if needsRestyleAll {
+                restyleAll()
+            }
         }
 
         /// Shows the syntax in `range` again as the caret has it, after a fold there opened, and puts back the folds
@@ -786,6 +796,46 @@ struct VisualEditor: NSViewRepresentable {
             widgets.context = BlockContext(resolver: resolver, notePath: widgets.context.notePath, vault: widgets.context.vault)
             linksNeedColor = true
             colorLinks()
+        }
+
+        /// Styles the text at a new font size. Before the first `load`, it only takes the size.
+        func setTypography(_ typography: Typography) {
+            guard typography != self.typography else { return }
+            self.typography = typography
+            layout?.typography = typography
+            widgets.typography = typography
+            header?.typography = typography
+            restyleAll()
+            // The panel's height follows the font size, and so does the room above the text.
+            textView?.layoutHeader()
+        }
+
+        /// Styles the whole note from scratch and keeps the caret, the folds and the widgets, as after a font size
+        /// change. During a composition, it waits until the composition ends.
+        private func restyleAll() {
+            guard let textView, let storage = textView.textStorage, storage.length > 0 else { return }
+            guard !isEditing, pendingEdit == nil else {
+                needsRestyleAll = true
+                return
+            }
+            needsRestyleAll = false
+            let whole = NSRange(location: 0, length: storage.length)
+            let preview = tracker.preview
+            let selection = textView.selectedRange()
+            let hasKeyboard = hasKeyboard
+            storage.beginEditing()
+            LiveStyles.apply(preview, resolver: resolver, typography: typography, to: storage, in: whole)
+            for syntax in preview.hidden where isHidden(syntax, for: selection, hasKeyboard: hasKeyboard) {
+                storage.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
+            }
+            appliedSelection = selection
+            appliedKeyboard = hasKeyboard
+            folds.applyAttributes(in: whole, to: storage)
+            widgets.restyle(preview, in: whole, after: nil, storage: storage)
+            storage.endEditing()
+            // Typed text takes the new font, as it would after the caret moves.
+            textView.typingAttributes = storage.attributes(at: max(min(selection.location, storage.length) - 1, 0), effectiveRange: nil)
+            updateHeader()
         }
 
         /// Colors every link for the current resolver, once the analysis has caught up with the text. It lags
@@ -860,7 +910,7 @@ extension VisualEditor.Coordinator {
         let copy = NSTextStorage(string: storage.string)
         let preview = LivePreview.analyze(storage.string)
         copy.beginEditing()
-        LiveStyles.apply(preview, resolver: resolver, to: copy, in: NSRange(location: 0, length: copy.length))
+        LiveStyles.apply(preview, resolver: resolver, typography: typography, to: copy, in: NSRange(location: 0, length: copy.length))
         for syntax in preview.hidden where isHidden(syntax, for: textView.selectedRange(), hasKeyboard: hasKeyboard) {
             copy.addAttribute(.liveHidden, value: LiveHidden(syntax).rawValue, range: syntax.range)
         }
@@ -897,22 +947,27 @@ private extension LinkResolver {
 }
 
 enum LiveStyles {
-    nonisolated static let listIndent: CGFloat = 26
+    nonisolated static func listIndent(_ typography: Typography) -> CGFloat {
+        typography.scaled(26)
+    }
+
     /// How far left of a quote's or callout's text the lists inside it start, so their bullets line up with it.
-    static let listInsetInQuote: CGFloat = 8
+    static func listInsetInQuote(_ typography: Typography) -> CGFloat {
+        typography.scaled(8)
+    }
 
     /// Restyles `range`, which has to hold whole blocks: everything in `preview` falls inside it.
-    static func apply(_ preview: LivePreview, resolver: LinkResolver, to storage: NSTextStorage, in range: NSRange) {
-        MarkdownStyles.apply(preview.styles, to: storage, in: range)
+    static func apply(_ preview: LivePreview, resolver: LinkResolver, typography: Typography, to storage: NSTextStorage, in range: NSRange) {
+        MarkdownStyles.apply(preview.styles, typography: typography, to: storage, in: range)
         let text = storage.mutableString
-        let nesting = BlockNesting(preview.blocks)
+        let nesting = BlockNesting(preview.blocks, typography: typography)
 
         for (index, block) in preview.blocks.enumerated() {
             switch block.kind {
             case .bullet, .ordered, .task:
                 let container = nesting.containers[index]
-                let indent = listIndent * CGFloat(block.depth + 1) + (container.map { $0.textIndent - listInsetInQuote } ?? 0)
-                setIndent(indent, on: block.range, in: storage, trailing: -(container?.textTrailing ?? 0), spacing: container?.isCallout == true ? 2 : 0)
+                let indent = listIndent(typography) * CGFloat(block.depth + 1) + (container.map { $0.textIndent - listInsetInQuote(typography) } ?? 0)
+                setIndent(indent, on: block.range, in: storage, trailing: -(container?.textTrailing ?? 0), spacing: container?.isCallout == true ? typography.scaled(2) : 0)
                 // The marker shows only around the caret, dimmed as Obsidian's list markers are. A number always shows.
                 if block.kind != .ordered {
                     storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: block.markerRange)
@@ -925,27 +980,27 @@ enum LiveStyles {
                     ], range: content)
                 }
             case .quote:
-                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: false, inside: nil)
+                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: false, inside: nil, typography: typography)
                 setIndent(frame.textIndent, on: block.range, in: storage, trailing: -frame.textTrailing)
                 storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: block.range)
             case .callout(let kind, _):
-                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: true, inside: nil)
-                setIndent(frame.textIndent, on: block.range, in: storage, trailing: -frame.textTrailing, spacing: 2)
+                let frame = nesting.frames[index] ?? BlockNesting.Frame(isCallout: true, inside: nil, typography: typography)
+                setIndent(frame.textIndent, on: block.range, in: storage, trailing: -frame.textTrailing, spacing: typography.scaled(2))
                 storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: block.range)
                 let titleLine = text.lineRange(for: NSRange(location: block.range.location, length: 0))
                 storage.addAttributes([
                     .foregroundColor: CalloutAppearance(kind: kind).color,
-                    .font: NSFont.systemFont(ofSize: Typography.bodySize, weight: .semibold),
+                    .font: NSFont.systemFont(ofSize: typography.bodySize, weight: .semibold),
                 ], range: titleLine)
             case .codeBlock(let language):
-                setIndent(16, on: block.range, in: storage, trailing: -16)
-                storage.addAttributes([.font: MarkdownStyles.codeFont, .backgroundColor: NSColor.clear], range: block.range)
+                setIndent(typography.scaled(16), on: block.range, in: storage, trailing: -typography.scaled(16))
+                storage.addAttributes([.font: typography.codeFont, .backgroundColor: NSColor.clear], range: block.range)
                 colorCode(of: block, language: language, in: storage)
             case .table:
-                storage.addAttribute(.font, value: MarkdownStyles.codeFont, range: block.range)
+                storage.addAttribute(.font, value: typography.codeFont, range: block.range)
             case .heading(let level):
                 let paragraph = paragraphStyle(at: block.range.location, in: storage)
-                paragraph.paragraphSpacingBefore = level <= 2 ? 10 : 4
+                paragraph.paragraphSpacingBefore = typography.scaled(level <= 2 ? 10 : 4)
                 storage.addAttribute(.paragraphStyle, value: paragraph, range: block.range)
             case .rule, .frontmatter:
                 break
@@ -1028,6 +1083,8 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
     var onLayout: (@MainActor () -> Void)?
     /// Line numbers and indentation guides.
     var gutter = GutterOptions()
+    /// The vault's font size, for the text that has no font of its own.
+    var typography = Typography()
     /// Where each line starts, for the line numbers, until the text changes.
     var cachedLineStarts: [Int]?
 
@@ -1133,11 +1190,17 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             storage.attribute(.liveHidden, at: index, effectiveRange: nil) as? Int == LiveHidden.checkbox.rawValue
         }
         guard isBox(index), index == 0 || !isBox(index - 1) else { return nil }
-        return NSRect(x: 0, y: 0, width: Self.checkboxSlotWidth, height: 1)
+        return NSRect(x: 0, y: 0, width: checkboxSlotWidth, height: 1)
     }
 
     /// The checkbox's side and the gap after it, as `markerRect` places it before the text.
-    static let checkboxSlotWidth: CGFloat = 24
+    private var checkboxSlotWidth: CGFloat {
+        markerSide + markerGap
+    }
+
+    /// A bullet's, checkbox's or callout icon's square, and the room between it and the text.
+    private var markerSide: CGFloat { typography.scaled(16) }
+    private var markerGap: CGFloat { typography.scaled(8) }
 
     /// The ` › ` drawn for the hidden `#` at `index`, in the link's font and color.
     func subpathSeparator(at index: Int) -> NSAttributedString? {
@@ -1146,7 +1209,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         else { return nil }
         let attributes = storage.attributes(at: index, effectiveRange: nil)
         return NSAttributedString(string: LinkSubpath.separator, attributes: [
-            .font: attributes[.font] ?? NSFont.systemFont(ofSize: Typography.bodySize),
+            .font: attributes[.font] ?? typography.bodyFont,
             .foregroundColor: attributes[.foregroundColor] ?? NSColor.linkColor,
         ])
     }
@@ -1168,7 +1231,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
         let boxGlyphs = glyphsReachedByBoxes(around: glyphsToShow, in: container)
         let blocks = blocks(forGlyphRange: boxGlyphs)
-        let nesting = BlockNesting(blocks)
+        let nesting = BlockNesting(blocks, typography: typography)
         if gutter.showsIndentGuides {
             drawIndentGuides(for: blocks, glyphsToShow: glyphsToShow, at: origin)
         }
@@ -1219,7 +1282,8 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
             switch block.kind {
             case .bullet:
                 guard drawsMarker(of: block), let rect = markerRect(for: block) else { continue }
-                let dot = NSRect(x: rect.midX - 2.5, y: rect.midY - 2.5, width: 5, height: 5).offsetBy(dx: origin.x, dy: origin.y)
+                let side = typography.scaled(5)
+                let dot = NSRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side).offsetBy(dx: origin.x, dy: origin.y)
                 NSColor.secondaryLabelColor.setFill()
                 NSBezierPath(ovalIn: dot).fill()
             case .task(let isDone):
@@ -1233,7 +1297,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 let icon = rect.offsetBy(dx: origin.x, dy: origin.y)
                 drawSymbol(appearance.symbol, color: appearance.color, in: icon)
                 if let placeholder = calloutPlaceholder(for: block) {
-                    placeholder.draw(at: NSPoint(x: icon.maxX + 8, y: icon.midY - placeholder.size().height / 2))
+                    placeholder.draw(at: NSPoint(x: icon.maxX + markerGap, y: icon.midY - placeholder.size().height / 2))
                 }
             case .codeBlock(let language?):
                 guard let container = textContainers.first,
@@ -1311,9 +1375,9 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         guard glyph < numberOfGlyphs else { return nil }
 
         let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        let font = storage.attribute(.font, at: contentStart, effectiveRange: nil) as? NSFont ?? NSFont.systemFont(ofSize: Typography.bodySize)
-        let side: CGFloat = 16
-        let x = line.minX + location(forGlyphAt: glyph).x - side - 8
+        let font = storage.attribute(.font, at: contentStart, effectiveRange: nil) as? NSFont ?? typography.bodyFont
+        let side = markerSide
+        let x = line.minX + location(forGlyphAt: glyph).x - side - markerGap
         let y = line.minY + widgetGrowth(atGlyph: glyph, font: font) + (font.ascender - font.descender + font.leading) / 2 - side / 2 + 1
         return NSRect(x: x, y: y, width: side, height: side)
     }
@@ -1340,7 +1404,7 @@ nonisolated final class LiveLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
     private func drawSymbol(_ name: String, color: NSColor, in rect: NSRect) {
         // Monochrome leaves the check in checkmark.square.fill cut out. A one-color palette paints it the square's color.
-        let configuration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        let configuration = NSImage.SymbolConfiguration(pointSize: typography.scaled(14), weight: .regular)
             .applying(.init(paletteColors: [color]))
             .applying(.preferringMonochrome())
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?

@@ -19,7 +19,7 @@ extension ReadingModel {
         }
         for block in blocks {
             switch block {
-            case .embed(let embed): embeds.append(embed)
+            case .embed(let embed), .foundInEmbed(let embed, _, _): embeds.append(embed)
             case .heading(_, let runs), .paragraph(let runs): add(runs)
             case .list(let list): embeds += list.items.flatMap { Self.embeds(in: $0.blocks) }
             case .quote(let children): embeds += Self.embeds(in: children)
@@ -32,7 +32,7 @@ extension ReadingModel {
             case .details(let summary, let blocks, _):
                 add(summary)
                 embeds += Self.embeds(in: blocks)
-            case .code, .rule, .html, .math: break
+            case .code, .rule, .html, .math, .found: break
             }
         }
         return embeds

@@ -93,8 +93,9 @@ import VaultKit
 /// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
 ///
 /// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
-/// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command,
-/// `cmdkey=KEYS` presses a ⌘ shortcut and `pasteboard` prints the pasteboard (see `driveFormatting`).
+/// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command
+/// in the editor or in reading view, `cmdkey=KEYS` presses a ⌘ shortcut and `pasteboard` prints the pasteboard (see
+/// `driveFormatting`).
 ///
 /// `fold=TEXT`, `foldcmd=NAME` and `folds` fold lines and print the folds, in the editor or reading view,
 /// `callouttype=NAME>TEXT` changes a callout's type and `gutter=numbers` turns on the line numbers (see
@@ -108,6 +109,9 @@ import VaultKit
 ///
 /// `pane=NAME` opens the inspector on a side pane, and the outline, outgoing links, tags and properties panes and the
 /// page preview have steps that print what they show and act on it (see `drivePanes`).
+///
+/// `fontsize`, `fontsize=N`, `fontat=TEXT` and `zoomkey=in` print and change the font size and the note zoom, as the
+/// Settings window and the View menu do (see `driveAppearance`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
     /// The source editor, which the text steps use in source mode.
@@ -374,6 +378,10 @@ enum EditorDriver {
             }
             if paneSteps.contains(command) {
                 guard await drivePanes(command, argument) else { return }
+                continue
+            }
+            if appearanceSteps.contains(command) {
+                guard await driveAppearance(command, argument) else { return }
                 continue
             }
             if command == "pdf" || command == "media" {

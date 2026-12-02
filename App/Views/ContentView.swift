@@ -19,6 +19,7 @@ struct ContentView: View {
         } detail: {
             DetailView(vault: vault)
         }
+        .environment(\.typography, vault.typography)
         // VoiceOver stays in the quick switcher while it's open.
         .accessibilityHidden(vault.isShowingQuickOpen)
         .overlay {
@@ -28,6 +29,7 @@ struct ContentView: View {
         }
         .focusedSceneValue(\.searchInVault, vault.root == nil ? nil : SearchInVaultAction(perform: focusSearch))
         .obsidianNavigationKeys(vault)
+        .zoomKeys(vault)
         #if DEBUG
         .task {
             // `scripts/snapshot.sh` types a query with OS_SEARCH, once the vault has loaded.
@@ -39,7 +41,12 @@ struct ContentView: View {
         .task {
             // And opens the Settings window with OS_SETTINGS, which only a view can do.
             if let tab = ProcessInfo.processInfo.environment["OS_SETTINGS"], !tab.isEmpty {
-                UserDefaults.standard.set(tab == "files" ? SettingsTab.filesAndLinks.rawValue : SettingsTab.editor.rawValue, forKey: "settingsTab")
+                let shown: SettingsTab = switch tab {
+                case "files": .filesAndLinks
+                case "appearance": .appearance
+                default: .editor
+                }
+                UserDefaults.standard.set(shown.rawValue, forKey: "settingsTab")
                 openSettings()
             }
         }
@@ -226,6 +233,7 @@ private struct DetailView: View {
             }
         } else if let note = vault.openNote {
             NoteView(note: note, vault: vault)
+                .environment(\.typography, vault.noteTypography)
                 // Each note gets its own properties panel and settings.
                 .id(note.item.path)
         } else if let base = vault.openBase {

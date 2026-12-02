@@ -16,33 +16,34 @@ nonisolated struct PreviewLinkRect: Equatable, Sendable {
 extension InlineText {
     /// The paragraph with a marker on each link that has a note to preview, and those links in order. Nil when no
     /// link has one, so the paragraph stays a plain `Text`.
-    static func previewable(_ runs: [InlineRun], context: BlockContext) -> (text: Text, links: [NoteLink])? {
+    static func previewable(_ runs: [InlineRun], context: BlockContext, typography: Typography) -> (text: Text, links: [NoteLink])? {
         var links: [NoteLink] = []
-        var text: Text?
+        var pieces: [Text] = []
         var plain = AttributedString()
-        func append(_ next: Text) {
-            text = text.map { Text("\($0)\(next)") } ?? next
-        }
         func flushPlain() {
             guard !plain.characters.isEmpty else { return }
-            append(Text(plain))
+            pieces.append(Text(plain))
             plain = AttributedString()
         }
 
         for run in runs {
-            let piece = attributed([run], context: context)
+            let piece = attributed([run], context: context, typography: typography)
             if let url = piece.runs.first?.link, let link = NoteLink(url: url),
                PagePreviewTarget(link, from: context.notePath, resolver: context.resolver) != nil {
                 flushPlain()
-                append(Text(piece).customAttribute(PreviewLinkMarker(index: links.count)))
+                let text = Text(piece).customAttribute(PreviewLinkMarker(index: links.count))
+                pieces.append(run.findMark.map(text.findMatch) ?? text)
                 links.append(link)
+            } else if let mark = run.findMark {
+                flushPlain()
+                pieces.append(Text(piece).findMatch(mark))
             } else {
                 plain += piece
             }
         }
         guard !links.isEmpty else { return nil }
         flushPlain()
-        return text.map { ($0, links) }
+        return (Text(joining: pieces), links)
     }
 }
 
@@ -58,6 +59,7 @@ struct PreviewableText: View {
     @State private var waiting: Task<Void, Never>?
     /// Watches for Escape while a preview is up, since the popover doesn't take the keyboard.
     @State private var escapeMonitor: Any?
+    @Environment(\.typography) private var typography
 
     /// A link by its place in `links`, with the rect of the line the pointer found it on, for the popover's arrow.
     nonisolated struct HoveredLink: Equatable, Identifiable, Sendable {
@@ -73,7 +75,7 @@ struct PreviewableText: View {
 
     var body: some View {
         text
-            .lineSpacing(Typography.lineSpacing)
+            .lineSpacing(typography.lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
             .backgroundPreferenceValue(Text.LayoutKey.self) { layouts in
                 GeometryReader { proxy in

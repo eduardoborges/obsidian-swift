@@ -173,11 +173,21 @@ extension BaseEmbedView {
             BaseEmbedView(codeBlock: yaml, in: note, vault: vault)
                 .id([yaml, note.path])
         } else {
-            Text(yaml)
-                .font(.system(size: Typography.codeSize, design: .monospaced))
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
+            BaseYAMLBlock(yaml: yaml)
         }
+    }
+}
+
+/// A ```base block's YAML, where there's no note around it to show the base for.
+private struct BaseYAMLBlock: View {
+    let yaml: String
+    @Environment(\.typography) private var typography
+
+    var body: some View {
+        Text(yaml)
+            .font(.system(size: typography.codeSize, design: .monospaced))
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
     }
 }
