@@ -112,8 +112,9 @@ struct CanvasEditMenu: View {
             Button("Group Cards") { viewer.groupSelection() }
                 .keyboardShortcut(inMenuBar && canGroup ? KeyboardShortcut("g", modifiers: [.command, .control]) : nil)
                 .disabled(!canGroup)
+            // While a note editor beside the canvas has the keyboard, ⌘D belongs to its Duplicate Line.
             Button("Duplicate") { viewer.duplicateSelection() }
-                .keyboardShortcut(inMenuBar && canGroup ? KeyboardShortcut("d") : nil)
+                .keyboardShortcut(inMenuBar && canGroup && !NoteEditorFocus.shared.hasKeyboard ? KeyboardShortcut("d") : nil)
                 .disabled(!canGroup)
             CanvasSizeMenu(viewer: viewer, isEnabled: isEditable && nodeCount > 0)
         }

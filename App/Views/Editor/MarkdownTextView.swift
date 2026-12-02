@@ -19,11 +19,17 @@ class MarkdownTextView: NSTextView {
     /// The editor that had the keyboard last, which Edit › Find reaches from the sidebar too.
     static weak var lastFocused: MarkdownTextView?
     var onResignFirstResponder: (() -> Void)?
+    /// False for a base's YAML, which isn't a note: the line commands leave it alone, and a pasted web address goes in
+    /// as plain text.
+    var isNoteEditor = true
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         if became {
             Self.lastFocused = self
+            if isNoteEditor {
+                NoteEditorFocus.shared.editorTookKeyboard(self)
+            }
         }
         return became
     }
@@ -31,9 +37,18 @@ class MarkdownTextView: NSTextView {
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
+            NoteEditorFocus.shared.editorLostKeyboard(self)
             onResignFirstResponder?()
         }
         return resigned
+    }
+
+    /// A view removed from its window while it has the keyboard never gets `resignFirstResponder`.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            NoteEditorFocus.shared.editorLostKeyboard(self)
+        }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     // MARK: Typing
@@ -206,10 +221,10 @@ class MarkdownTextView: NSTextView {
         scrollRangeToVisible(change.selection)
     }
 
-    private func applyCommandEdits(_ edits: [TextEdit], actionName: String) -> Bool {
+    func applyCommandEdits(_ edits: [TextEdit], actionName: String, selecting selection: NSRange? = nil) -> Bool {
         isPerformingCommand = true
         defer { isPerformingCommand = false }
-        return applyEdits(edits, to: string, actionName: actionName)
+        return applyEdits(edits, to: string, actionName: actionName, selecting: selection.map { [$0] })
     }
 
     // MARK: Paste
@@ -290,6 +305,12 @@ class MarkdownTextView: NSTextView {
 
     /// The tables drawn as grids. Dropped text under one goes on a line of its own.
     var drawnTables: [LivePreview.TableSpan] { [] }
+
+    /// The folds the editor has folded, which the line moves carry and jump over whole.
+    var foldedLines: [FoldRanges.Fold] { [] }
+
+    /// Folds again the folds starting at `locations`, after a line move carried or jumped over them.
+    func refold(headersAt locations: [Int]) {}
 
     /// Text goes in where it's dropped (see `dropText`). Drags of files are left to the text view.
     override func dragOperation(for dragInfo: NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {

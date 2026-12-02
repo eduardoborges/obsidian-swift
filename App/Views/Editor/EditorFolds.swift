@@ -158,6 +158,13 @@ final class EditorFolds: NSObject {
         toggle(fold)
     }
 
+    /// Folds whatever starts at `locations` and isn't folded yet, as after a line move took a fold's lines apart.
+    func fold(headersAt locations: [Int]) {
+        guard isAnalysisCurrent, !locations.isEmpty else { return }
+        let starts = Set(locations)
+        fold(ranges.folds.filter { starts.contains($0.header.location) && state.fold(withHeaderAt: $0.header.location) == nil })
+    }
+
     /// View › Fold All Headings and Lists, nested ones included, as in Obsidian.
     func foldAll() {
         guard isAnalysisCurrent else {
