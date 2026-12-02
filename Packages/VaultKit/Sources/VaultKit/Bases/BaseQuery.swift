@@ -166,6 +166,9 @@ public final class BaseQuery {
     let types: [String: PropertyType]
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
+    /// Notes the table shows even when the filters leave them out, as a row just made in the table stays in Notion
+    /// until it has the values the filters ask for.
+    public var keptPaths: Set<String> = []
     /// The files that link to or embed each file. Worked out the first time a formula reads `file.backlinks`,
     /// since that resolves every link in the vault. The queries `with` makes have the same notes, so they
     /// share it, and a formula's preview doesn't work it out again at each keystroke.
@@ -211,8 +214,9 @@ public final class BaseQuery {
         // One evaluation per note serves the filters, the sort, the groups and the cells, so each formula runs
         // once per row.
         let candidates: [Candidate] = records.map { ($0, RowEvaluation(query: self, record: $0)) }
-        var matching = candidates.filter { _, row in
-            [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
+        var matching = candidates.filter { record, row in
+            keptPaths.contains(record.item.path)
+                || [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
         }
         matching = sorted(matching, by: view.sort)
         // Rows of the groups `groupOrder` hides are left out like filtered rows, so they don't count toward the
@@ -381,6 +385,7 @@ public final class BaseQuery {
         let query = BaseQuery(base: base, basePath: basePath, records: records, resolver: resolver, types: types, thisPath: thisPath)
         query.keepRandomNumbers(of: self)
         query.backlinkMap = backlinkMap
+        query.keptPaths = keptPaths
         return query
     }
 

@@ -100,6 +100,17 @@ import Testing
         #expect(query.table(for: base.views[1]).rows.map(\.item.name) == ["DAS setembro"])
     }
 
+    /// A note the table just made stays in it while the filters leave it out, and stays through a change to the base.
+    @Test func keepsTheRowsTheTableMade() throws {
+        let base = try BaseFile.parse("filters: status == \"pago\"\nviews:\n  - type: table\n    name: Pagos\n")
+        let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS setembro"])
+
+        query.keptPaths = ["Empresa/Guias/DAS outubro.md"]
+        #expect(Set(query.table(for: base.views[0]).rows.map(\.item.name)) == ["DAS setembro", "DAS outubro"])
+        #expect(Set(query.with(base).table(for: base.views[0]).rows.map(\.item.name)) == ["DAS setembro", "DAS outubro"])
+    }
+
     /// Obsidian's editor indents with tabs, which YAML doesn't allow, so a ```base block reads each tab at the start of
     /// a line as four spaces, as Obsidian does. A `.base` file doesn't.
     @Test func readsTabsInACodeBlockAsSpaces() throws {
