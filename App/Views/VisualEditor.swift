@@ -624,7 +624,13 @@ struct VisualEditor: NSViewRepresentable {
                 // Text typed on the blank line under a table goes on a line of its own, or it would be a row.
                 let keystroke = (textView as? MarkdownTextView)?.keystroke
                 DispatchQueue.main.async { [weak self] in
-                    self?.textView?.asKeystroke(keystroke) { self?.apply(edit) }
+                    guard let textView = self?.textView else { return }
+                    let caret = edit.caret ?? edit.range.location + (edit.replacement as NSString).length
+                    // As with typing, the caret moves before the editor hears of the edit, so the `/` menu sees a `/`
+                    // typed here even with text after it.
+                    textView.asKeystroke(keystroke) {
+                        textView.applyTyping(TextChange(edits: [edit], selection: NSRange(location: caret, length: 0)))
+                    }
                 }
                 return false
             }
