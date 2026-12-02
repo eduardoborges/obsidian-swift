@@ -66,6 +66,9 @@ import Testing
         #expect(OpeningBehavior.filePath("Notas\u{00A0}soltas") == "Notas soltas.md")
         #expect(OpeningBehavior.filePath(".hidden") == ".hidden.md")
         #expect(OpeningBehavior.filePath("Nota.") == "Nota..md")
+        // The last dot anywhere in the path starts an extension, as Obsidian reads it.
+        #expect(OpeningBehavior.filePath("Notas/v1.2/Plano") == "Notas/v1.2/Plano")
+        #expect(OpeningBehavior.filePath("Notas/.oculto") == "Notas/.oculto")
     }
 
     @Test func fileDoesNothingWithoutAFile() {

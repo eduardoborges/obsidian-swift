@@ -72,11 +72,11 @@ public enum OpeningBehavior: Hashable, Sendable {
         return path.precomposedStringWithCanonicalMapping
     }
 
-    /// Like Obsidian, a dot that starts or ends the name doesn't start an extension.
+    /// Obsidian's test, which reads the whole path: the last dot starts an extension unless it starts or ends the
+    /// path, so `Notas/v1.2/Plano` and `Notas/.oculto` get no `.md`.
     private static func hasExtension(_ path: String) -> Bool {
-        let name = path.split(separator: "/").last ?? ""
-        guard let dot = name.lastIndex(of: ".") else { return false }
-        return dot != name.startIndex && name.index(after: dot) != name.endIndex
+        guard let dot = path.lastIndex(of: ".") else { return false }
+        return dot != path.startIndex && path.index(after: dot) != path.endIndex
     }
 }
 
