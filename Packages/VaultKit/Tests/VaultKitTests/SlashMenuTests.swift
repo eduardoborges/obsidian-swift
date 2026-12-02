@@ -80,6 +80,56 @@ private func pick(_ command: SlashCommand, _ text: String, inserting inserted: S
         #expect(SlashMenu.query(in: "/[[", slash: 0, caret: 3) == nil)
         #expect(SlashMenu.query(in: "/a\nb", slash: 0, caret: 4) == nil)
     }
+
+    @Test func followsBackspaceThroughTheQueryUntilTheSlashGoes() {
+        #expect(SlashMenu.query(in: "a /he", slash: 2, caret: 5) == "he")
+        #expect(SlashMenu.query(in: "a /h", slash: 2, caret: 4) == "h")
+        #expect(SlashMenu.query(in: "a /", slash: 2, caret: 3) == "")
+        #expect(SlashMenu.query(in: "a ", slash: 2, caret: 2) == nil)
+    }
+}
+
+/// Where a keystroke that typed `typed` opens the menu, with the caret at the `‸` in `text`.
+private func opening(typed: String?, _ text: String) -> Int? {
+    let caret = text.range(of: "‸").map { NSRange($0, in: text).location } ?? (text as NSString).length
+    let plain = text.replacingOccurrences(of: "‸", with: "")
+    let preview = LivePreview.analyze(plain)
+    return SlashMenu.opening(typed: typed, in: plain, selection: NSRange(location: caret, length: 0), isInCode: preview.isInsideCode)
+}
+
+@Suite struct SlashMenuOpeningTests {
+    @Test func opensForASlashJustTyped() {
+        #expect(opening(typed: "/", "/") == 0)
+        #expect(opening(typed: "/", "a /") == 2)
+        #expect(opening(typed: "/", "Intro\n/‸\nMore") == 6)
+    }
+
+    @Test func staysClosedForAnEditNoKeystrokeMade() {
+        // Backspace back to a `/`, a word deleted after an old one, a pasted `/` and Undo putting one back.
+        #expect(opening(typed: nil, "a /") == nil)
+        #expect(opening(typed: nil, "See /‸ here") == nil)
+        #expect(opening(typed: nil, "/") == nil)
+    }
+
+    @Test func staysClosedForAKeystrokeThatTypedMoreThanTheSlash() {
+        #expect(opening(typed: "x /", "x /") == nil)
+        #expect(opening(typed: "//", "a //") == nil)
+        #expect(opening(typed: "h", "a /‸h") == nil)
+    }
+
+    @Test func staysClosedWithTextSelected() {
+        let opened = SlashMenu.opening(typed: "/", in: "a /b", selection: NSRange(location: 3, length: 1)) { _ in false }
+        #expect(opened == nil)
+    }
+
+    @Test func keepsTheRulesForWhereItOpens() {
+        #expect(opening(typed: "/", "and/") == nil)
+        #expect(opening(typed: "/", "On 1/‸2") == nil)
+        #expect(opening(typed: "/", "Run `ls /") == nil)
+        #expect(opening(typed: "/", "```\ncd /") == nil)
+        #expect(opening(typed: "/", "| a | /") == nil)
+        #expect(opening(typed: "/", "See [[Projetos /") == nil)
+    }
 }
 
 @Suite struct SlashMenuMatchTests {

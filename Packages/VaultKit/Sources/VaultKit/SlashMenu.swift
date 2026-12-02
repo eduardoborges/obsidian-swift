@@ -139,6 +139,15 @@ public enum SlashMenu {
         return opens(at: slash, in: text, isInCode: preview.isInsideCode)
     }
 
+    /// Where the menu opens after a keystroke typed `typed` and left `text` and `selection` as they are. Only a `/`
+    /// typed alone opens it, right before the caret and where `opens(at:in:isInCode:)` allows. `typed` is nil when no
+    /// keystroke made the edit, as with a deletion, a paste, a drop, Undo or Redo, and as in Notion those never open it.
+    public static func opening(typed: String?, in text: String, selection: NSRange, isInCode: (Int) -> Bool) -> Int? {
+        guard typed == "/", selection.length == 0 else { return nil }
+        let slash = selection.location - 1
+        return opens(at: slash, in: text, isInCode: isInCode) ? slash : nil
+    }
+
     /// What's typed between the `/` at `slash` and the caret. Nil once the menu should close: the `/` is gone, the
     /// caret went back to it or onto another line, or what's typed starts with a space or holds a `/` or a bracket,
     /// which starts a link.
