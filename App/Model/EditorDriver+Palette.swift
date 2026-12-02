@@ -54,6 +54,7 @@ extension EditorDriver {
                 return false
             }
             let title = palette.selection.map { palette.commands[palette.matches[$0].index].title } ?? "none"
+            CommandPalette.lastOutcome = "none"
             fieldEditor.doCommand(by: selector)
             try? await Task.sleep(for: .milliseconds(action == "return" ? 800 : 200))
             if vault.commandPalette == nil {
@@ -68,6 +69,7 @@ extension EditorDriver {
             }
             guard runsInTests(palette, index) else { return false }
             let title = palette.commands[palette.matches[index].index].title
+            CommandPalette.lastOutcome = "none"
             palette.run(matchAt: index)
             try? await Task.sleep(for: .milliseconds(800))
             printAfterRun(title)
@@ -93,7 +95,8 @@ extension EditorDriver {
     private static func runsInTests(_ palette: CommandPalette, _ index: Int) -> Bool {
         let command = palette.commands[palette.matches[index].index]
         let title = command.path.last ?? ""
-        let refused = title.hasPrefix("Copy") || title.hasPrefix("Paste") || title == "Cut" || title.hasSuffix("…") && title.hasPrefix("Export")
+        let refused = command.path.contains { $0.hasPrefix("Copy") || $0.hasPrefix("Paste") || $0 == "Cut" }
+            || title.hasSuffix("…") && title.hasPrefix("Export")
             || command.title.contains("obsidian://") || command.path.first == "Help" || command.path.contains("AutoFill")
             || ["Show in Finder", "Open in Default App", "Open Vault…", "Delete", "Start Dictation…", "Emoji & Symbols", "Settings…"].contains(title)
         if refused {
@@ -117,7 +120,7 @@ extension EditorDriver {
 
     private static func printAfterRun(_ title: String) {
         let mode = vault.map { "\($0.mode)" + ($0.showsMarkdownSource ? " source" : "") } ?? "none"
-        let what = title == "escape" ? "closed" : "ran=\(title.debugDescription)"
+        let what = title == "escape" ? "closed" : "ran=\(title.debugDescription) outcome=\(CommandPalette.lastOutcome.debugDescription)"
         print("drive=palette \(what) open=\(vault?.commandPalette != nil) focus=\(keyboardOwner()) mode=\(mode) inspector=\(vault?.isShowingBacklinks ?? false) quickopen=\(vault?.isShowingQuickOpen ?? false)")
     }
 

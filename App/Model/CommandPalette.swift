@@ -120,7 +120,7 @@ final class CommandPalette {
     /// Finds the item at `path` again and runs it once SwiftUI has seen the keyboard come back, which turns the focused
     /// commands on again. SwiftUI may have rebuilt the menu items by then.
     private static func perform(_ path: [String], for target: NSResponder?) async {
-        for delay in [30, 60, 120, 240] {
+        for (attempt, delay) in [30, 60, 120, 240].enumerated() {
             try? await Task.sleep(for: .milliseconds(delay))
             guard let menu = NSApp.mainMenu else { break }
             refresh(menu)
@@ -129,13 +129,27 @@ final class CommandPalette {
             }
             if item.target == nil, let action = item.action, let receiver = Self.target(for: action, from: target, sender: item) {
                 // The menu would look for it from the key window, which may not be the one the palette opened over.
-                NSApp.sendAction(action, to: receiver, from: item)
+                let handled = NSApp.sendAction(action, to: receiver, from: item)
+                record("sent \(action) to \(type(of: receiver)) handled=\(handled) attempt=\(attempt + 1)")
             } else if let owner = item.menu {
                 owner.performActionForItem(at: owner.index(of: item))
+                record("performed item attempt=\(attempt + 1)")
             }
             return
         }
+        record("gave up: not found or disabled")
         NSSound.beep()
+    }
+
+    #if DEBUG
+    /// How the last command run went, for the test driver.
+    static var lastOutcome = ""
+    #endif
+
+    private static func record(_ outcome: String) {
+        #if DEBUG
+        lastOutcome = outcome
+        #endif
     }
 
     // MARK: The menu bar
