@@ -6,9 +6,12 @@ enum Comments {
     /// Every comment in `text` from `start`, which has to be where a line starts, with its `%%` marks.
     /// `%%inline%%` closes on its own line, or it's just text. A line that starts with `%%`, after any
     /// indentation, quote marks and list marker, and holds no other `%`, opens a block that ends at the next
-    /// `%%`, blank lines and all, and runs to the end when nothing closes it. A `%%` that starts inside `code`
-    /// is literal, and so is one after a backslash.
-    static func ranges(in text: String, from start: String.Index, code: [Range<String.Index>]) -> [Range<String.Index>] {
+    /// `%%`, blank lines and all, and runs to the end when nothing closes it. As in Obsidian, one that opens in one
+    /// of `listItems` ends with the item when nothing in the item closes it. A `%%` that starts inside `code` is
+    /// literal, and so is one after a backslash.
+    static func ranges(
+        in text: String, from start: String.Index, code: [Range<String.Index>], listItems: [Range<String.Index>] = []
+    ) -> [Range<String.Index>] {
         let scalars = text.unicodeScalars
         var comments: [Range<String.Index>] = []
         var nextCode = 0
@@ -29,10 +32,9 @@ enum Comments {
         while lineStart < scalars.endIndex {
             var index = contentStart(ofLineAt: lineStart, in: scalars)
             if opensComment(at: index), opensBlock(at: index, in: scalars) {
-                guard let end = closingEnd(in: scalars, after: index, withinLine: false) else {
-                    comments.append(index..<scalars.endIndex)
-                    break
-                }
+                let item = listItems.filter { $0.contains(index) }.max { $0.lowerBound < $1.lowerBound }
+                let limit = item?.upperBound ?? scalars.endIndex
+                let end = closingEnd(in: scalars, after: index, withinLine: false, before: limit) ?? limit
                 comments.append(index..<end)
                 index = end
             }
@@ -109,6 +111,15 @@ enum Comments {
         return markup.children.flatMap { codeRanges(in: $0, map: map) }
     }
 
+    /// Where the list items in `markup` are, inner ones included.
+    static func listItemRanges(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
+        guard markup.childrenHaveSourceRanges else { return [] }
+        return markup.children.flatMap { child in
+            let own = child is ListItem ? child.range.flatMap(map.range(of:)).map { [$0] } ?? [] : []
+            return own + listItemRanges(in: child, map: map)
+        }
+    }
+
     // MARK: Lines
 
     /// Whether the `%%` at `opening`, where a line's text starts, opens a block comment. As in Obsidian, it doesn't
@@ -122,14 +133,17 @@ enum Comments {
         return true
     }
 
-    /// Past the `%%` that closes a comment opened at `opening`, or nil when there's none.
-    private static func closingEnd(in scalars: String.UnicodeScalarView, after opening: String.Index, withinLine: Bool) -> String.Index? {
+    /// Past the `%%` that closes a comment opened at `opening`, or nil when there's none before `limit`.
+    private static func closingEnd(
+        in scalars: String.UnicodeScalarView, after opening: String.Index, withinLine: Bool, before limit: String.Index? = nil
+    ) -> String.Index? {
+        let limit = limit ?? scalars.endIndex
         var index = scalars.index(opening, offsetBy: 2)
-        while index < scalars.endIndex {
+        while index < limit {
             let scalar = scalars[index]
             if withinLine, isLineBreak(scalar) { return nil }
             let next = scalars.index(after: index)
-            if scalar == "%", next < scalars.endIndex, scalars[next] == "%" {
+            if scalar == "%", next < limit, scalars[next] == "%" {
                 return scalars.index(after: next)
             }
             index = next
@@ -188,7 +202,7 @@ extension ParsedNote {
         guard text.contains("%%") else { return [] }
         let start = frontmatter?.blockRange.upperBound ?? text.startIndex
         let literal = (Comments.codeRanges(in: document, map: map) + math.map(\.range)).sorted { $0.lowerBound < $1.lowerBound }
-        return Comments.ranges(in: text, from: start, code: literal)
+        return Comments.ranges(in: text, from: start, code: literal, listItems: Comments.listItemRanges(in: document, map: map))
     }
 
     /// The comments of a note parsed without `readsMath`. A `%%` inside a formula is text, and only a parse that

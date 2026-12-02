@@ -63,7 +63,7 @@ enum MathScanner {
         var comments: [Range<String.Index>] = []
         if text.utf8[start...].contains(UInt8(ascii: "%")) {
             let literal = (Comments.codeRanges(in: document, map: map) + formulas.map(\.range)).sorted { $0.lowerBound < $1.lowerBound }
-            comments = Comments.ranges(in: text, from: start, code: literal)
+            comments = Comments.ranges(in: text, from: start, code: literal, listItems: Comments.listItemRanges(in: document, map: map))
         }
         // Obsidian finds blocks before what's inside paragraphs, so only code and HTML blocks and comments keep a
         // line from opening one.

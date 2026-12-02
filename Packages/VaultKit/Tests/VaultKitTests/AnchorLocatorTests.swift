@@ -83,6 +83,14 @@ import Testing
         #expect(locate("^fim", in: text)?.text == "fim ^fim")
     }
 
+    /// As in Obsidian, a block comment that nothing in its list item closes ends with the item.
+    @Test func aCommentLeftOpenInAListItemEndsWithTheItem() {
+        let text = "- %%\n  # List heading in comment\n  %%\n\n  %%\n## Indented open heading\n%%\n\n## Last\n"
+        #expect(locate("List heading in comment", in: text) == nil)
+        #expect(locate("Indented open heading", in: text)?.line == 5)
+        #expect(locate("Last", in: text) == nil)
+    }
+
     @Test func aHeadingInACommentDoesntEndTheSectionAbove() throws {
         let text = "## Plano\nantes\n%%\n## Escondido\n%%\ndepois\n## Outro\n"
         let section = try #require(AnchorLocator.section(under: ["Plano"], in: text))
