@@ -306,6 +306,15 @@ import Testing
         #expect(second.lastPathComponent == "Untitled 1.md")
         #expect(try Data(contentsOf: first).isEmpty)
     }
+
+    @Test func createsNamedNotesWithoutClobbering() throws {
+        let folder = vault.appending(path: "Projetos")
+        let first = try NoteStore.createNote(named: "2026-12-02", in: folder)
+        let second = try NoteStore.createNote(named: "2026-12-02", in: folder)
+
+        #expect(first.lastPathComponent == "2026-12-02.md")
+        #expect(second.lastPathComponent == "2026-12-02 1.md")
+    }
 }
 
 /// Stands in for the editor: makes the edits in the text it shows, which passes them on to the note the way

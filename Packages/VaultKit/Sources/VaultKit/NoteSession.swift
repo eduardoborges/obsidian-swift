@@ -186,10 +186,15 @@ extension NoteStore {
 
     /// Creates an empty `Untitled.md`, or `Untitled 1.md` and so on when the name is taken.
     public static func createUntitledNote(in folder: URL) throws -> URL {
-        var name = "Untitled.md"
+        try createNote(named: "Untitled", in: folder)
+    }
+
+    /// Creates an empty note called `baseName`, or `baseName 1` and so on when the name is taken.
+    public static func createNote(named baseName: String, in folder: URL) throws -> URL {
+        var name = "\(baseName).md"
         var counter = 1
         while FileManager.default.fileExists(atPath: folder.appending(path: name).path) {
-            name = "Untitled \(counter).md"
+            name = "\(baseName) \(counter).md"
             counter += 1
         }
         let url = folder.appending(path: name)
