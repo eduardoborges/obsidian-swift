@@ -82,6 +82,92 @@ private func pick(_ command: SlashCommand, _ text: String, inserting inserted: S
     }
 }
 
+/// Where a keystroke that typed `typed` opens the menu, with the caret at the `‸` in `text`.
+private func opening(typed: String?, _ text: String) -> Int? {
+    let caret = text.range(of: "‸").map { NSRange($0, in: text).location } ?? (text as NSString).length
+    let plain = text.replacingOccurrences(of: "‸", with: "")
+    let preview = LivePreview.analyze(plain)
+    return SlashMenu.opening(typed: typed, in: plain, selection: NSRange(location: caret, length: 0), isInCode: preview.isInsideCode)
+}
+
+@Suite struct SlashMenuOpeningTests {
+    @Test func opensForASlashJustTyped() {
+        #expect(opening(typed: "/", "/") == 0)
+        #expect(opening(typed: "/", "a /") == 2)
+        #expect(opening(typed: "/", "Intro\n/‸\nMore") == 6)
+    }
+
+    @Test func staysClosedForAnEditNoKeystrokeMade() {
+        // Backspace back to a `/`, a word deleted after an old one, a pasted `/` and Undo putting one back.
+        #expect(opening(typed: nil, "a /") == nil)
+        #expect(opening(typed: nil, "See /‸ here") == nil)
+        #expect(opening(typed: nil, "/") == nil)
+    }
+
+    @Test func staysClosedForAKeystrokeThatTypedMoreThanTheSlash() {
+        #expect(opening(typed: "x /", "x /") == nil)
+        #expect(opening(typed: "//", "a //") == nil)
+        #expect(opening(typed: "h", "a /‸h") == nil)
+    }
+
+    @Test func staysClosedWithTextSelected() {
+        let opened = SlashMenu.opening(typed: "/", in: "a /b", selection: NSRange(location: 3, length: 1)) { _ in false }
+        #expect(opened == nil)
+    }
+
+    @Test func keepsTheRulesForWhereItOpens() {
+        #expect(opening(typed: "/", "and/") == nil)
+        #expect(opening(typed: "/", "On 1/‸2") == nil)
+        #expect(opening(typed: "/", "Run `ls /") == nil)
+        #expect(opening(typed: "/", "```\ncd /") == nil)
+        #expect(opening(typed: "/", "| a | /") == nil)
+        #expect(opening(typed: "/", "See [[Projetos /") == nil)
+    }
+}
+
+/// Where the menu's `/` is after an edit, with the menu open at `open` before it and the caret at the `‸` in `text`.
+/// `typed` is what the keystroke typed, or nil when no keystroke made the edit.
+private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? {
+    let caret = text.range(of: "‸").map { NSRange($0, in: text).location } ?? (text as NSString).length
+    let plain = text.replacingOccurrences(of: "‸", with: "")
+    let preview = LivePreview.analyze(plain)
+    return SlashMenu.slashAfterEdit(
+        open: open, typed: typed, in: plain, selection: NSRange(location: caret, length: 0), isInCode: preview.isInsideCode
+    )
+}
+
+@Suite struct SlashMenuFollowingTests {
+    @Test func followsBackspaceThroughTheQueryUntilTheSlashGoes() {
+        #expect(slashAfterEdit(open: 2, typed: nil, "a /h") == 2)
+        #expect(slashAfterEdit(open: 2, typed: nil, "a /") == 2)
+        #expect(slashAfterEdit(open: 2, typed: nil, "a ") == nil)
+    }
+
+    @Test func staysClosedAfterBackspaceBackToASlash() {
+        #expect(slashAfterEdit(open: nil, typed: nil, "a /") == nil)
+        #expect(slashAfterEdit(open: nil, typed: nil, "See /‸ here") == nil)
+    }
+
+    @Test func opensOnlyForASlashJustTyped() {
+        #expect(slashAfterEdit(open: nil, typed: "/", "a /") == 2)
+        #expect(slashAfterEdit(open: nil, typed: "h", "a /h") == nil)
+    }
+
+    @Test func followsWhatsTypedAfterTheSlash() {
+        #expect(slashAfterEdit(open: 2, typed: "h", "a /h") == 2)
+        #expect(slashAfterEdit(open: 2, typed: " ", "a / ") == nil)
+    }
+
+    @Test func movesToASlashTypedOnceTheQueryEnds() {
+        #expect(slashAfterEdit(open: 2, typed: "/", "a /x /") == 5)
+    }
+
+    @Test func closesWhenTextIsSelected() {
+        let next = SlashMenu.slashAfterEdit(open: 2, typed: nil, in: "a /he", selection: NSRange(location: 3, length: 2)) { _ in false }
+        #expect(next == nil)
+    }
+}
+
 @Suite struct SlashMenuMatchTests {
     private let all = SlashCommand.available(templates: true, insertsTemplates: true)
 

@@ -622,7 +622,16 @@ struct VisualEditor: NSViewRepresentable {
                textView.undoManager.map({ !$0.isUndoing && !$0.isRedoing }) ?? true,
                let edit = widgets.tableSeparation(typing: typed, at: range.location, insertsTyped: true) {
                 // Text typed on the blank line under a table goes on a line of its own, or it would be a row.
-                DispatchQueue.main.async { [weak self] in self?.apply(edit) }
+                let keystroke = (textView as? MarkdownTextView)?.keystroke
+                DispatchQueue.main.async { [weak self] in
+                    guard let textView = self?.textView else { return }
+                    let caret = edit.caret ?? edit.range.location + (edit.replacement as NSString).length
+                    // As with typing, the caret moves before the editor hears of the edit, so the `/` menu sees a `/`
+                    // typed here even with text after it.
+                    textView.asKeystroke(keystroke) {
+                        textView.applyTyping(TextChange(edits: [edit], selection: NSRange(location: caret, length: 0)))
+                    }
+                }
                 return false
             }
             if range.length == 0, let typed = replacementString,

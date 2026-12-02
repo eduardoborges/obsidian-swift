@@ -3,10 +3,10 @@ import SwiftUI
 import VaultKit
 
 /// The `/` menu of the note editors, visual and source alike, as Notion's: a `/` typed at the start of a line or after
-/// a space lists blocks the line can turn into and things to insert, narrowed by what's typed after it. The editor
-/// keeps the keyboard. Up and Down move through the rows, Return or Tab picks one, and Escape closes the list and keeps
-/// what was typed. A pick takes out the `/` and what follows it and changes the line, as one step for Undo. The rules
-/// are `SlashMenu`'s.
+/// a space lists blocks the line can turn into and things to insert, narrowed by what's typed after it. Only typing
+/// the `/` opens it. Deleting back to one, pasting one, Undo and Redo don't. The editor keeps the keyboard. Up and
+/// Down move through the rows, Return or Tab picks one, and Escape closes the list and keeps what was typed. A pick
+/// takes out the `/` and what follows it and changes the line, as one step for Undo. The rules are `SlashMenu`'s.
 @MainActor
 final class SlashCommandSuggester {
     private weak var textView: NSTextView?
@@ -18,9 +18,6 @@ final class SlashCommandSuggester {
     private var matches: [SlashCommandMatch] = []
     /// The query the rows on show were found for, so a new query selects its first row again.
     private var shownQuery: String?
-    /// A `/` whose menu Escape closed, or that nothing matched. Typing after it doesn't open the menu again until the
-    /// caret leaves it.
-    private var dismissed: Int?
     /// Set while a pick changes the text, so the edit doesn't open the menu again.
     private var isPicking = false
     private var observers: [NSObjectProtocol] = []
@@ -41,33 +38,25 @@ final class SlashCommandSuggester {
 
     // MARK: Following the text
 
-    /// After an edit: a `/` just typed opens the menu, and what's typed after it narrows the list.
+    /// After an edit: a `/` just typed opens the menu, and what's typed or deleted after it changes the list.
     func textDidChange(isInCode: (Int) -> Bool) {
-        guard !isPicking, let textView, !textView.hasMarkedText() else { return }
-        let selection = textView.selectedRange()
-        forgetDismissed(caret: selection.location)
-        if slash == nil {
-            let isUndoing = textView.undoManager.map { $0.isUndoing || $0.isRedoing } ?? false
-            let typed = selection.location - 1
-            guard selection.length == 0, !isUndoing, typed >= 0, typed != dismissed,
-                  SlashMenu.opens(at: typed, in: textView.string, isInCode: isInCode) else { return }
-            slash = typed
+        guard !isPicking, let textView = textView as? MarkdownTextView, !textView.hasMarkedText() else { return }
+        let next = SlashMenu.slashAfterEdit(
+            open: slash, typed: textView.keystroke, in: textView.string, selection: textView.selectedRange(), isInCode: isInCode
+        )
+        if slash != nil, next != slash {
+            close()
         }
-        update()
-    }
-
-    /// After the caret moved: the list closes once the caret leaves what's typed after the `/`.
-    func selectionDidChange() {
-        guard !isPicking, let textView, !textView.hasMarkedText() else { return }
-        forgetDismissed(caret: textView.selectedRange().location)
-        if slash != nil {
+        slash = next
+        if next != nil {
             update()
         }
     }
 
-    private func forgetDismissed(caret: Int) {
-        guard let dismissed, let textView, SlashMenu.query(in: textView.string, slash: dismissed, caret: caret) == nil else { return }
-        self.dismissed = nil
+    /// After the caret moved: the list closes once the caret leaves what's typed after the `/`.
+    func selectionDidChange() {
+        guard !isPicking, slash != nil, let textView, !textView.hasMarkedText() else { return }
+        update()
     }
 
     private func update() {
@@ -78,7 +67,7 @@ final class SlashCommandSuggester {
         }
         let found = SlashMenu.matches(query, in: commands)
         if found.isEmpty, SlashMenu.closesWithoutMatches(query) {
-            dismiss()
+            close()
             return
         }
         let selected = query == shownQuery ? list.selection.flatMap { matches.indices.contains($0) ? matches[$0].command : nil } : nil
@@ -156,12 +145,6 @@ final class SlashCommandSuggester {
         announcement = nil
     }
 
-    /// Closes the menu and keeps it closed while the caret stays after this `/`.
-    private func dismiss() {
-        dismissed = slash
-        close()
-    }
-
     // MARK: Keys
 
     /// Up, Down, Return, Tab and Escape while the list shows. Returns false for anything else, which the editor
@@ -170,14 +153,14 @@ final class SlashCommandSuggester {
         guard slash != nil, panel.isVisible, let key = LinkSuggestionList.Key(selector) else { return false }
         // With nothing found, Return and Tab go to the editor.
         if matches.isEmpty, key.actsOnRows {
-            dismiss()
+            close()
             return false
         }
         switch key {
         case .up: moveSelection(by: -1)
         case .down: moveSelection(by: 1)
         case .return, .tab: pick(list.selection ?? 0)
-        case .escape: dismiss()
+        case .escape: close()
         }
         return true
     }
