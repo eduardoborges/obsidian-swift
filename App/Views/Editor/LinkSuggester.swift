@@ -5,7 +5,9 @@ import VaultKit
 /// Obsidian's link and tag suggestions in the note editors, visual and source alike: typing `[[` lists files and
 /// aliases, `[[Note#` the note's headings, `[[Note#^` its blocks, `[[##` and `[[^^` headings and blocks in every
 /// note, and a word that starts with `#` the vault's tags. The editor keeps the keyboard. Up and Down move through
-/// the rows, Return or Tab picks one, and Escape closes the list and keeps what was typed.
+/// the rows, Return or Tab picks one, and Escape closes the list and keeps what was typed. As in Obsidian, a bare
+/// `[[`, `[[#` or `[[^` starts with no row selected: Return does nothing until Up or Down moves onto a row, and Tab
+/// goes to the editor.
 @MainActor
 final class LinkSuggester {
     private weak var textView: NSTextView?
@@ -71,14 +73,23 @@ final class LinkSuggester {
     private func refresh() {
         guard let context, let textView else { return }
         let text = textView.string
+        let selectsFirstRow = selectsFirstRow
         search?.cancel()
         search = Task { [weak self] in
             guard let self, let rows = await self.finder.suggestions(for: context, noteText: text, caret: context.range.location),
                   !Task.isCancelled, self.context == context else { return }
-            self.list.show(rows, for: context, in: self.textView?.window, scrollingWith: self.textView?.enclosingScrollView?.contentView) { [weak self] in
+            self.list.show(
+                rows, for: context, selectsFirstRow: selectsFirstRow, in: self.textView?.window,
+                scrollingWith: self.textView?.enclosingScrollView?.contentView
+            ) { [weak self] in
                 self?.anchor(for: context)
             }
         }
+    }
+
+    private var selectsFirstRow: Bool {
+        guard let context, let textView else { return true }
+        return LinkCompletion.editorListSelectsFirstRow(for: context, in: textView.string, caret: textView.selectedRange().location)
     }
 
     /// The caret's place at the start of the link or tag, on screen, or nil while it's scrolled out of view.
@@ -109,16 +120,24 @@ final class LinkSuggester {
         guard context != nil, list.isShowing, let key = LinkSuggestionList.Key(selector) else { return false }
         // With only a message on show, the keys that act on rows go to the editor.
         if list.suggestions.isEmpty, key.actsOnRows {
+            // Nothing was found and no row starts selected, so Return does nothing, as in Obsidian.
+            if key == .return, !selectsFirstRow {
+                return true
+            }
             close()
             return false
         }
         switch key {
         case .up: list.moveSelection(by: -1)
         case .down: list.moveSelection(by: 1)
-        case .return, .tab:
+        case .return:
             if let selection = list.selection {
                 pick(selection)
             }
+        case .tab:
+            // With no row selected, Tab goes to the editor, as in Obsidian.
+            guard let selection = list.selection else { return false }
+            pick(selection)
         case .escape: close()
         }
         return true

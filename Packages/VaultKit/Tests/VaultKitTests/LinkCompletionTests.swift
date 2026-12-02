@@ -9,7 +9,33 @@ private func context(_ text: String) -> LinkCompletionContext? {
     return LinkCompletion.context(in: text.replacingOccurrences(of: "‸", with: ""), caret: caret)
 }
 
+/// Whether the editor's list for the link or tag at the end of `text`, or at its `‸`, starts on its first row.
+private func selectsFirstRow(_ text: String) -> Bool? {
+    let marker = text.range(of: "‸")
+    let caret = marker.map { NSRange($0, in: text).location } ?? (text as NSString).length
+    let plain = text.replacingOccurrences(of: "‸", with: "")
+    return LinkCompletion.context(in: plain, caret: caret).map {
+        LinkCompletion.editorListSelectsFirstRow(for: $0, in: plain, caret: caret)
+    }
+}
+
 @Suite struct LinkCompletionContextTests {
+    @Test func selectsNoRowForABareLinkOrOneToAHeadingOrBlockHere() {
+        #expect(selectsFirstRow("See [[") == false)
+        #expect(selectsFirstRow("Foto: ![[") == false)
+        #expect(selectsFirstRow("[[#") == false)
+        #expect(selectsFirstRow("[[^") == false)
+        #expect(selectsFirstRow("[[‸Treino]]") == false)
+        #expect(selectsFirstRow("[[^pa") == true)
+        #expect(selectsFirstRow("[[#^") == true)
+        #expect(selectsFirstRow("[[^^") == true)
+        #expect(selectsFirstRow("[[##") == true)
+        #expect(selectsFirstRow("[[Treino#") == true)
+        #expect(selectsFirstRow("[[B") == true)
+        #expect(selectsFirstRow("[[ ") == true)
+        #expect(selectsFirstRow("#gu") == true)
+    }
+
     @Test func findsTheFileBeingLinked() throws {
         let link = try #require(context("See [[Tre"))
         #expect(link.kind == .file(query: "Tre"))

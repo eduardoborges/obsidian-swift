@@ -96,6 +96,18 @@ public enum LinkCompletion {
         return LinkCompletionContext(kind: kind(of: inner[...]), range: NSRange(location: 0, length: nsText.length))
     }
 
+    /// Whether the editor's list for `context`, with the caret at `caret` in `text`, starts with its first row
+    /// selected. As in Obsidian, it starts with none when the text between `[[` and the caret is empty, `#` or `^`, so
+    /// Return can't pick a row nobody chose.
+    public static func editorListSelectsFirstRow(for context: LinkCompletionContext, in text: String, caret: Int) -> Bool {
+        guard !context.isTag else { return true }
+        let queryStart = context.range.location + (context.isEmbed ? 3 : 2)
+        let nsText = text as NSString
+        guard queryStart <= caret, caret <= nsText.length else { return true }
+        let typed = nsText.substring(with: NSRange(location: queryStart, length: caret - queryStart))
+        return !["", "#", "^"].contains(typed)
+    }
+
     /// Whether the list for a text or list property's field holding `text` starts with its first row selected. As in
     /// Obsidian, a bare `[[` and a link to a block (`[[^`, `[[^^`) start with no row selected, so Return can't pick
     /// one nobody chose.
