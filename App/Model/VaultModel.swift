@@ -16,6 +16,8 @@ struct NoteAnchor: Equatable {
     var line: Int?
     /// Whether the editor takes the keyboard there. The outline keeps it while the arrow keys move through headings.
     var takesFocus = true
+    /// Where Back or Forward returns to in the note, which wins over `subpath`.
+    var place: NotePlace?
 }
 
 /// Text to select in a note once it shows, like a mention picked in the backlinks inspector.
@@ -88,7 +90,10 @@ final class VaultModel {
         didSet { UserDefaults.standard.set(inspectorPane.rawValue, forKey: "inspectorPane") }
     }
     var expandedFolders: Set<String> = [] {
-        didSet { saveWorkspace() }
+        didSet {
+            saveWorkspace()
+            keepShownExplorerSelection()
+        }
     }
 
     // MARK: File explorer
@@ -109,12 +114,16 @@ final class VaultModel {
     /// What the filter under the sidebar narrows the tree to: the paths that hold it, or with `-` first, the rest.
     var explorerFilter = "" {
         didSet {
-            if explorerFilter != oldValue { foldersClosedWhileFiltering = [] }
+            guard explorerFilter != oldValue else { return }
+            foldersClosedWhileFiltering = []
+            keepShownExplorerSelection()
         }
     }
     /// Folders closed by hand while the filter has text. Every folder shows open then, or its matches would hide,
     /// and `expandedFolders` stays as it was for when the filter clears.
-    var foldersClosedWhileFiltering: Set<String> = []
+    var foldersClosedWhileFiltering: Set<String> = [] {
+        didSet { keepShownExplorerSelection() }
+    }
     /// Set to put the keyboard in the sidebar's filter field.
     var isFocusingExplorerFilter = false
     /// The vault's tree as the sidebar shows it, in `sortOrder`.
@@ -128,6 +137,8 @@ final class VaultModel {
     var isChoosingVault = false
     /// Shows Insert Template's list of templates.
     var isChoosingTemplate = false
+    /// Shows the list Settings › File to open picks from.
+    var isChoosingOpeningFile = false
     var isShowingQuickOpen = false
     var errorMessage: String?
     /// Why a change in the Settings window didn't reach the vault, which the Settings window shows.
@@ -149,8 +160,8 @@ final class VaultModel {
     var renamingPath: String?
     /// Shows the rename popover under the window's title.
     var isRenamingTitle = false
-    /// The file or folder that Move To… picks a folder for.
-    var movingItem: VaultItem?
+    /// The files and folders that Move To… picks a folder for.
+    var moveRequest: MoveRequest?
     /// Waits for the user to confirm a deletion.
     var pendingDeletion: PendingDeletion?
     /// Links a rename or move broke, waiting for the user to say whether to update them.
@@ -176,6 +187,10 @@ final class VaultModel {
     @ObservationIgnored private(set) var hasReadVault = false
     /// Links that arrived before the vault opened at launch, run once it has.
     @ObservationIgnored var waitingLinks: [URL]? = []
+    #if DEBUG
+    /// How many times `reloadTree` scanned the vault on the main thread, for `drive=files`.
+    @ObservationIgnored private(set) var mainThreadScans = 0
+    #endif
 
     var selection: String? {
         didSet {
@@ -183,6 +198,11 @@ final class VaultModel {
             openSelection()
         }
     }
+
+    /// Sidebar rows picked together with ⌘-click, ⇧-click or ⌥-click, as in Obsidian's file explorer. Delete, Move
+    /// To…, a drag and the rows' context menu act on all of them, while the open file stays open. Empty while only
+    /// one row is picked: then it's `selection`, the open item.
+    var explorerSelection: Set<String> = []
 
     var selectedItem: VaultItem? {
         selection.flatMap { tree.item(atPath: $0) }
@@ -197,6 +217,7 @@ final class VaultModel {
             open(url)
             restoreAppearance()
             restoreWorkspace()
+            runOpeningBehaviorAtLaunch()
         }
     }
 
@@ -216,6 +237,7 @@ final class VaultModel {
         open(url)
         restoreAppearance()
         restoreWorkspace()
+        runOpeningBehavior()
     }
 
     func open(_ url: URL) {
@@ -235,6 +257,7 @@ final class VaultModel {
         recentFiles = RecentFiles(storedFor: url)
         index = VaultIndex()
         selection = nil
+        explorerSelection = []
         lastFileWasNote = false
         modeIsChosen = false
         expandedFolders = []
@@ -253,6 +276,9 @@ final class VaultModel {
 
     func reloadTree() {
         guard let root else { return }
+        #if DEBUG
+        mainThreadScans += 1
+        #endif
         do {
             show(try VaultScanner.scan(root, showsUnsupportedFiles: config.showUnsupportedFiles))
             hasReadVault = true
@@ -296,6 +322,7 @@ final class VaultModel {
         tree = scanned
         resolver = LinkResolver(tree: scanned)
         arrangeExplorer()
+        keepShownExplorerSelection()
     }
 
     /// Sorts the tree for the sidebar. The scan already sorts it by name.
@@ -402,6 +429,8 @@ final class VaultModel {
     /// the open folders, the history and the recent files. Runs right after the move, before a scan could drop
     /// a selection it no longer finds.
     func follow(_ move: FileMove) {
+        // Before the new tree, which drops the picked rows it can't find.
+        explorerSelection = Set(explorerSelection.map { move.movedPath($0) ?? $0 })
         reloadTree()
         expandedFolders = Set(expandedFolders.map { move.movedPath($0) ?? $0 })
         history.follow(move)
@@ -410,7 +439,7 @@ final class VaultModel {
             recentFiles.store(for: root)
         }
         if let anchor = pendingAnchor, let path = move.movedPath(anchor.path) {
-            pendingAnchor = NoteAnchor(path: path, subpath: anchor.subpath)
+            pendingAnchor = NoteAnchor(path: path, subpath: anchor.subpath, line: anchor.line, takesFocus: anchor.takesFocus, place: anchor.place)
         }
         if let selected = pendingSelection, let path = move.movedPath(selected.path) {
             pendingSelection = NoteSelection(path: path, range: selected.range, line: selected.line)
@@ -482,9 +511,6 @@ final class VaultModel {
         openBase?.close()
         openBase = nil
 
-        if pendingAnchor?.path != selection {
-            pendingAnchor = nil
-        }
         if let root, let item = selectedItem, item.kind != .folder {
             recentFiles.add(item.path)
             recentFiles.store(for: root)
@@ -498,7 +524,12 @@ final class VaultModel {
             lastFileWasNote = item.kind == .note
         } else if !isMovingThroughHistory {
             // A folder or nothing shows now, so Back returns to the file that showed.
+            rememberPlace()
             history.leave()
+        }
+        // Cleared only now, so `rememberPlace` still sees the place a pending anchor is bringing back.
+        if pendingAnchor?.path != selection {
+            pendingAnchor = nil
         }
         modeIsChosen = false
         saveWorkspace()

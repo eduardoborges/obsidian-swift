@@ -24,18 +24,17 @@ struct NoteView: View {
         properties.suggester = PropertySuggester(vault: vault, notePath: note.item.path)
         properties.suggester?.note = note
         _properties = State(initialValue: properties)
-        _folding = State(initialValue: NoteFolding(path: note.item.path, vault: vault))
+        _folding = State(initialValue: NoteFolding(note: note, vault: vault))
     }
 
     var body: some View {
         Group {
             switch vault.mode {
             case .editing where vault.showsMarkdownSource:
-                // The source editor puts the caret at an anchor without selecting it, so typing can't replace it.
                 MarkdownEditor(
-                    text: $note.text, isComposing: $note.isComposing,
-                    selection: selection ?? anchor.map { NSRange(location: $0.range?.location ?? 0, length: 0) },
+                    text: $note.text, isComposing: $note.isComposing, selection: selection ?? anchorCaret,
                     onSelect: { clearSelection(); clearAnchor() }, takesFocus: takesFocus, onFocus: clearFocus,
+                    place: anchor?.place, onPlace: clearAnchor,
                     session: note, readableLineLength: vault.config.readableLineLength, spellcheck: vault.config.spellcheck,
                     pairing: EditingRules.Pairing(vault.config.app), convertsPastedHTML: vault.config.app.autoConvertHtml,
                     vault: vault, notePath: note.item.path
@@ -91,7 +90,11 @@ struct NoteView: View {
                     .padding(.horizontal)
             }
         }
-        .id(note.item.path)
+        // The panel's link pills resolve from where the note is now.
+        .onChange(of: note.item.path) {
+            properties.notePath = note.item.path
+            properties.suggester?.notePath = note.item.path
+        }
     }
 
     /// Edit › Add Property works where the panel shows: in reading view and the visual editor, when the vault
@@ -124,6 +127,12 @@ struct NoteView: View {
     private var anchor: EditorAnchor? {
         guard let anchor = vault.pendingAnchor, anchor.path == note.item.path else { return nil }
         return EditorAnchor(anchor, in: note.text)
+    }
+
+    /// The source editor puts the caret at an anchor without selecting it, so typing can't replace it.
+    private var anchorCaret: NSRange? {
+        guard let anchor, anchor.place == nil else { return nil }
+        return NSRange(location: anchor.range?.location ?? 0, length: 0)
     }
 
     private func clearAnchor() {

@@ -9,7 +9,7 @@ extension LinkRewriter {
         var bytes = Array(text.utf8)
         var count = 0
         for string in Self.nodePathStrings(in: bytes).reversed() {
-            guard let path = move.movedPath(string.value) else { continue }
+            guard let path = movedPath(string.value) else { continue }
             bytes.replaceSubrange(string.range, with: OrderedJSON.quoted(path).utf8)
             count += 1
         }

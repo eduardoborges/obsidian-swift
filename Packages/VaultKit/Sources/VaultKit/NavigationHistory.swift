@@ -1,17 +1,30 @@
 import Foundation
 
 /// The files a window opened, to go back and forward through as in a browser. Each entry is a file and the
-/// heading or block it opened at.
+/// heading or block it opened at, and once the window leaves it, where its note was scrolled to.
 public struct NavigationHistory: Equatable, Sendable {
     public struct Entry: Hashable, Sendable {
         /// The file's vault path.
         public let path: String
         /// Nil for the top of the file.
         public let subpath: LinkSubpath?
+        /// Where the note's view was when the window left the entry. Back and Forward bring it back instead of the
+        /// subpath. Like Obsidian, two entries are the same when the file and subpath are, whatever their place.
+        public var place: NotePlace?
 
-        public init(path: String, subpath: LinkSubpath? = nil) {
+        public init(path: String, subpath: LinkSubpath? = nil, place: NotePlace? = nil) {
             self.path = path
             self.subpath = subpath
+            self.place = place
+        }
+
+        public static func == (lhs: Entry, rhs: Entry) -> Bool {
+            lhs.path == rhs.path && lhs.subpath == rhs.subpath
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(path)
+            hasher.combine(subpath)
         }
     }
 
@@ -48,6 +61,11 @@ public struct NavigationHistory: Equatable, Sendable {
         forward.removeAll()
     }
 
+    /// Keeps where the window is in `current`'s note, before it moves on to another entry.
+    public mutating func remember(_ place: NotePlace?) {
+        current?.place = place
+    }
+
     /// Records that the window stopped showing `current` without opening another file, as when a folder is
     /// selected. Back then returns to the file it showed.
     public mutating func leave() {
@@ -63,7 +81,7 @@ public struct NavigationHistory: Equatable, Sendable {
     /// renamed or moved, or was in a folder that was.
     public mutating func follow(_ move: FileMove) {
         func moved(_ entry: Entry) -> Entry {
-            move.movedPath(entry.path).map { Entry(path: $0, subpath: entry.subpath) } ?? entry
+            move.movedPath(entry.path).map { Entry(path: $0, subpath: entry.subpath, place: entry.place) } ?? entry
         }
         back = back.map(moved)
         current = current.map(moved)

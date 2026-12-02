@@ -114,6 +114,8 @@ extension EditorWidgetHost {
     private struct CodeBlockIdentity: Hashable {
         let language: String
         let code: String
+        /// The note around a base, which it reads as `this`. A rename or move of the note then draws the base again.
+        let notePath: String?
     }
 
     /// A code block shows what its language draws, as a block over its lines. A double-click or Return shows its text.
@@ -133,7 +135,7 @@ extension EditorWidgetHost {
             menu.append(WidgetMenuItem("Show in Search") { vault.searchRequest = search })
         }
         return EmbedWidgetPlan(
-            identity: CodeBlockIdentity(language: language, code: code),
+            identity: CodeBlockIdentity(language: language, code: code, notePath: language == "base" ? context.notePath : nil),
             placement: .block,
             indent: indent,
             label: "\(language) code block",

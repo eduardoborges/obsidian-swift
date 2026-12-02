@@ -1,21 +1,21 @@
 import SwiftUI
 import VaultKit
 
-/// Move To…: picks the folder a file or folder goes to. Typing narrows the list, the arrow keys pick a folder,
-/// and Return or a double click moves the item there.
+/// Move To…: picks the folder files and folders go to. Typing narrows the list, the arrow keys pick a folder, and
+/// Return or a double click moves the items there.
 struct MoveToSheet: View {
-    let item: VaultItem
+    let items: [VaultItem]
     let vault: VaultModel
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var selection: String?
-    /// Set once the item is on its way, since Return reaches both the search field and the Move button.
+    /// Set once the items are on their way, since Return reaches both the search field and the Move button.
     @State private var hasMoved = false
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Move “\(item.name)” to a folder")
+            Text("Move \(named) to a folder")
                 .font(.headline)
             TextField("Search Folders", text: $search, prompt: Text("Search folders"))
                 .textFieldStyle(.roundedBorder)
@@ -34,10 +34,10 @@ struct MoveToSheet: View {
                 moveItem()
             }
             .overlay {
-                if !vault.canMove(item) {
+                if !vault.canMove(items) {
                     ContentUnavailableView(
                         "No Other Folders", systemImage: "folder",
-                        description: Text("Create a folder to move “\(item.name)” into.")
+                        description: Text("Create a folder to move \(named) into.")
                     )
                 } else if folders.isEmpty {
                     ContentUnavailableView.search(text: search)
@@ -63,9 +63,14 @@ struct MoveToSheet: View {
         }
     }
 
-    /// The folders the item can go to that match the search, ignoring case and accents, in tree order.
+    /// “Treino”, or 3 items.
+    private var named: String {
+        items.count == 1 ? "“\(items[0].name)”" : "\(items.count) items"
+    }
+
+    /// The folders the items can go to that match the search, ignoring case and accents, in tree order.
     private var folders: [String] {
-        let destinations = vault.destinations(for: item)
+        let destinations = vault.destinations(for: items)
         let query = search.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return destinations }
         return destinations.filter { folder in
@@ -86,7 +91,7 @@ struct MoveToSheet: View {
         guard !hasMoved, let folder = selection else { return }
         hasMoved = true
         dismiss()
-        Task { await vault.move(item, toFolder: folder) }
+        Task { await vault.move(items, toFolder: folder) }
     }
 }
 

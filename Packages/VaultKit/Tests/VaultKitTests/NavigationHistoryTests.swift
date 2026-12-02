@@ -105,6 +105,49 @@ import Testing
         #expect(history.goBack() == Entry(path: "A.md"))
     }
 
+    /// Each entry keeps where the window was in its note when it left, to bring back on Back and Forward, as Obsidian
+    /// keeps a scroll and cursor in each entry.
+    @Test func eachEntryKeepsWhereTheWindowLeftIt() {
+        let inA = NotePlace(topLine: 12.5, selection: NotePlace.Selection(from: .init(line: 14, column: 3), to: .init(line: 14, column: 3)))
+        let inB = NotePlace(topLine: 3)
+        var history = history(visiting: "A.md")
+        history.remember(inA)
+        history.visit(Entry(path: "B.md"))
+        #expect(history.current?.place == nil)
+
+        history.remember(inB)
+        #expect(history.goBack()?.place == inA)
+        #expect(history.forward.last?.place == inB)
+        let scrolled = NotePlace(topLine: 40)
+        history.remember(scrolled)
+        #expect(history.goForward()?.place == inB)
+        #expect(history.back.last?.place == scrolled)
+    }
+
+    /// A place doesn't make an entry new, so opening the current entry again still records nothing.
+    @Test func aPlaceDoesntTellEntriesApart() {
+        var history = history(visiting: "A.md", "B.md")
+        history.remember(NotePlace(topLine: 8))
+        history.visit(Entry(path: "B.md"))
+        #expect(history.back.map(\.path) == ["A.md"])
+        #expect(history.current?.place == NotePlace(topLine: 8))
+
+        // Back to the file left for a folder, which keeps its place for when the window leaves it again.
+        history.leave()
+        history.visit(Entry(path: "B.md"))
+        #expect(history.back.map(\.path) == ["A.md"])
+        #expect(history.current?.place == NotePlace(topLine: 8))
+    }
+
+    @Test func aPlaceLastsThroughLeavingAndAMove() {
+        var history = history(visiting: "Áreas/Treino.md")
+        history.remember(NotePlace(topLine: 5))
+        history.leave()
+        history.follow(FileMove(source: "Áreas", destination: "Corpo"))
+        #expect(history.goBack() == Entry(path: "Corpo/Treino.md"))
+        #expect(history.current?.place == NotePlace(topLine: 5))
+    }
+
     @Test func skipsEntriesThatAreGone() {
         var history = history(visiting: "A.md", "Deleted.md", "C.md", "Also deleted.md", "E.md")
         let isAvailable = { (entry: Entry) in !entry.path.contains("eleted") }

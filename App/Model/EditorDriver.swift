@@ -18,10 +18,10 @@ import VaultKit
 /// note until the line holding the first `TEXT` is near the top, without moving the caret, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
-/// and the selection's length when text is selected, as after a rename updates links in the open note. `resign` takes
-/// the keyboard away from the editor, as a click in the sidebar does, and `after=` and `select=` give it back. In
-/// source mode these steps work on the source editor. While the steps run, a web link clicked in the editor prints
-/// `drive=open URL` instead of opening in the browser.
+/// and the selection's length when text is selected, and which text view it is, as after a rename updates links in the
+/// open note or renames the note itself. `resign` takes the keyboard away from the editor, as a click in the sidebar
+/// does, and `after=` and `select=` give it back. In source mode these steps work on the source editor. While the
+/// steps run, a web link clicked in the editor prints `drive=open URL` instead of opening in the browser.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
 /// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
@@ -49,7 +49,8 @@ import VaultKit
 ///
 /// `follow=TEXT` clicks the link on `TEXT`, in the editor or reading view, `followlink` runs Go › Follow Link,
 /// `clicktext=TEXT` clicks text in the editor with the mouse, modifiers included, `back` and `forward` move through
-/// the history, `at` prints where the window is and `top` prints the editor's top line (see `driveNavigation`).
+/// the history, `at` prints where the window is, `top` prints the editor's top line, `wheel=DY` scrolls the note,
+/// `place` prints the place the history would keep and `mode=` switches the view (see `driveNavigation`).
 ///
 /// In reading view, `embed=NAME` clicks an embed, `replace=SOURCE>TARGET` changes an embedded file and
 /// `embeds` prints File › Embedded Files. `embedsmenu` prints that menu as the menu bar shows it, in the editor
@@ -67,7 +68,8 @@ import VaultKit
 /// On an open canvas, `canvas=ACTION` zooms, pans, selects, clicks and opens cards (see `driveCanvas`).
 ///
 /// `rename=PATH>NAME`, `move=PATH>FOLDER`, `delete=PATH` and `newfolder` change files the way the File menu does,
-/// and further steps answer the questions they ask (see `driveFiles`).
+/// `deletepicked`, `movepicked=FOLDER` and `groupselection` do it for the rows picked in the sidebar, and further
+/// steps answer the questions they ask (see `driveFiles`).
 ///
 /// On a note's properties panel, in either view, `props`, `prop=KEY/TEXT`, `propadd=KEY` and the other `prop…` steps
 /// read and edit properties, and `menukey=;` prints the menu items ⌘; reaches (see `driveProperties`).
@@ -93,7 +95,8 @@ import VaultKit
 /// `key=tab` sends Tab too.
 ///
 /// `explorer`, `sort=ORDER`, `filter=TEXT`, `newnote`, `duplicate=PATH`, `setting=KEY>VALUE`, `viewstate` and the
-/// other explorer steps work the sidebar's file explorer, its menus and the Settings window (see `driveExplorer`).
+/// other explorer steps work the sidebar's file explorer, its menus and the Settings window, and `cmdclick=PATH`,
+/// `rowpick=PATH`, `rowmenu=PATH` and `dragrows=PATH>FOLDER` pick its rows and act on them (see `driveExplorer`).
 ///
 /// `rtoggle=TEXT` clicks the checkbox of the task holding `TEXT` in reading view, `line=TEXT` prints the line
 /// holding `TEXT` and the selection, `format=NAME` runs a Format menu command, `find=NAME` an Edit › Find command
@@ -317,7 +320,7 @@ enum EditorDriver {
                 guard await driveBases(command, argument) else { return }
                 continue
             }
-            if ["follow", "followlink", "clicktext", "back", "forward", "top", "at"].contains(command) {
+            if ["follow", "followlink", "clicktext", "back", "forward", "top", "at", "wheel", "place", "mode"].contains(command) {
                 guard await driveNavigation(command, argument) else { return }
                 continue
             }
@@ -334,7 +337,7 @@ enum EditorDriver {
                 guard await driveCanvas(argument) else { return }
                 continue
             }
-            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop"].contains(command) {
+            if ["rename", "move", "delete", "newfolder", "confirmdelete", "links", "renamerow", "renametitle", "moveto", "drop", "deletepicked", "movepicked", "groupselection"].contains(command) {
                 guard await driveFiles(command, argument) else { return }
                 continue
             }
@@ -529,7 +532,7 @@ enum EditorDriver {
                 let undoManager = textView.undoManager
                 let selection = textView.selectedRange()
                 let selected = selection.length > 0 ? " selected=\(selection.length)" : ""
-                print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(selection.location)\(selected)")
+                print("drive=undostate undo=\(undoManager?.canUndo == true ? undoManager?.undoActionName ?? "" : "none") caret=\(selection.location)\(selected) editor=\(Unmanaged.passUnretained(textView).toOpaque())")
             default:
                 print("drive=error unknown step: \(step)")
                 return

@@ -53,6 +53,12 @@ final class PropertySuggester {
         list.onDismiss = { [weak self] in self?.close() }
     }
 
+    /// The note the links are written from, which a rename moves.
+    var notePath: String {
+        get { finder.notePath }
+        set { finder.notePath = newValue }
+    }
+
     // MARK: Following the field
 
     /// After the text of `field` changed: opens, updates or closes the list for what it holds now.

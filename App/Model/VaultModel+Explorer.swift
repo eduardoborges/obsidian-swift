@@ -143,6 +143,70 @@ extension VaultModel {
         searchRequest = SearchQuery.folderTerm(folder.path) + " "
     }
 
+    // MARK: Picked rows
+
+    /// The rows the sidebar shows picked: the ones picked together, or the open item's.
+    var pickedRows: Set<String> {
+        explorerSelection.isEmpty ? Set([selection].compactMap(\.self)) : explorerSelection
+    }
+
+    /// What Delete, Move To… and the rows' context menu act on: the rows picked together, in the sidebar's order,
+    /// or the open item.
+    var pickedItems: [VaultItem] {
+        guard !explorerSelection.isEmpty else { return selectedItem.map { [$0] } ?? [] }
+        func picked(_ items: [VaultItem]) -> [VaultItem] {
+            items.flatMap { item in
+                (explorerSelection.contains(item.path) ? [item] : []) + picked(item.children ?? [])
+            }
+        }
+        return picked(explorerTree)
+    }
+
+    /// Whether several rows are picked, which the commands for a single item, like Rename, can't act on.
+    var picksSeveralRows: Bool {
+        explorerSelection.count > 1
+    }
+
+    /// Takes the rows the sidebar's list picked. One row opens, as a click does, and several stay picked while the
+    /// open file stays open. `toggling` is for a ⌥-click, which the list takes as a plain click: as in Obsidian, it
+    /// adds the row to the picked ones or takes it out.
+    func pickRows(_ rows: Set<String>, toggling: Bool = false) {
+        let rows = toggling ? pickedRows.symmetricDifference(rows) : rows
+        guard rows.count < 2 else {
+            explorerSelection = rows
+            return
+        }
+        explorerSelection = []
+        if let row = rows.first {
+            selection = row
+        }
+    }
+
+    /// The ones among `paths` whose rows the sidebar shows: in the tree, kept by the filter, and with the folders
+    /// around them open.
+    func shownRows(_ paths: Set<String>) -> Set<String> {
+        let shown = isFilteringExplorer ? FileExplorer.filtered(explorerTree, matching: explorerFilter) : explorerTree
+        return paths.filter { path in
+            guard shown.item(atPath: path) != nil else { return false }
+            var folder = ""
+            for component in path.split(separator: "/").dropLast() {
+                folder += folder.isEmpty ? String(component) : "/\(component)"
+                if !showsFolderOpen(folder) { return false }
+            }
+            return true
+        }
+    }
+
+    /// Drops the picked rows that left the tree, or that a closed folder or the filter hides, so Delete never takes a
+    /// file you can't see. Obsidian does the same for rows its filter hides and rows moved into a closed folder.
+    func keepShownExplorerSelection() {
+        guard !explorerSelection.isEmpty else { return }
+        let kept = shownRows(explorerSelection)
+        if kept != explorerSelection {
+            explorerSelection = kept.count > 1 ? kept : []
+        }
+    }
+
     // MARK: Explorer
 
     var isFilteringExplorer: Bool {

@@ -9,8 +9,15 @@ extension EditorDriver {
     /// `back` and `forward` run Go › Back and Forward. `clicktext=TEXT` clicks the middle of the first `TEXT` in the
     /// editor, pressing and releasing the mouse through the text view as a real click does, with modifiers held as in
     /// `clicktext=cmd+TEXT` (`shift`, `opt`, `ctrl`, `cmd`). Each of these prints `drive=at PATH#SUBPATH back=N
-    /// forward=N` once the window settles, and `at` prints the same line on its own. `top` prints the line at the top
-    /// of the editor, below the toolbar, to check where a link scrolled.
+    /// forward=N` once the window settles, and `at` prints the same line on its own. `back=quick` goes straight on
+    /// instead, as a second press right after the first does. `top` prints the line at the top of the editor, below
+    /// the toolbar, to check where a link scrolled.
+    ///
+    /// `wheel=DY` scrolls the note DY points down (up when negative), as a trackpad does, in either editor or reading
+    /// view. `place` prints the place the history would keep: the line at the top with the fraction scrolled past,
+    /// that line's text, and the selection as `LINE:COLUMN-LINE:COLUMN`. After Back and Forward, `place` and `scroll`
+    /// should print what they printed before the window left the note.
+    /// `mode=editing`, `mode=source` and `mode=reading` switch the view, as ⌘E and the Live Preview setting do.
     static func driveNavigation(_ command: String, _ argument: String) async -> Bool {
         guard let vault else {
             print("drive=error no vault")
@@ -36,8 +43,28 @@ extension EditorDriver {
             return true
         case "at":
             break
+        case "wheel":
+            return await wheel(argument)
+        case "place":
+            printPlace(of: vault)
+            return true
+        case "mode":
+            guard ["editing", "source", "reading"].contains(argument) else {
+                print("drive=error no mode: \(argument)")
+                return false
+            }
+            if (vault.mode == .reading) != (argument == "reading") {
+                vault.toggleMode()
+            }
+            vault.showsMarkdownSource = argument == "source"
+            try? await Task.sleep(for: .milliseconds(500))
+            print("drive=mode \(argument)")
+            return true
         default:
             return false
+        }
+        if argument == "quick" {
+            return true
         }
         // The next note's view appears, and the anchor scrolls, a few turns of the main queue later.
         try? await Task.sleep(for: .milliseconds(800))
@@ -121,6 +148,40 @@ extension EditorDriver {
             with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         )
+    }
+
+    private static func wheel(_ argument: String) async -> Bool {
+        // The note's scroll view is the widest one with more to show. The sidebar's list is narrower.
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+        let window = NSApp.windows.first(where: \.isVisible)
+        let scrollView = (window?.contentView).map(scrollViews)?
+            .filter { ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height + 1 }
+            .max { $0.frame.width < $1.frame.width }
+        guard let delta = Int32(argument), let scrollView,
+              let made = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -delta, wheel2: 0, wheel3: 0),
+              let event = NSEvent(cgEvent: made) else {
+            print("drive=error no wheel: \(argument)")
+            return false
+        }
+        // A scroll made in code belongs to no window, so it goes to the scroll view itself.
+        scrollView.scrollWheel(with: event)
+        try? await Task.sleep(for: .milliseconds(300))
+        print("drive=wheel \(type(of: scrollView)) y=\(Int(scrollView.contentView.bounds.minY))")
+        return true
+    }
+
+    private static func printPlace(of vault: VaultModel) {
+        guard let note = vault.openNote, let place = note.placeSource?.place else {
+            print("drive=place none")
+            return
+        }
+        let text = note.text as NSString
+        let line = NoteLines.location(ofLine: Int(place.topLine), in: text)
+            .map { text.substring(with: text.lineRange(for: NSRange(location: $0, length: 0))) } ?? ""
+        let selection = place.selection.map { "\($0.from.line):\($0.from.column)-\($0.to.line):\($0.to.column)" } ?? "none"
+        print("drive=place top=\(String(format: "%.2f", place.topLine)) line=\(line.trimmingCharacters(in: .whitespacesAndNewlines)) selection=\(selection)")
     }
 
     private static func printTopLine() {

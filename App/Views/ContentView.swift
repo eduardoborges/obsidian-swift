@@ -153,7 +153,7 @@ private struct DetailView: View {
             .toolbarTitleMenu {
                 if let item = vault.selectedItem {
                     Button("Rename…") { vault.isRenamingTitle = true }
-                    Button("Move To…") { vault.movingItem = item }
+                    Button("Move To…") { vault.moveRequest = MoveRequest(items: [item]) }
                         .disabled(!vault.canMove(item))
                     if item.kind != .folder {
                         Button("Copy Obsidian URL") { vault.copyObsidianURL(for: item) }
@@ -234,8 +234,9 @@ private struct DetailView: View {
         } else if let note = vault.openNote {
             NoteView(note: note, vault: vault)
                 .environment(\.typography, vault.noteTypography)
-                // Each note gets its own properties panel and settings.
-                .id(note.item.path)
+                // Each note gets its own properties panel and settings. A rename or move keeps the session, so the
+                // editor stays, with its caret, scroll and undo steps.
+                .id(ObjectIdentifier(note))
         } else if let base = vault.openBase {
             if vault.showsBaseSource {
                 BaseSourceView(document: base, vault: vault)

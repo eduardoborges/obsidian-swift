@@ -863,6 +863,9 @@ extension EditorWidgetHost {
         /// The vault path it resolves to, or the web address.
         let target: String?
         let isBlock: Bool
+        /// The note the embed is in, for the kinds that read it: a base's `this` and the links a PDF copies. A rename or
+        /// move of the note then shows them again.
+        var notePath: String?
     }
 
     /// An embed of a vault file shows the file: a block on a line of its own and, in the middle of a line, a view
@@ -917,8 +920,9 @@ extension EditorWidgetHost {
         } else {
             makeContent = { EmbedChipWidget(symbol: kind.symbol, title: name, placement: placement) }
         }
+        let readsNote = kind == .base || kind == .pdf
         return EmbedWidgetPlan(
-            identity: EmbedIdentity(embed: embed, target: file.path, isBlock: span.isAlone),
+            identity: EmbedIdentity(embed: embed, target: file.path, isBlock: span.isAlone, notePath: readsNote ? context.notePath : nil),
             placement: placement,
             indent: placement == .inline ? 0 : indent(for: span, in: storage, listItems: listItems, underText: placement == .belowLine),
             label: kind == .image ? caption(of: embed) ?? "\(kind.title), \(name)" : "\(kind.title), \(request.title)",

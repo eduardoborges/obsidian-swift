@@ -86,6 +86,48 @@ import Testing
         #expect(update.changes.isEmpty)
     }
 
+    @Test func updatesTheLinksOfSeveralItemsMovedTogetherAtOnce() async throws {
+        let vault = try TemporaryVault([
+            "Índice.md": "Veja [a](Notas/A.md) e [b](Notas/B.md).",
+            "Notas/A.md": "Junto com [[./B|B]] e [[./D|D]].",
+            "Notas/B.md": "Volta para [a](A.md).",
+            "Notas/D.md": "Fica.",
+            "Arquivo/Leia-me.md": "",
+        ])
+        let update = try await plan(vault) { try $0.move(["Notas/A.md", "Notas/B.md"], toFolder: "Arquivo") }
+        // A and B still reach each other, as they moved together. Only the link to D, which stayed, changes in A.
+        #expect(update.changes.map(\.file.path) == ["Arquivo/A.md", "Índice.md"])
+        #expect(update.changes.map(\.oldPath) == ["Notas/A.md", "Índice.md"])
+        #expect(update.linkCount == 3)
+        _ = update.save()
+        #expect(try vault.text("Índice.md") == "Veja [a](A.md) e [b](B.md).")
+        #expect(try vault.text("Arquivo/A.md") == "Junto com [[./B|B]] e [[D|D]].")
+        #expect(try vault.text("Arquivo/B.md") == "Volta para [a](A.md).")
+    }
+
+    @Test func updatesTheLinksIntoAFolderAndAFileMovedTogether() async throws {
+        let canvas = #"{"nodes":[{"id":"1","type":"file","file":"Notas/A.md","x":0,"y":0,"width":400,"height":400},{"id":"2","type":"file","file":"Solto.md","x":500,"y":0,"width":400,"height":400}],"edges":[]}"#
+        let vault = try TemporaryVault([
+            "Índice.md": "Veja [[Notas/A]] e [[Solto]].",
+            "Notas/A.md": "Ao lado de [s](../Solto.md) e de [[../Fica|Fica]].",
+            "Solto.md": "Também.",
+            "Fica.md": "Fica.",
+            "Quadro.canvas": canvas,
+            "Arquivo/Leia-me.md": "",
+        ])
+        let update = try await plan(vault) { try $0.move(["Notas", "Solto.md"], toFolder: "Arquivo") }
+        // The wikilinks still reach both by the end of their paths, and A's link to Solto moved with them.
+        #expect(update.changes.map(\.file.path) == ["Arquivo/Notas/A.md", "Quadro.canvas"])
+        #expect(update.changes.map(\.oldPath) == ["Notas/A.md", "Quadro.canvas"])
+        #expect(update.linkCount == 3)
+        _ = update.save()
+        #expect(try vault.text("Arquivo/Notas/A.md") == "Ao lado de [s](../Solto.md) e de [[Fica|Fica]].")
+        #expect(try vault.text("Quadro.canvas") == canvas
+            .replacingOccurrences(of: "Notas/A.md", with: "Arquivo/Notas/A.md")
+            .replacingOccurrences(of: "\"Solto.md\"", with: "\"Arquivo/Solto.md\""))
+        #expect(try vault.text("Índice.md") == "Veja [[Notas/A]] e [[Solto]].")
+    }
+
     @Test func aMoveNothingLinksToChangesNothing() async throws {
         let vault = try TemporaryVault(Self.files)
         let update = try await plan(vault) { try $0.rename("Projetos/Sem links.md", to: "Ainda sem links") }

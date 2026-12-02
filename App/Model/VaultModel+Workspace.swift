@@ -70,6 +70,32 @@ extension VaultModel {
         saveWorkspace()
     }
 
+    /// Opens what the vault's Default file to open setting asks for, over the window `restoreWorkspace` brought
+    /// back, as Obsidian does once a vault's layout loads.
+    func runOpeningBehavior() {
+        guard hasReadVault else { return }
+        switch config.openingBehavior.action(in: tree, corePlugins: config.corePlugins, openNoteText: openNote?.text) {
+        case .none:
+            break
+        case .createNote:
+            createNote()
+        case .openDailyNote:
+            openDailyNote()
+        case .open(let path):
+            pendingFocus = path
+            selection = path
+        }
+    }
+
+    /// `runOpeningBehavior` for the vault that opens at launch. A link that launched the app opens what it names
+    /// instead, as in Obsidian.
+    func runOpeningBehaviorAtLaunch() {
+        let launchedByLink = (waitingLinks ?? []).contains { ObsidianLinks.shared.route($0) == .handle }
+        if !launchedByLink {
+            runOpeningBehavior()
+        }
+    }
+
     func saveWorkspace() {
         guard keepsWorkspace, let root else { return }
         Workspace(

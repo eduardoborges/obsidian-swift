@@ -14,16 +14,25 @@ struct FilesAndLinksSettingsTab: View {
     var body: some View {
         Form {
             Section("Files") {
-                Picker(selection: settings[\.openBehavior]) {
+                Picker(selection: openingChoice) {
                     Text("Last Opened Files").tag("")
                     Text("New Note").tag("new")
-                    Text("Daily Note").tag("daily")
-                    if settings.current.openBehavior.hasPrefix("file:") {
-                        Text(settings.current.openBehavior.dropFirst(5)).tag(settings.current.openBehavior)
+                    Text("Specific File").tag("file:")
+                    // Obsidian offers it only while Daily notes is on, but a vault set to it keeps the choice.
+                    if vault.config.corePlugins.isEnabled(CorePlugins.dailyNotes) || openingChoice.wrappedValue == "daily" {
+                        Text("Daily Note").tag("daily")
                     }
                 } label: {
                     Text("Default file to open")
-                    ObsidianOnlyNote()
+                    Text("What opens with the vault, after the files left open last time.")
+                }
+                if case .file(let path) = vault.config.openingBehavior {
+                    LabeledContent {
+                        OpeningFileButton(path: path, vault: vault)
+                    } label: {
+                        Text("File to open")
+                        Text("Opens each time the vault does.")
+                    }
                 }
                 Toggle(isOn: settings[\.promptDelete]) {
                     Text("Confirm file deletion")
@@ -139,6 +148,24 @@ struct FilesAndLinksSettingsTab: View {
             ObsidianLinksSection(links: links)
         }
         .formStyle(.grouped)
+        // Outside the form, whose style would line the search field's text up on the right.
+        .sheet(isPresented: Bindable(vault).isChoosingOpeningFile) {
+            OpeningFileChooser(vault: vault)
+        }
+    }
+
+    // MARK: Default file to open
+
+    /// The Default file to open choice, with a `file:` setting's path left out.
+    private var openingChoice: Binding<String> {
+        Binding {
+            if case .file = vault.config.openingBehavior { return "file:" }
+            return vault.config.openingBehavior.setting
+        } set: { choice in
+            // Picking Specific File again would drop the file.
+            guard choice != openingChoice.wrappedValue else { return }
+            vault.changeOpeningBehavior(to: choice)
+        }
     }
 
     // MARK: New notes

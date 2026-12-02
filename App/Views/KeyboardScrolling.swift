@@ -4,18 +4,30 @@ import SwiftUI
 extension View {
     /// Lets the arrow keys, Page Up, Page Down, Space, Home and End scroll this scroll view while it has the
     /// keyboard. A SwiftUI scroll view doesn't do that on its own. The view takes the keyboard when it appears
-    /// while `vault.pendingFocus` names `path`, as after the quick switcher opens the file. Pass `position` to scroll
-    /// the view from elsewhere too.
-    func scrollsWithKeyboard(takingFocusFor path: String, in vault: VaultModel, position: Binding<ScrollPosition>? = nil) -> some View {
-        modifier(KeyboardScrolling(path: path, vault: vault, sharedPosition: position))
+    /// while `vault.pendingFocus` names `path`, as after the quick switcher opens the file. `scroller` lets code
+    /// outside the views scroll it too.
+    func scrollsWithKeyboard(takingFocusFor path: String, in vault: VaultModel, scroller: Scroller? = nil) -> some View {
+        modifier(KeyboardScrolling(path: path, vault: vault, scroller: scroller))
+    }
+}
+
+/// Scrolls a scroll view that `scrollsWithKeyboard` manages, as reading view does on Back. The scroll position stays
+/// in the modifier, so scrolling doesn't redraw the view that owns the scroll view.
+@MainActor
+final class Scroller {
+    fileprivate var scrollToY: ((CGFloat) -> Void)?
+
+    /// Puts the content's `y` at the top of what shows, below the toolbar.
+    func scroll(toY y: CGFloat) {
+        scrollToY?(y)
     }
 }
 
 private struct KeyboardScrolling: ViewModifier {
     let path: String
     let vault: VaultModel
-    let sharedPosition: Binding<ScrollPosition>?
-    @State private var ownPosition = ScrollPosition()
+    let scroller: Scroller?
+    @State private var position = ScrollPosition()
     @State private var geometry: ScrollGeometry?
     @FocusState private var isFocused: Bool
     @State private var host = HostWindow()
@@ -24,9 +36,8 @@ private struct KeyboardScrolling: ViewModifier {
     private static let lineStep: CGFloat = 40
 
     func body(content: Content) -> some View {
-        let position = sharedPosition ?? $ownPosition
         content
-            .scrollPosition(position)
+            .scrollPosition($position)
             .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, new in geometry = new }
             .focusable()
             .focusEffectDisabled()
@@ -38,10 +49,14 @@ private struct KeyboardScrolling: ViewModifier {
                 guard let target = target(for: press), let insets = geometry?.contentInsets else { return .ignored }
                 // `scrollTo(point:)` counts from below the insets, where `contentOffset` counts from above them.
                 let point = CGPoint(x: target.x + insets.leading, y: target.y + insets.top)
-                withAnimation(.easeOut(duration: 0.15)) { position.wrappedValue.scrollTo(point: point) }
+                withAnimation(.easeOut(duration: 0.15)) { position.scrollTo(point: point) }
                 return .handled
             }
-            .onAppear(perform: takePendingFocus)
+            .onAppear {
+                // `scrollTo(y:)` counts from below the insets, so `y` lands right under the toolbar.
+                scroller?.scrollToY = { y in position.scrollTo(y: y) }
+                takePendingFocus()
+            }
             .onChange(of: vault.pendingFocus, takePendingFocus)
     }
 

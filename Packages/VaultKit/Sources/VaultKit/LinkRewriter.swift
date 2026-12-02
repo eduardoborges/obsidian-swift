@@ -46,7 +46,9 @@ public struct LinkRewriter: Sendable {
         public let edits: [TextEdit]
     }
 
-    public let move: FileMove
+    /// One move for a rename, or one per item when several move together, as when a drag moves the file explorer's
+    /// selection. No item is inside another, so each path moves with one of them at most.
+    public let moves: [FileMove]
     /// For the vault as it was before the move, to tell what each link pointed to.
     let before: LinkResolver
     /// For the vault after the move, to tell whether a link still works and to write new targets.
@@ -54,15 +56,29 @@ public struct LinkRewriter: Sendable {
     private let formatter: LinkFormatter
 
     public init(move: FileMove, before: LinkResolver, after: LinkResolver, settings: AppSettings = AppSettings()) {
-        self.move = move
+        self.init(moves: [move], before: before, after: after, settings: settings)
+    }
+
+    public init(moves: [FileMove], before: LinkResolver, after: LinkResolver, settings: AppSettings = AppSettings()) {
+        self.moves = moves
         self.before = before
         self.after = after
         formatter = LinkFormatter(resolver: after, settings: settings)
     }
 
+    /// Where `path` is after the moves. Nil for a path they leave alone.
+    public func movedPath(_ path: String) -> String? {
+        moves.lazy.compactMap { $0.movedPath(path) }.first
+    }
+
+    /// Where `path`, a path after the moves, was before them.
+    func pathBeforeMoves(_ path: String) -> String {
+        moves.lazy.compactMap { $0.reversed.movedPath(path) }.first ?? path
+    }
+
     /// `text` is a note that was at `notePath` before the move. Nil when every link still points where it did.
     public func rewrite(_ text: String, notePath: String) -> Rewrite? {
-        let newNotePath = move.movedPath(notePath) ?? notePath
+        let newNotePath = movedPath(notePath) ?? notePath
         var scan = BodyScan(note: ParsedNote(text))
         scan.run()
 
@@ -118,7 +134,7 @@ public struct LinkRewriter: Sendable {
     /// Whether the move breaks `link`, written in the note that was at `notePath`. It decides as `rewrite` does,
     /// so the links the index keeps can pick the notes to read.
     func breaks(_ link: IndexedLink, inNoteAt notePath: String) -> Bool {
-        brokenTarget(of: link, from: notePath, to: move.movedPath(notePath) ?? notePath) != nil
+        brokenTarget(of: link, from: notePath, to: movedPath(notePath) ?? notePath) != nil
     }
 
     /// The file `link` reached from `notePath` before the move, at its place after it, when the link as written
@@ -140,7 +156,7 @@ public struct LinkRewriter: Sendable {
             current = after.resolve(wikiLink, from: newNotePath)
         }
         guard let old else { return nil }
-        let movedTarget = move.movedPath(old.path)
+        let movedTarget = movedPath(old.path)
         let isRelative = link.target.hasPrefix("./") || link.target.hasPrefix("../")
         guard movedTarget != nil || (isRelative && newNotePath != notePath) else { return nil }
         let expected = movedTarget ?? old.path
