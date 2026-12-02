@@ -261,7 +261,7 @@ import Testing
         }
         #expect(headers(.down, "# A|\ntext a\n# B\ntext b", folded: ["# A"]) == ["# A\n"])
         #expect(headers(.down, "# A|\ntext a\n# B\ntext b", folded: ["# A", "# B"]) == ["# A\n", "# B\n"])
-        #expect(headers(.up, "intro\n- A|\n  - A1\n- B", folded: ["- A"]) == ["- A\n"])
+        #expect(headers(.up, "intro\n\n- A|\n  - A1\n- B", folded: ["- A"]) == ["- A\n"])
         #expect(headers(.down, "- A|\n  - A1\n- B\n  - B1", folded: ["- A", "- B"]) == ["- A\n", "- B\n"])
         // A fold that ends up last loses its final line break, which opens it, so the editor folds it again.
         #expect(headers(.up, "- A\n  - A1\n- B|", folded: ["- A"]) == ["- A\n"])
@@ -284,7 +284,7 @@ import Testing
         let cases: [(BlockMoves.Direction, String, [String])] = [
             (.down, "# A|\ntext a\n# B\ntext b", ["# A"]),
             (.down, "# A|\ntext a\n# B\ntext b\n# C\ntext c", ["# A", "# B", "# C"]),
-            (.up, "intro\n- A|\n  - A1\n- B", ["- A"]),
+            (.up, "intro\n\n- A|\n  - A1\n- B", ["- A"]),
             (.up, "- A\n  - A1\n- B|", ["- A"]),
             (.down, "- A|\n  - A1\n- B\n  - B1", ["- A", "- B"]),
             (.up, "1. A\n   1. A1\n2. B|\n   1. B1", ["1. A", "2. B"]),
@@ -359,7 +359,7 @@ import Testing
     }
 
     /// Makes `edits` one at a time, moving the folds along as the editor does, and returns what takes each back.
-    private static func apply(_ edits: [TextEdit], to text: inout String, folds: inout FoldState) -> [TextEdit] {
+    static func apply(_ edits: [TextEdit], to text: inout String, folds: inout FoldState) -> [TextEdit] {
         var inverses: [TextEdit] = []
         for edit in edits {
             let newLength = (edit.replacement as NSString).length
