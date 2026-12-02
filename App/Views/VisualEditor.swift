@@ -1034,6 +1034,7 @@ enum LiveStyles {
 
     /// Hangs the `- ` or `- [ ] ` of each list item in `blocks` left of its text while it shows around the caret, as
     /// Obsidian does, so the text stays put when the bullet turns back into Markdown. Runs once `.liveHidden` is set.
+    /// A top-level task's `- [ ] ` is wider than the list indent, so its text still moves a few points right.
     static func hangShownMarkers(_ blocks: [LivePreview.Block], in storage: NSTextStorage) {
         for block in blocks {
             switch block.kind {
