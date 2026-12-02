@@ -304,6 +304,7 @@ struct VisualEditor: NSViewRepresentable {
             self.layout = layout
             self.resolver = resolver
             layout.tracker = tracker
+            textView.currentAnalysis = { [weak self] in self?.pendingEdit == nil ? self?.tracker : nil }
             widgets.attach(textView, layout: layout)
             widgets.pendingEdit = { [weak self] in self?.pendingEdit }
             folds.attach(textView, layout: layout, tracker: tracker)

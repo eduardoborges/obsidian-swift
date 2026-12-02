@@ -436,9 +436,10 @@ extension LiveTextView {
     }
 
     override func paste(from pasteboard: NSPasteboard) {
-        let kind = pasteKind(on: pasteboard)
+        let analysis = pasteAnalysis()
+        let kind = pasteKind(on: pasteboard, analysis: analysis)
         if attachments?.paste(kind, from: pasteboard) != true {
-            pasteText(kind, from: pasteboard)
+            pasteText(kind, from: pasteboard, analysis: analysis)
         }
     }
 
