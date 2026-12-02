@@ -8,6 +8,8 @@ import VaultKit
 /// the rows, Return or Tab picks one, and Escape closes the list and keeps what was typed. As in Obsidian, a bare
 /// `[[`, `[[#` or `[[^` starts with no row selected: Return does nothing until Up or Down moves onto a row, and Tab
 /// goes to the editor.
+///
+/// It also runs the editor's `/` menu (see `SlashCommandSuggester`), which follows the text the same way.
 @MainActor
 final class LinkSuggester {
     private weak var textView: NSTextView?
@@ -18,10 +20,14 @@ final class LinkSuggester {
     private var search: Task<Void, Never>?
     /// Set while a pick changes the text, so the edits it makes don't open the list again.
     private var isPicking = false
+    let slashMenu = SlashCommandSuggester()
 
     var vault: VaultModel? {
         get { finder.vault }
-        set { finder.vault = newValue }
+        set {
+            finder.vault = newValue
+            slashMenu.vault = newValue
+        }
     }
 
     var notePath: String {
@@ -32,13 +38,15 @@ final class LinkSuggester {
     func attach(_ textView: NSTextView) {
         self.textView = textView
         finder.onCatalogUpdate = { [weak self] in self?.refresh() }
-        list.onDismiss = { [weak self] in self?.close() }
+        list.onDismiss = { [weak self] in self?.closeList() }
+        slashMenu.attach(textView)
     }
 
     // MARK: Following the text
 
     /// After an edit: opens, updates or closes the list for what's now before the caret.
     func textDidChange(isInCode: (Int) -> Bool) {
+        slashMenu.textDidChange(isInCode: isInCode)
         guard !isPicking else { return }
         update(isInCode: isInCode, opening: true)
     }
@@ -46,13 +54,14 @@ final class LinkSuggester {
     /// After the caret moved: follows it while the list is open, and closes it once the caret leaves the link or tag.
     /// Moving the caret into a link doesn't open the list, as in Obsidian.
     func selectionDidChange(isInCode: (Int) -> Bool) {
+        slashMenu.selectionDidChange()
         guard !isPicking, context != nil else { return }
         update(isInCode: isInCode, opening: false)
     }
 
     private func update(isInCode: (Int) -> Bool, opening: Bool) {
         guard let textView, !textView.hasMarkedText() else {
-            close()
+            closeList()
             return
         }
         let selection = textView.selectedRange()
@@ -60,7 +69,7 @@ final class LinkSuggester {
             ? LinkCompletion.context(in: textView.string, caret: selection.location, isInCode: isInCode)
             : nil
         guard let found, opening || context != nil else {
-            close()
+            closeList()
             return
         }
         guard found != context else { return }
@@ -103,8 +112,14 @@ final class LinkSuggester {
         return visible.intersects(rect.insetBy(dx: 0, dy: -1)) ? rect : nil
     }
 
-    /// Closes the list and forgets what it was for. The text stays as typed.
+    /// Closes the list and the `/` menu. The text stays as typed.
     func close() {
+        slashMenu.close()
+        closeList()
+    }
+
+    /// Closes the list and forgets what it was for.
+    private func closeList() {
         search?.cancel()
         search = nil
         context = nil
@@ -117,6 +132,9 @@ final class LinkSuggester {
     /// Up, Down, Return, Tab and Escape while the list shows. Returns false for anything else, which the editor
     /// handles as usual.
     func handle(_ selector: Selector) -> Bool {
+        if slashMenu.handle(selector) {
+            return true
+        }
         guard context != nil, list.isShowing, let key = LinkSuggestionList.Key(selector) else { return false }
         // With only a message on show, the keys that act on rows go to the editor.
         if list.suggestions.isEmpty, key.actsOnRows {
@@ -124,7 +142,7 @@ final class LinkSuggester {
             if key == .return, !selectsFirstRow {
                 return true
             }
-            close()
+            closeList()
             return false
         }
         switch key {
@@ -138,7 +156,7 @@ final class LinkSuggester {
             // With no row selected, Tab goes to the editor, as in Obsidian.
             guard let selection = list.selection else { return false }
             pick(selection)
-        case .escape: close()
+        case .escape: closeList()
         }
         return true
     }
@@ -178,11 +196,11 @@ final class LinkSuggester {
                     vault.didWriteFile()
                 } catch NoteBlockError.notFound {
                     vault.errorMessage = "“\(file.name)” changed, and the block isn't there anymore."
-                    close()
+                    closeList()
                     return
                 } catch {
                     vault.errorMessage = "Couldn't add a block id to “\(file.name)”: \(error.localizedDescription)"
-                    close()
+                    closeList()
                     return
                 }
             }
@@ -196,7 +214,7 @@ final class LinkSuggester {
         if !applied {
             NSSound.beep()
         }
-        close()
+        closeList()
     }
 }
 
