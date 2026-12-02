@@ -202,8 +202,8 @@ public struct AttachmentImporter: Sendable {
     }
 
     /// `kind` for a paste over `selection` in `note`. Inside a link, an embed or code, HTML converted to Markdown gives
-    /// way to the plain text, so a paste never puts a link inside another one or into code. Obsidian converts there
-    /// too. Files and pictures stay as they are.
+    /// way to the plain text, so a paste never puts a link inside another one or into code. Obsidian doesn't do this:
+    /// it converts the HTML wherever the caret is. Files and pictures stay as they are.
     public static func paste(_ kind: Paste?, over selection: NSRange, in note: String) -> Paste? {
         guard case .markdown = kind, LinkPaste.isInsideLinkOrCode(selection, in: note) else { return kind }
         return .text
