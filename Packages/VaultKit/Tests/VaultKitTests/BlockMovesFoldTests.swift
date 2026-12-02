@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import VaultKit
 
-/// How line moves treat folds that hide less than their section. Carets and selections are marked as in `BlockMovesTests`.
+/// How line moves treat folds that hide less than their section, and what reading view hides under a folded list
+/// item. Carets and selections are marked as in `BlockMovesTests`.
 @Suite struct BlockMovesFoldTests {
     // MARK: Folds smaller than their section
 
@@ -66,6 +67,112 @@ import Testing
         #expect(current == moved)
         state.restoring(move.foldsAfter, in: current)
         #expect(state == after, "after Redo")
+    }
+
+    // MARK: Reading view
+
+    /// Reading view hides every block of a folded list item but its first, a line that continues a nested item's
+    /// paragraph without an indent included, so a moving line goes past the whole item instead.
+    @Test func aLineGoesPastAFoldedItemRatherThanUnderIt() {
+        let tests = BlockMovesTests()
+        #expect(tests.move(.up, "- a\n  - a1\n\npara|\nend\n", folded: ["- a"]) == "para|\n- a\n  - a1\n\nend\n")
+        #expect(tests.move(.up, "- x\n  - x1\n## B\npara|\n", folded: ["- x"]) == "para|\n- x\n  - x1\n## B\n")
+        // A line that would stay under the folded item, after another item moves past it, stops the move.
+        #expect(tests.move(.up, "# H\n- a\n  - a1\n- b|\n  - b1\npara\n\nend\n", folded: ["- a"]) == nil)
+        #expect(tests.move(.up, "intro\n- A|\n  - A1\n- B", folded: ["- A"]) == nil)
+    }
+
+    /// Every move and copy leaves reading view hiding the lines the editor hid and showing every line it showed, with
+    /// the folds the move reports. Each line holds its own word, so the words reading view shows tell which lines it
+    /// shows. Reading view is worked out from `ReadingModel`, as it draws, rather than from `FoldRanges`, which the
+    /// moves check themselves against. Where the two already disagree, as on a line that continues a folded item's
+    /// text without an indent, a move may only bring a line into sight.
+    @Test func readingViewHidesWhatTheEditorHid() throws {
+        let notes = [
+            "w0\n# w1\nw2\n# w3\nw4",
+            "# w0\n## w1\nw2\n## w3\nw4\n# w5\n## w6\nw7",
+            "# w0\nw1\n- w2\n  - w3\n- w4\n  - w5\nw6\n> [!faq]- w7\n> w8\n\n## w9\nw10",
+            "- w0\n  - w1\n\nw2\nw3\n",
+            "- w0\n  - w1\n## w2\nw3\n",
+            "1. w0\n   - w1\n2. w2\n   - w3\n\n> [!note]- w4\n> w5\n> w6\nw7",
+            "w0\n===\nw1\n# w2\nw3\n## w4\nw5",
+            "- w0\n  w1\n  - w2\nw3\n- w4\n  - w5\n\n  w6\nw7",
+        ]
+        var checked = 0
+        for note in notes {
+            let all = FoldRanges(note).folds
+            let text = note as NSString
+            let lineCount = NoteLines.count(in: text)
+            let starts = (0..<lineCount).compactMap { NoteLines.location(ofLine: $0, in: text) }
+            let words = Self.words(in: note)
+            for mask in 1..<(1 << all.count) {
+                let folded = all.indices.filter { mask & (1 << $0) != 0 }.map { all[$0] }
+                let shown = Self.shownWords(note, folds: folded)
+                let hidden = words.subtracting(shown).intersection(folded.reduce(into: Set<String>()) { $0.formUnion(Self.words(in: text.substring(with: $1.body))) })
+                let blocks = LivePreview.analyze(note).blocks
+                // The caret, or two whole lines, outside what the editor hides.
+                var selections = starts.map { NSRange(location: $0, length: 0) }
+                selections += zip(starts, starts.dropFirst(2)).map { NSRange(location: $0, length: $1 - $0) }
+                for selection in selections where !folded.contains(where: { NSLocationInRange(selection.location, $0.body) }) {
+                    var results = [BlockMoves.Direction.up, .down].compactMap {
+                        BlockMoves.move($0, in: note, selection: selection, blocks: blocks, folded: folded)
+                    }
+                    results += [BlockMoves.duplicate(in: note, selection: selection, blocks: blocks, folded: folded)].compactMap { $0 }
+                    for result in results {
+                        let after = TextEdit.applying(result.change.edits, to: note)
+                        let shownAfter = Self.shownWords(after, folds: result.foldsAfter)
+                        let context = "\(note.debugDescription) \(selection) → \(after.debugDescription) folded \(result.foldsAfter.map { (after as NSString).substring(with: $0.header) })"
+                        #expect(shownAfter.isSuperset(of: shown), "\(context)")
+                        #expect(shownAfter.isDisjoint(with: hidden), "\(context)")
+                        checked += 1
+                    }
+                }
+            }
+        }
+        #expect(checked > 1000)
+    }
+
+    /// The words that name lines, like `w12`.
+    static func words(in text: String) -> Set<String> {
+        Set(text.split(whereSeparator: { $0.isWhitespace }).map(String.init).filter { $0.wholeMatch(of: /w\d+/) != nil })
+    }
+
+    /// The words reading view shows of `note` with `folds` folded.
+    static func shownWords(_ note: String, folds: [FoldRanges.Fold]) -> Set<String> {
+        let folded = Set(NoteLines.lines(at: folds.map(\.header.location).sorted(), in: note as NSString))
+        let (blocks, lines) = ReadingModel.blocksWithLines(for: note)
+        let hidden = ReadingFolding.hiddenBlocks(blocks, lines: lines, folded: folded)
+        var words = Set<String>()
+        func add(_ runs: [InlineRun]) {
+            // Only the lines' own words, since a move can turn a callout's first line into text.
+            words.formUnion(Self.words(in: runs.plainText))
+        }
+        func visit(_ block: Block) {
+            switch block {
+            case .heading(_, let runs), .paragraph(let runs):
+                add(runs)
+            case .list(let list):
+                for item in list.items {
+                    let isFolded = item.line.map(folded.contains) ?? false
+                    (isFolded ? Array(item.blocks.prefix(1)) : item.blocks).forEach(visit)
+                }
+            case .quote(let blocks):
+                blocks.forEach(visit)
+            case .callout(let callout):
+                add(callout.title)
+                if callout.fold == nil || !(callout.line.map(folded.contains) ?? false) {
+                    callout.blocks.forEach(visit)
+                }
+            case .anchored(_, let block):
+                visit(block)
+            default:
+                break
+            }
+        }
+        for (index, block) in blocks.enumerated() where !hidden.contains(index) {
+            visit(block)
+        }
+        return words
     }
 }
 

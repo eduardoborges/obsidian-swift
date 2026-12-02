@@ -1,4 +1,5 @@
 import Foundation
+import Markdown
 
 /// Edit › Move Line Up, Move Line Down and Duplicate Line (Notion's ⇧⌘↑, ⇧⌘↓ and ⌘D). Lines move as Obsidian 1.15
 /// moves them with Smart indent lists on.
@@ -15,10 +16,10 @@ import Foundation
 /// block, or the rows of a table, move among themselves and stop at its edges. The frontmatter never moves, and
 /// nothing moves into or past it. Nothing moves above the first line or below the last.
 ///
-/// Folds are kept by the line they start on, and reading view and a freshly loaded editor fold a heading's whole
-/// section, so a move must leave each fold over the lines it hides now. When a line would land in a folded section,
-/// it jumps on to the first place outside it, as under the heading that ends it. When no place works, as for a folded
-/// heading going above the lines before the first heading, nothing moves.
+/// Folds are kept by the line they start on. Reading view and a freshly loaded editor fold a heading's whole section,
+/// and every block of a list item but its first, so a move must leave each fold over the lines it hides now. When a
+/// line would land in a folded section, it jumps on to the first place outside it, as under the heading that ends it.
+/// When no place works, as for a folded heading going above the lines before the first heading, nothing moves.
 ///
 /// The lines being jumped over keep their text: the moving lines are removed from their place and inserted on the
 /// other side.
@@ -188,7 +189,7 @@ private struct LineLayout {
         folds = self.folded.map { fold in
             FoldSpan(header: Self.line(at: fold.header.location, in: lines), body: Self.line(at: fold.body.location, in: lines)...Self.line(at: NSMaxRange(fold.body) - 1, in: lines))
         }
-        foldsNow = self.folded.isEmpty ? nil : FoldLines(text: string, blocks: blocks)
+        foldsNow = self.folded.isEmpty ? nil : FoldLines(text: string, blocks: blocks, readsItems: self.folded.contains { $0.kind == .listItem })
     }
 
     /// Each line with its line break, and where its text ends, broken at LF, CR and CRLF.
@@ -414,15 +415,15 @@ private struct LineLayout {
     }
 
     /// Whether every fold, and every copy of one, hides the same lines after `candidate`. Reading view and the editor
-    /// after a switch fold a heading's whole section, since folds are kept by the line they start on, so no line may
-    /// join that.
+    /// after a switch fold a heading's whole section, and what a list item holds, since folds are kept by the line
+    /// they start on, so no line may join those.
     private func check(_ candidate: Candidate) -> Check {
         let change = TextChange(edits: candidate.edits, selection: candidate.selection)
         guard let foldsNow else {
             return .move(BlockMoves.Move(change: change, foldsBefore: [], foldsAfter: []))
         }
         let newText = TextEdit.applying(candidate.edits, to: text as String)
-        let after = FoldLines(text: newText, blocks: LivePreview.analyze(newText).blocks)
+        let after = FoldLines(text: newText, blocks: LivePreview.analyze(newText).blocks, readsItems: foldsNow.readsItems)
         // Where each line goes, and where Duplicate Line puts its copy.
         let moves = { (line: Int) in location(of: lines[line].location, after: candidate).map(after.line(at:)) }
         let copies = { (line: Int) -> Int? in
@@ -474,6 +475,7 @@ private struct LineLayout {
         guard let header else { return .lost(hiding: []) }
         let natural = after.fold(like: fold, at: header)
         let section = after.lines(of: natural?.body)
+        let reading = fold.kind == .listItem ? after.readingLines(ofItemAt: header) : IndexSet()
         func map(_ lines: IndexSet) -> IndexSet? {
             var mapped = IndexSet()
             for line in lines {
@@ -485,12 +487,13 @@ private struct LineLayout {
         func copies(_ lines: IndexSet) -> IndexSet {
             IndexSet(lines.compactMap(copying) as [Int])
         }
-        guard let editor = map(hides.editor), let wasSection = map(hides.section),
-              let outside = map(hides.editor.subtracting(hides.section)) else { return .lost(hiding: section) }
-        let lost = Followed.lost(hiding: section)
+        guard let editor = map(hides.editor), let wasSection = map(hides.section), let wasReading = map(hides.reading),
+              let outside = map(hides.editor.subtracting(hides.section)) else { return .lost(hiding: section.union(reading)) }
+        let lost = Followed.lost(hiding: section.union(reading))
         let hidesNow = editor.union(copies(hides.editor).intersection(section))
         guard section.union(outside).isSuperset(of: hidesNow),
-              wasSection.union(copies(hides.section)).isSuperset(of: section) else { return lost }
+              wasSection.union(copies(hides.section)).isSuperset(of: section),
+              wasReading.union(copies(hides.reading)).isSuperset(of: reading) else { return lost }
         if let natural, section == hidesNow {
             return .kept(natural)
         }
@@ -931,27 +934,42 @@ private struct LineLayout {
 
 /// What folds in one version of the note, by line.
 private struct FoldLines {
-    /// The lines a fold hides: in the editor, and as its whole section.
+    /// The lines a fold hides: in the editor, as its whole section, and in reading view, for a list item.
     struct Hidden {
         let editor: IndexSet
         let section: IndexSet
+        let reading: IndexSet
     }
 
     let lines: [NSRange]
     let ranges: FoldRanges
+    /// Whether `items` was worked out, which only folded list items need.
+    let readsItems: Bool
+    /// The lines reading view hides under each list item while it's folded, by the line the item starts on.
+    let items: [Int: IndexSet]
 
-    init(text: String, blocks: [LivePreview.Block]) {
+    init(text: String, blocks: [LivePreview.Block], readsItems: Bool) {
         lines = LineLayout.lines(of: Array(text.utf16)).lines
         ranges = FoldRanges(text as NSString, blocks: blocks)
+        self.readsItems = readsItems
+        items = readsItems ? Self.itemLines(in: text) : [:]
     }
 
     func hidden(by fold: FoldRanges.Fold) -> Hidden {
-        Hidden(editor: lines(of: fold.body), section: lines(of: self.fold(like: fold, at: fold.header.location)?.body))
+        Hidden(
+            editor: lines(of: fold.body),
+            section: lines(of: self.fold(like: fold, at: fold.header.location)?.body),
+            reading: fold.kind == .listItem ? readingLines(ofItemAt: fold.header.location) : IndexSet()
+        )
     }
 
     /// The fold of the same kind as `fold` whose first line starts at `location`.
     func fold(like fold: FoldRanges.Fold, at location: Int) -> FoldRanges.Fold? {
         ranges.folds.first { $0.header.location == location && $0.kind.isSameKind(as: fold.kind) }
+    }
+
+    func readingLines(ofItemAt location: Int) -> IndexSet {
+        items[line(at: location)] ?? IndexSet()
     }
 
     func line(at location: Int) -> Int {
@@ -962,6 +980,38 @@ private struct FoldLines {
     func lines(of range: NSRange?) -> IndexSet {
         guard let range, range.length > 0 else { return IndexSet() }
         return IndexSet(integersIn: line(at: range.location)...line(at: NSMaxRange(range) - 1))
+    }
+
+    /// Reading view shows a folded item's first block and hides the rest, a line that continues the paragraph above
+    /// it without being indented included, so these come from the parser rather than from indentation. Blank lines
+    /// at the end of a block, which the parser can count in, are left out.
+    private static func itemLines(in text: String) -> [Int: IndexSet] {
+        let nsText = text as NSString
+        let lines = LineLayout.lines(of: Array(text.utf16)).lines
+        func isBlank(_ line: Int) -> Bool {
+            nsText.substring(with: lines[line]).allSatisfy(\.isWhitespace)
+        }
+        var items: [Int: IndexSet] = [:]
+        func visit(_ markup: Markup) {
+            if let item = markup as? ListItem, let start = item.range?.lowerBound.line {
+                var hidden = IndexSet()
+                for child in item.children.dropFirst() {
+                    guard let range = child.range else { continue }
+                    let first = range.lowerBound.line - 1
+                    var last = min(max(range.lowerBound.line, range.upperBound.line) - 1, lines.count - 1)
+                    while last > first, isBlank(last) {
+                        last -= 1
+                    }
+                    hidden.insert(integersIn: first...max(first, last))
+                }
+                items[start - 1] = hidden
+            }
+            for child in markup.children {
+                visit(child)
+            }
+        }
+        visit(ParsedNote(text).document)
+        return items
     }
 }
 
