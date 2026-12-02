@@ -411,12 +411,13 @@ private final class ReadableTextView: MarkdownTextView {
     weak var folding: NoteFolding?
     var foldKinds = FoldRanges.Kinds.all
 
-    /// The folds the visual editor and reading view show, as the visual editor loads them.
-    override var foldedLines: [FoldRanges.Fold] {
+    /// The folds the visual editor and reading view show, as the visual editor loads them. This editor shows their
+    /// lines, so its line moves keep them or unfold them rather than move them whole.
+    override var keptFolds: [FoldRanges.Fold] {
         guard let folding else { return [] }
         let text = string as NSString
         let saved = folding.folded(in: text)
-        let ranges = FoldRanges(text, blocks: LivePreview.analyze(string).blocks, kinds: foldKinds)
+        let ranges = foldRanges(of: text)
         let lines = FoldState(lines: saved.lines, of: ranges, in: text).folds.filter { !$0.isCallout }
         let callouts = saved.callouts.map { FoldState(lines: $0, of: ranges, in: text).folds.filter(\.isCallout) }
             ?? ranges.folds.filter { $0.kind == .callout(startsFolded: true) }
@@ -427,9 +428,15 @@ private final class ReadableTextView: MarkdownTextView {
     override func restoreFolds(_ folds: [FoldRanges.Fold]) {
         guard let folding else { return }
         let text = string as NSString
+        let callouts = FoldState(folds.filter(\.isCallout)).headerLines(in: text)
         // Until a callout is folded or opened, each one folds as its sign says.
-        let callouts = folding.folded(in: text).callouts.map { _ in FoldState(folds.filter(\.isCallout)).headerLines(in: text) }
-        folding.update(lines: FoldState(folds.filter { !$0.isCallout }).headerLines(in: text), callouts: callouts, in: text)
+        let bySign = FoldState(foldRanges(of: text).folds.filter { $0.kind == .callout(startsFolded: true) }).headerLines(in: text)
+        let keepsCallouts = folding.folded(in: text).callouts != nil || callouts != bySign
+        folding.update(lines: FoldState(folds.filter { !$0.isCallout }).headerLines(in: text), callouts: keepsCallouts ? callouts : nil, in: text)
+    }
+
+    private func foldRanges(of text: NSString) -> FoldRanges {
+        FoldRanges(text, blocks: LivePreview.analyze(text as String).blocks, kinds: foldKinds)
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {

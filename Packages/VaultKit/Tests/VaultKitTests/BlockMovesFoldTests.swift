@@ -2,9 +2,79 @@ import Foundation
 import Testing
 @testable import VaultKit
 
-/// How line moves treat folds that hide less than their section, and what reading view hides under a folded list
-/// item. Carets and selections are marked as in `BlockMovesTests`.
+/// How line moves treat folds the source editor keeps but shows, folds that hide less than their section, and what
+/// reading view hides under a folded list item. Carets and selections are marked as in `BlockMovesTests`.
 @Suite struct BlockMovesFoldTests {
+    /// The text after the move or the copy, and the first lines of the folds it keeps.
+    struct Result: Equatable {
+        let text: String
+        let folds: [String]
+    }
+
+    func source(_ direction: BlockMoves.Direction?, _ marked: String, kept: [String]) -> Result? {
+        let (text, selection, caret) = BlockMovesTests.unmark(marked)
+        let blocks = LivePreview.analyze(text).blocks
+        let folds = BlockMovesTests.folds(kept, in: text)
+        let result = if let direction {
+            BlockMoves.move(direction, in: text, selection: selection, blocks: blocks, kept: folds)
+        } else {
+            BlockMoves.duplicate(in: text, selection: selection, blocks: blocks, kept: folds)
+        }
+        guard let result else { return nil }
+        #expect(result.foldsBefore == folds, "\(marked)")
+        let after = TextEdit.applying(result.change.edits, to: text)
+        let ranges = FoldRanges(after)
+        #expect(result.foldsAfter.allSatisfy(ranges.folds.contains), "\(marked)")
+        return Result(
+            text: BlockMovesTests.mark(after, result.change.selection, caret: caret),
+            folds: result.foldsAfter.map { (after as NSString).substring(with: $0.header).trimmingCharacters(in: .newlines) }
+        )
+    }
+
+    // MARK: Source editor
+
+    /// The source editor shows every line, so its lines move one at a time, as in Obsidian, inside a fold too.
+    @Test func linesInsideAKeptFoldMoveOneAtATime() {
+        #expect(source(.up, "## A\na\n## B\nb1\nb2|\n", kept: ["## B"]) == Result(text: "## A\na\n## B\nb2|\nb1\n", folds: ["## B"]))
+        #expect(source(.up, "intro\n\n> [!faq]- Q\n> a1\n> a2|\n\npara\n", kept: ["> [!faq]"])
+            == Result(text: "intro\n\n> [!faq]- Q\n> a2|\n> a1\n\npara\n", folds: ["> [!faq]- Q"]))
+        // A line that leaves a fold leaves it folded over the rest.
+        #expect(source(.up, "## A\na\n## B\nb1|\nb2\n", kept: ["## B"]) == Result(text: "## A\na\nb1|\n## B\nb2\n", folds: ["## B"]))
+        // A line that ends up in the callout's quote was in it already, as a line that continues its text.
+        #expect(source(.up, "> [!faq]- Q\n> ans\nafter|\n## H\nh\n", kept: ["> [!faq]", "## H"])
+            == Result(text: "> [!faq]- Q\nafter|\n> ans\n## H\nh\n", folds: ["> [!faq]- Q", "## H"]))
+    }
+
+    /// Duplicate Line copies the line, and the copy of a line a fold hides joins it.
+    @Test func aCopyInsideAKeptFoldJoinsIt() {
+        #expect(source(nil, "## A\na\n## B\nb1\nb2|\n", kept: ["## B"]) == Result(text: "## A\na\n## B\nb1\nb2\nb2|\n", folds: ["## B"]))
+        #expect(source(nil, "x\n\n> [!faq]- Q\n> a1|\n> a2\n", kept: ["> [!faq]"])
+            == Result(text: "x\n\n> [!faq]- Q\n> a1\n> a1|\n> a2\n", folds: ["> [!faq]- Q"]))
+    }
+
+    /// A move that would put a line into a kept fold unfolds it, as Obsidian unfolds a fold that a list move cuts
+    /// through, and the text moves as it would with nothing folded.
+    @Test func aMoveThatTakesAKeptFoldApartUnfoldsIt() {
+        #expect(source(.up, "## A\ntext a\n## B|\ntext b\n", kept: ["## B"]) == Result(text: "## A\n## B|\ntext a\ntext b\n", folds: []))
+        // B would take in A's line, which leaves A nothing to hide, so both unfold.
+        #expect(source(.up, "## A\ntext a\n## B|\ntext b\n", kept: ["## A", "## B"])
+            == Result(text: "## A\n## B|\ntext a\ntext b\n", folds: []))
+        // A would take in B's line. C hides what it hid.
+        #expect(source(.up, "## A\na\n## B\nb|\n## C\nc\n", kept: ["## A", "## C"])
+            == Result(text: "## A\na\nb|\n## B\n## C\nc\n", folds: ["## C"]))
+        #expect(source(.down, "intro|\n\n> [!faq]- Q\n> a1\n", kept: ["> [!faq]"]) == Result(text: "\nintro|\n> [!faq]- Q\n> a1\n", folds: ["> [!faq]- Q"]))
+        #expect(source(.down, "\nintro|\n> [!faq]+ Q\n> a1\n", kept: ["> [!faq]"]) == Result(text: "\n> [!faq]+ Q\nintro|\n> a1\n", folds: []))
+    }
+
+    /// A callout whose `-` sign folds it folds again when the note opens, so a line can't join it.
+    @Test func aLineStaysOutOfACalloutItsSignFolds() {
+        #expect(source(.down, "\nintro|\n> [!faq]- Q\n> a1\n", kept: ["> [!faq]"]) == nil)
+        #expect(source(.up, "> [!faq]- Q\n> a1\n\n> a2|\n", kept: ["> [!faq]"]) == nil)
+        // Lines can still leave it.
+        #expect(source(.down, "> [!faq]- Q\n> a1\n> a2|\n\nend\n", kept: ["> [!faq]"])
+            == Result(text: "> [!faq]- Q\n> a1\n\n> a2|\nend\n", folds: ["> [!faq]- Q"]))
+    }
+
     // MARK: Folds smaller than their section
 
     /// `## A` folded over `text a` alone, after `new` was typed under it.

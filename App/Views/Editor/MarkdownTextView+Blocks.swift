@@ -14,7 +14,7 @@ extension MarkdownTextView {
     @objc func duplicateLines(_ sender: Any?) {
         let text = string
         guard canEditLines,
-              let copy = BlockMoves.duplicate(in: text, selection: selectedRange(), blocks: lineBlocks, folded: foldedLines),
+              let copy = BlockMoves.duplicate(in: text, selection: selectedRange(), blocks: lineBlocks, folded: foldedLines, kept: keptFolds),
               apply(copy, to: text, actionName: "Duplicate Line") else {
             NSSound.beep()
             return
@@ -37,7 +37,7 @@ extension MarkdownTextView {
     private func moveLines(_ direction: BlockMoves.Direction, actionName: String) {
         let text = string
         guard canEditLines,
-              let move = BlockMoves.move(direction, in: text, selection: selectedRange(), blocks: lineBlocks, folded: foldedLines),
+              let move = BlockMoves.move(direction, in: text, selection: selectedRange(), blocks: lineBlocks, folded: foldedLines, kept: keptFolds),
               apply(move, to: text, actionName: actionName) else {
             NSSound.beep()
             return

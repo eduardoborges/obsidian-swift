@@ -21,6 +21,11 @@ import Markdown
 /// line would land in a folded section, it jumps on to the first place outside it, as under the heading that ends it.
 /// When no place works, as for a folded heading going above the lines before the first heading, nothing moves.
 ///
+/// Folds the editor keeps but shows, as the source editor does, don't move as blocks. Their lines move one at a time.
+/// A move that puts a line into one unfolds it, as Obsidian unfolds a fold that a list move cuts through, and a line
+/// that leaves one leaves it folded over the rest. A callout folded by its `-` sign folds again when the note opens,
+/// so nothing moves into it.
+///
 /// The lines being jumped over keep their text: the moving lines are removed from their place and inserted on the
 /// other side.
 public enum BlockMoves {
@@ -40,11 +45,13 @@ public enum BlockMoves {
     /// Moves the caret's line, or the selected lines, one place up or down. Nil when nothing can move.
     /// - Parameters:
     ///   - blocks: The note's blocks, as `LivePreview` finds them.
-    ///   - folded: The folds the editor has folded.
+    ///   - folded: The folds the editor has folded, which move and get jumped over whole.
+    ///   - kept: Folds the editor keeps but shows, as the source editor does, whose lines move one at a time.
     public static func move(
-        _ direction: Direction, in text: String, selection: NSRange, blocks: [LivePreview.Block], folded: [FoldRanges.Fold] = []
+        _ direction: Direction, in text: String, selection: NSRange, blocks: [LivePreview.Block],
+        folded: [FoldRanges.Fold] = [], kept: [FoldRanges.Fold] = []
     ) -> Move? {
-        let layout = LineLayout(text: text, blocks: blocks, folded: folded)
+        let layout = LineLayout(text: text, blocks: blocks, folded: folded, kept: kept)
         return layout.move(direction, selection: selection)
     }
 
@@ -53,7 +60,7 @@ public enum BlockMoves {
     /// the lines nested under a list item, and whole when folded, a table or a code block. The copy of a folded block
     /// comes in folded, as Notion duplicates a collapsed block. Nil when the selection reaches the frontmatter.
     public static func duplicate(
-        in text: String, selection: NSRange, blocks: [LivePreview.Block], folded: [FoldRanges.Fold] = []
+        in text: String, selection: NSRange, blocks: [LivePreview.Block], folded: [FoldRanges.Fold] = [], kept: [FoldRanges.Fold] = []
     ) -> Move? {
         let nsText = text as NSString
         guard NSMaxRange(selection) <= nsText.length else { return nil }
@@ -68,7 +75,7 @@ public enum BlockMoves {
                 return Move(change: change, foldsBefore: [], foldsAfter: [])
             }
         }
-        let layout = LineLayout(text: text, blocks: blocks, folded: folded)
+        let layout = LineLayout(text: text, blocks: blocks, folded: folded, kept: kept)
         return layout.duplicate(selection: selection)
     }
 }
@@ -149,12 +156,14 @@ private struct LineLayout {
     let folded: [FoldRanges.Fold]
     /// Their lines.
     let folds: [FoldSpan]
-    /// What folds in the note now, worked out only when something is folded.
+    /// The folds the editor keeps but shows, that fit the text.
+    let kept: [FoldRanges.Fold]
+    /// What folds in the note now, worked out only when something is folded or kept.
     let foldsNow: FoldLines?
     /// Lines whose `- ` or `1. ` isn't a list marker: code, frontmatter and thematic breaks.
     let notItems: IndexSet
 
-    init(text string: String, blocks: [LivePreview.Block], folded: [FoldRanges.Fold]) {
+    init(text string: String, blocks: [LivePreview.Block], folded: [FoldRanges.Fold], kept: [FoldRanges.Fold]) {
         text = string as NSString
         units = Array(string.utf16)
         self.blocks = blocks
@@ -186,10 +195,12 @@ private struct LineLayout {
         let lines = lines
         let fits = { (fold: FoldRanges.Fold) in fold.body.length > 0 && NSMaxRange(fold.body) <= length }
         self.folded = folded.filter(fits)
+        self.kept = kept.filter(fits)
         folds = self.folded.map { fold in
             FoldSpan(header: Self.line(at: fold.header.location, in: lines), body: Self.line(at: fold.body.location, in: lines)...Self.line(at: NSMaxRange(fold.body) - 1, in: lines))
         }
-        foldsNow = self.folded.isEmpty ? nil : FoldLines(text: string, blocks: blocks, readsItems: self.folded.contains { $0.kind == .listItem })
+        let all = self.folded + self.kept
+        foldsNow = all.isEmpty ? nil : FoldLines(text: string, blocks: blocks, readsItems: all.contains { $0.kind == .listItem })
     }
 
     /// Each line with its line break, and where its text ends, broken at LF, CR and CRLF.
@@ -416,7 +427,8 @@ private struct LineLayout {
 
     /// Whether every fold, and every copy of one, hides the same lines after `candidate`. Reading view and the editor
     /// after a switch fold a heading's whole section, and what a list item holds, since folds are kept by the line
-    /// they start on, so no line may join those.
+    /// they start on, so no line may join those. Kept folds the move takes apart unfold instead, apart from a callout its
+    /// sign folds.
     private func check(_ candidate: Candidate) -> Check {
         let change = TextChange(edits: candidate.edits, selection: candidate.selection)
         guard let foldsNow else {
@@ -433,46 +445,54 @@ private struct LineLayout {
         var foldsAfter: [FoldRanges.Fold] = []
         var copied: [FoldRanges.Fold] = []
         var broken: Check?
-        for fold in folded {
+        for (index, fold) in (folded + kept).enumerated() {
+            let isKept = index >= folded.count
             let hides = foldsNow.hidden(by: fold)
-            switch follow(fold, hiding: hides, to: location(of: fold.header.location, after: candidate), in: after, moving: moves, copying: copies) {
+            switch follow(fold, hiding: hides, isKept: isKept, to: location(of: fold.header.location, after: candidate), in: after, moving: moves, copying: copies) {
             case .kept(let moved):
                 foldsAfter.append(moved)
-            case .lost(let hidden):
+            case .lost(let hidden, _) where !isKept:
                 let failure = whyBroken(fold, hiding: hidden, in: after, by: candidate)
                 guard case .fails = failure else {
                     broken = broken ?? failure
                     continue
                 }
                 return .fails
+            case .lost(_, let takesIn) where takesIn && fold.kind == .callout(startsFolded: true):
+                // A callout folded by its sign folds again when the note opens, so it can't unfold here.
+                return .fails
+            case .lost:
+                break
             }
             if let copy = candidate.copy, NSLocationInRange(fold.header.location, copy.from) {
-                switch follow(fold, hiding: hides, to: copy.map(fold.header.location), in: after, moving: copies, copying: { _ in nil }) {
+                switch follow(fold, hiding: hides, isKept: isKept, to: copy.map(fold.header.location), in: after, moving: copies, copying: { _ in nil }) {
                 case .kept(let fold): copied.append(fold)
-                case .lost: return .fails
+                case .lost: if !isKept { return .fails }
                 }
             }
         }
         if let broken {
             return broken
         }
-        return .move(BlockMoves.Move(change: change, foldsBefore: folded, foldsAfter: foldsAfter + copied))
+        return .move(BlockMoves.Move(change: change, foldsBefore: folded + kept, foldsAfter: foldsAfter + copied))
     }
 
-    /// A fold after a move, or the lines it would hide when the move takes it apart.
+    /// A fold after a move, or the lines it would hide when the move takes it apart, and whether those take in a line
+    /// it didn't hide.
     private enum Followed {
         case kept(FoldRanges.Fold)
-        case lost(hiding: IndexSet)
+        case lost(hiding: IndexSet, takesIn: Bool)
     }
 
     /// `fold`, which hides `hides`, with its first line at `header` after the edits, which put each line where
     /// `moving` says and a copy of it where `copying` says. The lines the editor hides stay hidden, a copy of one
     /// that lands among them included, and no other line joins what the fold hides after a view switch or a reopen.
+    /// A fold the editor `isKept` in sight may also hide fewer lines.
     private func follow(
-        _ fold: FoldRanges.Fold, hiding hides: FoldLines.Hidden, to header: Int?, in after: FoldLines,
+        _ fold: FoldRanges.Fold, hiding hides: FoldLines.Hidden, isKept: Bool, to header: Int?, in after: FoldLines,
         moving: (Int) -> Int?, copying: (Int) -> Int?
     ) -> Followed {
-        guard let header else { return .lost(hiding: []) }
+        guard let header else { return .lost(hiding: [], takesIn: false) }
         let natural = after.fold(like: fold, at: header)
         let section = after.lines(of: natural?.body)
         let reading = fold.kind == .listItem ? after.readingLines(ofItemAt: header) : IndexSet()
@@ -488,12 +508,16 @@ private struct LineLayout {
             IndexSet(lines.compactMap(copying) as [Int])
         }
         guard let editor = map(hides.editor), let wasSection = map(hides.section), let wasReading = map(hides.reading),
-              let outside = map(hides.editor.subtracting(hides.section)) else { return .lost(hiding: section.union(reading)) }
-        let lost = Followed.lost(hiding: section.union(reading))
+              let outside = map(hides.editor.subtracting(hides.section)) else { return .lost(hiding: section.union(reading), takesIn: true) }
+        let takesIn = !wasSection.union(copies(hides.section)).isSuperset(of: section)
+            || !wasReading.union(copies(hides.reading)).isSuperset(of: reading)
+        let lost = Followed.lost(hiding: section.union(reading), takesIn: takesIn)
+        // In sight, a fold that only loses lines can go on folding what's left.
+        if isKept, !takesIn, let natural {
+            return .kept(natural)
+        }
         let hidesNow = editor.union(copies(hides.editor).intersection(section))
-        guard section.union(outside).isSuperset(of: hidesNow),
-              wasSection.union(copies(hides.section)).isSuperset(of: section),
-              wasReading.union(copies(hides.reading)).isSuperset(of: reading) else { return lost }
+        guard section.union(outside).isSuperset(of: hidesNow), !takesIn else { return lost }
         if let natural, section == hidesNow {
             return .kept(natural)
         }

@@ -351,8 +351,11 @@ class MarkdownTextView: NSTextView {
     /// The tables drawn as grids. Dropped text under one goes on a line of its own.
     var drawnTables: [LivePreview.TableSpan] { [] }
 
-    /// The note's folds, which the line moves carry and jump over whole.
+    /// The folds the editor has folded, which the line moves carry and jump over whole.
     var foldedLines: [FoldRanges.Fold] { [] }
+
+    /// The folds the editor keeps without hiding their lines, which the line moves keep or unfold.
+    var keptFolds: [FoldRanges.Fold] { [] }
 
     /// Folds `folds` again as they are, after a line move or a copy put their lines in a new place, or Undo or Redo of
     /// one brought back the text they were folded in.
