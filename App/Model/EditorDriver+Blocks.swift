@@ -12,7 +12,8 @@ extension EditorDriver {
     /// `pastestring=TEXT` runs Edit › Paste with only TEXT on a private pasteboard, so the clipboard stays as it is.
     /// `pastelink=URL` puts URL there as a browser's Copy Link does (text, URL and HTML) and runs Edit › Paste.
     /// `pastelinkplain=URL` runs Paste and Match Style on the same pasteboard. The paste steps print `drive=paste` with
-    /// what went in and Edit › Undo's name.
+    /// what went in and Edit › Undo's name. Each step ends its event, as a key press does, so Edit › Undo takes the
+    /// steps back one at a time.
     static func driveBlocks(_ command: String, _ argument: String) async -> Bool {
         switch command {
         case "block":
@@ -29,6 +30,7 @@ extension EditorDriver {
             if window?.firstResponder?.tryToPerform(action, with: nil) != true {
                 print("drive=error nothing took block: \(argument)")
             }
+            await endEvent()
             try? await Task.sleep(for: .milliseconds(150))
             guard let editor = (window?.firstResponder as? MarkdownTextView) ?? textView else {
                 print("drive=error no editor")
@@ -56,6 +58,7 @@ extension EditorDriver {
             if item.isEnabled, let menu = item.menu {
                 menu.performActionForItem(at: menu.index(of: item))
             }
+            await endEvent()
             try? await Task.sleep(for: .milliseconds(300))
             let others = items.count > 1 ? " also=\(items.dropFirst().map(\.title))" : ""
             print("drive=blockkey \(argument) handled=\(item.isEnabled) item=\(item.title.debugDescription) \(item.isEnabled ? "enabled" : "disabled")\(others)")
@@ -90,6 +93,7 @@ extension EditorDriver {
         } else {
             editor.paste(from: pasteboard)
         }
+        await endEvent()
         try? await Task.sleep(for: .milliseconds(200))
         let after = editor.string as NSString
         print("drive=paste \(command) inserted=\(inserted(from: before, to: after).debugDescription) undo=\(editor.undoManager?.undoActionName ?? "")")
