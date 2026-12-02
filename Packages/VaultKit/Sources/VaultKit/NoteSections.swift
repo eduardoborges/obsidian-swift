@@ -41,7 +41,7 @@ public enum NoteSections {
         }
         let note = ParsedNote(text)
         let headings = note.document.children.compactMap { child -> (heading: Markdown.Heading, range: Range<String.Index>)? in
-            guard let heading = child as? Markdown.Heading, let range = heading.range.flatMap(note.map.range(of:)) else { return nil }
+            guard let heading = child as? Markdown.Heading, let range = note.map.range(of: heading) else { return nil }
             return (heading, range)
         }
         // The locator also finds headings inside quotes and lists, and one of those can come before a top-level heading
@@ -69,7 +69,7 @@ public enum NoteSections {
         let first = anchor.line
         let lines = first...(first + text[anchor.range].count(where: \.isLineBreak))
         guard let block = outermostBlock(spanning: lines, in: note),
-              let start = block.range.flatMap(note.map.range(of:))?.lowerBound,
+              let start = note.map.range(of: block)?.lowerBound,
               let last = Self.lines(of: block, in: note.map)?.upperBound else {
             return NoteSection(markdown: String(text[anchor.range]), range: anchor.range)
         }
@@ -104,7 +104,7 @@ public enum NoteSections {
 
     /// The zero-based lines a block takes. A range that ends with its line break doesn't take the next line.
     private static func lines(of markup: Markup, in map: SourceMap) -> ClosedRange<Int>? {
-        guard let range = markup.range.flatMap(map.range(of:)) else { return nil }
+        guard let range = map.range(of: markup) else { return nil }
         let first = map.line(of: range.lowerBound)
         var last = map.line(of: range.upperBound)
         if last > first, map.lineStart(of: range.upperBound) == range.upperBound {

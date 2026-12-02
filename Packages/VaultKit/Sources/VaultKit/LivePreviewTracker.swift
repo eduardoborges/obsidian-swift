@@ -505,7 +505,7 @@ public final class LivePreviewTracker {
         var reach = string.startIndex
         func place(_ markup: Markup) {
             let extent = Self.extent(of: markup, in: note.map)
-            if let ownRange = markup.range.flatMap(note.map.range(of:)) {
+            if let ownRange = note.map.range(of: markup) {
                 let lineStart = note.map.lineStart(of: ownRange.lowerBound)
                 let offset = string.utf16.distance(from: string.startIndex, to: lineStart)
                 if previousHasRange, reach <= lineStart, (extent?.lowerBound ?? lineStart) >= lineStart,
@@ -630,7 +630,7 @@ public final class LivePreviewTracker {
     /// The lines of the code and HTML blocks in `markup`.
     private static func collectCodeAndHTML(in markup: Markup, map: SourceMap, text: NSString, into ranges: inout [NSRange]) {
         if markup is CodeBlock || markup is HTMLBlock {
-            if let range = markup.range.flatMap(map.range(of:)) {
+            if let range = map.range(of: markup) {
                 ranges.append(text.lineRange(for: NSRange(range, in: map.text)))
             }
             return
@@ -642,7 +642,7 @@ public final class LivePreviewTracker {
 
     /// Where `markup` and everything inside it start and end.
     private static func extent(of markup: Markup, in map: SourceMap) -> Range<String.Index>? {
-        var extent = markup.range.flatMap(map.range(of:))
+        var extent = map.range(of: markup)
         guard markup.childrenHaveSourceRanges else { return extent }
         for child in markup.children {
             guard let inner = Self.extent(of: child, in: map) else { continue }

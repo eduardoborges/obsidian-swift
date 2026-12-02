@@ -192,7 +192,7 @@ struct BodyScan {
     }
 
     private mutating func visit(_ markup: Markup) {
-        let range = markup.range.flatMap(note.map.range(of:))
+        let range = note.map.range(of: markup)
         switch markup {
         case let heading as Markdown.Heading:
             // A heading in a comment is text, but its links still count.

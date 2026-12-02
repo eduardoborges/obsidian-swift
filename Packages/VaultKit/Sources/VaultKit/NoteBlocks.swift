@@ -41,7 +41,7 @@ public enum NoteBlocks {
         into blocks: inout [NoteBlock]
     ) {
         for child in children {
-            guard let range = child.range.flatMap(note.map.range(of:)) else { continue }
+            guard let range = note.map.range(of: child) else { continue }
             switch child {
             case is Paragraph:
                 // `^id` alone on a line names the block above it.
@@ -157,7 +157,7 @@ public enum NoteBlocks {
 
     private static func idOnItsOwnLine(after block: Markup, in note: ParsedNote, comments: CommentRanges<String.Index>) -> String? {
         guard let next = ReadingModel.nextSibling(of: block), let id = ReadingModel.loneBlockID(in: next),
-              let range = next.range.flatMap(note.map.range(of:)), !comments.holds(range.lowerBound) else { return nil }
+              let range = note.map.range(of: next), !comments.holds(range.lowerBound) else { return nil }
         return id
     }
 

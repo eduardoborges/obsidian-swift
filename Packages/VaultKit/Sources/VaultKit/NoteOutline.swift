@@ -212,7 +212,7 @@ public enum NoteOutline {
         let comments = CommentRanges(ranges: note.commentsOutsideFormulas())
         return note.document.children.compactMap { child -> ParsedHeading? in
             guard let heading = child as? Markdown.Heading,
-                  let range = heading.range.flatMap(note.map.range(of:)),
+                  let range = note.map.range(of: heading),
                   !comments.holds(range.lowerBound) else { return nil }
             let first = note.map.line(of: range.lowerBound)
             let last = AnchorLocator.lastLine(ofHeadingOn: first, in: note.map)

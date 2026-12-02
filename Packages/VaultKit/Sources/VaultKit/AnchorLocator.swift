@@ -105,7 +105,7 @@ public enum AnchorLocator {
         var headings: [Heading] = []
         func visit(_ markup: Markup) {
             if let heading = markup as? Markdown.Heading {
-                if let range = heading.range.flatMap(note.map.range(of:)), !comments.holds(range.lowerBound) {
+                if let range = note.map.range(of: heading), !comments.holds(range.lowerBound) {
                     let written = writtenText(of: note.text[range])
                     headings.append(Heading(level: heading.level, keys: [key(heading.plainText), key(written)], range: range))
                 }
@@ -157,11 +157,11 @@ public enum AnchorLocator {
         var parent: Markup = note.document
         while true {
             let children = parent.children.compactMap { child -> (block: Markup, range: Range<String.Index>)? in
-                guard child is BlockMarkup, let range = child.range.flatMap(note.map.range(of:)) else { return nil }
+                guard child is BlockMarkup, let range = note.map.range(of: child) else { return nil }
                 return (child, range)
             }
             guard let index = children.firstIndex(where: { $0.range.contains(location) }) else {
-                return parent.range.flatMap(note.map.range(of:))
+                return note.map.range(of: parent)
             }
             let (block, range) = children[index]
             if block is Paragraph, index > 0,
@@ -183,7 +183,7 @@ public enum AnchorLocator {
         var ranges = note.frontmatter.map { [$0.blockRange] } ?? []
         func visit(_ markup: Markup) {
             if markup is CodeBlock || markup is HTMLBlock {
-                if let range = markup.range.flatMap(note.map.range(of:)) { ranges.append(range) }
+                if let range = note.map.range(of: markup) { ranges.append(range) }
                 return
             }
             for child in markup.children where child is BlockMarkup {

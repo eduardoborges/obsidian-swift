@@ -151,7 +151,7 @@ enum Highlights {
         func collect(_ markup: Markup) {
             switch markup {
             case is InlineCode, is InlineHTML, is Markdown.Link, is Markdown.Image:
-                if let range = markup.range.flatMap(map.range(of:)) { opaque.append(range) }
+                if let range = map.range(of: markup) { opaque.append(range) }
             default:
                 markup.children.forEach(collect)
             }

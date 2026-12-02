@@ -196,7 +196,7 @@ public enum Footnotes {
 
         private static func ranges(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
             if markup is CodeBlock || markup is HTMLBlock || markup is InlineCode {
-                return markup.range.flatMap(map.range(of:)).map { [$0] } ?? []
+                return map.range(of: markup).map { [$0] } ?? []
             }
             guard markup.childrenHaveSourceRanges else { return [] }
             return markup.children.flatMap { ranges(in: $0, map: map) }
@@ -483,7 +483,7 @@ public enum Footnotes {
         private func keys(in markup: Markup) -> [String] {
             switch markup {
             case is Heading, is Paragraph, is Markdown.Table.Cell:
-                guard let range = markup.range.flatMap(note.map.range(of:)) else { return [] }
+                guard let range = note.map.range(of: markup) else { return [] }
                 let labels = Footnotes.labels(in: markup, range: range, text: note.text, map: note.map, defined: []) { index in
                     comments.holds(index) || formulas.holds(index)
                 }

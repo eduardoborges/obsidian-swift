@@ -105,7 +105,7 @@ enum Comments {
     /// Where the code blocks and inline code spans in `markup` are, where `%%` is literal.
     static func codeRanges(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
         if markup is CodeBlock || markup is InlineCode {
-            return markup.range.flatMap(map.range(of:)).map { [$0] } ?? []
+            return map.range(of: markup).map { [$0] } ?? []
         }
         guard markup.childrenHaveSourceRanges else { return [] }
         return markup.children.flatMap { codeRanges(in: $0, map: map) }
@@ -115,7 +115,7 @@ enum Comments {
     static func listItemRanges(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
         guard markup.childrenHaveSourceRanges else { return [] }
         return markup.children.flatMap { child in
-            let own = child is ListItem ? child.range.flatMap(map.range(of:)).map { [$0] } ?? [] : []
+            let own = child is ListItem ? map.range(of: child).map { [$0] } ?? [] : []
             return own + listItemRanges(in: child, map: map)
         }
     }

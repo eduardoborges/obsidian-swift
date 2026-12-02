@@ -112,7 +112,7 @@ struct SpanCollector {
     }
 
     mutating func visit(_ markup: Markup) {
-        if let range = markup.range.flatMap(map.range(of:)) {
+        if let range = map.range(of: markup) {
             guard !comments.contains(range), !formulas.contains(range) else { return }
             let before = (spans: spans.count, markers: markers.count)
             style(markup, in: range)

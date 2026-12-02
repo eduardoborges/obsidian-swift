@@ -27,7 +27,7 @@ extension MarkdownFormatting {
     }
 
     private static func collect(_ style: InlineStyle, in markup: Markup, note: ParsedNote, into spans: inout [StyledSpan]) {
-        if isStyled(markup, style), let range = markup.range.flatMap(note.map.range(of:)) {
+        if isStyled(markup, style), let range = note.map.range(of: markup) {
             let nsRange = NSRange(range, in: note.text)
             let source = note.text[range]
             let width = switch style {

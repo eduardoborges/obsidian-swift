@@ -236,7 +236,7 @@ struct Analyzer {
         var childDepth = listDepth
         var childQuoteDepth = quoteDepth
 
-        if let range = markup.range.flatMap(map.range(of:)) {
+        if let range = map.range(of: markup) {
             let nsRange = NSRange(range, in: text)
             guard !comments.contains(nsRange.location..<NSMaxRange(nsRange)), !formulas.contains(nsRange.location..<NSMaxRange(nsRange)) else { return }
             let before = (hidden: hidden.count, blocks: blocks.count, links: links.count, embeds: embeds.count)
@@ -427,7 +427,7 @@ struct Analyzer {
             parent = markup.parent
         }
         guard let quote = outermostQuote else { return table.parent is Document }
-        guard quote.parent is Document, let range = quote.range.flatMap(map.range(of:)) else { return false }
+        guard quote.parent is Document, let range = map.range(of: quote) else { return false }
         let firstLine = lineRange(at: NSRange(range, in: text).location)
         guard let marker = match(Patterns.quoteMarker, at: firstLine.location, limit: NSMaxRange(firstLine))?.range,
               nsText.substring(with: marker).count(where: { $0 == ">" }) == 1 else { return false }
@@ -542,7 +542,7 @@ struct Analyzer {
         }
         guard nsText.character(at: range.location) == UInt16(UInt8(ascii: "[")) else { return }
         let labelEnd = link.children
-            .compactMap { $0.range.flatMap(map.range(of:)) }
+            .compactMap { map.range(of: $0) }
             .map { NSMaxRange(NSRange($0, in: text)) }
             .max()
         guard let labelEnd, labelEnd > range.location + 1, labelEnd < NSMaxRange(range) else { return }

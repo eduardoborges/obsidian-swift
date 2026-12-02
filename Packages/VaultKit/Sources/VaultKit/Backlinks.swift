@@ -50,7 +50,7 @@ extension Mention {
     private static func isInTable(_ range: Range<String.Index>, in note: ParsedNote) -> Bool {
         func contains(_ markup: Markup) -> Bool {
             if markup is Markdown.Table {
-                return markup.range.flatMap(note.map.range(of:))?.contains(range.lowerBound) ?? false
+                return note.map.range(of: markup)?.contains(range.lowerBound) ?? false
             }
             return markup.children.contains(where: contains)
         }

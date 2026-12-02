@@ -8,7 +8,7 @@ extension ReadingModel {
 
     /// Where the characters a backslash escaped are in `text`'s string, by UTF-8 offset. Empty without a source.
     static func escapedOffsets(in text: Markdown.Text) -> [Int] {
-        guard let map = parsedSource, let range = text.range.flatMap(map.range(of:)) else { return [] }
+        guard let map = parsedSource, let range = map.range(of: text) else { return [] }
         let source = map.text[range]
         guard source.contains("\\") else { return [] }
         return escapedOffsets(in: text.string, source: source)

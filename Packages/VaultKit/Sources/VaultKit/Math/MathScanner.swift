@@ -287,7 +287,7 @@ enum MathScanner {
                 // from the first character of its text to the last. A text node can end where it starts, after a
                 // `~~` that closes nothing, so the rest go by their own range.
                 let isSetextHeading = markup is Heading && markup.range.map { $0.lowerBound.line < $0.upperBound.line } ?? false
-                guard let range = isSetextHeading ? positions.extent(of: markup.children) : markup.range.flatMap(map.range(of:)) else { return }
+                guard let range = isSetextHeading ? positions.extent(of: markup.children) : map.range(of: markup) else { return }
                 var constructs: [String.Index: Construct] = [:]
                 collectConstructs(in: markup, positions: positions, into: &constructs)
                 containers.append((range, constructs))
@@ -577,7 +577,7 @@ enum MathScanner {
     /// Code and HTML blocks, where a line starting with `$$` opens nothing.
     private static func literalBlocks(in markup: Markup, map: SourceMap) -> [Range<String.Index>] {
         if markup is CodeBlock || markup is HTMLBlock {
-            return markup.range.flatMap(map.range(of:)).map { [$0] } ?? []
+            return map.range(of: markup).map { [$0] } ?? []
         }
         guard markup.childrenHaveSourceRanges, markup is BlockContainer || markup is ListItemContainer else { return [] }
         return markup.children.flatMap { literalBlocks(in: $0, map: map) }
