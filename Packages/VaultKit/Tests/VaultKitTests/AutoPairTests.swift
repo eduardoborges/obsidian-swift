@@ -95,6 +95,48 @@ import Testing
         #expect(EditingRules.typing("ab", in: "", selection: NSRange(location: 0, length: 0), pairing: Self.on) == nil)
     }
 
+    /// Commits `typed` over the marked text `«…»`, which replaced `replaced`, the way the editor does: the rule's
+    /// change when there is one, `typed` in place of the marked text otherwise.
+    func commit(_ typed: String, over start: String, replacing replaced: String = "") -> String {
+        let open = (start as NSString).range(of: "«")
+        let text = start.replacingOccurrences(of: "«", with: "").replacingOccurrences(of: "»", with: "")
+        let marked = NSRange(location: open.location, length: (start as NSString).range(of: "»").location - open.location - 1)
+        guard let change = EditingRules.committing(typed, over: marked, replacing: replaced, in: text, pairing: Self.on) else {
+            let committed = (text as NSString).replacingCharacters(in: marked, with: typed)
+            return MarkdownFormattingTests.mark(committed, NSRange(location: marked.location + (typed as NSString).length, length: 0))
+        }
+        #expect(change.edits.count == 1)
+        return MarkdownFormattingTests.mark(TextEdit.applying(change.edits, to: text), change.selection)
+    }
+
+    /// A dead key shows its character as marked text, then commits it or the accented letter.
+    @Test func aCommittedCharacterPairsLikeATypedOne() {
+        #expect(commit("\"", over: "Disse «\"»") == "Disse \"|\"")
+        #expect(commit("`", over: "«`» e") == "`|` e")
+        #expect(commit("'", over: "(«'»)") == "('|')")
+        #expect(commit("é", over: "caf«´»") == "café|")
+        // After a letter, as in typing.
+        #expect(commit("'", over: "don«'»") == "don'|")
+    }
+
+    @Test func aCommittedCharacterStepsOverOrExtendsAPair() {
+        #expect(commit("\"", over: "\"aspas«\"»\" e") == "\"aspas\"| e")
+        #expect(commit("`", over: "`«`»`") == "``|``")
+        #expect(commit("`", over: "``«`»``") == "```|")
+    }
+
+    @Test(arguments: [
+        ("\"", "\"⟦texto⟧\""), ("`", "`⟦texto⟧`"), ("~", "~⟦texto⟧~"), ("*", "*⟦texto⟧*"), ("'", "'⟦texto⟧'"),
+    ])
+    func aCommittedCharacterWrapsTheSelectionItReplaced(key: String, wrapped: String) {
+        #expect(commit(key, over: "Ver «\(key)» hoje", replacing: "texto") == "Ver \(wrapped) hoje")
+    }
+
+    @Test func anAccentOverASelectionStillReplacesIt() {
+        #expect(commit("é", over: "Ver «´» hoje", replacing: "texto") == "Ver é| hoje")
+        #expect(EditingRules.committing("\"", over: NSRange(location: 0, length: 1), replacing: "", in: "\"", pairing: .off) == nil)
+    }
+
     @Test func backspaceInAnEmptyPairDeletesBoth() {
         let delete = { (marked: String) -> String? in
             let (text, selection) = MarkdownFormattingTests.unmark(marked)

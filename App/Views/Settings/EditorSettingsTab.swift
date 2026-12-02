@@ -72,6 +72,10 @@ struct EditorSettingsTab: View {
                     Text("Auto pair Markdown syntax")
                     ObsidianOnlyNote()
                 }
+                Toggle(isOn: settings[\.autoConvertHtml]) {
+                    Text("Convert pasted HTML to Markdown")
+                    Text("Paste text copied from a web page as Markdown. Edit › Paste and Match Style (⇧⌘V) pastes it without converting.")
+                }
             }
         }
         .formStyle(.grouped)

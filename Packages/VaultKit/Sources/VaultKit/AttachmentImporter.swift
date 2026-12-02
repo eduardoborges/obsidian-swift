@@ -6,13 +6,13 @@ import UniformTypeIdentifiers
 public enum AttachmentImportError: Error, Equatable, LocalizedError {
     /// The attachment folder setting leads out of the vault, as `../Anexos` would.
     case folderOutsideVault(String)
-    /// The pasted data isn't a picture ImageIO can read.
+    /// The pasted or dropped data isn't a picture ImageIO can read.
     case unreadableImage
 
     public var errorDescription: String? {
         switch self {
         case .folderOutsideVault(let folder): "The attachment folder “\(folder)” isn’t inside the vault."
-        case .unreadableImage: "The pasted picture couldn’t be read."
+        case .unreadableImage: "The picture couldn’t be read."
         }
     }
 }
@@ -110,6 +110,14 @@ public struct AttachmentImporter: Sendable {
         return try write(png, named: Self.pastedImageName(at: date), forNoteAt: notePath)
     }
 
+    /// Saves a picture dropped without a file, as a browser or Photos can drag one, and returns its vault path. Obsidian
+    /// names it like a pasted one and keeps JPEG data as it is, so that goes in as `Pasted image 20261130142305.jpg`.
+    /// Any other format is saved as a pasted picture is.
+    public func writeDroppedImage(_ data: Data, at date: Date, forNoteAt notePath: String) throws -> String {
+        guard Self.imageType(of: data) == .jpeg else { return try writePastedImage(data, at: date, forNoteAt: notePath) }
+        return try write(data, named: Self.pastedImageName(at: date, fileExtension: "jpg"), forNoteAt: notePath)
+    }
+
     private func add(named name: String, forNoteAt notePath: String, _ make: (URL) throws -> Void) throws -> String {
         let setting = folder(forNoteAt: notePath)
         let rootComponents = root.standardizedFileURL.pathComponents
@@ -132,8 +140,14 @@ public struct AttachmentImporter: Sendable {
     // MARK: Pasted pictures
 
     /// The name Obsidian gives a picture pasted at `date`: `Pasted image ` and the local date and time to the second.
-    public static func pastedImageName(at date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        "Pasted image " + MomentFormat.string(from: date, format: "YYYYMMDDHHmmss", timeZone: timeZone) + ".png"
+    public static func pastedImageName(at date: Date, timeZone: TimeZone = .autoupdatingCurrent, fileExtension: String = "png") -> String {
+        "Pasted image " + MomentFormat.string(from: date, format: "YYYYMMDDHHmmss", timeZone: timeZone) + "." + fileExtension
+    }
+
+    private static func imageType(of data: Data) -> UTType? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source) as String? else { return nil }
+        return UTType(type)
     }
 
     /// `data` as PNG: as it is when it's PNG already, or the first image in it converted. Nil when it isn't a picture.
@@ -141,7 +155,7 @@ public struct AttachmentImporter: Sendable {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else {
             return nil
         }
-        if CGImageSourceGetType(source) as String? == UTType.png.identifier {
+        if imageType(of: data) == .png {
             return data
         }
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
@@ -161,23 +175,82 @@ public struct AttachmentImporter: Sendable {
         case files
         /// The picture, saved as `Pasted image ….png`.
         case picture
+        /// HTML, converted to Markdown.
+        case markdown(String)
         /// The text, as any paste does.
         case text
     }
 
-    /// What Paste adds from a pasteboard holding file URLs, text or a picture, or nil for nothing. Files come first,
-    /// because the Finder's Copy also puts a file's name and icon on the pasteboard. Text wins over a picture, since
-    /// copying spreadsheet cells puts both there, unless the text is only a web address, which a browser's Copy Image
-    /// puts next to the picture.
-    public static func paste(hasFileURLs: Bool, text: String?, hasPicture: Bool) -> Paste? {
+    /// What Paste adds from a pasteboard holding file URLs, text, a picture or HTML, or nil for nothing. Files come
+    /// first, because the Finder's Copy also puts a file's name and icon on the pasteboard. `html` is the HTML to
+    /// convert, or nil when Convert pasted HTML to Markdown is off. It goes in as Markdown, as in Obsidian, unless
+    /// it's only the `<img>` a browser puts next to a copied picture (see `HTMLToMarkdown.pasted`). Text wins over a
+    /// picture, since copying spreadsheet cells puts both there, unless the text is only a web address, which a
+    /// browser's Copy Image puts next to the picture.
+    public static func paste(hasFileURLs: Bool, text: String?, hasPicture: Bool, html: String? = nil) -> Paste? {
         if hasFileURLs {
             return .files
+        }
+        if let html, let markdown = HTMLToMarkdown.pasted(html, plainText: text, hasPicture: hasPicture) {
+            return .markdown(markdown)
         }
         let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if hasPicture, text.isEmpty || isWebAddress(text) {
             return .picture
         }
         return text.isEmpty ? nil : .text
+    }
+
+    // MARK: Dropping
+
+    /// What a drop adds from a drag.
+    public enum Drop: Equatable, Sendable {
+        /// The files the drag names, copied in or linked where they are in the vault, as for a paste.
+        case files
+        /// The files another app promised to write, as Photos and Mail drag a photo or an attachment. They're copied in
+        /// once written, under the names that app gives them.
+        case promisedFiles
+        /// The picture, saved as `writeDroppedImage` names it.
+        case picture
+        /// The drag's text, as `TextDrop` reads it, or nothing.
+        case text
+    }
+
+    /// What a drop adds from a drag that can hold file URLs, files another app promised (by their types), a picture
+    /// and text. File URLs come first, as for a paste. Promised files and pictures come next, unless the drag holds
+    /// text Obsidian reads before files: Markdown, HTML that's more than a lone `<img>` (`html` is nil while Convert
+    /// pasted HTML to Markdown is off), a link whose text isn't its address, or an address. A browser drags a picture
+    /// with its web address as text, as a link and in an `<img>`, so a web address next to a picture, or next to
+    /// promised pictures, doesn't count. Any other address goes in, like a Mail message's or a web page's that comes
+    /// with a promised `.webloc`. Plain text that isn't a web address also beats a picture, as for a paste.
+    public static func drop(
+        hasFileURLs: Bool, promisedFileTypes: [String], hasPicture: Bool,
+        text: String?, markdown: String? = nil, html: String? = nil, url: String? = nil
+    ) -> Drop {
+        if hasFileURLs {
+            return .files
+        }
+        let hasPromisedFiles = !promisedFileTypes.isEmpty
+        guard hasPromisedFiles || hasPicture else { return .text }
+        let comesWithPicture = hasPicture || promisedFileTypes.allSatisfy(isPicture)
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let readsAsText = markdown?.isEmpty == false
+            || html.map { HTMLToMarkdown.pasted($0, plainText: text, hasPicture: true) != nil } == true
+            || url.map { url in
+                !url.isEmpty && (!comesWithPicture || !isWebAddress(url) || !trimmed.isEmpty && TextDrop.link(to: url, text: trimmed) != nil)
+            } == true
+        if readsAsText {
+            return .text
+        }
+        if hasPromisedFiles {
+            return .promisedFiles
+        }
+        return trimmed.isEmpty || isWebAddress(trimmed) ? .picture : .text
+    }
+
+    /// Whether a promised file of type `type`, a UTI or an extension as older apps give it, is a picture.
+    private static func isPicture(_ type: String) -> Bool {
+        (UTType(type) ?? UTType(filenameExtension: type))?.conforms(to: .image) == true
     }
 
     private static func isWebAddress(_ text: String) -> Bool {

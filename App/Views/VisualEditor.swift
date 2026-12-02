@@ -144,6 +144,7 @@ struct VisualEditor: NSViewRepresentable {
         coordinator.suggester.notePath = notePath
         if let textView = scrollView.documentView as? LiveTextView {
             textView.pairing = vault.map { EditingRules.Pairing($0.config.app) } ?? .off
+            textView.convertsPastedHTML = vault?.config.app.autoConvertHtml ?? false
         }
         coordinator.update(resolver)
         coordinator.updateDisplay()
@@ -1530,6 +1531,29 @@ final class LiveTextView: MarkdownTextView {
             }
         }
         super.mouseDown(with: event)
+    }
+
+    /// Skips past hidden syntax a drop would cut in two, such as an embed's Markdown, and past a list item's marker,
+    /// and keeps out of folds. Folded frontmatter takes no typing, so a drop above the first line goes under it.
+    override func dropIndex(at point: NSPoint) -> Int? {
+        guard var index = super.dropIndex(at: point), let storage = textStorage else { return nil }
+        let tracker = (layoutManager as? LiveLayoutManager)?.tracker
+        if let frontmatter = tracker?.frontmatter, index < NSMaxRange(frontmatter.range), frontmatter.range.location < storage.length,
+           storage.attribute(.liveHidden, at: frontmatter.range.location, effectiveRange: nil) != nil {
+            index = NSMaxRange(frontmatter.range)
+        }
+        var run = NSRange()
+        while index > 0, index < storage.length,
+              storage.attribute(.liveHidden, at: index - 1, effectiveRange: nil) != nil,
+              storage.attribute(.liveHidden, at: index, effectiveRange: &run) != nil {
+            index = NSMaxRange(run)
+        }
+        index = tracker?.snappedCaret(index, movingBackward: false) ?? index
+        return (delegate as? VisualEditor.Coordinator)?.folds.snappedCaret(index, movingBackward: false) ?? index
+    }
+
+    override var drawnTables: [LivePreview.TableSpan] {
+        (delegate as? VisualEditor.Coordinator)?.widgets.drawnTables ?? []
     }
 }
 

@@ -26,6 +26,8 @@ struct MarkdownEditor: NSViewRepresentable {
     var spellcheck = true
     /// The vault's Auto pair settings. A base's YAML pairs nothing.
     var pairing = EditingRules.Pairing.off
+    /// The vault's Convert pasted HTML to Markdown setting. A base's YAML takes HTML as text.
+    var convertsPastedHTML = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isComposing: $isComposing)
@@ -69,6 +71,9 @@ struct MarkdownEditor: NSViewRepresentable {
         scrollView.drawsBackground = false
 
         textView.string = text
+        #if DEBUG
+        EditorDriver.sourceTextView = textView
+        #endif
         return scrollView
     }
 
@@ -80,6 +85,8 @@ struct MarkdownEditor: NSViewRepresentable {
         guard let textView = scrollView.documentView as? ReadableTextView else { return }
         textView.readableLineLength = readableLineLength
         textView.pairing = pairing
+        textView.convertsPastedHTML = convertsPastedHTML
+        textView.dropsPlainText = editsYAML
         // Only a change to the setting, so Edit › Spelling and Grammar's toggle holds until then.
         if spellcheck != context.coordinator.appliedSpellcheck {
             context.coordinator.appliedSpellcheck = spellcheck

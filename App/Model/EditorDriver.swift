@@ -9,14 +9,16 @@ import VaultKit
 /// `select=TEXT` selects it, `type=TEXT` types it one character at a time, `toggle=TEXT` clicks the
 /// checkbox on the line holding `TEXT`, `link=TEXT` prints the link and color on `TEXT` without clicking
 /// (a bare URL would open the browser), `compose=´é` types `é`
-/// through marked text the way a dead key does, `abandon=´` starts a composition and ends it without
-/// typing (as a click does), `mark=´` starts a composition and leaves it open until `unmark` ends it, so other
+/// through marked text the way a dead key does. The first character goes in as marked text and the rest commits it,
+/// so `compose=""` is a dead-key quote and `compose=""t` is the quote followed by a letter it doesn't combine with.
+/// `abandon=´` starts a composition and ends it without typing (as a click does), `mark=´` starts a composition and leaves it open until `unmark` ends it, so other
 /// steps can look at the editor in the middle of one, `wait=SECONDS` pauses (long enough and autosave runs), `walk` steps the
 /// caret through every position and counts the ones that land inside hidden markers, `bench=LINES`
 /// times a keystroke on a note that long, `dump=TEXT` prints the layout around `TEXT`, `restyled` checks that
 /// the editor's styling matches a restyle of the whole note from scratch, and `newline`, `backspace`, `tab`,
 /// `backtab`, `undo`, `redo`, `selectall` do what they say. `undostate` prints the editor's next Undo, the caret,
-/// and the selection's length when text is selected, as after a rename updates links in the open note.
+/// and the selection's length when text is selected, as after a rename updates links in the open note. In source
+/// mode these steps work on the source editor.
 ///
 /// On an open base, `cell=NOTE/KEY/TEXT` types `TEXT` into that cell and saves it the way Enter does, and prints the
 /// text the cell opened with. On a formula's cell it edits the property the formula shows, as a double-click does.
@@ -37,7 +39,8 @@ import VaultKit
 /// view has the keyboard, `key=NAME` (`up`, `down`, `left`, `right`, `pageup`, `pagedown`, `home`, `end`, `space`,
 /// `return`, `escape`, `delete`, `tab`) sends that key to the window, with modifiers held as in `key=shift+up` (`shift`,
 /// `opt`, `ctrl`, `cmd`), `drag=X1,Y1,X2,Y2` drags the mouse between two points of the window,
-/// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show.
+/// counted from its top left, and `scroll` prints the offset of every scroll view that has more to show. `scroll=end`
+/// first scrolls every scroll view in every window to its end, as for the bottom of the Settings window.
 /// `windowframe=X,Y,W,H` moves and sizes the window, counted in points from the bottom left of the screen's visible
 /// area, and prints its frame and that area's, both on screen. With no argument it only prints them.
 ///
@@ -74,7 +77,11 @@ import VaultKit
 /// `driveTemplates`).
 ///
 /// `paste=PATH`, `pasteimage=PATH` and `dropin=PATH` paste or drop a file into the note at the caret, as the
-/// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do (see `driveAttachments`).
+/// Finder's Copy, a screenshot and a drag from the Finder or the sidebar do, and `dropimage=PATH`, `dropwebimage=PATH`
+/// and `droppromise=PATH` drop a picture or another app's promised file (see `driveAttachments`).
+/// `pastehtml=PATH` and `pasteplain=PATH` paste a web page's HTML with Edit › Paste and with Paste as Plain Text, and
+/// `editmenu` prints the Edit menu's shortcuts (see `drivePaste`). `droptext=TEXT`, `dropurl=URL`, `drophtml=PATH` and
+/// the other drop steps drop text from another app, and `dragto=TEXT` drags the selection to the first `TEXT` (see `driveDrops`).
 ///
 /// After typing `[[` or `#`, `suggest` prints the link or tag suggestions, `suggestpick=N` picks one and
 /// `suggesthover=N` hovers over one (see `driveSuggestions`). `key=tab` sends Tab too.
@@ -100,6 +107,8 @@ import VaultKit
 /// page preview have steps that print what they show and act on it (see `drivePanes`).
 enum EditorDriver {
     static weak var textView: LiveTextView?
+    /// The source editor, which the text steps use in source mode.
+    static weak var sourceTextView: MarkdownTextView?
     /// The editor's page preview, which the `preview` steps hover.
     static weak var pagePreview: EditorPagePreview?
     static weak var vault: VaultModel?
@@ -247,6 +256,14 @@ enum EditorDriver {
                 func scrollViews(in view: NSView) -> [NSScrollView] {
                     ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
                 }
+                if argument == "end" {
+                    for case let content? in NSApp.windows.filter(\.isVisible).map(\.contentView) {
+                        for scrollView in scrollViews(in: content) {
+                            scrollView.documentView?.scroll(NSPoint(x: 0, y: scrollView.documentView?.isFlipped == true ? CGFloat.greatestFiniteMagnitude : 0))
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
                 let scrollable = (window?.contentView).map(scrollViews)?.filter { scrollView in
                     let document = scrollView.documentView?.frame.size ?? .zero
                     let clip = scrollView.contentView.bounds.size
@@ -332,8 +349,16 @@ enum EditorDriver {
                 guard await driveSuggestions(command, argument) else { return }
                 continue
             }
-            if ["paste", "pasteimage", "dropin"].contains(command) {
+            if attachmentSteps.contains(command) {
                 guard await driveAttachments(command, argument) else { return }
+                continue
+            }
+            if pasteSteps.contains(command) {
+                guard await drivePaste(command, argument) else { return }
+                continue
+            }
+            if dropSteps.contains(command) {
+                guard await driveDrops(command, argument) else { return }
                 continue
             }
             if syntaxSteps.contains(command) {
@@ -372,7 +397,7 @@ enum EditorDriver {
                 guard driveWidgets(command, argument) else { return }
                 continue
             }
-            guard let textView else {
+            guard let textView = editor else {
                 print("drive=error no editor")
                 return
             }
@@ -399,12 +424,12 @@ enum EditorDriver {
                     print("drive=error not found: \(argument)")
                     return
                 }
-                textView.onToggleTask?(found.location)
+                (textView as? LiveTextView)?.onToggleTask?(found.location)
             case "compose":
-                guard let marked = argument.first, let final = argument.last else { return }
+                guard let marked = argument.first, argument.count > 1 else { return }
                 textView.setMarkedText(String(marked), selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 try? await Task.sleep(for: .milliseconds(80))
-                textView.insertText(String(final), replacementRange: NSRange(location: NSNotFound, length: 0))
+                textView.insertText(String(argument.dropFirst()), replacementRange: NSRange(location: NSNotFound, length: 0))
             case "mark":
                 textView.setMarkedText(argument, selectedRange: NSRange(location: (argument as NSString).length, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
             case "unmark":
@@ -466,7 +491,13 @@ enum EditorDriver {
             }
             try? await Task.sleep(for: .milliseconds(80))
         }
-        print("drive=caret \(textView?.selectedRange().location ?? -1)")
+        print("drive=caret \(editor?.selectedRange().location ?? -1)")
+    }
+
+    /// The editor the text steps work on: the visual editor, or the source editor in source mode.
+    private static var editor: MarkdownTextView? {
+        let editors: [MarkdownTextView?] = [textView, sourceTextView]
+        return editors.lazy.compactMap { $0 }.first { $0.window != nil }
     }
 
     /// Fills the editor with a long note, then times a few keystrokes in the middle of it.
