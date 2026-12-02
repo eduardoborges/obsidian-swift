@@ -40,6 +40,19 @@ extension VaultModel {
         await relocate([item], action: "rename") { try FileOperations.rename($0, to: name, inVault: root) }
     }
 
+    /// Why `item` can't be renamed to `name`, if it can't. Rename checks it as you type.
+    func renameProblem(_ item: VaultItem, to name: String) -> String? {
+        let path: String
+        do {
+            path = try FileOperations.path(of: item, renamedTo: name)
+        } catch {
+            return error.localizedDescription
+        }
+        guard let root, path.lowercased() != item.path.lowercased(),
+              FileManager.default.fileExists(atPath: root.appending(path: path).path(percentEncoded: false)) else { return nil }
+        return FileOperationError.nameTaken(path.split(separator: "/").last.map(String.init) ?? path).localizedDescription
+    }
+
     /// Moves `item` into the folder at `folder`, `""` for the vault folder, and updates the links to it.
     func move(_ item: VaultItem, toFolder folder: String) async {
         await move([item], toFolder: folder)

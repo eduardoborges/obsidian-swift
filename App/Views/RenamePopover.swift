@@ -50,15 +50,7 @@ struct RenamePopover: View {
 
     /// Why the typed name can't be used, if it can't.
     private var problem: String? {
-        let path: String
-        do {
-            path = try FileOperations.path(of: item, renamedTo: name)
-        } catch {
-            return error.localizedDescription
-        }
-        guard let root = vault.root, path.lowercased() != item.path.lowercased(),
-              FileManager.default.fileExists(atPath: root.appending(path: path).path(percentEncoded: false)) else { return nil }
-        return FileOperationError.nameTaken(path.split(separator: "/").last.map(String.init) ?? path).localizedDescription
+        vault.renameProblem(item, to: name)
     }
 
     private func commit() {
