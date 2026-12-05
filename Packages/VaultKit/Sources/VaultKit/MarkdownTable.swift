@@ -648,7 +648,7 @@ public struct MarkdownTable: Equatable, Sendable {
         var lineEnd = 0
         var contentsEnd = 0
         text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: min(max(end, 0), text.length), length: 0))
-        let newline = lineEnd > contentsEnd ? text.substring(with: NSRange(location: contentsEnd, length: lineEnd - contentsEnd)) : "\n"
+        let newline = MarkdownFormatting.lineBreak(endingLine: NSRange(location: lineStart, length: contentsEnd - lineStart), in: text)
         let (depth, marksEnd) = quoteMarks(in: text, from: lineStart, to: contentsEnd, upTo: keepingQuote ? .max : 0)
         var marks = text.substring(with: NSRange(location: lineStart, length: marksEnd - lineStart))
         if depth > 0, marks.last.map(isBlank) != true {

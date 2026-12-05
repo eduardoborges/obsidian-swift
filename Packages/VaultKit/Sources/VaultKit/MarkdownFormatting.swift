@@ -331,8 +331,9 @@ public enum MarkdownFormatting {
             let end = MarkdownTable.quoteMarks(in: nsText, from: line.location, to: NSMaxRange(line), upTo: depth).end
             return NSRange(location: line.location, length: end - line.location)
         }
+        let lineBreak = self.lineBreak(endingLine: ranges[0], in: nsText)
         let firstOuter = nsText.substring(with: outerMarks(of: ranges[0]))
-        let separator = depthAbove > depth ? String(firstOuter.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed()) + "\n" : ""
+        let separator = depthAbove > depth ? String(firstOuter.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed()) + lineBreak : ""
         let header = separator + firstOuter + "> [!note]"
         let first = MarkdownLine(nsText.substring(with: ranges[0]))
         if ranges.count == 1, first.isBlank, !first.isCalloutTitle {
@@ -346,7 +347,7 @@ public enum MarkdownFormatting {
             let outer = nsText.substring(with: marks)
             let line = MarkdownLine(nsText.substring(with: range))
             let isBlank = line.isBlank && !line.isCalloutTitle
-            let prefix = (index == 0 ? header + "\n" : "") + outer + (isBlank ? ">" : "> ")
+            let prefix = (index == 0 ? header + lineBreak : "") + outer + (isBlank ? ">" : "> ")
             edits.append(TextEdit(range: marks, replacement: prefix, caret: nil))
         }
         return TextChange(edits: edits, selection: mappedPastPrefixes(selection, after: edits))
@@ -397,17 +398,18 @@ public enum MarkdownFormatting {
         let blankLine = String(marks.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed())
         let isBlank = isEmpty(line)
         let location = isBlank ? line.location : NSMaxRange(line)
+        let lineBreak = self.lineBreak(endingLine: line, in: nsText)
         let lead: String
         if !isBlank {
-            lead = "\n" + blankLine + "\n"
+            lead = lineBreak + blankLine + lineBreak
         } else if line.location == 0 {
             // A note that starts with `---` reads as frontmatter.
-            lead = marks.isEmpty ? "\n" : ""
+            lead = marks.isEmpty ? lineBreak : ""
         } else {
             let above = EditingRules.contentRange(ofLineAt: line.location - 1, in: nsText)
-            lead = isEmpty(above) ? "" : blankLine + "\n"
+            lead = isEmpty(above) ? "" : blankLine + lineBreak
         }
-        let replacement = lead + marks + "---\n" + marks
+        let replacement = lead + marks + "---" + lineBreak + marks
         let edit = TextEdit(range: NSRange(location: location, length: isBlank ? line.length : 0), replacement: replacement, caret: nil)
         return TextChange(edits: [edit], selection: NSRange(location: location + (replacement as NSString).length, length: 0))
     }
@@ -449,6 +451,15 @@ public enum MarkdownFormatting {
             location = next
         } while location < NSMaxRange(selection)
         return lines
+    }
+
+    /// The line break that ends `line`, or for the note's last line, the one the note uses.
+    static func lineBreak(endingLine line: NSRange, in text: NSString) -> String {
+        let end = NSMaxRange(text.lineRange(for: NSRange(location: line.location, length: 0)))
+        if end > NSMaxRange(line) {
+            return text.substring(with: NSRange(location: NSMaxRange(line), length: end - NSMaxRange(line)))
+        }
+        return text.range(of: "\r\n").location != NSNotFound ? "\r\n" : "\n"
     }
 
     /// Where a line's text starts, past its quote marks, list marker, task box, heading marks or callout type.

@@ -267,6 +267,17 @@ import Testing
         #expect(rule("> > fundo|") == "> > fundo\n\n---\n|")
     }
 
+    /// A note that ends its lines with `\r\n` gets them in a new callout or rule too, even on its last line.
+    @Test func keepsTheNotesLineBreaksInCalloutsAndRules() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(callout("te|xto\r\nmais") == "> [!note]\r\n> te|xto\r\nmais")
+        #expect(callout("a\r\n> [!tip] T\r\n> te|xto") == "a\r\n> [!tip] T\r\n> > [!note]\r\n> > te|xto")
+        #expect(callout("> fora\r\nte|xto") == "> fora\r\n\r\n> [!note]\r\n> te|xto")
+        #expect(rule("texto|\r\nmais") == "texto\r\n\r\n---\r\n|\r\nmais")
+        #expect(rule("a\r\n> [!note] T\r\n> um|") == "a\r\n> [!note] T\r\n> um\r\n>\r\n> ---\r\n> |")
+    }
+
     @Test func deletesLines() {
         let delete = { (marked: String) in self.run(marked) { MarkdownFormatting.deleteLines(in: $0, selection: $1) } }
         #expect(delete("um\ndo|is\ntrês") == "um\n|três")

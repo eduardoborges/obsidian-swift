@@ -511,6 +511,7 @@ import Testing
         ("Um ‸dois", "Um dois\n\n|     |     |\n| --- | --- |\n|     |     |\n"),
         ("Um ‸dois\ntrês", "Um dois\n\n|     |     |\n| --- | --- |\n|     |     |\n\ntrês"),
         ("a\r\n‸\r\n", "a\r\n\r\n|     |     |\r\n| --- | --- |\r\n|     |     |\r\n"),
+        ("a\r\nb‸", "a\r\nb\r\n\r\n|     |     |\r\n| --- | --- |\r\n|     |     |\r\n"),
     ])
     func insertsAnEmptyTable(before: String, after: String) throws {
         let caret = (before as NSString).range(of: "‸")
