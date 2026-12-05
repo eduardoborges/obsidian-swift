@@ -526,6 +526,33 @@ import Testing
         #expect(caretAfter == NSMaxRange(table.range))
     }
 
+    /// In a quote or callout, every line the table adds keeps the quote marks, so the lines under it stay inside.
+    /// The caret goes past the marks of the line under the table.
+    @Test(arguments: [
+        ("> [!note] T\n> um‸\n> dois", "> [!note] T\n> um\n>\n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> dois"),
+        ("> [!note] T\n> um\n> ‸\n> dois", "> [!note] T\n> um\n> \n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> dois"),
+        ("> [!note] T\n> um\n> ‸\n>\n> dois", "> [!note] T\n> um\n> \n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> dois"),
+        ("> [!warning]‸\n> corpo", "> [!warning]\n>\n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> corpo"),
+        ("> > fundo‸", "> > fundo\n> >\n> > |     |     |\n> > | --- | --- |\n> > |     |     |\n> > ‸"),
+        ("> um‸\n\nFim", "> um\n>\n> |     |     |\n> | --- | --- |\n> |     |     |\n‸\nFim"),
+    ])
+    func insertsAnEmptyTableInAQuote(before: String, after: String) throws {
+        let caret = (before as NSString).range(of: "‸")
+        let text = (before as NSString).replacingCharacters(in: caret, with: "")
+        let (edit, start) = MarkdownTable.insertion(below: NSRange(location: caret.location, length: 0), in: text as NSString)
+        let result = try applying(edit, to: text)
+        let caretAfter = try #require(edit.caret)
+        #expect((result as NSString).replacingCharacters(in: NSRange(location: caretAfter, length: 0), with: "‸") == after)
+        let table = try self.table(result)
+        #expect(table.range.location == start)
+        if before.contains("[!") {
+            // The editor's grid over the table starts there too, so the first cell can take the keyboard.
+            #expect(LivePreview.analyze(result).renderedTables.first?.range.location == start)
+        }
+        #expect(table.quoteDepth == (before.hasPrefix("> >") ? 2 : 1))
+        #expect(table.columnCount == 2 && table.rowCount == 2)
+    }
+
     /// Selected text stays, and the table goes under the line where the selection ends.
     @Test(arguments: [
         ("Comprar «pão e leite» hoje", "Comprar pão e leite hoje\n\n|     |     |\n| --- | --- |\n|     |     |\n"),

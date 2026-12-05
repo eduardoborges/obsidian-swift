@@ -281,6 +281,8 @@ private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? 
         #expect(pick(.table, "Text /table") == "Text \n\n" + MarkdownTable.emptyTable.joined(separator: "\n") + "\n‸")
         let below = SlashMenu.edit(for: .table, in: "Text /table", replacing: NSRange(location: 5, length: 6))
         #expect(below.table == 7)
+        let rows = MarkdownTable.emptyTable.map { "> " + $0 }.joined(separator: "\n")
+        #expect(pick(.table, "> [!note] T\n> um\n> /table‸\n> dois") == "> [!note] T\n> um\n> \n" + rows + "\n>‸\n> dois")
     }
 
     @Test func putsADividerOnAnEmptyLineOrUnderTheLine() {
