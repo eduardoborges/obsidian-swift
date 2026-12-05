@@ -100,6 +100,14 @@ import Testing
         #expect(move(.up, "1. one\n- two|") == "- two|\n1. one")
     }
 
+    @Test func selectedNumberedItemsKeepTheNumbersWhereTheyStand() {
+        #expect(move(.down, "⟦1. Alpha\n2. Beta⟧\n3. Gama\n4. Delta") == "1. Gama\n⟦2. Alpha\n3. Beta⟧\n4. Delta")
+        #expect(move(.up, "1. Alpha\n⟦2. Beta\n3. Gama⟧\n4. Delta") == "⟦1. Beta\n2. Gama⟧\n3. Alpha\n4. Delta")
+        #expect(move(.down, "⟦1. A\n2. B\n3. C⟧\n4. D") == "1. D\n⟦2. A\n3. B\n4. C⟧")
+        #expect(move(.down, "⟦1. A\n   - a1\n2. B⟧\n\n3. C") == "1. C\n\n⟦2. A\n   - a1\n3. B⟧")
+        #expect(move(.up, "> 1. A\n> ⟦2. B\n> 3. C⟧") == "> ⟦1. B\n> 2. C⟧\n> 3. A")
+    }
+
     @Test func aFirstChildMovesUpUnderTheItemBeforeItsParent() {
         #expect(move(.up, "- A\n- B\n  - B|1\n  - B2") == "- A\n  - B|1\n- B\n  - B2")
         // Its next item takes its number.

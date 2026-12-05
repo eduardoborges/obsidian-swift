@@ -5,10 +5,10 @@ import Markdown
 /// moves them with Smart indent lists on.
 ///
 /// The caret's line moves, or every line the selection touches. A list item brings the lines nested under it and
-/// swaps with the item above or below it at its own level; the blank lines between the two stay put. When both items
-/// are numbered, each number stays where it was. A first child moving up becomes the last child of the item before
-/// its parent, if there is one. A last child moving down becomes the first child of its parent's next item. Any other
-/// line swaps with the line next to it.
+/// swaps with the item above or below it at its own level; the blank lines between the two stay put. When every item
+/// at that level on both sides is numbered, each number stays where it was. A first child moving up becomes the last
+/// child of the item before its parent, if there is one. A last child moving down becomes the first child of its
+/// parent's next item. Any other line swaps with the line next to it.
 ///
 /// Beyond Obsidian, blocks move as one. A folded heading, list item or callout moves with the lines it hides, and a
 /// line moving past one jumps over all of it. A folded heading moves past whole sections of its level or a higher
@@ -307,7 +307,7 @@ private struct LineLayout {
     }
 
     /// `unit` and `other` swap places and the lines between them stay put. The lines `unit` moves past keep their
-    /// text, apart from a number: `unit` is inserted on their other side and removed from its old place. Nil when a
+    /// text, apart from numbers: `unit` is inserted on their other side and removed from its old place. Nil when a
     /// line would end up right under a table, where it would become a row.
     private func trade(
         _ unit: ClosedRange<Int>, with other: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange, keepsNumbers: Bool
@@ -326,17 +326,9 @@ private struct LineLayout {
         let breakLength = upperBreak.utf16.count
         let lowerHasBreak = hasBreak(lower.upperBound)
         // Each numbered item takes the number of the place it moves to.
-        let numbers = keepsNumbers ? numbers(of: upper.lowerBound, lower.lowerBound) : nil
-        var upperText = substring(upperRange)
-        var lowerText = substring(lowerRange)
-        var upperShift: Shift?
-        var lowerShift: Shift?
-        if let numbers {
-            upperText = replacing(numbers.upper, in: upperText, from: upperRange.location, with: substring(numbers.lower))
-            lowerText = replacing(numbers.lower, in: lowerText, from: lowerRange.location, with: substring(numbers.upper))
-            upperShift = Shift(after: NSMaxRange(numbers.upper) - upperRange.location, by: numbers.lower.length - numbers.upper.length)
-            lowerShift = Shift(after: NSMaxRange(numbers.lower) - lowerRange.location, by: numbers.upper.length - numbers.lower.length)
-        }
+        let numbering = keepsNumbers ? renumbering(upper, lower) : nil
+        var (upperText, upperShifts) = edited(upperRange, with: numbering?.upper ?? [])
+        var (lowerText, lowerShifts) = edited(lowerRange, with: numbering?.lower ?? [])
         if !lowerHasBreak {
             upperText = String(upperText.utf16.dropLast(breakLength))!
             lowerText += upperBreak
@@ -346,25 +338,21 @@ private struct LineLayout {
         switch direction {
         case .up:
             edits.append(TextEdit(range: NSRange(location: upperRange.location, length: 0), replacement: lowerText + substring(gap)))
-            if let numbers {
-                edits.append(TextEdit(range: numbers.upper, replacement: substring(numbers.lower)))
-            }
+            edits += numbering?.upper ?? []
             let removedFrom = lowerHasBreak ? gap.location : gap.location - breakLength
             edits.append(TextEdit(range: NSRange(location: removedFrom, length: NSMaxRange(lowerRange) - removedFrom), replacement: ""))
         case .down:
             edits.append(TextEdit(range: NSRange(location: upperRange.location, length: lowerRange.location - upperRange.location), replacement: ""))
-            if let numbers {
-                edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
-            }
+            edits += numbering?.lower ?? []
             let leadingBreak = lowerHasBreak ? "" : upperBreak
             edits.append(TextEdit(range: NSRange(location: NSMaxRange(lowerRange), length: 0), replacement: leadingBreak + substring(gap) + upperText))
         }
 
         // Afterwards the lower lines come first, then the gap, then the upper lines.
-        let lowerPlace = Relocation(from: lowerRange, to: upperRange.location, length: lowerText.utf16.count, shift: lowerShift)
+        let lowerPlace = Relocation(from: lowerRange, to: upperRange.location, length: lowerText.utf16.count, shifts: lowerShifts)
         let upperStart = upperRange.location + lowerText.utf16.count + gap.length
-        let upperPlace = Relocation(from: upperRange, to: upperStart, length: upperText.utf16.count, shift: upperShift)
-        let gapPlace = Relocation(from: gap, to: upperRange.location + lowerText.utf16.count, length: gap.length, shift: nil)
+        let upperPlace = Relocation(from: upperRange, to: upperStart, length: upperText.utf16.count, shifts: upperShifts)
+        let gapPlace = Relocation(from: gap, to: upperRange.location + lowerText.utf16.count, length: gap.length, shifts: [])
         let moving = direction == .up ? lowerPlace : upperPlace
         return Candidate(edits: edits, selection: moving.map(selection), places: [lowerPlace, upperPlace, gapPlace], moving: moving)
     }
@@ -384,7 +372,7 @@ private struct LineLayout {
         if case .sibling(let next) = neighbor(of: unit, direction: .down), let numbers = numbers(of: unit.lowerBound, next.lowerBound) {
             edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
         }
-        let place = Relocation(from: unitRange, to: target, length: unitRange.length + lineBreak.utf16.count, shift: nil)
+        let place = Relocation(from: unitRange, to: target, length: unitRange.length + lineBreak.utf16.count, shifts: [])
         return checked(Candidate(edits: edits, selection: place.map(selection), places: [place]))
     }
 
@@ -398,12 +386,12 @@ private struct LineLayout {
         let firstChild = itemLines.dropFirst().first { shape(of: $0).isItem && shape(of: $0).quotes == quotes }
         let unitRange = span(unit)
         var movingText = substring(unitRange)
-        var shift: Shift?
+        var shifts: [Shift] = []
         if let number = shape(of: unit.lowerBound).number {
             let newNumber = firstChild.map { child in shape(of: child).number.map(substring) } ?? "1"
             if let newNumber {
                 movingText = replacing(number, in: movingText, from: unitRange.location, with: newNumber)
-                shift = Shift(after: NSMaxRange(number) - unitRange.location, by: newNumber.utf16.count - number.length)
+                shifts = [Shift(after: NSMaxRange(number) - unitRange.location, by: newNumber.utf16.count - number.length)]
             }
         }
         let target = firstChild.map { lines[$0].location } ?? NSMaxRange(lines[itemLines.upperBound])
@@ -418,7 +406,7 @@ private struct LineLayout {
             TextEdit(range: NSRange(location: target, length: 0), replacement: lineBreak + movingText),
         ]
         let destination = target - unitRange.length + lineBreak.utf16.count
-        let place = Relocation(from: unitRange, to: destination, length: movingText.utf16.count, shift: shift)
+        let place = Relocation(from: unitRange, to: destination, length: movingText.utf16.count, shifts: shifts)
         return checked(Candidate(edits: edits, selection: place.map(selection), places: [place]))
     }
 
@@ -660,7 +648,7 @@ private struct LineLayout {
         if (!lineBreak.isEmpty && copiesTable) || endsWithFoldedCallout(unit) {
             lineBreak += lineStyle
         }
-        let copy = Relocation(from: unitRange, to: end + lineBreak.utf16.count, length: unitRange.length, shift: nil)
+        let copy = Relocation(from: unitRange, to: end + lineBreak.utf16.count, length: unitRange.length, shifts: [])
         let edit = TextEdit(range: NSRange(location: end, length: 0), replacement: lineBreak + substring(unitRange))
         return checked(Candidate(edits: [edit], selection: copy.map(selection), places: [], copy: copy))
     }
@@ -808,6 +796,30 @@ private struct LineLayout {
 
     private func isFrontmatter(_ line: Int) -> Bool {
         wholes.contains { $0.kind == .frontmatter && $0.lines.contains(line) }
+    }
+
+    /// Edits that give the numbered items at the level of `upper`'s first item the numbers in the order they stood,
+    /// for a trade that puts the lower lines first: the lower items take the first numbers, the upper ones the rest.
+    /// Nil unless every such item is numbered.
+    private func renumbering(_ upper: ClosedRange<Int>, _ lower: ClosedRange<Int>) -> (upper: [TextEdit], lower: [TextEdit])? {
+        let upperItems = upper.filter { shape(of: $0).isItem && areSiblings($0, upper.lowerBound) }
+        let lowerItems = lower.filter { shape(of: $0).isItem && areSiblings($0, upper.lowerBound) }
+        let numbers = (upperItems + lowerItems).compactMap { shape(of: $0).number }
+        guard numbers.count == upperItems.count + lowerItems.count else { return nil }
+        func renumbered(_ items: [Int], to newNumbers: ArraySlice<NSRange>) -> [TextEdit] {
+            zip(items, newNumbers).compactMap { item, number in
+                guard let old = shape(of: item).number, substring(old) != substring(number) else { return nil }
+                return TextEdit(range: old, replacement: substring(number))
+            }
+        }
+        return (renumbered(upperItems, to: numbers.suffix(upperItems.count)), renumbered(lowerItems, to: numbers.prefix(lowerItems.count)))
+    }
+
+    /// The text of `range` with `edits`, which fall inside it, made, and how far each one shifts the text after it.
+    private func edited(_ range: NSRange, with edits: [TextEdit]) -> (text: String, shifts: [Shift]) {
+        let inside = edits.map { TextEdit(range: NSRange(location: $0.range.location - range.location, length: $0.range.length), replacement: $0.replacement) }
+        let shifts = inside.map { Shift(after: NSMaxRange($0.range), by: ($0.replacement as NSString).length - $0.range.length) }
+        return (TextEdit.applying(inside, to: substring(range)), shifts)
     }
 
     /// Both lines' numbers, when both are numbered items.
@@ -1067,18 +1079,18 @@ private struct Shift {
     let by: Int
 }
 
-/// Where moving lines go: from `from` before the move to `to` after it, `length` long, with the text past a number
-/// shifted by `shift`.
+/// Where moving lines go: from `from` before the move to `to` after it, `length` long, with the text past each number
+/// shifted as `shifts` say.
 private struct Relocation {
     let from: NSRange
     let to: Int
     let length: Int
-    let shift: Shift?
+    let shifts: [Shift]
 
     /// Where `location`, inside `from` or at its edges, is afterwards.
     func map(_ location: Int) -> Int {
         let offset = min(max(location - from.location, 0), from.length)
-        let shifted = shift.map { offset >= $0.after ? offset + $0.by : offset } ?? offset
+        let shifted = shifts.reduce(offset) { shifted, shift in offset >= shift.after ? shifted + shift.by : shifted }
         return to + min(max(shifted, 0), length)
     }
 
