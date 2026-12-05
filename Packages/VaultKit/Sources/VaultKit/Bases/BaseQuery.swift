@@ -520,3 +520,18 @@ extension BaseValue {
         BaseQuery.groupKey(self) == BaseQuery.groupKey(other)
     }
 }
+
+extension BaseFile {
+    /// `kept`, a query's `keptPaths` under this base, once `other` replaces it. A view that `other` renames takes its
+    /// rows to its new name, whether Rename View, its Undo or its Redo did it. Rows are kept by view name, so when
+    /// another view has, or still has, one of the two names, the rows go to both names rather than leave a view.
+    public func keptPaths(_ kept: [String: Set<String>], movedTo other: BaseFile) -> [String: Set<String>] {
+        guard let renamed = renamedView(in: other), let rows = kept[renamed.old] else { return kept }
+        var moved = kept
+        if other.viewIndex(named: renamed.old) == nil {
+            moved[renamed.old] = nil
+        }
+        moved[renamed.new, default: []].formUnion(rows)
+        return moved
+    }
+}
