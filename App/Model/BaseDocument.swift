@@ -75,11 +75,11 @@ final class BaseDocument {
     var draft = ""
     /// The note the table's New row made. Its first cell starts editing once a load brings the row in.
     @ObservationIgnored var rowToEdit: String? {
-        didSet { if let rowToEdit { madeRows.insert(rowToEdit) } }
+        didSet { if let rowToEdit, let view = shownViewName { madeRows[view, default: []].insert(rowToEdit) } }
     }
-    /// Every note the New row made while the base is open. They stay in the table until it closes, even before
-    /// they have the values the filters ask for.
-    @ObservationIgnored private(set) var madeRows: Set<String> = []
+    /// Every note the New row made while the base is open, by the name of the view that made it. They stay in that
+    /// view until the base closes, even before they have the values its filters ask for.
+    @ObservationIgnored var madeRows: [String: Set<String>] = [:]
     /// Why the last edit didn't reach the note. Shown above the table until the next edit.
     var editError: String?
     /// The toolbar's search. It narrows the rows on screen and isn't saved, as in Obsidian.

@@ -166,9 +166,9 @@ public final class BaseQuery {
     let types: [String: PropertyType]
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
-    /// Notes the table shows even when the filters leave them out, as a row just made in the table stays in Notion
-    /// until it has the values the filters ask for.
-    public var keptPaths: Set<String> = []
+    /// Notes a view shows even when the filters leave them out, by the view's name, as a row just made in a table
+    /// stays in Notion until it has the values the filters ask for. Only the view that made a row keeps it.
+    public var keptPaths: [String: Set<String>] = [:]
     /// The files that link to or embed each file. Worked out the first time a formula reads `file.backlinks`,
     /// since that resolves every link in the vault. The queries `with` makes have the same notes, so they
     /// share it, and a formula's preview doesn't work it out again at each keystroke.
@@ -214,8 +214,9 @@ public final class BaseQuery {
         // One evaluation per note serves the filters, the sort, the groups and the cells, so each formula runs
         // once per row.
         let candidates: [Candidate] = records.map { ($0, RowEvaluation(query: self, record: $0)) }
+        let kept = keptPaths[view.name] ?? []
         var matching = candidates.filter { record, row in
-            keptPaths.contains(record.item.path)
+            kept.contains(record.item.path)
                 || [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
         }
         matching = sorted(matching, by: view.sort)

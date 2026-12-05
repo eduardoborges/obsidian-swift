@@ -106,9 +106,27 @@ import Testing
         let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
         #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS setembro"])
 
-        query.keptPaths = ["Empresa/Guias/DAS outubro.md"]
+        query.keptPaths = ["Pagos": ["Empresa/Guias/DAS outubro.md"]]
         #expect(Set(query.table(for: base.views[0]).rows.map(\.item.name)) == ["DAS setembro", "DAS outubro"])
         #expect(Set(query.with(base).table(for: base.views[0]).rows.map(\.item.name)) == ["DAS setembro", "DAS outubro"])
+    }
+
+    /// A made row stays only in the view that made it. In the base's other views, the filters decide as for any note.
+    @Test func keepsAMadeRowOnlyInTheViewThatMadeIt() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: Pagos
+                filters: status == "pago"
+              - type: table
+                name: Pendentes
+                filters: status != "pago"
+            """)
+        let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
+        query.keptPaths = ["Pagos": ["Empresa/Guias/DAS setembro.md"]]
+
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS setembro"])
+        #expect(!query.table(for: base.views[1]).rows.map(\.item.name).contains("DAS setembro"))
     }
 
     /// Obsidian's editor indents with tabs, which YAML doesn't allow, so a ```base block reads each tab at the start of
