@@ -302,6 +302,46 @@ import Testing
         #expect(move(.up, "# H\ntext\n\n\(callout)", folded: ["> [!tip]"]) == "# H\n\(callout)\n\ntext")
     }
 
+    /// A folded callout nested in another one passes the blocks inside its parent and stops at the parent's title and
+    /// at its last line.
+    @Test func aFoldedNestedCalloutStaysInItsParent() {
+        let inner = "> > [!todo]- In|ner\n> > - [ ] a"
+        let outer = "> [!note] Outer"
+        // Right under the title, nothing in the parent is left to pass.
+        #expect(move(.up, "Intro\n\n\(outer)\n\(inner)\n\nend", folded: ["> > [!todo]"]) == nil)
+        // The paragraph above would run on from the callout's last line, so it stays put too.
+        #expect(move(.up, "Intro\n\n\(outer)\n> para line\n\(inner)\n\nend", folded: ["> > [!todo]"]) == nil)
+        #expect(move(.up, "Intro\n\n\(outer)\n> para line\n>\n\(inner)\n\nend", folded: ["> > [!todo]"]) == "Intro\n\n\(outer)\n\(inner)\n>\n> para line\n\nend")
+        let below = "\(outer)\n\(inner)\n>\n> outer text after\n\nend para\n"
+        let passed = "\(outer)\n> outer text after\n>\n\(inner)\n\nend para\n"
+        #expect(move(.down, below, folded: ["> > [!todo]"]) == passed)
+        #expect(move(.down, passed, folded: ["> > [!todo]"]) == nil)
+        #expect(move(.up, passed, folded: ["> > [!todo]"]) == below)
+        #expect(move(.down, "\(outer)\n\(inner)\n\n# Next", folded: ["> > [!todo]"]) == nil)
+        // A line that runs on from the callout's last line goes along with it.
+        let tail = "\(outer)\n>\n\(inner)\n> tail line\n>\n> para line\n\nend"
+        #expect(move(.down, tail, folded: ["> > [!todo]"]) == "\(outer)\n>\n> para line\n>\n\(inner)\n> tail line\n\nend")
+        let note = "# N\n\n\(outer)\n> para line\n\(inner)\n> > - [ ] b\n> tail line\n\n> [!faq]- Folded\n> hidden\n\nend\n"
+        #expect(move(.up, note, folded: ["> > [!todo]", "> [!faq]"]) == nil)
+        #expect(move(.down, note, folded: ["> > [!todo]", "> [!faq]"]) == nil)
+    }
+
+    /// Outside quotes, a folded block right above a folded section still goes past the whole section.
+    @Test func aFoldedBlockGoesPastAFoldedSection() {
+        let callout = "> [!tip]- Di|ca\n> a"
+        #expect(move(.down, "\(callout)\n# A\ntext a\n\n# B\n\ntext b", folded: ["> [!tip]", "# A"]) == "# A\ntext a\n\n# B\n\(callout)\n\ntext b")
+    }
+
+    /// A folded block passes a paragraph only where the paragraph stays a block of its own, not right under a list
+    /// item or another paragraph that it would run on from.
+    @Test func aFoldedBlockLeavesNoParagraphRunningOn() {
+        #expect(move(.down, "- beta\n- al|fa\n  - c\n\np3\np4\n\nend\n", folded: ["- alfa"]) == nil)
+        #expect(move(.down, "para\n> [!tip]- Di|ca\n> a\n\np3\n\nend\n", folded: ["> [!tip]"]) == nil)
+        // Under a heading or a blank line, the paragraph starts a block of its own.
+        #expect(move(.down, "# H\n> [!tip]- Di|ca\n> a\n\np3\n\nend\n", folded: ["> [!tip]"]) == "# H\np3\n\n> [!tip]- Di|ca\n> a\n\nend\n")
+        #expect(move(.down, "- beta\n\n- al|fa\n  - c\n\np3\n\nend\n", folded: ["- alfa"]) == "- beta\n\np3\n\n- al|fa\n  - c\n\nend\n")
+    }
+
     /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
     @Test func aFoldThatIsJumpedOverStaysFolded() {
         // The fold's first line before the move, and after it when a number changes.
