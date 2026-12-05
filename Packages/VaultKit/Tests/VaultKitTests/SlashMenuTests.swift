@@ -283,6 +283,7 @@ private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? 
         #expect(below.table == 7)
         let rows = MarkdownTable.emptyTable.map { "> " + $0 }.joined(separator: "\n")
         #expect(pick(.table, "> [!note] T\n> um\n> /table‸\n> dois") == "> [!note] T\n> um\n> \n" + rows + "\n>‸\n> dois")
+        #expect(pick(.table, "> um\n> /table‸\n> dois") == "> um\n> \n\n" + MarkdownTable.emptyTable.joined(separator: "\n") + "\n‸\n> dois")
     }
 
     @Test func putsADividerOnAnEmptyLineOrUnderTheLine() {

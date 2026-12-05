@@ -625,19 +625,31 @@ public struct MarkdownTable: Equatable, Sendable {
     /// the note starts or ends there, since a line of text right under a table would read as one of its rows. The
     /// caret goes to the line under the table, so the table shows as a grid. `table` is where it starts.
     ///
-    /// In a quote or callout, every line the table adds keeps the line's quote marks, a line with nothing after its
-    /// marks counts as blank, and the caret goes past the marks of the line under the table.
+    /// In a callout, every line the table adds keeps the line's quote marks, a line with nothing after its marks
+    /// counts as blank, and the caret goes past the marks of the line under the table. The editor draws a grid in
+    /// a quote only inside a callout, so in any other quote the table goes under it.
     ///
     /// Obsidian goes by the selection's anchor, which a text view doesn't tell apart from its other end, so a
     /// selection over several lines gets the table under its last one.
     public static func insertion(below selection: NSRange, in text: NSString) -> (edit: TextEdit, table: Int) {
+        let quoted = insertion(below: selection, in: text, keepingQuote: true)
+        guard quoted.depth > 0 else { return (quoted.edit, quoted.table) }
+        let result = text.replacingCharacters(in: quoted.edit.range, with: quoted.edit.replacement)
+        if LivePreview.analyze(result).renderedTables.contains(where: { $0.range.location == quoted.table }) {
+            return (quoted.edit, quoted.table)
+        }
+        let plain = insertion(below: selection, in: text, keepingQuote: false)
+        return (plain.edit, plain.table)
+    }
+
+    private static func insertion(below selection: NSRange, in text: NSString, keepingQuote: Bool) -> (edit: TextEdit, table: Int, depth: Int) {
         let end = selection.length > 0 ? NSMaxRange(selection) - 1 : selection.location
         var lineStart = 0
         var lineEnd = 0
         var contentsEnd = 0
         text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: min(max(end, 0), text.length), length: 0))
         let newline = lineEnd > contentsEnd ? text.substring(with: NSRange(location: contentsEnd, length: lineEnd - contentsEnd)) : "\n"
-        let (depth, marksEnd) = quoteMarks(in: text, from: lineStart, to: contentsEnd, upTo: .max)
+        let (depth, marksEnd) = quoteMarks(in: text, from: lineStart, to: contentsEnd, upTo: keepingQuote ? .max : 0)
         var marks = text.substring(with: NSRange(location: lineStart, length: marksEnd - lineStart))
         if depth > 0, marks.last.map(isBlank) != true {
             marks += " "
@@ -668,7 +680,7 @@ public struct MarkdownTable: Equatable, Sendable {
             let next = text.lineRange(for: NSRange(location: lineEnd, length: 0))
             caret += quoteMarks(in: text, from: lineEnd, to: NSMaxRange(next), upTo: .max).end - contentsEnd
         }
-        return (TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: inserted, caret: caret), tableStart)
+        return (TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: inserted, caret: caret), tableStart, depth)
     }
 
     /// Whether the line at `location` is blank. In a quote, a line with nothing after its quote marks counts too.
