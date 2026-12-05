@@ -20,8 +20,9 @@ import Markdown
 /// Folds are kept by the line they start on. Reading view and a freshly loaded editor fold a heading's whole section,
 /// and every block of a list item but its first, so a move must leave each fold over the lines it hides now. When a
 /// line would land in a folded section, it jumps on to the first place outside it, as under the heading that ends it.
-/// A folded list item or callout jumps past a paragraph that would continue its last line. When no place works, as
-/// for a folded heading going above the lines before the first heading, nothing moves.
+/// A folded list item or callout passes one block per press, a whole paragraph or table, and the blank lines between
+/// them stay put. When no place works, as for a folded heading going above the lines before the first heading,
+/// nothing moves.
 ///
 /// Folds the editor keeps but shows, as the source editor does, don't move as blocks. Their lines move one at a time.
 /// A move that puts a line into one unfolds it, as Obsidian unfolds a fold that a list move cuts through, and a line
@@ -140,9 +141,6 @@ private struct LineLayout {
         case move(BlockMoves.Move)
         /// The moving lines land in a folded fold, so a place past it can work.
         case landsInFold
-        /// A folded callout or list item among the moving lines takes in a line it lands next to, as a paragraph that
-        /// would continue its last line, so a place past that line can work.
-        case takesInNextLine
         /// A folded heading among the moving lines takes in the lines after it, down to the next heading of `level`
         /// or a higher one.
         case takesLinesBelow(level: Int)
@@ -266,6 +264,9 @@ private struct LineLayout {
     /// The lines of `unit` swap with the line above or below them, or with the whole folded fold, table or code block
     /// that line is part of. A blank line under a table goes with the table.
     private func tradeWithNextLine(_ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+        if startsFoldedBlock(unit), let move = passBlock(unit, moving: direction, selection: selection) {
+            return move
+        }
         let next = direction == .up ? unit.lowerBound - 1 : unit.upperBound + 1
         guard lines.indices.contains(next) else { return nil }
         let tableAbove = direction == .up && shape(of: next).isBlank ? table(endingOn: next - 1) : nil
@@ -273,6 +274,43 @@ private struct LineLayout {
             return nil
         }
         return jump(unit, past: neighbor, moving: direction, selection: selection)
+    }
+
+    /// A folded list item or callout on `unit` trades places with the next block, a whole paragraph or table, and
+    /// the blank lines between the two stay put. Right next to a paragraph, it would continue the fold's last line,
+    /// so the block takes the blank lines past the paragraph along instead. Nil when neither keeps the folds.
+    private func passBlock(_ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+        let step = direction == .up ? -1 : 1
+        var line = (direction == .up ? unit.lowerBound : unit.upperBound) + step
+        while lines.indices.contains(line), shape(of: line).isBlank {
+            line += step
+        }
+        var end = line
+        while lines.indices.contains(end + step), !shape(of: end + step).isBlank {
+            end += step
+        }
+        guard lines.indices.contains(line),
+              let grown = whole(min(line, end)...max(line, end), bringsNestedLines: false, around: unit), !grown.overlaps(unit),
+              let first = firstFilledLine(in: grown.lowerBound..<grown.upperBound + 1),
+              let last = lastFilledLine(in: grown.lowerBound..<grown.upperBound + 1) else { return nil }
+        let block = first...last
+        var withBlanks = block
+        while case let next = (direction == .up ? withBlanks.lowerBound : withBlanks.upperBound) + step,
+              lines.indices.contains(next), shape(of: next).isBlank {
+            withBlanks = direction == .up ? next...withBlanks.upperBound : withBlanks.lowerBound...next
+        }
+        for neighbor in [block, withBlanks] {
+            if let candidate = trade(unit, with: neighbor, moving: direction, selection: selection, keepsNumbers: false),
+               let move = checked(candidate) {
+                return move
+            }
+        }
+        return nil
+    }
+
+    /// Whether `unit` starts with a folded list item or callout.
+    private func startsFoldedBlock(_ unit: ClosedRange<Int>) -> Bool {
+        zip(folded, folds).contains { fold, span in span.header == unit.lowerBound && (fold.kind == .listItem || fold.isCallout) }
     }
 
     /// `unit` trades places with `neighbor`. When `unit` would land in a folded fold, `neighbor` takes the next line
@@ -292,7 +330,7 @@ private struct LineLayout {
                 return move
             case .fails:
                 return nil
-            case .landsInFold, .takesInNextLine:
+            case .landsInFold:
                 break
             case .takesLinesBelow(let level):
                 let end = sections().first { $0.heading.lowerBound > neighbor.upperBound && $0.level <= level }?.heading.lowerBound ?? lines.count
@@ -439,8 +477,8 @@ private struct LineLayout {
             switch follow(fold, hiding: hides, isKept: isKept, to: location(of: fold.header.location, after: candidate), in: after, moving: moves, copying: copies) {
             case .kept(let moved):
                 foldsAfter.append(moved)
-            case .lost(let hidden, let takesIn) where !isKept:
-                let failure = whyBroken(fold, hiding: hidden, takesIn: takesIn, in: after, by: candidate)
+            case .lost(let hidden, _) where !isKept:
+                let failure = whyBroken(fold, hiding: hidden, in: after, by: candidate)
                 guard case .fails = failure else {
                     broken = broken ?? failure
                     continue
@@ -515,9 +553,8 @@ private struct LineLayout {
         return .kept(FoldRanges.Fold(kind: natural?.kind ?? fold.kind, header: after.lines[after.line(at: header)], body: body))
     }
 
-    /// Whether a place further on can keep `fold` over its lines, when `candidate` makes it hide `hidden`, which
-    /// `takesIn` lines it didn't hide.
-    private func whyBroken(_ fold: FoldRanges.Fold, hiding hidden: IndexSet, takesIn: Bool, in after: FoldLines, by candidate: Candidate) -> Check {
+    /// Whether a place further on can keep `fold` over its lines, when `candidate` makes it hide `hidden`.
+    private func whyBroken(_ fold: FoldRanges.Fold, hiding hidden: IndexSet, in after: FoldLines, by candidate: Candidate) -> Check {
         guard let moving = candidate.moving else { return .fails }
         let carried = NSLocationInRange(fold.header.location, moving.from)
         if !carried, !hidden.intersection(after.lines(of: NSRange(location: moving.to, length: moving.length))).isEmpty {
@@ -526,10 +563,6 @@ private struct LineLayout {
         // Going down, a carried heading can still get past the lines it took in. Going up, it only takes in more.
         if carried, case .heading(let level) = fold.kind, moving.to > moving.from.location {
             return .takesLinesBelow(level: level)
-        }
-        // A carried callout or list item takes in only the lines that continue it, which a place past them leaves out.
-        if carried, takesIn, fold.kind == .listItem || fold.isCallout {
-            return .takesInNextLine
         }
         return .fails
     }

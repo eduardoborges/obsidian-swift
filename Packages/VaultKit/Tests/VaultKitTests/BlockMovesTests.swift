@@ -241,16 +241,32 @@ import Testing
         #expect(move(.down, "para|\n\(callout)\n\nafter") == "> [!faq]- Title\npara|\n> body\n> more\n\nafter")
     }
 
-    /// Right next to a folded list item or callout, a paragraph would continue its last line and join the fold, so
-    /// the block goes past the paragraph, as a paragraph goes past it.
-    @Test func aFoldedBlockGoesPastAParagraphRatherThanTakeItIn() {
-        #expect(move(.down, "x\n\n- al|fa\n  - c\n\npara\n\nz\n", folded: ["- alfa"]) == "x\n\n\npara\n- al|fa\n  - c\n\nz\n")
+    /// A folded list item or callout passes one block per press, the next paragraph or table, and the blank lines
+    /// between the two stay put, so no paragraph continues its last line and joins the fold.
+    @Test func aFoldedBlockPassesOneBlockAtATime() {
+        #expect(move(.down, "x\n\n- al|fa\n  - c\n\npara\n\nz\n", folded: ["- alfa"]) == "x\n\npara\n\n- al|fa\n  - c\n\nz\n")
         let callout = "> [!tip]- Di|ca\n> a\n> b"
-        #expect(move(.down, "intro\n\n\(callout)\n\nXis\nfim\n", folded: ["> [!tip]"]) == "intro\n\n\nXis\nfim\n\(callout)\n")
-        #expect(move(.up, "intro\n\nXis\n\n\(callout)\n", folded: ["> [!tip]"]) == "intro\n\nXis\n\(callout)\n\n")
+        #expect(move(.down, "intro\n\n\(callout)\n\nXis\nfim\n", folded: ["> [!tip]"]) == "intro\n\nXis\nfim\n\n\(callout)\n")
+        #expect(move(.up, "intro\n\nXis\n\n\(callout)\n", folded: ["> [!tip]"]) == "intro\n\n\(callout)\n\nXis\n")
+        // With no blank line between them, the block takes the blank lines past the paragraph along.
         #expect(move(.up, "intro\n\nXis\n\(callout)\n\n", folded: ["> [!tip]"]) == "intro\n\(callout)\n\nXis\n\n")
-        // With no blank line past the paragraph, no place keeps it out.
+        // With no blank line past the paragraph either, no place keeps it out.
         #expect(move(.up, "Xis\n\(callout)\n", folded: ["> [!tip]"]) == nil)
+    }
+
+    /// One press each way passes the same block, a whole table or paragraph, so the block comes back where it was.
+    @Test func aFoldedBlockMovesBackWhereItCameFrom() {
+        let table = "| a |\n| - |"
+        let item = "- al‸fa\n  - c"
+        let cases = [
+            ("\(item)\n\n\(table)\n\nz", "\(table)\n\n\(item)\n\nz"),
+            ("\(item)\n\npara\nz", "para\nz\n\n\(item)"),
+            ("\(item)\n\npara\nz\n\nend", "para\nz\n\n\(item)\n\nend"),
+        ]
+        for (before, after) in cases {
+            #expect(move(.down, before, folded: ["- alfa"]) == after)
+            #expect(move(.up, after, folded: ["- alfa"]) == before)
+        }
     }
 
     /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
