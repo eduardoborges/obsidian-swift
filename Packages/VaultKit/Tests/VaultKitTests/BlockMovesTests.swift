@@ -517,6 +517,14 @@ import Testing
         #expect(duplicate("⟦whole line⟧\nnext") == "whole line⟦whole line⟧\nnext")
     }
 
+    @Test func aCopiedRowStaysInItsTable() {
+        let table = "| a |\n| - |\n| 1 |"
+        #expect(duplicate("\(table)\n| 2‸ |") == "\(table)\n| 2 |\n| 2‸ |")
+        #expect(duplicate("\(table)\n| 2‸ |\n") == "\(table)\n| 2 |\n| 2‸ |\n")
+        // A whole table at the end of the note gets a blank line before its copy, or the copy would join it.
+        #expect(duplicate("| a‸ |\n| - |\n| 1 |") == "\(table)\n\n| a‸ |\n| - |\n| 1 |")
+    }
+
     @Test func duplicateCopiesWhatAMoveWouldMove() {
         #expect(duplicate("- A|\n  - A1\n- B") == "- A\n  - A1\n- A|\n  - A1\n- B")
         #expect(duplicate("# A|\ntext\n# B", folded: ["# A"]) == "# A\ntext\n# A|\ntext\n# B")

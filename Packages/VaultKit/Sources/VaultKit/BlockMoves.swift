@@ -642,12 +642,13 @@ private struct LineLayout {
         }
         let unitRange = span(unit)
         let end = NSMaxRange(unitRange)
-        // The note's last line has no break, so the copy gets one in front, like the line above. A table there also
-        // gets a blank line, or the copy would join it, and so does a folded callout anywhere, whose copy has to be a
-        // callout of its own to fold.
+        // The note's last line has no break, so the copy gets one in front, like the line above. A whole table there
+        // also gets a blank line, or the copy would join it, and so does a folded callout anywhere, whose copy has to
+        // be a callout of its own to fold. A row's copy stays in its table.
         let lineStyle = hasBreak(unit.upperBound) ? breakText(of: unit.upperBound) : unit.upperBound > 0 ? breakText(of: unit.upperBound - 1) : "\n"
         var lineBreak = hasBreak(unit.upperBound) ? "" : lineStyle
-        if (!lineBreak.isEmpty && table(endingOn: unit.upperBound) != nil) || endsWithFoldedCallout(unit) {
+        let copiesTable = table(endingOn: unit.upperBound).map(unit.encloses) == true
+        if (!lineBreak.isEmpty && copiesTable) || endsWithFoldedCallout(unit) {
             lineBreak += lineStyle
         }
         let copy = Relocation(from: unitRange, to: end + lineBreak.utf16.count, length: unitRange.length, shift: nil)
