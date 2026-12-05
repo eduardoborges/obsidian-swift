@@ -288,6 +288,8 @@ private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? 
         #expect(pick(.divider, "Para\n\n/hr") == "Para\n\n---\n‸")
         #expect(pick(.divider, "Para\n\n- /hr") == "Para\n\n---\n‸")
         #expect(pick(.divider, "Text /hr") == "Text \n\n---\n‸")
+        #expect(pick(.divider, "> [!warning] /hr‸\n> corpo") == "> [!warning] \n>\n> ---\n> ‸\n> corpo")
+        #expect(pick(.divider, "> [!note] T\n> um\n> /hr‸\n> dois") == "> [!note] T\n> um\n>\n> ---\n> ‸\n> dois")
     }
 
     @Test func startsALinkOrAnEmbed() {

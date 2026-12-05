@@ -357,23 +357,31 @@ public enum MarkdownFormatting {
     }
 
     /// A `---` rule on the caret's line when it's blank, or on a new line under it, with a blank line before it so
-    /// the line above doesn't become a heading, and the caret on a new line after it.
+    /// the line above doesn't become a heading, and the caret on a new line after it. In a quote or callout, those
+    /// lines keep the quote marks, and a callout's first line counts as text even without a title.
     public static func insertRule(in text: String, selection: NSRange) -> TextChange {
         let nsText = text as NSString
+        func isEmpty(_ line: NSRange) -> Bool {
+            let parsed = MarkdownLine(nsText.substring(with: line))
+            return parsed.isBlank && !parsed.isCalloutTitle
+        }
         let line = EditingRules.contentRange(ofLineAt: NSMaxRange(selection), in: nsText)
-        let isBlank = MarkdownLine(nsText.substring(with: line)).isBlank
+        let marksEnd = MarkdownTable.quoteMarks(in: nsText, from: line.location, to: NSMaxRange(line), upTo: .max).end
+        let marks = nsText.substring(with: NSRange(location: line.location, length: marksEnd - line.location))
+        let blankLine = String(marks.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed())
+        let isBlank = isEmpty(line)
         let location = isBlank ? line.location : NSMaxRange(line)
         let lead: String
         if !isBlank {
-            lead = "\n\n"
+            lead = "\n" + blankLine + "\n"
         } else if line.location == 0 {
             // A note that starts with `---` reads as frontmatter.
-            lead = "\n"
+            lead = marks.isEmpty ? "\n" : ""
         } else {
             let above = EditingRules.contentRange(ofLineAt: line.location - 1, in: nsText)
-            lead = MarkdownLine(nsText.substring(with: above)).isBlank ? "" : "\n"
+            lead = isEmpty(above) ? "" : blankLine + "\n"
         }
-        let replacement = lead + "---\n"
+        let replacement = lead + marks + "---\n" + marks
         let edit = TextEdit(range: NSRange(location: location, length: isBlank ? line.length : 0), replacement: replacement, caret: nil)
         return TextChange(edits: [edit], selection: NSRange(location: location + (replacement as NSString).length, length: 0))
     }

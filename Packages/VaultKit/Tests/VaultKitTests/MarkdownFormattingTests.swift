@@ -233,6 +233,17 @@ import Testing
         #expect(rule("te|xto\nmais") == "texto\n\n---\n|\nmais")
     }
 
+    /// In a quote or callout, the rule and the caret's new line keep the quote marks, and a callout's title stays.
+    @Test func insertsRulesInsideQuotes() {
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(rule("> [!note] T\n> um|\n> dois") == "> [!note] T\n> um\n>\n> ---\n> |\n> dois")
+        #expect(rule("> [!note] T\n> um\n> |\n> dois") == "> [!note] T\n> um\n>\n> ---\n> |\n> dois")
+        #expect(rule("> um\n>\n> |") == "> um\n>\n> ---\n> |")
+        #expect(rule("> [!warning]|\n> corpo") == "> [!warning]\n>\n> ---\n> |\n> corpo")
+        #expect(rule("> [!warning]\n> |\n> corpo") == "> [!warning]\n>\n> ---\n> |\n> corpo")
+        #expect(rule("> > fundo|") == "> > fundo\n> >\n> > ---\n> > |")
+    }
+
     @Test func deletesLines() {
         let delete = { (marked: String) in self.run(marked) { MarkdownFormatting.deleteLines(in: $0, selection: $1) } }
         #expect(delete("um\ndo|is\ntrês") == "um\n|três")
