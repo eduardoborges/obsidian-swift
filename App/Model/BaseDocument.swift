@@ -197,6 +197,10 @@ final class BaseDocument {
         declaredTypes = vault.root.map(PropertyType.declared(inVault:)) ?? [:]
         // The view on screen, so a reload stays on it even when the views move around in the file.
         let shownView = shownViewName
+        // Undo of Rename View, in the note around a ```base block or in the file on disk, gives the view its rows back.
+        if let previous = self.base {
+            madeRows = previous.keptPaths(madeRows, movedTo: base)
+        }
         self.base = base
         let query = BaseQuery(
             base: base, basePath: item.path, records: records, resolver: vault.resolver, types: declaredTypes, thisPath: thisPath
@@ -846,8 +850,13 @@ final class BaseDocument {
             // The editor's header may not be in the other view. Its draft waits for the editor to open again.
             formulaEditor = nil
         }
+        // A renamed view keeps the rows it made, and Undo or Redo takes them along with the name.
+        if let previous = self.base {
+            madeRows = previous.keptPaths(madeRows, movedTo: base)
+        }
         self.base = base
         query = query?.with(base)
+        query?.keptPaths = madeRows
         // A new view index builds the table at once, so it comes after the base. A view that's gone, deleted
         // here or by an undo, leaves the last one on screen.
         if let view {

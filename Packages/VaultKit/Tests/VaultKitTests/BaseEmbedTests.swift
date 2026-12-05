@@ -129,6 +129,32 @@ import Testing
         #expect(!query.table(for: base.views[1]).rows.map(\.item.name).contains("DAS setembro"))
     }
 
+    /// The rows a view made follow its name when it's renamed, and back again when Undo puts the name back.
+    @Test func keepsAViewsMadeRowsThroughARenameAndItsUndo() throws {
+        let before = try BaseFile.parse("views:\n  - type: table\n    name: Todos\n  - type: table\n    name: Na fila\n")
+        let renamed = try BaseFile.parse("views:\n  - type: table\n    name: Todos\n  - type: table\n    name: Fila Y\n")
+        let made: [String: Set<String>] = ["Na fila": ["Leituras/2026-12-05.md"], "Todos": ["Leituras/Outra.md"]]
+
+        let afterRename = before.keptPaths(made, movedTo: renamed)
+        #expect(afterRename == ["Fila Y": ["Leituras/2026-12-05.md"], "Todos": ["Leituras/Outra.md"]])
+        #expect(renamed.keptPaths(afterRename, movedTo: before) == made)
+        #expect(before.keptPaths(made, movedTo: before) == made)
+    }
+
+    /// Renaming a view to the name another view has doesn't take that view's rows away, nor does undoing it. Rows are
+    /// kept by view name, so both views keep both sets of rows.
+    @Test func keepsBothViewsRowsWhenARenameTakesAnotherViewsName() throws {
+        let before = try BaseFile.parse("views:\n  - type: table\n    name: Na fila\n  - type: table\n    name: Lidos\n")
+        let renamed = try BaseFile.parse("views:\n  - type: table\n    name: Lidos\n  - type: table\n    name: Lidos\n")
+        let made: [String: Set<String>] = ["Na fila": ["Nova.md"], "Lidos": ["Lida.md"]]
+
+        let afterRename = before.keptPaths(made, movedTo: renamed)
+        #expect(afterRename == ["Lidos": ["Nova.md", "Lida.md"]])
+        let undone = renamed.keptPaths(afterRename, movedTo: before)
+        #expect(undone["Na fila"]?.contains("Nova.md") == true)
+        #expect(undone["Lidos"]?.contains("Lida.md") == true)
+    }
+
     /// The search and the limit don't hide a made row either, so the row New row made shows at once.
     @Test func keepsAMadeRowThroughTheSearchAndTheLimit() throws {
         let base = try BaseFile.parse("""

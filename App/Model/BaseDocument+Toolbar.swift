@@ -79,15 +79,8 @@ extension BaseDocument {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let oldName = currentView?.name, name != oldName else { return }
         let index = viewIndex
-        // The rows the view made follow it, and go back when the rename fails.
-        let made = madeRows
-        madeRows[name] = madeRows.removeValue(forKey: oldName)
-        query?.keptPaths = madeRows
+        // The rows the view made follow its name when the new base shows. See `BaseFile.keptPaths(_:movedTo:)`.
         let renamed = changeBase("Rename View", unsaved: "the view wasn't renamed") { try BaseFileWriter.renamingView(index, to: name, in: $0) }
-        if renamed == nil {
-            madeRows = made
-            query?.keptPaths = made
-        }
         if renamed != nil, source == .file {
             if isEmbedded, let viewName, ViewLinkRewriter.names(viewName, view: oldName) {
                 vault.keepUndoSteps(of: self)
