@@ -7,9 +7,10 @@ import Markdown
 /// The caret's line moves, or every line the selection touches. A list item brings the lines nested under it and
 /// swaps with the item above or below it at its own level; the blank lines between the two stay put. When every item
 /// at that level on both sides is numbered, each number stays where it was, and the lines nested under an item whose
-/// number changes width move as far as its text, so they stay nested. A first child moving up becomes the last
-/// child of the item before its parent, if there is one. A last child moving down becomes the first child of its
-/// parent's next item. Any other line swaps with the line next to it.
+/// number changes width move as far as its text, so they stay nested. Otherwise the first items on both sides trade
+/// numbers when both have one. A first child moving up becomes the last child of the item before its parent, if
+/// there is one. A last child moving down becomes the first child of its parent's next item. Any other line swaps
+/// with the line next to it.
 ///
 /// Beyond Obsidian, blocks move as one. A folded heading, list item or callout moves with the lines it hides, and a
 /// line moving past one jumps over all of it. A folded heading moves past whole sections of its level or a higher
@@ -878,12 +879,16 @@ private struct LineLayout {
 
     /// Edits that give the numbered items at the level of `upper`'s first item the numbers in the order they stood,
     /// for a trade that puts the lower lines first: the lower items take the first numbers, the upper ones the rest.
-    /// Nil unless every such item is numbered.
+    /// When some of them aren't numbered, only the first lines of `upper` and `lower` trade numbers. Nil when either
+    /// of those isn't numbered.
     private func renumbering(_ upper: ClosedRange<Int>, _ lower: ClosedRange<Int>) -> (upper: [TextEdit], lower: [TextEdit])? {
         let upperItems = upper.filter { shape(of: $0).isItem && areSiblings($0, upper.lowerBound) }
         let lowerItems = lower.filter { shape(of: $0).isItem && areSiblings($0, upper.lowerBound) }
         let numbers = (upperItems + lowerItems).compactMap { shape(of: $0).number }
-        guard numbers.count == upperItems.count + lowerItems.count else { return nil }
+        guard numbers.count == upperItems.count + lowerItems.count else {
+            guard let first = shape(of: upper.lowerBound).number, let second = shape(of: lower.lowerBound).number else { return nil }
+            return (shifting(upper.lowerBound, number: substring(second)), shifting(lower.lowerBound, number: substring(first)))
+        }
         func renumbered(_ items: [Int], to newNumbers: ArraySlice<NSRange>) -> [TextEdit] {
             zip(items, newNumbers).flatMap { item, number in shifting(item, number: substring(number)) }
         }

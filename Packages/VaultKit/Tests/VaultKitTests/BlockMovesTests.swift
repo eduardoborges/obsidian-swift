@@ -106,6 +106,9 @@ import Testing
         #expect(move(.down, "⟦1. A\n2. B\n3. C⟧\n4. D") == "1. D\n⟦2. A\n3. B\n4. C⟧")
         #expect(move(.down, "⟦1. A\n   - a1\n2. B⟧\n\n3. C") == "1. C\n\n⟦2. A\n   - a1\n3. B⟧")
         #expect(move(.up, "> 1. A\n> ⟦2. B\n> 3. C⟧") == "> ⟦1. B\n> 2. C⟧\n> 3. A")
+        // With a bullet among them, only the first two numbers trade places.
+        #expect(move(.down, "⟦1. A\n- B⟧\n2. C") == "1. C\n⟦2. A\n- B⟧")
+        #expect(move(.up, "1. C\n⟦2. A\n- B⟧") == "⟦1. A\n- B⟧\n2. C")
     }
 
     /// A number that grows or shrinks a column, as from 9 to 10, moves the text after it, so the lines nested under
