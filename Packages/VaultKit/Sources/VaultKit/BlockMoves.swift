@@ -5,10 +5,12 @@ import Markdown
 /// moves them with Smart indent lists on.
 ///
 /// The caret's line moves, or every line the selection touches. A list item brings the lines nested under it and
-/// swaps with the item above or below it at its own level; the blank lines between the two stay put. When both items
-/// are numbered, each number stays where it was. A first child moving up becomes the last child of the item before
-/// its parent, if there is one. A last child moving down becomes the first child of its parent's next item. Any other
-/// line swaps with the line next to it.
+/// swaps with the item above or below it at its own level; the blank lines between the two stay put. When every item
+/// at that level on both sides is numbered, each number stays where it was, and the lines nested under an item whose
+/// number changes width move as far as its text, so they stay nested. Otherwise the first items on both sides trade
+/// numbers when both have one. A first child moving up becomes the last child of the item before its parent, if
+/// there is one. A last child moving down becomes the first child of its parent's next item. Any other line swaps
+/// with the line next to it.
 ///
 /// Beyond Obsidian, blocks move as one. A folded heading, list item or callout moves with the lines it hides, and a
 /// line moving past one jumps over all of it. A folded heading moves past whole sections of its level or a higher
@@ -19,7 +21,9 @@ import Markdown
 /// Folds are kept by the line they start on. Reading view and a freshly loaded editor fold a heading's whole section,
 /// and every block of a list item but its first, so a move must leave each fold over the lines it hides now. When a
 /// line would land in a folded section, it jumps on to the first place outside it, as under the heading that ends it.
-/// When no place works, as for a folded heading going above the lines before the first heading, nothing moves.
+/// Lines that end with a folded list item or callout pass one block per press, as a paragraph, a list item, a heading
+/// or a table, and the blank lines between them stay put. When no place works, as for a folded heading going above
+/// the lines before the first heading, nothing moves.
 ///
 /// Folds the editor keeps but shows, as the source editor does, don't move as blocks. Their lines move one at a time.
 /// A move that puts a line into one unfolds it, as Obsidian unfolds a fold that a list move cuts through, and a line
@@ -27,7 +31,7 @@ import Markdown
 /// so nothing moves into it.
 ///
 /// The lines being jumped over keep their text: the moving lines are removed from their place and inserted on the
-/// other side.
+/// other side. Only a number there can change, along with the indent of the lines under it when its width changes.
 public enum BlockMoves {
     public enum Direction: Sendable {
         case up, down
@@ -261,6 +265,9 @@ private struct LineLayout {
     /// The lines of `unit` swap with the line above or below them, or with the whole folded fold, table or code block
     /// that line is part of. A blank line under a table goes with the table.
     private func tradeWithNextLine(_ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+        if endsWithFoldedBlock(unit), let move = passBlock(unit, moving: direction, selection: selection) {
+            return move
+        }
         let next = direction == .up ? unit.lowerBound - 1 : unit.upperBound + 1
         guard lines.indices.contains(next) else { return nil }
         let tableAbove = direction == .up && shape(of: next).isBlank ? table(endingOn: next - 1) : nil
@@ -268,6 +275,83 @@ private struct LineLayout {
             return nil
         }
         return jump(unit, past: neighbor, moving: direction, selection: selection)
+    }
+
+    /// `unit`, which ends with a folded list item or callout, trades places with the next block, as a list item, a
+    /// heading, a paragraph or a table, and the blank lines between the two stay put. Right next to a paragraph, the
+    /// paragraph would continue the fold's last line, so the block takes the blank lines past the paragraph along
+    /// instead. Nil when neither keeps the folds.
+    private func passBlock(_ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+        let step = direction == .up ? -1 : 1
+        var line = (direction == .up ? unit.lowerBound : unit.upperBound) + step
+        while lines.indices.contains(line), shape(of: line).isBlank {
+            line += step
+        }
+        guard lines.indices.contains(line), let touching = blocks(touching: line, within: direction == .up ? 0..<unit.lowerBound : unit.upperBound + 1..<lines.count),
+              let nearest = direction == .up ? touching.last : touching.first,
+              let grown = whole(nearest, bringsNestedLines: false, around: unit), !grown.overlaps(unit),
+              let first = firstFilledLine(in: grown.lowerBound..<grown.upperBound + 1),
+              let last = lastFilledLine(in: grown.lowerBound..<grown.upperBound + 1) else { return nil }
+        let block = first...last
+        var withBlanks = block
+        while case let next = (direction == .up ? withBlanks.lowerBound : withBlanks.upperBound) + step,
+              lines.indices.contains(next), shape(of: next).isBlank {
+            withBlanks = direction == .up ? next...withBlanks.upperBound : withBlanks.lowerBound...next
+        }
+        for neighbor in [block, withBlanks] {
+            if let candidate = trade(unit, with: neighbor, moving: direction, selection: selection, keepsNumbers: false),
+               let move = checked(candidate) {
+                return move
+            }
+        }
+        return nil
+    }
+
+    /// The blocks of the lines around `line`, up to the blank lines above and below them or the edges of `bounds`: each
+    /// list item with the lines nested under it, each heading, quote, table or code block, and each paragraph. Nil
+    /// when they reach the frontmatter.
+    private func blocks(touching line: Int, within bounds: Range<Int>) -> [ClosedRange<Int>]? {
+        var first = line
+        while first > bounds.lowerBound, !shape(of: first - 1).isBlank {
+            first -= 1
+        }
+        var last = line
+        while last + 1 < bounds.upperBound, !shape(of: last + 1).isBlank {
+            last += 1
+        }
+        let headings = Set(blocks.compactMap { block -> Int? in
+            if case .heading = block.kind { Self.line(at: block.range.location, in: lines) } else { nil }
+        })
+        var found: [ClosedRange<Int>] = []
+        var start = first
+        while start <= last {
+            guard !isFrontmatter(start) else { return nil }
+            let startShape = shape(of: start)
+            var end = start
+            if let whole = wholes.first(where: { $0.lines.contains(start) }) {
+                end = whole.lines.upperBound
+            } else if startShape.isItem {
+                end = listBlock(start).upperBound
+            } else if !headings.contains(start) {
+                // A paragraph or a quote runs on until a line that starts another block.
+                while end + 1 <= last, case let next = shape(of: end + 1), !next.isItem, !headings.contains(end + 1),
+                      (next.quotes > 0) == (startShape.quotes > 0), !wholes.contains(where: { $0.lines.contains(end + 1) }) {
+                    end += 1
+                }
+            }
+            end = min(max(end, start), last)
+            found.append(start...end)
+            start = end + 1
+        }
+        return found
+    }
+
+    /// Whether `unit` ends with the last line of a folded list item or callout, which a paragraph right under it
+    /// would continue.
+    private func endsWithFoldedBlock(_ unit: ClosedRange<Int>) -> Bool {
+        zip(folded, folds).contains { fold, span in
+            unit.contains(span.header) && span.body.upperBound == unit.upperBound && (fold.kind == .listItem || fold.isCallout)
+        }
     }
 
     /// `unit` trades places with `neighbor`. When `unit` would land in a folded fold, `neighbor` takes the next line
@@ -303,8 +387,8 @@ private struct LineLayout {
     }
 
     /// `unit` and `other` swap places and the lines between them stay put. The lines `unit` moves past keep their
-    /// text, apart from a number: `unit` is inserted on their other side and removed from its old place. Nil when a
-    /// line would end up right under a table, where it would become a row.
+    /// text, apart from numbers and the indent under them: `unit` is inserted on their other side and removed from
+    /// its old place. Nil when a line would end up right under a table, where it would become a row.
     private func trade(
         _ unit: ClosedRange<Int>, with other: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange, keepsNumbers: Bool
     ) -> Candidate? {
@@ -322,17 +406,9 @@ private struct LineLayout {
         let breakLength = upperBreak.utf16.count
         let lowerHasBreak = hasBreak(lower.upperBound)
         // Each numbered item takes the number of the place it moves to.
-        let numbers = keepsNumbers ? numbers(of: upper.lowerBound, lower.lowerBound) : nil
-        var upperText = substring(upperRange)
-        var lowerText = substring(lowerRange)
-        var upperShift: Shift?
-        var lowerShift: Shift?
-        if let numbers {
-            upperText = replacing(numbers.upper, in: upperText, from: upperRange.location, with: substring(numbers.lower))
-            lowerText = replacing(numbers.lower, in: lowerText, from: lowerRange.location, with: substring(numbers.upper))
-            upperShift = Shift(after: NSMaxRange(numbers.upper) - upperRange.location, by: numbers.lower.length - numbers.upper.length)
-            lowerShift = Shift(after: NSMaxRange(numbers.lower) - lowerRange.location, by: numbers.upper.length - numbers.lower.length)
-        }
+        let numbering = keepsNumbers ? renumbering(upper, lower) : nil
+        var (upperText, upperShifts) = edited(upperRange, with: numbering?.upper ?? [])
+        var (lowerText, lowerShifts) = edited(lowerRange, with: numbering?.lower ?? [])
         if !lowerHasBreak {
             upperText = String(upperText.utf16.dropLast(breakLength))!
             lowerText += upperBreak
@@ -342,66 +418,57 @@ private struct LineLayout {
         switch direction {
         case .up:
             edits.append(TextEdit(range: NSRange(location: upperRange.location, length: 0), replacement: lowerText + substring(gap)))
-            if let numbers {
-                edits.append(TextEdit(range: numbers.upper, replacement: substring(numbers.lower)))
-            }
+            edits += numbering?.upper ?? []
             let removedFrom = lowerHasBreak ? gap.location : gap.location - breakLength
             edits.append(TextEdit(range: NSRange(location: removedFrom, length: NSMaxRange(lowerRange) - removedFrom), replacement: ""))
         case .down:
             edits.append(TextEdit(range: NSRange(location: upperRange.location, length: lowerRange.location - upperRange.location), replacement: ""))
-            if let numbers {
-                edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
-            }
+            edits += numbering?.lower ?? []
             let leadingBreak = lowerHasBreak ? "" : upperBreak
             edits.append(TextEdit(range: NSRange(location: NSMaxRange(lowerRange), length: 0), replacement: leadingBreak + substring(gap) + upperText))
         }
 
         // Afterwards the lower lines come first, then the gap, then the upper lines.
-        let lowerPlace = Relocation(from: lowerRange, to: upperRange.location, length: lowerText.utf16.count, shift: lowerShift)
+        let lowerPlace = Relocation(from: lowerRange, to: upperRange.location, length: lowerText.utf16.count, shifts: lowerShifts)
         let upperStart = upperRange.location + lowerText.utf16.count + gap.length
-        let upperPlace = Relocation(from: upperRange, to: upperStart, length: upperText.utf16.count, shift: upperShift)
-        let gapPlace = Relocation(from: gap, to: upperRange.location + lowerText.utf16.count, length: gap.length, shift: nil)
+        let upperPlace = Relocation(from: upperRange, to: upperStart, length: upperText.utf16.count, shifts: upperShifts)
+        let gapPlace = Relocation(from: gap, to: upperRange.location + lowerText.utf16.count, length: gap.length, shifts: [])
         let moving = direction == .up ? lowerPlace : upperPlace
         return Candidate(edits: edits, selection: moving.map(selection), places: [lowerPlace, upperPlace, gapPlace], moving: moving)
     }
 
     /// A first child moving up goes right before its parent, so it becomes the last child of the item before the
     /// parent, as in Obsidian. It stays put when there's no such item, or when that item is folded, since the child
-    /// would join its hidden lines. The child's next sibling takes its number.
+    /// would join its hidden lines. The child goes as deep as the new parent's text. Its next sibling takes its
+    /// number.
     private func moveBeforeParent(_ unit: ClosedRange<Int>, parent: Int, selection: NSRange) -> BlockMoves.Move? {
         guard case .sibling(let previous) = neighbor(of: parent...parent, direction: .up), !isFolded(previous.lowerBound) else { return nil }
         let unitRange = span(unit)
         let target = lines[parent].location
+        let (movingText, shifts) = edited(unitRange, with: reparenting(unit, from: parent, to: previous.lowerBound))
         // When the last line has no break, the break before it goes along.
         let lineBreak = hasBreak(unit.upperBound) ? "" : breakText(of: unit.lowerBound - 1)
-        var edits = [TextEdit(range: NSRange(location: target, length: 0), replacement: substring(unitRange) + lineBreak)]
+        var edits = [TextEdit(range: NSRange(location: target, length: 0), replacement: movingText + lineBreak)]
         let removedFrom = unitRange.location - lineBreak.utf16.count
         edits.append(TextEdit(range: NSRange(location: removedFrom, length: NSMaxRange(unitRange) - removedFrom), replacement: ""))
-        if case .sibling(let next) = neighbor(of: unit, direction: .down), let numbers = numbers(of: unit.lowerBound, next.lowerBound) {
-            edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
+        if case .sibling(let next) = neighbor(of: unit, direction: .down), let number = shape(of: unit.lowerBound).number, shape(of: next.lowerBound).number != nil {
+            edits += shifting(next.lowerBound, number: substring(number))
         }
-        let place = Relocation(from: unitRange, to: target, length: unitRange.length + lineBreak.utf16.count, shift: nil)
+        let place = Relocation(from: unitRange, to: target, length: movingText.utf16.count + lineBreak.utf16.count, shifts: shifts)
         return checked(Candidate(edits: edits, selection: place.map(selection), places: [place]))
     }
 
     /// A last child moving down becomes the first child of the next item at its parent's level: before that item's
-    /// first child, or after its lines when it has none, as in Obsidian. It stays put when that item is folded. A
-    /// numbered child takes the number of the child it goes before, or 1.
+    /// first child, or after its lines when it has none, as in Obsidian. It stays put when that item is folded. It goes
+    /// as deep as the new parent's text, and a numbered child takes the number of the child it goes before, or 1.
     private func moveIntoNextItem(_ unit: ClosedRange<Int>, item: Int, selection: NSRange) -> BlockMoves.Move? {
         guard let parent = parent(of: unit.lowerBound), areSiblings(parent, item), !isFolded(item) else { return nil }
         let itemLines = listBlock(item)
         let quotes = shape(of: item).quotes
         let firstChild = itemLines.dropFirst().first { shape(of: $0).isItem && shape(of: $0).quotes == quotes }
         let unitRange = span(unit)
-        var movingText = substring(unitRange)
-        var shift: Shift?
-        if let number = shape(of: unit.lowerBound).number {
-            let newNumber = firstChild.map { child in shape(of: child).number.map(substring) } ?? "1"
-            if let newNumber {
-                movingText = replacing(number, in: movingText, from: unitRange.location, with: newNumber)
-                shift = Shift(after: NSMaxRange(number) - unitRange.location, by: newNumber.utf16.count - number.length)
-            }
-        }
+        let newNumber = firstChild.map { child in shape(of: child).number.map(substring) } ?? "1"
+        var (movingText, shifts) = edited(unitRange, with: reparenting(unit, from: parent, to: item, number: newNumber))
         let target = firstChild.map { lines[$0].location } ?? NSMaxRange(lines[itemLines.upperBound])
         var lineBreak = ""
         if firstChild == nil, !hasBreak(itemLines.upperBound) {
@@ -414,7 +481,7 @@ private struct LineLayout {
             TextEdit(range: NSRange(location: target, length: 0), replacement: lineBreak + movingText),
         ]
         let destination = target - unitRange.length + lineBreak.utf16.count
-        let place = Relocation(from: unitRange, to: destination, length: movingText.utf16.count, shift: shift)
+        let place = Relocation(from: unitRange, to: destination, length: movingText.utf16.count, shifts: shifts)
         return checked(Candidate(edits: edits, selection: place.map(selection), places: [place]))
     }
 
@@ -642,15 +709,16 @@ private struct LineLayout {
         }
         let unitRange = span(unit)
         let end = NSMaxRange(unitRange)
-        // The note's last line has no break, so the copy gets one in front, like the line above. A table there also
-        // gets a blank line, or the copy would join it, and so does a folded callout anywhere, whose copy has to be a
-        // callout of its own to fold.
+        // The note's last line has no break, so the copy gets one in front, like the line above. A whole table there
+        // also gets a blank line, or the copy would join it, and so does a folded callout anywhere, whose copy has to
+        // be a callout of its own to fold. A row's copy stays in its table.
         let lineStyle = hasBreak(unit.upperBound) ? breakText(of: unit.upperBound) : unit.upperBound > 0 ? breakText(of: unit.upperBound - 1) : "\n"
         var lineBreak = hasBreak(unit.upperBound) ? "" : lineStyle
-        if (!lineBreak.isEmpty && table(endingOn: unit.upperBound) != nil) || endsWithFoldedCallout(unit) {
+        let copiesTable = table(endingOn: unit.upperBound).map(unit.encloses) == true
+        if (!lineBreak.isEmpty && copiesTable) || endsWithFoldedCallout(unit) {
             lineBreak += lineStyle
         }
-        let copy = Relocation(from: unitRange, to: end + lineBreak.utf16.count, length: unitRange.length, shift: nil)
+        let copy = Relocation(from: unitRange, to: end + lineBreak.utf16.count, length: unitRange.length, shifts: [])
         let edit = TextEdit(range: NSRange(location: end, length: 0), replacement: lineBreak + substring(unitRange))
         return checked(Candidate(edits: [edit], selection: copy.map(selection), places: [], copy: copy))
     }
@@ -744,14 +812,20 @@ private struct LineLayout {
             let next = shape(of: line)
             // Text indented under something, like the rest of an item's paragraph, is skipped too.
             let isIndentedText = !next.isItem && next.quotes >= quotes && column(of: line, afterQuotes: quotes) > 0
-            if next.isBlank || isNested(line, under: item) || isIndentedText {
+            // A sibling's child is skipped too, even when a narrower number, as 9 before 10, leaves it short of the
+            // item's text.
+            if next.isBlank || isNested(line, under: item) || isIndentedText
+                || (next.isItem && parent(of: line).map { areSiblings($0, item) } == true) {
                 line += step
                 continue
             }
             guard next.isItem, next.quotes == quotes else {
                 return next.isItem ? .none : .paragraph
             }
-            return isNested(item, under: line) ? .shallower(line: line) : .sibling(listBlock(line))
+            // The parent's next item is shallower too, even when its wider number, as 10 after 9, puts its text past
+            // the item's indent.
+            let isShallower = isNested(item, under: line) || parent(of: item).map { areSiblings($0, line) } == true
+            return isShallower ? .shallower(line: line) : .sibling(listBlock(line))
         }
         return .paragraph
     }
@@ -800,10 +874,88 @@ private struct LineLayout {
         wholes.contains { $0.kind == .frontmatter && $0.lines.contains(line) }
     }
 
-    /// Both lines' numbers, when both are numbered items.
-    private func numbers(of upper: Int, _ lower: Int) -> (upper: NSRange, lower: NSRange)? {
-        guard let first = shape(of: upper).number, let second = shape(of: lower).number else { return nil }
-        return (first, second)
+    /// Edits that move the list items of `unit` at its first item's level from under `parent` to under `newParent`,
+    /// as deep as `newParent`'s text, with the first one numbered `number` when it has a number.
+    private func reparenting(_ unit: ClosedRange<Int>, from parent: Int, to newParent: Int, number: String? = nil) -> [TextEdit] {
+        let newColumn = shape(of: newParent).contentColumn ?? 0
+        let columns = newColumn - (shape(of: parent).contentColumn ?? 0)
+        let items = unit.filter { shape(of: $0).isItem && areSiblings($0, unit.lowerBound) }
+        return items.flatMap { shifting($0, by: columns, reaching: newColumn, number: $0 == unit.lowerBound ? number : nil) }
+    }
+
+    /// Edits that indent the list item on `item` `columns` further, or less when negative, give it `number` when it's
+    /// numbered, and indent the lines nested under it as far as its text moves, so they stay nested. An item whose
+    /// tabs already reach column `reaching` stays where it is.
+    private func shifting(_ item: Int, by columns: Int = 0, reaching: Int? = nil, number: String? = nil) -> [TextEdit] {
+        let itemShape = shape(of: item)
+        let itemColumn = column(of: item, afterQuotes: itemShape.quotes)
+        var (edits, textColumns) = indenting(item...item, by: columns, reaching: reaching ?? itemColumn + columns, afterQuotes: itemShape.quotes)
+        if let number, let old = itemShape.number, substring(old) != number {
+            edits.append(TextEdit(range: old, replacement: number))
+            textColumns += number.utf16.count - old.length
+        }
+        let block = listBlock(item)
+        if block.upperBound > item {
+            let textColumn = (itemShape.contentColumn ?? 0) + textColumns
+            edits += indenting(item + 1...block.upperBound, by: textColumns, reaching: textColumn, afterQuotes: itemShape.quotes).edits
+        }
+        return edits
+    }
+
+    /// Edits that indent each line of `range` that isn't blank `columns` further after its first `quotes` quote marks,
+    /// or take out up to that many spaces when negative, and how far they indent. Lines indented with tabs alone stay
+    /// put while the shallowest still reaches column `reaching`. Otherwise their tabs turn into spaces, so no line
+    /// mixes the two.
+    private func indenting(_ range: ClosedRange<Int>, by columns: Int, reaching: Int, afterQuotes quotes: Int) -> (edits: [TextEdit], columns: Int) {
+        guard columns != 0 else { return ([], 0) }
+        let filled = range.filter { !shape(of: $0).isBlank }
+        let isTabbed = { (line: Int) in
+            let indentation = self.indentation(of: line, afterQuotes: quotes)
+            return !indentation.isEmpty && indentation.allSatisfy { self.units[$0] == Self.tab }
+        }
+        if columns > 0, filled.allSatisfy(isTabbed), let shallowest = filled.map({ column(of: $0, afterQuotes: quotes) }).min(), shallowest >= reaching {
+            return ([], 0)
+        }
+        let edits = filled.compactMap { line -> TextEdit? in
+            let indentation = indentation(of: line, afterQuotes: quotes)
+            guard columns < 0 else {
+                let hasTab = indentation.contains { units[$0] == Self.tab }
+                let range = hasTab ? NSRange(location: indentation.lowerBound, length: indentation.count) : NSRange(location: indentation.upperBound, length: 0)
+                let width = hasTab ? column(of: line, afterQuotes: quotes) + columns : columns
+                return TextEdit(range: range, replacement: String(repeating: " ", count: width))
+            }
+            var start = indentation.upperBound
+            while start > indentation.lowerBound, indentation.upperBound - start < -columns, units[start - 1] == Self.space {
+                start -= 1
+            }
+            return start < indentation.upperBound ? TextEdit(range: NSRange(location: start, length: indentation.upperBound - start), replacement: "") : nil
+        }
+        return (edits, columns)
+    }
+
+    /// Edits that give the numbered items at the level of `upper`'s first item the numbers in the order they stood,
+    /// for a trade that puts the lower lines first: the lower items take the first numbers, the upper ones the rest.
+    /// When some of them aren't numbered, only the first lines of `upper` and `lower` trade numbers. Nil when either
+    /// of those isn't numbered.
+    private func renumbering(_ upper: ClosedRange<Int>, _ lower: ClosedRange<Int>) -> (upper: [TextEdit], lower: [TextEdit])? {
+        let upperItems = upper.filter { shape(of: $0).isItem && areSiblings($0, upper.lowerBound) }
+        let lowerItems = lower.filter { shape(of: $0).isItem && areSiblings($0, upper.lowerBound) }
+        let numbers = (upperItems + lowerItems).compactMap { shape(of: $0).number }
+        guard numbers.count == upperItems.count + lowerItems.count else {
+            guard let first = shape(of: upper.lowerBound).number, let second = shape(of: lower.lowerBound).number else { return nil }
+            return (shifting(upper.lowerBound, number: substring(second)), shifting(lower.lowerBound, number: substring(first)))
+        }
+        func renumbered(_ items: [Int], to newNumbers: ArraySlice<NSRange>) -> [TextEdit] {
+            zip(items, newNumbers).flatMap { item, number in shifting(item, number: substring(number)) }
+        }
+        return (renumbered(upperItems, to: numbers.suffix(upperItems.count)), renumbered(lowerItems, to: numbers.prefix(lowerItems.count)))
+    }
+
+    /// The text of `range` with `edits`, which fall inside it, made, and how far each one shifts the text after it.
+    private func edited(_ range: NSRange, with edits: [TextEdit]) -> (text: String, shifts: [Shift]) {
+        let inside = edits.map { TextEdit(range: NSRange(location: $0.range.location - range.location, length: $0.range.length), replacement: $0.replacement) }
+        let shifts = inside.map { Shift(after: NSMaxRange($0.range), by: ($0.replacement as NSString).length - $0.range.length) }
+        return (TextEdit.applying(inside, to: substring(range)), shifts)
     }
 
     // MARK: Lines
@@ -843,11 +995,6 @@ private struct LineLayout {
 
     private func substring(_ range: NSRange) -> String {
         text.substring(with: range)
-    }
-
-    /// `moving`, which starts at `start` in the note, with `range` of the note replaced by `replacement`.
-    private func replacing(_ range: NSRange, in moving: String, from start: Int, with replacement: String) -> String {
-        (moving as NSString).replacingCharacters(in: NSRange(location: range.location - start, length: range.length), with: replacement)
     }
 
     private static func range(_ lower: Int, _ upper: Int) -> ClosedRange<Int>? {
@@ -919,6 +1066,14 @@ private struct LineLayout {
 
     /// The indentation after the first `quotes` quote marks of `line`, each with one space after it, in columns.
     func column(of line: Int, afterQuotes quotes: Int) -> Int {
+        indentation(of: line, afterQuotes: quotes).reduce(0) { column, index in
+            units[index] == Self.tab ? column + 4 - column % 4 : column + 1
+        }
+    }
+
+    /// Where the blank space after the first `quotes` quote marks of `line`, each with one space after it, starts and
+    /// ends.
+    func indentation(of line: Int, afterQuotes quotes: Int) -> Range<Int> {
         let end = contentEnds[line]
         var index = lines[line].location
         for _ in 0..<quotes {
@@ -930,12 +1085,11 @@ private struct LineLayout {
                 index += 1
             }
         }
-        var column = 0
+        let start = index
         while index < end, units[index] == Self.space || units[index] == Self.tab {
-            column = units[index] == Self.tab ? column + 4 - column % 4 : column + 1
             index += 1
         }
-        return column
+        return start..<index
     }
 
     private static func isDigit(_ unit: UInt16) -> Bool {
@@ -1057,18 +1211,18 @@ private struct Shift {
     let by: Int
 }
 
-/// Where moving lines go: from `from` before the move to `to` after it, `length` long, with the text past a number
-/// shifted by `shift`.
+/// Where moving lines go: from `from` before the move to `to` after it, `length` long, with the text past each number
+/// shifted as `shifts` say.
 private struct Relocation {
     let from: NSRange
     let to: Int
     let length: Int
-    let shift: Shift?
+    let shifts: [Shift]
 
     /// Where `location`, inside `from` or at its edges, is afterwards.
     func map(_ location: Int) -> Int {
         let offset = min(max(location - from.location, 0), from.length)
-        let shifted = shift.map { offset >= $0.after ? offset + $0.by : offset } ?? offset
+        let shifted = shifts.reduce(offset) { shifted, shift in offset >= shift.after ? shifted + shift.by : shifted }
         return to + min(max(shifted, 0), length)
     }
 

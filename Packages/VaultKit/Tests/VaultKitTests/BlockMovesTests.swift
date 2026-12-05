@@ -100,6 +100,42 @@ import Testing
         #expect(move(.up, "1. one\n- two|") == "- two|\n1. one")
     }
 
+    @Test func selectedNumberedItemsKeepTheNumbersWhereTheyStand() {
+        #expect(move(.down, "⟦1. Alpha\n2. Beta⟧\n3. Gama\n4. Delta") == "1. Gama\n⟦2. Alpha\n3. Beta⟧\n4. Delta")
+        #expect(move(.up, "1. Alpha\n⟦2. Beta\n3. Gama⟧\n4. Delta") == "⟦1. Beta\n2. Gama⟧\n3. Alpha\n4. Delta")
+        #expect(move(.down, "⟦1. A\n2. B\n3. C⟧\n4. D") == "1. D\n⟦2. A\n3. B\n4. C⟧")
+        #expect(move(.down, "⟦1. A\n   - a1\n2. B⟧\n\n3. C") == "1. C\n\n⟦2. A\n   - a1\n3. B⟧")
+        #expect(move(.up, "> 1. A\n> ⟦2. B\n> 3. C⟧") == "> ⟦1. B\n> 2. C⟧\n> 3. A")
+        // With a bullet among them, only the first two numbers trade places.
+        #expect(move(.down, "⟦1. A\n- B⟧\n2. C") == "1. C\n⟦2. A\n- B⟧")
+        #expect(move(.up, "1. C\n⟦2. A\n- B⟧") == "⟦1. A\n- B⟧\n2. C")
+    }
+
+    /// A number that grows or shrinks a column, as from 9 to 10, moves the text after it, so the lines nested under
+    /// the item move as far to stay nested.
+    @Test func nestedLinesFollowANumberThatChangesWidth() {
+        #expect(move(.down, "1. um\n2. do|is\n   - dois-a\n10. dez\n11. onze") == "1. um\n2. dez\n10. do|is\n    - dois-a\n11. onze")
+        #expect(move(.up, "9. nove\n10. d|ez\n    - filho\n      - neto") == "9. d|ez\n   - filho\n     - neto\n10. nove")
+        #expect(move(.down, "8. oito\n9. no|ve\n   - filho\n10. dez\n    - d1") == "8. oito\n9. dez\n   - d1\n10. no|ve\n    - filho")
+        // A narrower number's children are still deeper than the wider item next to them.
+        #expect(move(.up, "1. um\n2. dois\n   - dois-a\n10. d|ez\n11. onze") == "1. um\n2. d|ez\n10. dois\n    - dois-a\n11. onze")
+        #expect(move(.up, "9. A\n   - A1\n10. B\n    - B|1") == "9. A\n   - A1\n   - B|1\n10. B")
+        // A child moving to another parent goes as deep as that parent's text.
+        #expect(move(.down, "8. oito\n9. nove\n   - fil|ho\n10. dez") == "8. oito\n9. nove\n10. dez\n    - fil|ho")
+        #expect(move(.up, "10. A\n- B\n  - B|1") == "10. A\n    - B|1\n- B")
+        // The child that takes a moving child's number takes its children along.
+        #expect(move(.up, "- A\n- B\n  9. B|1\n  10. B2\n      - B2a") == "- A\n  9. B|1\n- B\n  9. B2\n     - B2a")
+    }
+
+    /// A tab that still reaches the item's text stays. One that falls short turns into spaces, so a line never mixes
+    /// the two.
+    @Test func tabbedNestedLinesStayTabbedWhileTheyReachTheText() {
+        #expect(move(.down, "9. ni|ne\n\t- filho\n10. dez") == "9. dez\n10. ni|ne\n\t- filho")
+        #expect(move(.down, "99. ni|ne\n\t- filho\n\t\t- neto\n100. cem") == "99. cem\n100. ni|ne\n     - filho\n         - neto")
+        #expect(move(.up, "10. A\n- B\n\t- B|1") == "10. A\n\t- B|1\n- B")
+        #expect(move(.up, "100. A\n- B\n\t- B|1") == "100. A\n       - B|1\n- B")
+    }
+
     @Test func aFirstChildMovesUpUnderTheItemBeforeItsParent() {
         #expect(move(.up, "- A\n- B\n  - B|1\n  - B2") == "- A\n  - B|1\n- B\n  - B2")
         // Its next item takes its number.
@@ -217,6 +253,55 @@ import Testing
         #expect(move(.down, "para|\n\(callout)\n\nafter") == "> [!faq]- Title\npara|\n> body\n> more\n\nafter")
     }
 
+    /// A folded list item or callout passes one block per press, the next paragraph or table, and the blank lines
+    /// between the two stay put, so no paragraph continues its last line and joins the fold.
+    @Test func aFoldedBlockPassesOneBlockAtATime() {
+        #expect(move(.down, "x\n\n- al|fa\n  - c\n\npara\n\nz\n", folded: ["- alfa"]) == "x\n\npara\n\n- al|fa\n  - c\n\nz\n")
+        let callout = "> [!tip]- Di|ca\n> a\n> b"
+        #expect(move(.down, "intro\n\n\(callout)\n\nXis\nfim\n", folded: ["> [!tip]"]) == "intro\n\nXis\nfim\n\n\(callout)\n")
+        #expect(move(.up, "intro\n\nXis\n\n\(callout)\n", folded: ["> [!tip]"]) == "intro\n\n\(callout)\n\nXis\n")
+        // With no blank line between them, the block takes the blank lines past the paragraph along.
+        #expect(move(.up, "intro\n\nXis\n\(callout)\n\n", folded: ["> [!tip]"]) == "intro\n\(callout)\n\nXis\n\n")
+        // With no blank line past the paragraph either, no place keeps it out.
+        #expect(move(.up, "Xis\n\(callout)\n", folded: ["> [!tip]"]) == nil)
+    }
+
+    /// One press each way passes the same block, a whole table or paragraph, so the block comes back where it was.
+    @Test func aFoldedBlockMovesBackWhereItCameFrom() {
+        let table = "| a |\n| - |"
+        let item = "- al‸fa\n  - c"
+        let cases = [
+            ("\(item)\n\n\(table)\n\nz", "\(table)\n\n\(item)\n\nz"),
+            ("\(item)\n\npara\nz", "para\nz\n\n\(item)"),
+            ("\(item)\n\npara\nz\n\nend", "para\nz\n\n\(item)\n\nend"),
+        ]
+        for (before, after) in cases {
+            #expect(move(.down, before, folded: ["- alfa"]) == after)
+            #expect(move(.up, after, folded: ["- alfa"]) == before)
+        }
+    }
+
+    /// A list item with its nested lines, a heading and a paragraph are each a block, even with no blank line between
+    /// them.
+    @Test func aFoldedBlockPassesOnlyTheFirstOfBlocksThatTouch() {
+        let callout = "> [!tip]- Di|ca\n> a"
+        let cases = [
+            ("\(callout)\n\n- one\n  - deep\n- two", "- one\n  - deep\n\n\(callout)\n- two"),
+            ("\(callout)\n\npara\n- x\n- y", "para\n\n\(callout)\n- x\n- y"),
+        ]
+        for (before, after) in cases {
+            #expect(move(.down, before, folded: ["> [!tip]"]) == after)
+        }
+        // So does a list item that ends with a folded one.
+        #expect(move(.down, "- A|\n  - B\n    - b1\n\npara\n\nz", folded: ["  - B"]) == "para\n\n- A|\n  - B\n    - b1\n\nz")
+        #expect(move(.up, "para\n\n- A|\n  - B\n    - b1\n\nz", folded: ["  - B"]) == "- A|\n  - B\n    - b1\n\npara\n\nz")
+        // Past the heading alone, the text under it would continue the callout, so it only goes past the blank line.
+        #expect(move(.down, "\(callout)\n\n# H\ntext", folded: ["> [!tip]"]) == "\n\(callout)\n# H\ntext")
+        // Moving up, only the block right above goes past.
+        #expect(move(.up, "- one\n- two\n\n\(callout)", folded: ["> [!tip]"]) == "- one\n\(callout)\n\n- two")
+        #expect(move(.up, "# H\ntext\n\n\(callout)", folded: ["> [!tip]"]) == "# H\n\(callout)\n\ntext")
+    }
+
     /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
     @Test func aFoldThatIsJumpedOverStaysFolded() {
         // The fold's first line before the move, and after it when a number changes.
@@ -265,6 +350,11 @@ import Testing
         #expect(headers(.down, "- A|\n  - A1\n- B\n  - B1", folded: ["- A", "- B"]) == ["- A\n", "- B\n"])
         // A fold that ends up last loses its final line break, which opens it, so the editor folds it again.
         #expect(headers(.up, "- A\n  - A1\n- B|", folded: ["- A"]) == ["- A\n"])
+        // So does a fold over lines that move with a number that changes width.
+        #expect(headers(.up, "9. A\n   - A1\n10. B|\n", folded: ["9. A"]) == ["10. A\n"])
+        #expect(headers(.down, "9. B|\n10. A\n    - A1", folded: ["10. A"]) == ["9. A\n"])
+        #expect(move(.up, "9. A\n   - A1\n10. B|\n", folded: ["9. A"]) == "9. B|\n10. A\n    - A1\n")
+        #expect(move(.down, "9. B|\n10. A\n    - A1", folded: ["10. A"]) == "9. A\n   - A1\n10. B|")
         // A fold the move neither carries nor jumps over stays where it is.
         #expect(headers(.down, "# A|\ntext a\n# B\ntext b\n# C\ntext c", folded: ["# A", "# C"]) == ["# A\n", "# C\n"])
     }
@@ -515,6 +605,14 @@ import Testing
     @Test func duplicateCopiesASelectionInsideALineRightAfterIt() {
         #expect(duplicate("x⟦yz⟧w") == "xyz⟦yz⟧w")
         #expect(duplicate("⟦whole line⟧\nnext") == "whole line⟦whole line⟧\nnext")
+    }
+
+    @Test func aCopiedRowStaysInItsTable() {
+        let table = "| a |\n| - |\n| 1 |"
+        #expect(duplicate("\(table)\n| 2‸ |") == "\(table)\n| 2 |\n| 2‸ |")
+        #expect(duplicate("\(table)\n| 2‸ |\n") == "\(table)\n| 2 |\n| 2‸ |\n")
+        // A whole table at the end of the note gets a blank line before its copy, or the copy would join it.
+        #expect(duplicate("| a‸ |\n| - |\n| 1 |") == "\(table)\n\n| a‸ |\n| - |\n| 1 |")
     }
 
     @Test func duplicateCopiesWhatAMoveWouldMove() {
