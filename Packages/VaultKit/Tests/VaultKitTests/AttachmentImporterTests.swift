@@ -253,6 +253,8 @@ import UniformTypeIdentifiers
         #expect(paste(copyLink, over: "[⟦Obsidian⟧](https://obsidian.md)") == .text)
         #expect(paste(copyLink, over: "```\ncode|\n```") == .text)
         #expect(paste(copyLink, over: "    |code") == .text)
+        #expect(paste(copyLink, over: "A [[|]]") == .text)
+        #expect(paste(copyLink, over: "C `|`") == .text)
         #expect(paste(copyLink, over: "Try |Obsidian") == copyLink)
         #expect(paste(copyLink, over: "⟦[Obsidian](https://obsidian.md)⟧") == copyLink)
         // Files and pictures go in as they do anywhere else.

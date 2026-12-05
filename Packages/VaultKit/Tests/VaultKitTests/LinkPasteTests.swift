@@ -99,6 +99,11 @@ import Testing
         // A wikilink or a web address in the properties.
         #expect(isInside("---\nrelated: \"[[No|te]]\"\n---\nbody"))
         #expect(isInside("---\nsite: https://exa|mple.com\n---\nbody"))
+        // An empty wikilink, embed or code span, as autopair leaves after typing `[[` or a backtick.
+        #expect(isInside("A [[|]] B"))
+        #expect(isInside("G ![[|]] H"))
+        #expect(isInside("C `|` D"))
+        #expect(isInside("C `|`"))
     }
 
     @Test func pastesOverAWholeLinkOrNextToOneArentInsideIt() {
@@ -112,6 +117,7 @@ import Testing
         #expect(!isInside("|```\ncode\n```"))
         #expect(!isInside("|`code`"))
         #expect(!isInside("`code`|"))
+        #expect(!isInside("[[a]]|[[b]]"))
         // Before an indented code block's indentation ends, or on the blank line after it.
         #expect(!isInside("|    code"))
         #expect(!isInside("  |  code"))
