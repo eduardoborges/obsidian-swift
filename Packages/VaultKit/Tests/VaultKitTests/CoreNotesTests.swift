@@ -160,6 +160,18 @@ import Testing
         #expect(place(0, in: note).selection.location == ("---\ntitulo: X\nstatus: novo\n---\n" as NSString).length)
     }
 
+    @Test func putsTheBodyOnALineOfItsOwnAfterPropertiesWithoutALineBreak() {
+        // As another tool may write a note that has only properties.
+        let note = "---\ntipo: nota\n---"
+        let merged = "---\ntipo: nota\nstatus: novo\n---\nCorpo do modelo\n"
+        #expect(place(0, in: note).text == merged)
+        #expect(place((note as NSString).length, in: note).text == merged)
+        #expect(place(8, in: note).text == merged)
+        // A template without properties of its own, in the source editor.
+        #expect(place((note as NSString).length, in: note, template: "## Pauta\n", hidesMarkers: false).text == note + "\n## Pauta\n")
+        #expect(place(0, in: "---\r\ntipo: nota\r\n---", template: "Corpo").text == "---\r\ntipo: nota\r\n---\r\nCorpo")
+    }
+
     @Test func keepsTheSelectionTheBodyReplaces() {
         let note = "---\ntitulo: X\n---\nTrocar isto"
         let placed = place(25, length: 4, in: note)
