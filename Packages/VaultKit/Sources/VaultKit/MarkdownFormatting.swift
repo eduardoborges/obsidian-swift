@@ -357,8 +357,9 @@ public enum MarkdownFormatting {
     }
 
     /// A `---` rule on the caret's line when it's blank, or on a new line under it, with a blank line before it so
-    /// the line above doesn't become a heading, and the caret on a new line after it. In a quote or callout, those
-    /// lines keep the quote marks, and a callout's first line counts as text even without a title.
+    /// the line above doesn't become a heading, and the caret on a new line after it. In a callout, those lines keep
+    /// the quote marks, and a callout's first line counts as text even without a title. In a plain quote the rule
+    /// goes under the quote.
     public static func insertRule(in text: String, selection: NSRange) -> TextChange {
         let nsText = text as NSString
         func isEmpty(_ line: NSRange) -> Bool {
@@ -366,7 +367,9 @@ public enum MarkdownFormatting {
             return parsed.isBlank && !parsed.isCalloutTitle
         }
         let line = EditingRules.contentRange(ofLineAt: NSMaxRange(selection), in: nsText)
-        let marksEnd = MarkdownTable.quoteMarks(in: nsText, from: line.location, to: NSMaxRange(line), upTo: .max).end
+        let isQuoted = MarkdownTable.quoteMarks(in: nsText, from: line.location, to: NSMaxRange(line), upTo: 1).count > 0
+        let isInCallout = isQuoted && CalloutType.callout(at: line.location, in: LivePreview.analyze(text).blocks, text: nsText) != nil
+        let marksEnd = MarkdownTable.quoteMarks(in: nsText, from: line.location, to: NSMaxRange(line), upTo: isInCallout ? .max : 0).end
         let marks = nsText.substring(with: NSRange(location: line.location, length: marksEnd - line.location))
         let blankLine = String(marks.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed())
         let isBlank = isEmpty(line)
