@@ -108,6 +108,22 @@ import Testing
         #expect(move(.up, "> 1. A\n> ⟦2. B\n> 3. C⟧") == "> ⟦1. B\n> 2. C⟧\n> 3. A")
     }
 
+    /// A number that grows or shrinks a column, as from 9 to 10, moves the text after it, so the lines nested under
+    /// the item move as far to stay nested.
+    @Test func nestedLinesFollowANumberThatChangesWidth() {
+        #expect(move(.down, "1. um\n2. do|is\n   - dois-a\n10. dez\n11. onze") == "1. um\n2. dez\n10. do|is\n    - dois-a\n11. onze")
+        #expect(move(.up, "9. nove\n10. d|ez\n    - filho\n      - neto") == "9. d|ez\n   - filho\n     - neto\n10. nove")
+        #expect(move(.down, "8. oito\n9. no|ve\n   - filho\n10. dez\n    - d1") == "8. oito\n9. dez\n   - d1\n10. no|ve\n    - filho")
+        // A narrower number's children are still deeper than the wider item next to them.
+        #expect(move(.up, "1. um\n2. dois\n   - dois-a\n10. d|ez\n11. onze") == "1. um\n2. d|ez\n10. dois\n    - dois-a\n11. onze")
+        #expect(move(.up, "9. A\n   - A1\n10. B\n    - B|1") == "9. A\n   - A1\n   - B|1\n10. B")
+        // A child moving to another parent goes as deep as that parent's text.
+        #expect(move(.down, "8. oito\n9. nove\n   - fil|ho\n10. dez") == "8. oito\n9. nove\n10. dez\n    - fil|ho")
+        #expect(move(.up, "10. A\n- B\n  - B|1") == "10. A\n    - B|1\n- B")
+        // The child that takes a moving child's number takes its children along.
+        #expect(move(.up, "- A\n- B\n  9. B|1\n  10. B2\n      - B2a") == "- A\n  9. B|1\n- B\n  9. B2\n     - B2a")
+    }
+
     @Test func aFirstChildMovesUpUnderTheItemBeforeItsParent() {
         #expect(move(.up, "- A\n- B\n  - B|1\n  - B2") == "- A\n  - B|1\n- B\n  - B2")
         // Its next item takes its number.
@@ -285,6 +301,11 @@ import Testing
         #expect(headers(.down, "- A|\n  - A1\n- B\n  - B1", folded: ["- A", "- B"]) == ["- A\n", "- B\n"])
         // A fold that ends up last loses its final line break, which opens it, so the editor folds it again.
         #expect(headers(.up, "- A\n  - A1\n- B|", folded: ["- A"]) == ["- A\n"])
+        // So does a fold over lines that move with a number that changes width.
+        #expect(headers(.up, "9. A\n   - A1\n10. B|\n", folded: ["9. A"]) == ["10. A\n"])
+        #expect(headers(.down, "9. B|\n10. A\n    - A1", folded: ["10. A"]) == ["9. A\n"])
+        #expect(move(.up, "9. A\n   - A1\n10. B|\n", folded: ["9. A"]) == "9. B|\n10. A\n    - A1\n")
+        #expect(move(.down, "9. B|\n10. A\n    - A1", folded: ["10. A"]) == "9. A\n   - A1\n10. B|")
         // A fold the move neither carries nor jumps over stays where it is.
         #expect(headers(.down, "# A|\ntext a\n# B\ntext b\n# C\ntext c", folded: ["# A", "# C"]) == ["# A\n", "# C\n"])
     }

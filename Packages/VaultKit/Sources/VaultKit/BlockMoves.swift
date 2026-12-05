@@ -6,7 +6,8 @@ import Markdown
 ///
 /// The caret's line moves, or every line the selection touches. A list item brings the lines nested under it and
 /// swaps with the item above or below it at its own level; the blank lines between the two stay put. When every item
-/// at that level on both sides is numbered, each number stays where it was. A first child moving up becomes the last
+/// at that level on both sides is numbered, each number stays where it was, and the lines nested under an item whose
+/// number changes width move as far as its text, so they stay nested. A first child moving up becomes the last
 /// child of the item before its parent, if there is one. A last child moving down becomes the first child of its
 /// parent's next item. Any other line swaps with the line next to it.
 ///
@@ -28,7 +29,7 @@ import Markdown
 /// so nothing moves into it.
 ///
 /// The lines being jumped over keep their text: the moving lines are removed from their place and inserted on the
-/// other side.
+/// other side. Only a number there can change, along with the indent of the lines under it when its width changes.
 public enum BlockMoves {
     public enum Direction: Sendable {
         case up, down
@@ -307,8 +308,8 @@ private struct LineLayout {
     }
 
     /// `unit` and `other` swap places and the lines between them stay put. The lines `unit` moves past keep their
-    /// text, apart from numbers: `unit` is inserted on their other side and removed from its old place. Nil when a
-    /// line would end up right under a table, where it would become a row.
+    /// text, apart from numbers and the indent under them: `unit` is inserted on their other side and removed from
+    /// its old place. Nil when a line would end up right under a table, where it would become a row.
     private func trade(
         _ unit: ClosedRange<Int>, with other: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange, keepsNumbers: Bool
     ) -> Candidate? {
@@ -359,41 +360,36 @@ private struct LineLayout {
 
     /// A first child moving up goes right before its parent, so it becomes the last child of the item before the
     /// parent, as in Obsidian. It stays put when there's no such item, or when that item is folded, since the child
-    /// would join its hidden lines. The child's next sibling takes its number.
+    /// would join its hidden lines. The child goes as deep as the new parent's text. Its next sibling takes its
+    /// number.
     private func moveBeforeParent(_ unit: ClosedRange<Int>, parent: Int, selection: NSRange) -> BlockMoves.Move? {
         guard case .sibling(let previous) = neighbor(of: parent...parent, direction: .up), !isFolded(previous.lowerBound) else { return nil }
         let unitRange = span(unit)
         let target = lines[parent].location
+        let (movingText, shifts) = edited(unitRange, with: reparenting(unit, from: parent, to: previous.lowerBound))
         // When the last line has no break, the break before it goes along.
         let lineBreak = hasBreak(unit.upperBound) ? "" : breakText(of: unit.lowerBound - 1)
-        var edits = [TextEdit(range: NSRange(location: target, length: 0), replacement: substring(unitRange) + lineBreak)]
+        var edits = [TextEdit(range: NSRange(location: target, length: 0), replacement: movingText + lineBreak)]
         let removedFrom = unitRange.location - lineBreak.utf16.count
         edits.append(TextEdit(range: NSRange(location: removedFrom, length: NSMaxRange(unitRange) - removedFrom), replacement: ""))
-        if case .sibling(let next) = neighbor(of: unit, direction: .down), let numbers = numbers(of: unit.lowerBound, next.lowerBound) {
-            edits.append(TextEdit(range: numbers.lower, replacement: substring(numbers.upper)))
+        if case .sibling(let next) = neighbor(of: unit, direction: .down), let number = shape(of: unit.lowerBound).number, shape(of: next.lowerBound).number != nil {
+            edits += shifting(next.lowerBound, number: substring(number))
         }
-        let place = Relocation(from: unitRange, to: target, length: unitRange.length + lineBreak.utf16.count, shifts: [])
+        let place = Relocation(from: unitRange, to: target, length: movingText.utf16.count + lineBreak.utf16.count, shifts: shifts)
         return checked(Candidate(edits: edits, selection: place.map(selection), places: [place]))
     }
 
     /// A last child moving down becomes the first child of the next item at its parent's level: before that item's
-    /// first child, or after its lines when it has none, as in Obsidian. It stays put when that item is folded. A
-    /// numbered child takes the number of the child it goes before, or 1.
+    /// first child, or after its lines when it has none, as in Obsidian. It stays put when that item is folded. It goes
+    /// as deep as the new parent's text, and a numbered child takes the number of the child it goes before, or 1.
     private func moveIntoNextItem(_ unit: ClosedRange<Int>, item: Int, selection: NSRange) -> BlockMoves.Move? {
         guard let parent = parent(of: unit.lowerBound), areSiblings(parent, item), !isFolded(item) else { return nil }
         let itemLines = listBlock(item)
         let quotes = shape(of: item).quotes
         let firstChild = itemLines.dropFirst().first { shape(of: $0).isItem && shape(of: $0).quotes == quotes }
         let unitRange = span(unit)
-        var movingText = substring(unitRange)
-        var shifts: [Shift] = []
-        if let number = shape(of: unit.lowerBound).number {
-            let newNumber = firstChild.map { child in shape(of: child).number.map(substring) } ?? "1"
-            if let newNumber {
-                movingText = replacing(number, in: movingText, from: unitRange.location, with: newNumber)
-                shifts = [Shift(after: NSMaxRange(number) - unitRange.location, by: newNumber.utf16.count - number.length)]
-            }
-        }
+        let newNumber = firstChild.map { child in shape(of: child).number.map(substring) } ?? "1"
+        var (movingText, shifts) = edited(unitRange, with: reparenting(unit, from: parent, to: item, number: newNumber))
         let target = firstChild.map { lines[$0].location } ?? NSMaxRange(lines[itemLines.upperBound])
         var lineBreak = ""
         if firstChild == nil, !hasBreak(itemLines.upperBound) {
@@ -742,14 +738,20 @@ private struct LineLayout {
             let next = shape(of: line)
             // Text indented under something, like the rest of an item's paragraph, is skipped too.
             let isIndentedText = !next.isItem && next.quotes >= quotes && column(of: line, afterQuotes: quotes) > 0
-            if next.isBlank || isNested(line, under: item) || isIndentedText {
+            // A sibling's child is skipped too, even when a narrower number, as 9 before 10, leaves it short of the
+            // item's text.
+            if next.isBlank || isNested(line, under: item) || isIndentedText
+                || (next.isItem && parent(of: line).map { areSiblings($0, item) } == true) {
                 line += step
                 continue
             }
             guard next.isItem, next.quotes == quotes else {
                 return next.isItem ? .none : .paragraph
             }
-            return isNested(item, under: line) ? .shallower(line: line) : .sibling(listBlock(line))
+            // The parent's next item is shallower too, even when its wider number, as 10 after 9, puts its text past
+            // the item's indent.
+            let isShallower = isNested(item, under: line) || parent(of: item).map { areSiblings($0, line) } == true
+            return isShallower ? .shallower(line: line) : .sibling(listBlock(line))
         }
         return .paragraph
     }
@@ -798,6 +800,49 @@ private struct LineLayout {
         wholes.contains { $0.kind == .frontmatter && $0.lines.contains(line) }
     }
 
+    /// Edits that move the list items of `unit` at its first item's level from under `parent` to under `newParent`,
+    /// as deep as `newParent`'s text, with the first one numbered `number` when it has a number.
+    private func reparenting(_ unit: ClosedRange<Int>, from parent: Int, to newParent: Int, number: String? = nil) -> [TextEdit] {
+        let columns = (shape(of: newParent).contentColumn ?? 0) - (shape(of: parent).contentColumn ?? 0)
+        let items = unit.filter { shape(of: $0).isItem && areSiblings($0, unit.lowerBound) }
+        return items.flatMap { shifting($0, by: columns, number: $0 == unit.lowerBound ? number : nil) }
+    }
+
+    /// Edits that indent the list item on `item` `columns` further, or less when negative, give it `number` when it's
+    /// numbered, and indent the lines nested under it as far as its text moves, so they stay nested.
+    private func shifting(_ item: Int, by columns: Int = 0, number: String? = nil) -> [TextEdit] {
+        let itemShape = shape(of: item)
+        var edits = indenting(item...item, by: columns, afterQuotes: itemShape.quotes)
+        var textColumns = columns
+        if let number, let old = itemShape.number, substring(old) != number {
+            edits.append(TextEdit(range: old, replacement: number))
+            textColumns += number.utf16.count - old.length
+        }
+        let block = listBlock(item)
+        if block.upperBound > item {
+            edits += indenting(item + 1...block.upperBound, by: textColumns, afterQuotes: itemShape.quotes)
+        }
+        return edits
+    }
+
+    /// Edits that indent each line of `range` that isn't blank `columns` further after its first `quotes` quote marks,
+    /// or take out up to that many spaces when negative.
+    private func indenting(_ range: ClosedRange<Int>, by columns: Int, afterQuotes quotes: Int) -> [TextEdit] {
+        guard columns != 0 else { return [] }
+        return range.compactMap { line in
+            guard !shape(of: line).isBlank else { return nil }
+            let indentation = indentation(of: line, afterQuotes: quotes)
+            guard columns < 0 else {
+                return TextEdit(range: NSRange(location: indentation.upperBound, length: 0), replacement: String(repeating: " ", count: columns))
+            }
+            var start = indentation.upperBound
+            while start > indentation.lowerBound, indentation.upperBound - start < -columns, units[start - 1] == Self.space {
+                start -= 1
+            }
+            return start < indentation.upperBound ? TextEdit(range: NSRange(location: start, length: indentation.upperBound - start), replacement: "") : nil
+        }
+    }
+
     /// Edits that give the numbered items at the level of `upper`'s first item the numbers in the order they stood,
     /// for a trade that puts the lower lines first: the lower items take the first numbers, the upper ones the rest.
     /// Nil unless every such item is numbered.
@@ -807,10 +852,7 @@ private struct LineLayout {
         let numbers = (upperItems + lowerItems).compactMap { shape(of: $0).number }
         guard numbers.count == upperItems.count + lowerItems.count else { return nil }
         func renumbered(_ items: [Int], to newNumbers: ArraySlice<NSRange>) -> [TextEdit] {
-            zip(items, newNumbers).compactMap { item, number in
-                guard let old = shape(of: item).number, substring(old) != substring(number) else { return nil }
-                return TextEdit(range: old, replacement: substring(number))
-            }
+            zip(items, newNumbers).flatMap { item, number in shifting(item, number: substring(number)) }
         }
         return (renumbered(upperItems, to: numbers.suffix(upperItems.count)), renumbered(lowerItems, to: numbers.prefix(lowerItems.count)))
     }
@@ -820,12 +862,6 @@ private struct LineLayout {
         let inside = edits.map { TextEdit(range: NSRange(location: $0.range.location - range.location, length: $0.range.length), replacement: $0.replacement) }
         let shifts = inside.map { Shift(after: NSMaxRange($0.range), by: ($0.replacement as NSString).length - $0.range.length) }
         return (TextEdit.applying(inside, to: substring(range)), shifts)
-    }
-
-    /// Both lines' numbers, when both are numbered items.
-    private func numbers(of upper: Int, _ lower: Int) -> (upper: NSRange, lower: NSRange)? {
-        guard let first = shape(of: upper).number, let second = shape(of: lower).number else { return nil }
-        return (first, second)
     }
 
     // MARK: Lines
@@ -865,11 +901,6 @@ private struct LineLayout {
 
     private func substring(_ range: NSRange) -> String {
         text.substring(with: range)
-    }
-
-    /// `moving`, which starts at `start` in the note, with `range` of the note replaced by `replacement`.
-    private func replacing(_ range: NSRange, in moving: String, from start: Int, with replacement: String) -> String {
-        (moving as NSString).replacingCharacters(in: NSRange(location: range.location - start, length: range.length), with: replacement)
     }
 
     private static func range(_ lower: Int, _ upper: Int) -> ClosedRange<Int>? {
@@ -941,6 +972,14 @@ private struct LineLayout {
 
     /// The indentation after the first `quotes` quote marks of `line`, each with one space after it, in columns.
     func column(of line: Int, afterQuotes quotes: Int) -> Int {
+        indentation(of: line, afterQuotes: quotes).reduce(0) { column, index in
+            units[index] == Self.tab ? column + 4 - column % 4 : column + 1
+        }
+    }
+
+    /// Where the blank space after the first `quotes` quote marks of `line`, each with one space after it, starts and
+    /// ends.
+    func indentation(of line: Int, afterQuotes quotes: Int) -> Range<Int> {
         let end = contentEnds[line]
         var index = lines[line].location
         for _ in 0..<quotes {
@@ -952,12 +991,11 @@ private struct LineLayout {
                 index += 1
             }
         }
-        var column = 0
+        let start = index
         while index < end, units[index] == Self.space || units[index] == Self.tab {
-            column = units[index] == Self.tab ? column + 4 - column % 4 : column + 1
             index += 1
         }
-        return column
+        return start..<index
     }
 
     private static func isDigit(_ unit: UInt16) -> Bool {
