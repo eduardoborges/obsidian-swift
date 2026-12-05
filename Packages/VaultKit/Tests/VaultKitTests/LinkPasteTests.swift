@@ -124,7 +124,7 @@ import Testing
         #expect(!isInside("Intro\n\n    code\n    more\n|\nafter"))
         #expect(!isInside("⟦    code⟧"))
         #expect(!isInside("**⟦bold⟧**"))
-        // Formulas, comments and the properties take converted HTML, as in Obsidian.
+        // Formulas and comments take converted HTML, as in Obsidian. The properties aren't a link or code either, though HTML pastes there as plain text (see `takesPlainText`).
         #expect(!isInside("$⟦x^2⟧$"))
         #expect(!isInside("%%⟦hidden⟧%%"))
         #expect(!isInside("---\ntitle: ⟦x⟧\n---\nbody"))
@@ -168,6 +168,7 @@ import Testing
                 let selection = NSRange(location: location, length: length)
                 let context = Comment(rawValue: MarkdownFormattingTests.mark(note, selection))
                 #expect(LinkPaste.isInsideLinkOrCode(selection, in: note, analysis: tracker) == LinkPaste.isInsideLinkOrCode(selection, in: note), context)
+                #expect(LinkPaste.takesPlainText(selection, in: note, analysis: tracker) == LinkPaste.takesPlainText(selection, in: note), context)
                 #expect(LinkPaste.link(pasting: "https://x.com", in: note, selection: selection, analysis: tracker) == LinkPaste.link(pasting: "https://x.com", in: note, selection: selection), context)
             }
         }

@@ -255,6 +255,10 @@ import UniformTypeIdentifiers
         #expect(paste(copyLink, over: "    |code") == .text)
         #expect(paste(copyLink, over: "A [[|]]") == .text)
         #expect(paste(copyLink, over: "C `|`") == .text)
+        // In the properties, where Markdown would break the YAML.
+        #expect(paste(copyLink, over: "---\nlink: |\ntags:\n  - um\n---\n# T") == .text)
+        #expect(paste(.markdown("**Bold** text"), over: "---\ntitle: ⟦x⟧\n---\nbody") == .text)
+        #expect(paste(copyLink, over: "---\nlink: x\n---\n|body") == copyLink)
         #expect(paste(copyLink, over: "Try |Obsidian") == copyLink)
         #expect(paste(copyLink, over: "⟦[Obsidian](https://obsidian.md)⟧") == copyLink)
         // Files and pictures go in as they do anywhere else.
