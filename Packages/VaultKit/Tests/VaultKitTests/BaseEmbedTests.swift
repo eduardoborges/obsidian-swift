@@ -129,6 +129,33 @@ import Testing
         #expect(!query.table(for: base.views[1]).rows.map(\.item.name).contains("DAS setembro"))
     }
 
+    /// The search and the limit don't hide a made row either, so the row New row made shows at once.
+    @Test func keepsAMadeRowThroughTheSearchAndTheLimit() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: Tudo
+                limit: 2
+                order: [file.name]
+                sort:
+                  - property: file.name
+                    direction: ASC
+            """)
+        let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS outubro", "DAS setembro"])
+
+        query.keptPaths = ["Tudo": ["Outra.md"]]
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS outubro", "DAS setembro", "Outra"])
+        #expect(query.table(for: base.views[0], search: "setembro").rows.map(\.item.name) == ["DAS setembro", "Outra"])
+    }
+
+    /// Whether the query has read a note, so the table can tell a row that hasn't loaded yet from one the view hides.
+    @Test func knowsWhichNotesItHasRead() throws {
+        let query = BaseQuery(base: try BaseFile.parse(""), basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
+        #expect(query.hasRecord(atPath: "Outra.md"))
+        #expect(!query.hasRecord(atPath: "Nova.md"))
+    }
+
     /// Obsidian's editor indents with tabs, which YAML doesn't allow, so a ```base block reads each tab at the start of
     /// a line as four spaces, as Obsidian does. A `.base` file doesn't.
     @Test func readsTabsInACodeBlockAsSpaces() throws {
