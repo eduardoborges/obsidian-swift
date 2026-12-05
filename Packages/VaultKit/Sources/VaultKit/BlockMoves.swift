@@ -265,29 +265,62 @@ private struct LineLayout {
     /// The lines of `unit` swap with the line above or below them, or with the whole folded fold, table or code block
     /// that line is part of. A blank line under a table goes with the table.
     private func tradeWithNextLine(_ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
-        if endsWithFoldedBlock(unit), let move = passBlock(unit, moving: direction, selection: selection) {
-            return move
-        }
         let next = direction == .up ? unit.lowerBound - 1 : unit.upperBound + 1
+        var bounds = 0..<lines.count
+        let endsWithFold = endsWithFoldedBlock(unit)
+        if endsWithFold {
+            let parent = parent(of: unit)
+            bounds = parent.lines
+            guard bounds.contains(next) else { return nil }
+            if let move = passBlock(unit, moving: direction, within: parent, selection: selection) {
+                return move
+            }
+        }
         guard lines.indices.contains(next) else { return nil }
         let tableAbove = direction == .up && shape(of: next).isBlank ? table(endingOn: next - 1) : nil
-        guard let neighbor = whole((tableAbove?.lowerBound ?? next)...next, bringsNestedLines: false, around: unit), !neighbor.overlaps(unit) else {
+        guard let neighbor = whole((tableAbove?.lowerBound ?? next)...next, bringsNestedLines: false, around: unit), !neighbor.overlaps(unit),
+              bounds.contains(neighbor.lowerBound), bounds.contains(neighbor.upperBound) else {
             return nil
         }
-        return jump(unit, past: neighbor, moving: direction, selection: selection)
+        return jump(unit, past: neighbor, moving: direction, selection: selection, within: bounds)
+    }
+
+    /// The lines of the quote or callout that holds `unit`, below a callout's title, and how many quote marks its own
+    /// lines start with. A folded callout nested in another one moves only among these, so it never leaves its parent.
+    /// The whole note, with no quote marks, for lines outside quotes.
+    private func parent(of unit: ClosedRange<Int>) -> (lines: Range<Int>, quotes: Int) {
+        var parent = (lines: 0..<lines.count, quotes: 0)
+        for block in blocks where NSMaxRange(block.range) <= units.count {
+            let isCallout: Bool
+            switch block.kind {
+            case .callout: isCallout = true
+            case .quote: isCallout = false
+            default: continue
+            }
+            let first = line(at: block.range.location)
+            let last = line(at: max(block.range.location, NSMaxRange(block.range) - 1))
+            let inside = (isCallout ? first + 1 : first)..<last + 1
+            guard inside.lowerBound <= unit.lowerBound, unit.upperBound < inside.upperBound, inside.count < parent.lines.count else { continue }
+            parent = (inside, shape(of: first).quotes)
+        }
+        return parent
     }
 
     /// `unit`, which ends with a folded list item or callout, trades places with the next block, as a list item, a
     /// heading, a paragraph or a table, and the blank lines between the two stay put. Right next to a paragraph, the
     /// paragraph would continue the fold's last line, so the block takes the blank lines past the paragraph along
     /// instead. Nil when neither keeps the folds.
-    private func passBlock(_ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange) -> BlockMoves.Move? {
+    private func passBlock(
+        _ unit: ClosedRange<Int>, moving direction: BlockMoves.Direction, within parent: (lines: Range<Int>, quotes: Int), selection: NSRange
+    ) -> BlockMoves.Move? {
         let step = direction == .up ? -1 : 1
+        let bounds = parent.lines
         var line = (direction == .up ? unit.lowerBound : unit.upperBound) + step
-        while lines.indices.contains(line), shape(of: line).isBlank {
+        while bounds.contains(line), shape(of: line).isBlank {
             line += step
         }
-        guard lines.indices.contains(line), let touching = blocks(touching: line, within: direction == .up ? 0..<unit.lowerBound : unit.upperBound + 1..<lines.count),
+        let within = direction == .up ? bounds.lowerBound..<unit.lowerBound : unit.upperBound + 1..<bounds.upperBound
+        guard bounds.contains(line), let touching = blocks(touching: line, within: within, quotes: parent.quotes),
               let nearest = direction == .up ? touching.last : touching.first,
               let grown = whole(nearest, bringsNestedLines: false, around: unit), !grown.overlaps(unit),
               let first = firstFilledLine(in: grown.lowerBound..<grown.upperBound + 1),
@@ -295,7 +328,7 @@ private struct LineLayout {
         let block = first...last
         var withBlanks = block
         while case let next = (direction == .up ? withBlanks.lowerBound : withBlanks.upperBound) + step,
-              lines.indices.contains(next), shape(of: next).isBlank {
+              bounds.contains(next), shape(of: next).isBlank {
             withBlanks = direction == .up ? next...withBlanks.upperBound : withBlanks.lowerBound...next
         }
         for neighbor in [block, withBlanks] {
@@ -308,9 +341,10 @@ private struct LineLayout {
     }
 
     /// The blocks of the lines around `line`, up to the blank lines above and below them or the edges of `bounds`: each
-    /// list item with the lines nested under it, each heading, quote, table or code block, and each paragraph. Nil
-    /// when they reach the frontmatter.
-    private func blocks(touching line: Int, within bounds: Range<Int>) -> [ClosedRange<Int>]? {
+    /// list item with the lines nested under it, each heading, quote, table or code block, and each paragraph. Inside
+    /// a quote whose lines start with `quotes` quote marks, only lines with more are a quote. Nil when they reach the
+    /// frontmatter.
+    private func blocks(touching line: Int, within bounds: Range<Int>, quotes: Int) -> [ClosedRange<Int>]? {
         var first = line
         while first > bounds.lowerBound, !shape(of: first - 1).isBlank {
             first -= 1
@@ -335,7 +369,7 @@ private struct LineLayout {
             } else if !headings.contains(start) {
                 // A paragraph or a quote runs on until a line that starts another block.
                 while end + 1 <= last, case let next = shape(of: end + 1), !next.isItem, !headings.contains(end + 1),
-                      (next.quotes > 0) == (startShape.quotes > 0), !wholes.contains(where: { $0.lines.contains(end + 1) }) {
+                      (next.quotes > quotes) == (startShape.quotes > quotes), !wholes.contains(where: { $0.lines.contains(end + 1) }) {
                     end += 1
                 }
             }
@@ -358,10 +392,13 @@ private struct LineLayout {
     /// past it as well, and so on, until `unit` lands where every fold keeps its lines: under the heading that ends
     /// the section, or above the section's heading. A folded heading moving down that would take in the lines after
     /// it goes on to the next heading of its level or a higher one. Nil when no such place comes before the edge of
-    /// the note or the frontmatter, or within a few tries, since each one reads the whole note again.
+    /// the note or the frontmatter, or within a few tries, since each one reads the whole note again. `neighbor` stays
+    /// within `bounds`.
     private func jump(
-        _ unit: ClosedRange<Int>, past neighbor: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange
+        _ unit: ClosedRange<Int>, past neighbor: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange,
+        within bounds: Range<Int>? = nil
     ) -> BlockMoves.Move? {
+        let bounds = bounds ?? 0..<lines.count
         var neighbor = neighbor
         for _ in 0..<16 {
             guard let candidate = trade(unit, with: neighbor, moving: direction, selection: selection, keepsNumbers: false) else { return nil }
@@ -380,7 +417,7 @@ private struct LineLayout {
             }
             guard lines.indices.contains(next),
                   let grown = whole(min(next, neighbor.lowerBound)...max(next, neighbor.upperBound), bringsNestedLines: false, around: unit),
-                  !grown.overlaps(unit) else { return nil }
+                  !grown.overlaps(unit), bounds.contains(grown.lowerBound), bounds.contains(grown.upperBound) else { return nil }
             neighbor = grown
         }
         return nil
