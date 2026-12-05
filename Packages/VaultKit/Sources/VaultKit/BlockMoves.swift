@@ -837,37 +837,52 @@ private struct LineLayout {
     /// Edits that move the list items of `unit` at its first item's level from under `parent` to under `newParent`,
     /// as deep as `newParent`'s text, with the first one numbered `number` when it has a number.
     private func reparenting(_ unit: ClosedRange<Int>, from parent: Int, to newParent: Int, number: String? = nil) -> [TextEdit] {
-        let columns = (shape(of: newParent).contentColumn ?? 0) - (shape(of: parent).contentColumn ?? 0)
+        let newColumn = shape(of: newParent).contentColumn ?? 0
+        let columns = newColumn - (shape(of: parent).contentColumn ?? 0)
         let items = unit.filter { shape(of: $0).isItem && areSiblings($0, unit.lowerBound) }
-        return items.flatMap { shifting($0, by: columns, number: $0 == unit.lowerBound ? number : nil) }
+        return items.flatMap { shifting($0, by: columns, reaching: newColumn, number: $0 == unit.lowerBound ? number : nil) }
     }
 
     /// Edits that indent the list item on `item` `columns` further, or less when negative, give it `number` when it's
-    /// numbered, and indent the lines nested under it as far as its text moves, so they stay nested.
-    private func shifting(_ item: Int, by columns: Int = 0, number: String? = nil) -> [TextEdit] {
+    /// numbered, and indent the lines nested under it as far as its text moves, so they stay nested. An item whose
+    /// tabs already reach column `reaching` stays where it is.
+    private func shifting(_ item: Int, by columns: Int = 0, reaching: Int? = nil, number: String? = nil) -> [TextEdit] {
         let itemShape = shape(of: item)
-        var edits = indenting(item...item, by: columns, afterQuotes: itemShape.quotes)
-        var textColumns = columns
+        let itemColumn = column(of: item, afterQuotes: itemShape.quotes)
+        var (edits, textColumns) = indenting(item...item, by: columns, reaching: reaching ?? itemColumn + columns, afterQuotes: itemShape.quotes)
         if let number, let old = itemShape.number, substring(old) != number {
             edits.append(TextEdit(range: old, replacement: number))
             textColumns += number.utf16.count - old.length
         }
         let block = listBlock(item)
         if block.upperBound > item {
-            edits += indenting(item + 1...block.upperBound, by: textColumns, afterQuotes: itemShape.quotes)
+            let textColumn = (itemShape.contentColumn ?? 0) + textColumns
+            edits += indenting(item + 1...block.upperBound, by: textColumns, reaching: textColumn, afterQuotes: itemShape.quotes).edits
         }
         return edits
     }
 
     /// Edits that indent each line of `range` that isn't blank `columns` further after its first `quotes` quote marks,
-    /// or take out up to that many spaces when negative.
-    private func indenting(_ range: ClosedRange<Int>, by columns: Int, afterQuotes quotes: Int) -> [TextEdit] {
-        guard columns != 0 else { return [] }
-        return range.compactMap { line in
-            guard !shape(of: line).isBlank else { return nil }
+    /// or take out up to that many spaces when negative, and how far they indent. Lines indented with tabs alone stay
+    /// put while the shallowest still reaches column `reaching`. Otherwise their tabs turn into spaces, so no line
+    /// mixes the two.
+    private func indenting(_ range: ClosedRange<Int>, by columns: Int, reaching: Int, afterQuotes quotes: Int) -> (edits: [TextEdit], columns: Int) {
+        guard columns != 0 else { return ([], 0) }
+        let filled = range.filter { !shape(of: $0).isBlank }
+        let isTabbed = { (line: Int) in
+            let indentation = self.indentation(of: line, afterQuotes: quotes)
+            return !indentation.isEmpty && indentation.allSatisfy { self.units[$0] == Self.tab }
+        }
+        if columns > 0, filled.allSatisfy(isTabbed), let shallowest = filled.map({ column(of: $0, afterQuotes: quotes) }).min(), shallowest >= reaching {
+            return ([], 0)
+        }
+        let edits = filled.compactMap { line -> TextEdit? in
             let indentation = indentation(of: line, afterQuotes: quotes)
             guard columns < 0 else {
-                return TextEdit(range: NSRange(location: indentation.upperBound, length: 0), replacement: String(repeating: " ", count: columns))
+                let hasTab = indentation.contains { units[$0] == Self.tab }
+                let range = hasTab ? NSRange(location: indentation.lowerBound, length: indentation.count) : NSRange(location: indentation.upperBound, length: 0)
+                let width = hasTab ? column(of: line, afterQuotes: quotes) + columns : columns
+                return TextEdit(range: range, replacement: String(repeating: " ", count: width))
             }
             var start = indentation.upperBound
             while start > indentation.lowerBound, indentation.upperBound - start < -columns, units[start - 1] == Self.space {
@@ -875,6 +890,7 @@ private struct LineLayout {
             }
             return start < indentation.upperBound ? TextEdit(range: NSRange(location: start, length: indentation.upperBound - start), replacement: "") : nil
         }
+        return (edits, columns)
     }
 
     /// Edits that give the numbered items at the level of `upper`'s first item the numbers in the order they stood,

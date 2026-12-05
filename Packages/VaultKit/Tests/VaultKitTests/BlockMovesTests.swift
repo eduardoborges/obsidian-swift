@@ -127,6 +127,15 @@ import Testing
         #expect(move(.up, "- A\n- B\n  9. B|1\n  10. B2\n      - B2a") == "- A\n  9. B|1\n- B\n  9. B2\n     - B2a")
     }
 
+    /// A tab that still reaches the item's text stays. One that falls short turns into spaces, so a line never mixes
+    /// the two.
+    @Test func tabbedNestedLinesStayTabbedWhileTheyReachTheText() {
+        #expect(move(.down, "9. ni|ne\n\t- filho\n10. dez") == "9. dez\n10. ni|ne\n\t- filho")
+        #expect(move(.down, "99. ni|ne\n\t- filho\n\t\t- neto\n100. cem") == "99. cem\n100. ni|ne\n     - filho\n         - neto")
+        #expect(move(.up, "10. A\n- B\n\t- B|1") == "10. A\n\t- B|1\n- B")
+        #expect(move(.up, "100. A\n- B\n\t- B|1") == "100. A\n       - B|1\n- B")
+    }
+
     @Test func aFirstChildMovesUpUnderTheItemBeforeItsParent() {
         #expect(move(.up, "- A\n- B\n  - B|1\n  - B2") == "- A\n  - B|1\n- B\n  - B2")
         // Its next item takes its number.
