@@ -282,7 +282,7 @@ private struct LineLayout {
               bounds.contains(neighbor.lowerBound), bounds.contains(neighbor.upperBound) else {
             return nil
         }
-        return jump(unit, past: neighbor, moving: direction, selection: selection, within: bounds)
+        return jump(unit, past: neighbor, moving: direction, selection: selection, within: bounds, keepsBlocksApart: endsWithFold)
     }
 
     /// The lines of the quote or callout that holds `unit`, below a callout's title, and how many quote marks its own
@@ -333,11 +333,44 @@ private struct LineLayout {
         }
         for neighbor in [block, withBlanks] {
             if let candidate = trade(unit, with: neighbor, moving: direction, selection: selection, keepsNumbers: false),
-               let move = checked(candidate) {
+               keepsBlocksApart(candidate), let move = checked(candidate) {
                 return move
             }
         }
         return nil
+    }
+
+    /// Whether every line that starts a block still starts one after `candidate`, so no paragraph it moves past runs
+    /// on from a list item, a callout or a paragraph that ends up right above it.
+    private func keepsBlocksApart(_ candidate: Candidate) -> Bool {
+        let newText = TextEdit.applying(candidate.edits, to: text as String)
+        let newLines = Self.lines(of: Array(newText.utf16)).lines
+        let startsAfter = Self.blockStarts(in: newText, blocks: LivePreview.analyze(newText).blocks, lines: newLines)
+        return Self.blockStarts(in: text as String, blocks: blocks, lines: lines).allSatisfy { line in
+            guard let moved = location(of: lines[line].location, after: candidate) else { return true }
+            return startsAfter.contains(Self.line(at: moved, in: newLines))
+        }
+    }
+
+    /// The lines a block starts on, as the parser reads them, and the line under each callout's title, which the
+    /// parser reads as part of the title's paragraph.
+    private static func blockStarts(in text: String, blocks: [LivePreview.Block], lines: [NSRange]) -> IndexSet {
+        var starts = IndexSet()
+        func visit(_ markup: Markup) {
+            if markup is BlockMarkup, !(markup is Document), let line = markup.range?.lowerBound.line {
+                starts.insert(line - 1)
+            }
+            markup.children.forEach(visit)
+        }
+        visit(ParsedNote(text).document)
+        for block in blocks where NSMaxRange(block.range) <= (text as NSString).length {
+            guard case .callout = block.kind else { continue }
+            let title = line(at: block.range.location, in: lines)
+            if title + 1 < lines.count, lines[title + 1].location < NSMaxRange(block.range) {
+                starts.insert(title + 1)
+            }
+        }
+        return starts
     }
 
     /// The blocks of the lines around `line`, up to the blank lines above and below them or the edges of `bounds`: each
@@ -393,10 +426,10 @@ private struct LineLayout {
     /// the section, or above the section's heading. A folded heading moving down that would take in the lines after
     /// it goes on to the next heading of its level or a higher one. Nil when no such place comes before the edge of
     /// the note or the frontmatter, or within a few tries, since each one reads the whole note again. `neighbor` stays
-    /// within `bounds`.
+    /// within `bounds`, and with `keepsBlocksApart`, a place where a paragraph would run on from the line above it fails.
     private func jump(
         _ unit: ClosedRange<Int>, past neighbor: ClosedRange<Int>, moving direction: BlockMoves.Direction, selection: NSRange,
-        within bounds: Range<Int>? = nil
+        within bounds: Range<Int>? = nil, keepsBlocksApart keepsBlocks: Bool = false
     ) -> BlockMoves.Move? {
         let bounds = bounds ?? 0..<lines.count
         var neighbor = neighbor
@@ -405,7 +438,7 @@ private struct LineLayout {
             var next = direction == .up ? neighbor.lowerBound - 1 : neighbor.upperBound + 1
             switch check(candidate) {
             case .move(let move):
-                return move
+                return !keepsBlocks || keepsBlocksApart(candidate) ? move : nil
             case .fails:
                 return nil
             case .landsInFold:

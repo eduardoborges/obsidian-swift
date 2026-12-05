@@ -332,6 +332,16 @@ import Testing
         #expect(move(.down, "\(callout)\n# A\ntext a\n\n# B\n\ntext b", folded: ["> [!tip]", "# A"]) == "# A\ntext a\n\n# B\n\(callout)\n\ntext b")
     }
 
+    /// A folded block passes a paragraph only where the paragraph stays a block of its own, not right under a list
+    /// item or another paragraph that it would run on from.
+    @Test func aFoldedBlockLeavesNoParagraphRunningOn() {
+        #expect(move(.down, "- beta\n- al|fa\n  - c\n\np3\np4\n\nend\n", folded: ["- alfa"]) == nil)
+        #expect(move(.down, "para\n> [!tip]- Di|ca\n> a\n\np3\n\nend\n", folded: ["> [!tip]"]) == nil)
+        // Under a heading or a blank line, the paragraph starts a block of its own.
+        #expect(move(.down, "# H\n> [!tip]- Di|ca\n> a\n\np3\n\nend\n", folded: ["> [!tip]"]) == "# H\np3\n\n> [!tip]- Di|ca\n> a\n\nend\n")
+        #expect(move(.down, "- beta\n\n- al|fa\n  - c\n\np3\n\nend\n", folded: ["- alfa"]) == "- beta\n\np3\n\n- al|fa\n  - c\n\nend\n")
+    }
+
     /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
     @Test func aFoldThatIsJumpedOverStaysFolded() {
         // The fold's first line before the move, and after it when a number changes.
