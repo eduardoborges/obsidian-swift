@@ -10,6 +10,7 @@ extension SourceMap {
     /// The end of a code span or an HTML tag that breaks a line is counted from where the text on its last line
     /// starts, and an HTML tag's count leaves its closing `>` out.
     func range(of markup: Markup) -> Range<String.Index>? {
+        if markup is Strikethrough, let range = strikethroughRange(markup) { return range }
         guard let source = markup.range else { return nil }
         guard markup is InlineMarkup, let block = Self.leafBlock(holding: markup),
               let blockStart = block.range?.lowerBound, source.upperBound.line > blockStart.line else {
@@ -24,6 +25,20 @@ extension SourceMap {
         }
         guard lower <= upper else { return range(of: source) }
         return range(of: lower..<upper)
+    }
+
+    /// cmark-gfm leaves a strikethrough's end on the line it starts on, so one that breaks a line ends in the wrong
+    /// place or has no range at all. It runs from the tildes before its first child to the ones after its last.
+    private func strikethroughRange(_ markup: Markup) -> Range<String.Index>? {
+        guard markup.childCount > 0,
+              let first = markup.child(at: 0).flatMap(range(of:)),
+              let last = markup.child(at: markup.childCount - 1).flatMap(range(of:)) else { return nil }
+        let tilde = UInt8(ascii: "~")
+        let opening = text.utf8[..<first.lowerBound].reversed().prefix { $0 == tilde }.count
+        let closing = text.utf8[last.upperBound...].prefix { $0 == tilde }.count
+        let width = min(opening, closing)
+        guard width > 0 else { return nil }
+        return text.utf8.index(first.lowerBound, offsetBy: -width)..<text.utf8.index(last.upperBound, offsetBy: width)
     }
 
     private static func leafBlock(holding markup: Markup) -> Markup? {

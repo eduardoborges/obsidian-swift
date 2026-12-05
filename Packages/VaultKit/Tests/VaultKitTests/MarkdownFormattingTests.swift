@@ -94,6 +94,11 @@ import Testing
         #expect(toggle(.code, "> a `code\n> mo⟦re⟧` end") == "> a code\n> mo⟦re⟧ end")
     }
 
+    @Test func unwrapsAStrikethroughThatBreaksALine() {
+        #expect(toggle(.strikethrough, "> q ~~zeta\nlazy ⟦xi⟧~~ end") == "> q zeta\nlazy ⟦xi⟧ end")
+        #expect(toggle(.strikethrough, "plain ~~sa\n⟦sb⟧~~ end") == "plain sa\n⟦sb⟧ end")
+    }
+
     /// cmark doesn't break lines at these. The source map that places its spans in the note mustn't either, or the
     /// unwrap would delete the wrong characters.
     @Test(arguments: ["\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}"])

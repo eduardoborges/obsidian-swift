@@ -43,6 +43,26 @@ import Testing
         #expect(visibleAway(text).components(separatedBy: "\n").last == line)
     }
 
+    /// cmark-gfm leaves a strikethrough's end on the line it starts on.
+    @Test(arguments: [
+        ("> q ~~zeta\nlazy xi~~ end", "q zeta\nlazy xi end"),
+        ("- task ~~zeta\n  cont xi~~ end", "task zeta\n  cont xi end"),
+        ("plain ~~sa\nsb~~ end", "plain sa\nsb end"),
+        ("plain ~sa\nsb~ end", "plain sa\nsb end"),
+    ])
+    func hidesTheTildesOfAStrikethroughThatBreaksALine(text: String, lines: String) {
+        #expect(visibleAway(text).hasSuffix(lines), "\(visibleAway(text).debugDescription)")
+    }
+
+    @Test(arguments: [
+        ("> q ~~zeta\nlazy xi~~ end", "~~zeta\nlazy xi~~"),
+        ("plain ~~sa\nsb~~ end", "~~sa\nsb~~"),
+    ])
+    func strikesThroughBothLines(text: String, struck: String) {
+        let spans = SyntaxHighlighter.spans(in: text).filter { $0.role == .strikethrough }
+        #expect(spans.map { (text as NSString).substring(with: $0.range) } == [struck])
+    }
+
     @Test(arguments: [
         "- a <span\nclass=\"x\"> end",
         "- b <span\n  class=\"x\"> end",
@@ -91,6 +111,8 @@ import Testing
             "> c `code\n> more` e `x` fim",
             "- a `code\n more` fim",
             "1.  x `c\n  more` fim",
+            "> q ~~zeta\nlazy xi~~ fim",
+            "- task ~~zeta\n  cont **xi**~~ fim",
         ]
         let files = FileManager.default.enumerator(at: sampleVault, includingPropertiesForKeys: nil)
         while let url = files?.nextObject() as? URL {
