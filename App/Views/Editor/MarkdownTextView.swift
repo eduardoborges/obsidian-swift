@@ -276,7 +276,7 @@ class MarkdownTextView: NSTextView {
     }
 
     /// What Paste adds from `pasteboard` over the selection, with any HTML on it converted when the setting is on,
-    /// except inside a link, an embed or code (see `AttachmentImporter.paste(_:over:in:analysis:)`).
+    /// except inside a link, an embed, code or the properties (see `AttachmentImporter.paste(_:over:in:analysis:)`).
     func pasteKind(on pasteboard: NSPasteboard, analysis: LivePreviewTracker) -> AttachmentImporter.Paste? {
         let kind = AttachmentInserter.paste(from: pasteboard, convertingHTML: convertsPastedHTML)
         return AttachmentImporter.paste(kind, over: selectedRange(), in: string, analysis: analysis)

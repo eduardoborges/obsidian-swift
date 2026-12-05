@@ -38,13 +38,33 @@ public enum LinkPaste {
 
     /// Whether a paste over `selection` lands inside a link, an embed or code: the caret, or either end of the
     /// selection, falls within one. A selection that takes in a whole link isn't inside it. A caret right before an
-    /// indented code block's code, or right after it, is inside the block too, since no fence sits there. `analysis`
-    /// is as for `link(pasting:in:selection:analysis:)`.
+    /// indented code block's code, or right after it, is inside the block too, since no fence sits there. So is one
+    /// in an empty `[[]]`, `![[]]` or `` ` ` ``, as autopair leaves after typing `[[` or a backtick, which the parse
+    /// doesn't count as a link or code. `analysis` is as for `link(pasting:in:selection:analysis:)`.
     public static func isInsideLinkOrCode(_ selection: NSRange, in text: String, analysis: LivePreviewTracker? = nil) -> Bool {
         let nsText = text as NSString
-        let ends = [selection.location, NSMaxRange(selection)]
+        return isInsideLinkOrCode(selection, in: nsText, syntax: Syntax(around: selection, in: nsText, analysis: analysis))
+    }
+
+    /// Whether HTML pasted over `selection` goes in as its plain text: inside a link, an embed or code, as
+    /// `isInsideLinkOrCode(_:in:analysis:)` says, or in the properties, where Markdown like `[a](b)` or `**a**` isn't
+    /// valid YAML. `analysis` is as for `link(pasting:in:selection:analysis:)`.
+    public static func takesPlainText(_ selection: NSRange, in text: String, analysis: LivePreviewTracker? = nil) -> Bool {
+        let nsText = text as NSString
         let syntax = Syntax(around: selection, in: nsText, analysis: analysis)
+        let ends = [selection.location, NSMaxRange(selection)]
+        if let frontmatter = syntax.frontmatter, ends.contains(where: { frontmatter.location < $0 && $0 < NSMaxRange(frontmatter) }) {
+            return true
+        }
+        return isInsideLinkOrCode(selection, in: nsText, syntax: syntax)
+    }
+
+    private static func isInsideLinkOrCode(_ selection: NSRange, in nsText: NSString, syntax: Syntax) -> Bool {
+        let ends = [selection.location, NSMaxRange(selection)]
         if syntax.linksAndCode.contains(where: { span in ends.contains { span.location < $0 && $0 < NSMaxRange(span) } }) {
+            return true
+        }
+        if ends.contains(where: { isInsideEmptyLinkOrCode($0, in: nsText) }) {
             return true
         }
         if syntax.indentedCode.contains(where: { $0.location <= selection.location && selection.location <= NSMaxRange($0) }) {
@@ -54,9 +74,23 @@ public enum LinkPaste {
         return selection.location == nsText.length && AttachmentImporter.endsInOpenCode(nsText)
     }
 
+    /// Whether `location` sits between `[[` and `]]` or between two backticks.
+    private static func isInsideEmptyLinkOrCode(_ location: Int, in text: NSString) -> Bool {
+        func characters(from start: Int, length: Int) -> String? {
+            guard start >= 0, start + length <= text.length else { return nil }
+            return text.substring(with: NSRange(location: start, length: length))
+        }
+        if characters(from: location - 2, length: 2) == "[[", characters(from: location, length: 2) == "]]" {
+            return true
+        }
+        return characters(from: location - 1, length: 1) == "`" && characters(from: location, length: 1) == "`"
+    }
+
     /// The analysis of the blocks around a selection, which is all a paste there looks at.
     private struct Syntax {
         let preview: LivePreview
+        /// The properties, fences included.
+        let frontmatter: NSRange?
         /// Markdown links and images, wikilinks, embeds, bare URLs and code.
         let linksAndCode: [NSRange]
         /// The code of each indented code block, up to the end of its last line.
@@ -65,7 +99,7 @@ public enum LinkPaste {
         init(around selection: NSRange, in text: NSString, analysis: LivePreviewTracker?) {
             let analysis = analysis ?? LivePreviewTracker(text)
             preview = analysis.preview(touching: [selection])
-            let frontmatter = preview.styles.first { $0.role == .frontmatter }?.range
+            frontmatter = preview.styles.first { $0.role == .frontmatter }?.range
             linksAndCode = preview.styles.filter { $0.role == .link || $0.role == .code }.map(\.range)
                 + analysis.markdownLinks(touching: [selection])
                 + (frontmatter.map { Self.links(inFrontmatter: $0, of: text) } ?? [])
