@@ -6,14 +6,22 @@ extension SourceMap {
     /// cmark-gfm counts the columns of the inline nodes on a paragraph's later lines from where its first line's
     /// text starts. A line whose text starts elsewhere, like a lazy line right under a list item or a quote
     /// (`- item\nlazy **bold**`), would put the bold, links and code on it a few characters off.
+    ///
+    /// The end of a code span or an HTML tag that breaks a line is counted from where the text on its last line
+    /// starts, and an HTML tag's count leaves its closing `>` out.
     func range(of markup: Markup) -> Range<String.Index>? {
         guard let source = markup.range else { return nil }
         guard markup is InlineMarkup, let block = Self.leafBlock(holding: markup),
               let blockStart = block.range?.lowerBound, source.upperBound.line > blockStart.line else {
             return range(of: source)
         }
-        let lower = shifted(source.lowerBound, in: block, from: blockStart)
-        let upper = shifted(source.upperBound, in: block, from: blockStart)
+        let lower = shifted(source.lowerBound, in: block, from: blockStart, by: 1 - blockStart.column)
+        let breaksLine = source.upperBound.line > source.lowerBound.line && (markup is InlineCode || markup is InlineHTML)
+        let upper = if breaksLine {
+            shifted(source.upperBound, in: block, from: blockStart, by: markup is InlineHTML ? 1 : 0)
+        } else {
+            shifted(source.upperBound, in: block, from: blockStart, by: 1 - blockStart.column)
+        }
         guard lower <= upper else { return range(of: source) }
         return range(of: lower..<upper)
     }
@@ -26,10 +34,11 @@ extension SourceMap {
         return node
     }
 
-    private func shifted(_ location: SourceLocation, in block: Markup, from blockStart: SourceLocation) -> SourceLocation {
+    /// `location` moved to where the text on its line starts, plus `offset` columns.
+    private func shifted(_ location: SourceLocation, in block: Markup, from blockStart: SourceLocation, by offset: Int) -> SourceLocation {
         guard location.line > blockStart.line, location.line <= lineCount,
               let start = textStart(onLine: location.line, in: block) else { return location }
-        let column = location.column + start - (blockStart.column - 1)
+        let column = location.column + start + offset
         guard column >= 1 else { return location }
         return SourceLocation(line: location.line, column: column, source: location.source)
     }
