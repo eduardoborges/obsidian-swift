@@ -236,6 +236,35 @@ import Testing
         #expect(callout("> fora\nte|xto") == "> fora\n\n> [!note]\n> te|xto")
     }
 
+    /// A line of the outer quote marks goes after the new callout when the quote or callout it sits in goes on below,
+    /// or the next line would carry on the callout's last paragraph.
+    @Test func endsACalloutBeforeTheRestOfTheQuote() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        #expect(callout("> [!tip] T\n> a|\n> b") == "> [!tip] T\n> > [!note]\n> > a|\n>\n> b")
+        #expect(callout("> um\n> do|is\n> tres") == "> um\n> > [!note]\n> > do|is\n>\n> tres")
+        #expect(callout("> [!tip] T\n> ⟦a\n> b⟧\n> c") == "> [!tip] T\n> > [!note]\n> > ⟦a\n> > b⟧\n>\n> c")
+        #expect(callout("> [!tip] T\n> |\n> b") == "> [!tip] T\n> > [!note] |\n>\n> b")
+        #expect(callout("> [!tip] T\n> a|\n> > b") == "> [!tip] T\n> > [!note]\n> > a|\n>\n> > b")
+        #expect(callout("> [!tip] T\r\n> a|\r\n>b") == "> [!tip] T\r\n> > [!note]\r\n> > a|\r\n>\r\n>b")
+        // A blank line already ends the callout.
+        #expect(callout("> [!tip] T\n> a|\n>\n> b") == "> [!tip] T\n> > [!note]\n> > a|\n>\n> b")
+
+        // The new callout ends at the separator, and the line under it stays in the outer quote or callout.
+        let cases = [
+            ("> [!tip] T\n> a|\n> b", "> > [!note]\n> > a\n", "b"),
+            ("> um\n> do|is\n> tres", "> > [!note]\n> > dois\n", "tres"),
+            ("> [!tip] T\n> |\n> b", "> > [!note] \n", "b"),
+        ]
+        for (marked, inner, rest) in cases {
+            let text = (callout(marked) ?? "").replacingOccurrences(of: "|", with: "") as NSString
+            let blocks = LivePreview.analyze(text as String).blocks
+            let note = blocks.first { $0.kind == .callout(kind: "note") }
+            #expect(note.map { text.substring(with: $0.range) } == inner)
+            let outer = CalloutType.callout(at: text.range(of: rest, options: .backwards).location, in: blocks, text: text)
+            #expect(outer?.kind != .callout(kind: "note"))
+        }
+    }
+
     @Test func insertsRulesThatDontMakeHeadings() {
         let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
         #expect(rule("texto|") == "texto\n\n---\n|")

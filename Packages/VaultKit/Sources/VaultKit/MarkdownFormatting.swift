@@ -320,8 +320,9 @@ public enum MarkdownFormatting {
     /// Puts the selected lines, or the caret's line, in a `> [!note]` callout. On a blank line, the caret goes after
     /// `> [!note] `, where the callout's title goes. Lines inside a quote or callout get the new callout nested in it,
     /// after the quote marks they share with the line above, so the outer one stays whole. Under a line quoted
-    /// deeper, a line of the outer marks goes before the callout, or its first line would carry on that quote. A
-    /// callout's title takes its body along, so that callout goes inside the new one whole.
+    /// deeper, a line of the outer marks goes before the callout, or its first line would carry on that quote. When
+    /// the outer quote goes on with text below, a line of its marks goes after the callout too. A callout's title
+    /// takes its body along, so that callout goes inside the new one whole.
     public static func insertCallout(in text: String, selection: NSRange) -> TextChange {
         let nsText = text as NSString
         let ranges = extendingThroughCalloutBody(lines(covering: selection, in: nsText), in: nsText)
@@ -335,23 +336,47 @@ public enum MarkdownFormatting {
         let firstOuter = nsText.substring(with: outerMarks(of: ranges[0]))
         let separator = depthAbove > depth ? String(firstOuter.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed()) + lineBreak : ""
         let header = separator + spaced(firstOuter) + "> [!note]"
+        func textAfterOuterMarks(of line: NSRange) -> String {
+            let marks = outerMarks(of: line)
+            return nsText.substring(with: NSRange(location: NSMaxRange(marks), length: NSMaxRange(line) - NSMaxRange(marks)))
+        }
+        func isBlank(_ text: String) -> Bool { text.allSatisfy { $0 == " " || $0 == "\t" } }
+        // Under a callout whose last line has text, the next line of the same quote would carry on that text inside
+        // the callout, so a line of the outer marks goes after the callout to end it. When the last line is quoted
+        // deeper, the next line already carried on its text, and that stays as it was.
+        func closing(after last: NSRange, hasText: Bool) -> TextEdit? {
+            let end = NSMaxRange(nsText.lineRange(for: NSRange(location: last.location, length: 0)))
+            guard depth > 0, hasText, end > NSMaxRange(last), end < nsText.length else { return nil }
+            guard MarkdownTable.quoteMarks(in: nsText, from: last.location, to: NSMaxRange(last), upTo: .max).count <= depth else { return nil }
+            let next = EditingRules.contentRange(ofLineAt: end, in: nsText)
+            let nextMarks = MarkdownTable.quoteMarks(in: nsText, from: next.location, to: NSMaxRange(next), upTo: depth)
+            guard nextMarks.count == depth, !isBlank(textAfterOuterMarks(of: next)) else { return nil }
+            let marks = nsText.substring(with: outerMarks(of: next))
+            let line = String(marks.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed())
+            return TextEdit(range: NSRange(location: NSMaxRange(last), length: 0), replacement: self.lineBreak(endingLine: last, in: nsText) + line, caret: nil)
+        }
         let first = MarkdownLine(nsText.substring(with: ranges[0]))
         if ranges.count == 1, first.isBlank, !first.isCalloutTitle {
             let replacement = header + " "
             let edit = TextEdit(range: ranges[0], replacement: replacement, caret: nil)
-            return TextChange(edits: [edit], selection: NSRange(location: ranges[0].location + (replacement as NSString).length, length: 0))
+            let edits = [edit] + [closing(after: ranges[0], hasText: true)].compactMap { $0 }
+            return TextChange(edits: edits, selection: NSRange(location: ranges[0].location + (replacement as NSString).length, length: 0))
         }
         var edits: [TextEdit] = []
         for (index, range) in ranges.enumerated() {
             let marks = outerMarks(of: range)
             let outer = nsText.substring(with: marks)
             // A line with nothing after the outer marks gets a bare `>`. A line with its own marks or text gets `> `.
-            let rest = nsText.substring(with: NSRange(location: NSMaxRange(marks), length: NSMaxRange(range) - NSMaxRange(marks)))
-            let isEmpty = rest.allSatisfy { $0 == " " || $0 == "\t" }
-            let prefix = (index == 0 ? header + lineBreak : "") + spaced(outer) + (isEmpty ? ">" : "> ")
+            let prefix = (index == 0 ? header + lineBreak : "") + spaced(outer) + (isBlank(textAfterOuterMarks(of: range)) ? ">" : "> ")
             edits.append(TextEdit(range: marks, replacement: prefix, caret: nil))
         }
-        return TextChange(edits: edits, selection: mappedPastPrefixes(selection, after: edits))
+        // The closing line goes after the selection, so it's left out of mapping it.
+        let mapped = mappedPastPrefixes(selection, after: edits)
+        let last = ranges[ranges.count - 1]
+        if let closing = closing(after: last, hasText: !isBlank(textAfterOuterMarks(of: last))) {
+            edits.append(closing)
+        }
+        return TextChange(edits: edits, selection: mapped)
     }
 
     /// Quote marks copied from a line, with a space after the last `>` if the line had none.
