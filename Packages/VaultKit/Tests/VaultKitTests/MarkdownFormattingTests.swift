@@ -209,6 +209,21 @@ import Testing
         #expect(callout("u|m") == "> [!note]\n> u|m")
     }
 
+    /// A line in a quote or callout gets a callout nested in it, which keeps the outer one whole.
+    @Test func nestsACalloutInTheQuoteItsLineIsIn() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        #expect(callout("> [!tip]+ Título\n> te|xto") == "> [!tip]+ Título\n> > [!note]\n> > te|xto")
+        #expect(callout("> [!tip] Título\n> ⟦um\n>\n> dois⟧") == "> [!tip] Título\n> > [!note]\n> > ⟦um\n>>\n> > dois⟧")
+        #expect(callout("> [!tip] Título\n> |") == "> [!tip] Título\n> > [!note] |")
+        #expect(callout("> [!tip] Título\n|> texto") == "> [!tip] Título\n> > [!note]\n> > |texto")
+        #expect(callout("> [!tip] Fora\n> > [!note] De|ntro") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro")
+        // An empty callout title keeps its type and goes inside the new callout.
+        #expect(callout("> [!warning]|\n> corpo") == "> [!note]\n> > [!warning]|\n> corpo")
+        // A whole callout, or a quote under a paragraph, goes inside the new callout.
+        #expect(callout("⟦> [!tip] Título\n> texto⟧") == "> [!note]\n> ⟦> [!tip] Título\n> > texto⟧")
+        #expect(callout("Antes\n> te|xto") == "Antes\n> [!note]\n> > te|xto")
+    }
+
     @Test func insertsRulesThatDontMakeHeadings() {
         let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
         #expect(rule("texto|") == "texto\n\n---\n|")

@@ -318,23 +318,42 @@ public enum MarkdownFormatting {
     // MARK: Inserting blocks
 
     /// Puts the selected lines, or the caret's line, in a `> [!note]` callout. On a blank line, the caret goes after
-    /// `> [!note] `, where the callout's title goes.
+    /// `> [!note] `, where the callout's title goes. Lines inside a quote or callout get the new callout nested in it,
+    /// after the quote marks they share with the line above, so the outer one stays whole.
     public static func insertCallout(in text: String, selection: NSRange) -> TextChange {
         let nsText = text as NSString
         let ranges = lines(covering: selection, in: nsText)
+        let depth = enclosingQuoteDepth(of: ranges[0], in: nsText)
+        // The outer quote marks are part of each edit, so a caret before them still lands in the line's text.
+        func outerMarks(of line: NSRange) -> NSRange {
+            let end = MarkdownTable.quoteMarks(in: nsText, from: line.location, to: NSMaxRange(line), upTo: depth).end
+            return NSRange(location: line.location, length: end - line.location)
+        }
         let header = "> [!note]"
-        if ranges.count == 1, MarkdownLine(nsText.substring(with: ranges[0])).isBlank {
-            let replacement = header + " "
+        let first = MarkdownLine(nsText.substring(with: ranges[0]))
+        if ranges.count == 1, first.isBlank, !first.isCalloutTitle {
+            let replacement = nsText.substring(with: outerMarks(of: ranges[0])) + header + " "
             let edit = TextEdit(range: ranges[0], replacement: replacement, caret: nil)
             return TextChange(edits: [edit], selection: NSRange(location: ranges[0].location + (replacement as NSString).length, length: 0))
         }
         var edits: [TextEdit] = []
         for (index, range) in ranges.enumerated() {
-            let isBlank = MarkdownLine(nsText.substring(with: range)).isBlank
-            let prefix = (index == 0 ? header + "\n" : "") + (isBlank ? ">" : "> ")
-            edits.append(TextEdit(range: NSRange(location: range.location, length: 0), replacement: prefix, caret: nil))
+            let marks = outerMarks(of: range)
+            let outer = nsText.substring(with: marks)
+            let line = MarkdownLine(nsText.substring(with: range))
+            let isBlank = line.isBlank && !line.isCalloutTitle
+            let prefix = outer + (index == 0 ? header + "\n" + outer : "") + (isBlank ? ">" : "> ")
+            edits.append(TextEdit(range: marks, replacement: prefix, caret: nil))
         }
         return TextChange(edits: edits, selection: mappedPastPrefixes(selection, after: edits))
+    }
+
+    /// How many quote marks `line` shares with the line above it: the depth of the quote or callout it sits in.
+    private static func enclosingQuoteDepth(of line: NSRange, in text: NSString) -> Int {
+        guard line.location > 0 else { return 0 }
+        let above = EditingRules.contentRange(ofLineAt: line.location - 1, in: text)
+        let depth = { (line: NSRange) in MarkdownTable.quoteMarks(in: text, from: line.location, to: NSMaxRange(line), upTo: .max).count }
+        return min(depth(line), depth(above))
     }
 
     /// A `---` rule on the caret's line when it's blank, or on a new line under it, with a blank line before it so
@@ -531,6 +550,9 @@ struct MarkdownLine {
     var boxStart: Int { (quote + indentation + (Self.marker(list) ?? "")).utf16.count }
 
     var isBlank: Bool { content.allSatisfy(\.isWhitespace) && list == nil && heading.isEmpty }
+
+    /// Whether the line opens a callout, as `> [!tip] Title` does. `isBlank` is true for one with no title.
+    var isCalloutTitle: Bool { quote.contains("[!") }
 
     var isDone: Bool {
         guard let box else { return false }

@@ -259,6 +259,8 @@ private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? 
         #expect(pick(.callout, "/") == "> [!note] ‸")
         #expect(pick(.callout, "- /") == "> [!note] ‸")
         #expect(pick(.callout, "Text /callout") == "> [!note]\n> Text ‸")
+        #expect(pick(.callout, "> [!tip]+ Título\n> Texto /callout") == "> [!tip]+ Título\n> > [!note]\n> > Texto ‸")
+        #expect(pick(.callout, "> [!tip] Título\n> /callout") == "> [!tip] Título\n> > [!note] ‸")
     }
 
     @Test func turnsTheLineIntoACodeOrMathBlock() {
