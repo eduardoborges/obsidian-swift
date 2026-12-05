@@ -166,9 +166,10 @@ public final class BaseQuery {
     let types: [String: PropertyType]
     private var parsed: [String: Result<BaseExpression, BaseError>] = [:]
     private var filterProblems: [String] = []
-    /// Notes the table shows even when the filters leave them out, as a row just made in the table stays in Notion
-    /// until it has the values the filters ask for.
-    public var keptPaths: Set<String> = []
+    /// Notes a view shows even when the filters leave them out, by the view's name, as a row just made in a table
+    /// stays in Notion until it has the values the filters ask for. Only the view that made a row keeps it, and there
+    /// the search and the limit don't hide it either.
+    public var keptPaths: [String: Set<String>] = [:]
     /// The files that link to or embed each file. Worked out the first time a formula reads `file.backlinks`,
     /// since that resolves every link in the vault. The queries `with` makes have the same notes, so they
     /// share it, and a formula's preview doesn't work it out again at each keystroke.
@@ -214,8 +215,9 @@ public final class BaseQuery {
         // One evaluation per note serves the filters, the sort, the groups and the cells, so each formula runs
         // once per row.
         let candidates: [Candidate] = records.map { ($0, RowEvaluation(query: self, record: $0)) }
+        let kept = keptPaths[view.name] ?? []
         var matching = candidates.filter { record, row in
-            keptPaths.contains(record.item.path)
+            kept.contains(record.item.path)
                 || [base.filters, view.filters].allSatisfy { filter in filter.map { row.passes($0) } ?? true }
         }
         matching = sorted(matching, by: view.sort)
@@ -225,8 +227,9 @@ public final class BaseQuery {
             let shown = Set(groupOrder.map(Self.groupKey))
             matching = matching.filter { shown.contains(Self.groupKey($0.row.column(groupBy.property))) }
         }
+        // A made row past the limit stays too, in its place in the sort.
         if let limit = view.limit {
-            matching = Array(matching.prefix(limit))
+            matching = matching.enumerated().filter { $0.offset < limit || kept.contains($0.element.record.item.path) }.map(\.element)
         }
 
         var rows = matching.map { record, row in
@@ -240,7 +243,7 @@ public final class BaseQuery {
         let numericColumns = numericColumns(keys, in: rows, types: columnTypes)
         let terms = BaseTable.searchTerms(in: search)
         if !terms.isEmpty {
-            let found = rows.indices.filter { rows[$0].matches(terms, keys: keys) }
+            let found = rows.indices.filter { rows[$0].matches(terms, keys: keys) || kept.contains(rows[$0].item.path) }
             rows = found.map { rows[$0] }
             evaluations = found.map { evaluations[$0] }
         }
@@ -412,6 +415,11 @@ public final class BaseQuery {
     /// Property `key` of the file at `path`, as a property column shows it. `.null` when the file has none.
     public func property(_ key: String, ofFile path: String) -> BaseValue {
         recordsByPath[path]?.properties[key] ?? .null
+    }
+
+    /// Whether the query has read the file at `path`, whether or not a view shows it.
+    public func hasRecord(atPath path: String) -> Bool {
+        recordsByPath[path] != nil
     }
 
     /// Swaps in a fresh copy of a file the app just changed, so the table updates without reading the

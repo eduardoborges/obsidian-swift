@@ -55,9 +55,16 @@ extension BaseDocument {
     }
 
     /// Starts editing the row the New row made, on its first cell that takes typing, or selects its name when none
-    /// does. A row the filters leave out stays waiting, since the next load may bring it in.
+    /// does. It waits only until a load reads the note: a row the view on screen doesn't show then, as in another
+    /// view or a hidden group, isn't edited later.
     func editNewRow() {
-        guard let path = rowToEdit, let table, table.rows.contains(where: { $0.item.path == path }) else { return }
+        guard let path = rowToEdit, let table else { return }
+        guard table.rows.contains(where: { $0.item.path == path }) else {
+            if query?.hasRecord(atPath: path) == true {
+                rowToEdit = nil
+            }
+            return
+        }
         rowToEdit = nil
         let cells = table.columns.map { Cell(path: path, key: $0.key) }
         if let cell = cells.first(where: { isEditable($0) && columnTypes[$0.key] != .checkbox }) {

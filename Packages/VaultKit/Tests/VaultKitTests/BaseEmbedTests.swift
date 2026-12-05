@@ -106,9 +106,54 @@ import Testing
         let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
         #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS setembro"])
 
-        query.keptPaths = ["Empresa/Guias/DAS outubro.md"]
+        query.keptPaths = ["Pagos": ["Empresa/Guias/DAS outubro.md"]]
         #expect(Set(query.table(for: base.views[0]).rows.map(\.item.name)) == ["DAS setembro", "DAS outubro"])
         #expect(Set(query.with(base).table(for: base.views[0]).rows.map(\.item.name)) == ["DAS setembro", "DAS outubro"])
+    }
+
+    /// A made row stays only in the view that made it. In the base's other views, the filters decide as for any note.
+    @Test func keepsAMadeRowOnlyInTheViewThatMadeIt() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: Pagos
+                filters: status == "pago"
+              - type: table
+                name: Pendentes
+                filters: status != "pago"
+            """)
+        let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
+        query.keptPaths = ["Pagos": ["Empresa/Guias/DAS setembro.md"]]
+
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS setembro"])
+        #expect(!query.table(for: base.views[1]).rows.map(\.item.name).contains("DAS setembro"))
+    }
+
+    /// The search and the limit don't hide a made row either, so the row New row made shows at once.
+    @Test func keepsAMadeRowThroughTheSearchAndTheLimit() throws {
+        let base = try BaseFile.parse("""
+            views:
+              - type: table
+                name: Tudo
+                limit: 2
+                order: [file.name]
+                sort:
+                  - property: file.name
+                    direction: ASC
+            """)
+        let query = BaseQuery(base: base, basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS outubro", "DAS setembro"])
+
+        query.keptPaths = ["Tudo": ["Outra.md"]]
+        #expect(query.table(for: base.views[0]).rows.map(\.item.name) == ["DAS outubro", "DAS setembro", "Outra"])
+        #expect(query.table(for: base.views[0], search: "setembro").rows.map(\.item.name) == ["DAS setembro", "Outra"])
+    }
+
+    /// Whether the query has read a note, so the table can tell a row that hasn't loaded yet from one the view hides.
+    @Test func knowsWhichNotesItHasRead() throws {
+        let query = BaseQuery(base: try BaseFile.parse(""), basePath: "Guias.base", records: vault.records, resolver: vault.resolver)
+        #expect(query.hasRecord(atPath: "Outra.md"))
+        #expect(!query.hasRecord(atPath: "Nova.md"))
     }
 
     /// Obsidian's editor indents with tabs, which YAML doesn't allow, so a ```base block reads each tab at the start of
