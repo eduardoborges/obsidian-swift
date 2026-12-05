@@ -209,6 +209,62 @@ import Testing
         #expect(callout("u|m") == "> [!note]\n> u|m")
     }
 
+    /// A line in a quote or callout gets a callout nested in it, which keeps the outer one whole.
+    @Test func nestsACalloutInTheQuoteItsLineIsIn() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        #expect(callout("> [!tip]+ Título\n> te|xto") == "> [!tip]+ Título\n> > [!note]\n> > te|xto")
+        #expect(callout("> [!tip] Título\n> ⟦um\n>\n> dois⟧") == "> [!tip] Título\n> > [!note]\n> > ⟦um\n> >\n> > dois⟧")
+        #expect(callout("> [!tip] Título\n> |") == "> [!tip] Título\n> > [!note] |")
+        #expect(callout("> [!tip] Título\n|> texto") == "> [!tip] Título\n> > [!note]\n> > |texto")
+        #expect(callout("> [!tip] Fora\n> > [!note] De|ntro") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro")
+        // A callout's title takes the whole callout inside the new one, and an empty title keeps its type.
+        #expect(callout("> [!warning]|\n> corpo") == "> [!note]\n> > [!warning]|\n> > corpo")
+        #expect(callout("> [!tip] Tí|tulo\n> um\n> dois\n\nFora") == "> [!note]\n> > [!tip] Tí|tulo\n> > um\n> > dois\n\nFora")
+        #expect(callout("> [!tip] Fora\n> > [!note] De|ntro\n> > corpo\n> resto") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro\n> > > corpo\n> resto")
+        // A whole callout, or a quote under a paragraph, goes inside the new callout.
+        #expect(callout("⟦> [!tip] Título\n> texto⟧") == "> [!note]\n> ⟦> [!tip] Título\n> > texto⟧")
+        #expect(callout("Antes\n> te|xto") == "Antes\n> [!note]\n> > te|xto")
+    }
+
+    /// Right under a line quoted deeper, the new callout's first line would carry on that line's quote, so a line
+    /// of the outer quote marks goes between them.
+    @Test func separatesACalloutFromADeeperQuoteAbove() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        #expect(callout("> [!tip] T\n> > dentro\n> te|xto") == "> [!tip] T\n> > dentro\n>\n> > [!note]\n> > te|xto")
+        #expect(callout("> [!tip] T\n> > dentro\n> |") == "> [!tip] T\n> > dentro\n>\n> > [!note] |")
+        #expect(callout("> [!tip] T\n> > dentro\n> >\n> te|xto") == "> [!tip] T\n> > dentro\n> >\n>\n> > [!note]\n> > te|xto")
+        #expect(callout("> fora\nte|xto") == "> fora\n\n> [!note]\n> te|xto")
+    }
+
+    /// A line of the outer quote marks goes after the new callout when the quote or callout it sits in goes on below,
+    /// or the next line would carry on the callout's last paragraph.
+    @Test func endsACalloutBeforeTheRestOfTheQuote() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        #expect(callout("> [!tip] T\n> a|\n> b") == "> [!tip] T\n> > [!note]\n> > a|\n>\n> b")
+        #expect(callout("> um\n> do|is\n> tres") == "> um\n> > [!note]\n> > do|is\n>\n> tres")
+        #expect(callout("> [!tip] T\n> ⟦a\n> b⟧\n> c") == "> [!tip] T\n> > [!note]\n> > ⟦a\n> > b⟧\n>\n> c")
+        #expect(callout("> [!tip] T\n> |\n> b") == "> [!tip] T\n> > [!note] |\n>\n> b")
+        #expect(callout("> [!tip] T\n> a|\n> > b") == "> [!tip] T\n> > [!note]\n> > a|\n>\n> > b")
+        #expect(callout("> [!tip] T\r\n> a|\r\n>b") == "> [!tip] T\r\n> > [!note]\r\n> > a|\r\n>\r\n>b")
+        // A blank line already ends the callout.
+        #expect(callout("> [!tip] T\n> a|\n>\n> b") == "> [!tip] T\n> > [!note]\n> > a|\n>\n> b")
+
+        // The new callout ends at the separator, and the line under it stays in the outer quote or callout.
+        let cases = [
+            ("> [!tip] T\n> a|\n> b", "> > [!note]\n> > a\n", "b"),
+            ("> um\n> do|is\n> tres", "> > [!note]\n> > dois\n", "tres"),
+            ("> [!tip] T\n> |\n> b", "> > [!note] \n", "b"),
+        ]
+        for (marked, inner, rest) in cases {
+            let text = (callout(marked) ?? "").replacingOccurrences(of: "|", with: "") as NSString
+            let blocks = LivePreview.analyze(text as String).blocks
+            let note = blocks.first { $0.kind == .callout(kind: "note") }
+            #expect(note.map { text.substring(with: $0.range) } == inner)
+            let outer = CalloutType.callout(at: text.range(of: rest, options: .backwards).location, in: blocks, text: text)
+            #expect(outer?.kind != .callout(kind: "note"))
+        }
+    }
+
     @Test func insertsRulesThatDontMakeHeadings() {
         let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
         #expect(rule("texto|") == "texto\n\n---\n|")
@@ -216,6 +272,51 @@ import Testing
         #expect(rule("texto\n\n|\nmais") == "texto\n\n---\n|\nmais")
         #expect(rule("|") == "\n---\n|")
         #expect(rule("te|xto\nmais") == "texto\n\n---\n|\nmais")
+    }
+
+    /// In a callout, the rule and the caret's new line keep the quote marks, and a callout's title stays.
+    @Test func insertsRulesInsideCallouts() {
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(rule("> [!note] T\n> um|\n> dois") == "> [!note] T\n> um\n>\n> ---\n> |\n> dois")
+        #expect(rule("> [!note] T\n> um\n> |\n> dois") == "> [!note] T\n> um\n>\n> ---\n> |\n> dois")
+        #expect(rule("> [!note] T\n> um\n>\n> |") == "> [!note] T\n> um\n>\n> ---\n> |")
+        #expect(rule("> [!warning]|\n> corpo") == "> [!warning]\n>\n> ---\n> |\n> corpo")
+        #expect(rule("> [!warning]\n> |\n> corpo") == "> [!warning]\n>\n> ---\n> |\n> corpo")
+        #expect(rule("> [!note] T\n> > fundo|") == "> [!note] T\n> > fundo\n> >\n> > ---\n> > |")
+        #expect(rule("> fora\n> > [!tip] T\n> > um|") == "> fora\n> > [!tip] T\n> > um\n> >\n> > ---\n> > |")
+    }
+
+    /// In a plain quote, the rule goes under the quote.
+    @Test func insertsRulesUnderPlainQuotes() {
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(rule("> um|") == "> um\n\n---\n|")
+        #expect(rule("> um|\n> dois") == "> um\n\n---\n|\n> dois")
+        #expect(rule("> um\n> |\n> dois") == "> um\n\n---\n|\n> dois")
+        #expect(rule("> um\n>\n> |") == "> um\n>\n---\n|")
+        #expect(rule("> > fundo|") == "> > fundo\n\n---\n|")
+    }
+
+    /// A note that ends its lines with `\r\n` gets them in a new callout or rule too, even on its last line.
+    /// Quote marks copied from a line without a space after its last `>` get one.
+    @Test func spacesQuoteMarksCopiedFromABareQuoteLine() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(callout("> [!tip] T\n>|") == "> [!tip] T\n> > [!note] |")
+        #expect(callout("> [!tip] T\n>te|xto") == "> [!tip] T\n> > [!note]\n> > te|xto")
+        #expect(callout("> [!warning]|\n> um\n>\n> dois") == "> [!note]\n> > [!warning]|\n> > um\n> >\n> > dois")
+        #expect(callout("> [!tip] Fora\n> > [!note] De|ntro\n> >\n> > corpo") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro\n> > >\n> > > corpo")
+        #expect(rule("> [!note] T\n>|") == "> [!note] T\n>\n> ---\n> |")
+        #expect(rule("> [!note] T\n>um|") == "> [!note] T\n>um\n>\n> ---\n> |")
+    }
+
+    @Test func keepsTheNotesLineBreaksInCalloutsAndRules() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(callout("te|xto\r\nmais") == "> [!note]\r\n> te|xto\r\nmais")
+        #expect(callout("a\r\n> [!tip] T\r\n> te|xto") == "a\r\n> [!tip] T\r\n> > [!note]\r\n> > te|xto")
+        #expect(callout("> fora\r\nte|xto") == "> fora\r\n\r\n> [!note]\r\n> te|xto")
+        #expect(rule("texto|\r\nmais") == "texto\r\n\r\n---\r\n|\r\nmais")
+        #expect(rule("a\r\n> [!note] T\r\n> um|") == "a\r\n> [!note] T\r\n> um\r\n>\r\n> ---\r\n> |")
     }
 
     @Test func deletesLines() {

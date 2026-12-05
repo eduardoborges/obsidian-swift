@@ -625,34 +625,71 @@ public struct MarkdownTable: Equatable, Sendable {
     /// the note starts or ends there, since a line of text right under a table would read as one of its rows. The
     /// caret goes to the line under the table, so the table shows as a grid. `table` is where it starts.
     ///
+    /// In a callout, every line the table adds keeps the line's quote marks, a line with nothing after its marks
+    /// counts as blank, and the caret goes past the marks of the line under the table. The editor draws a grid in
+    /// a quote only inside a callout, so in any other quote the table goes under it.
+    ///
     /// Obsidian goes by the selection's anchor, which a text view doesn't tell apart from its other end, so a
     /// selection over several lines gets the table under its last one.
     public static func insertion(below selection: NSRange, in text: NSString) -> (edit: TextEdit, table: Int) {
+        let quoted = insertion(below: selection, in: text, keepingQuote: true)
+        guard quoted.depth > 0 else { return (quoted.edit, quoted.table) }
+        let result = text.replacingCharacters(in: quoted.edit.range, with: quoted.edit.replacement)
+        if LivePreview.analyze(result).renderedTables.contains(where: { $0.range.location == quoted.table }) {
+            return (quoted.edit, quoted.table)
+        }
+        let plain = insertion(below: selection, in: text, keepingQuote: false)
+        return (plain.edit, plain.table)
+    }
+
+    private static func insertion(below selection: NSRange, in text: NSString, keepingQuote: Bool) -> (edit: TextEdit, table: Int, depth: Int) {
         let end = selection.length > 0 ? NSMaxRange(selection) - 1 : selection.location
         var lineStart = 0
         var lineEnd = 0
         var contentsEnd = 0
         text.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: min(max(end, 0), text.length), length: 0))
-        let newline = lineEnd > contentsEnd ? text.substring(with: NSRange(location: contentsEnd, length: lineEnd - contentsEnd)) : "\n"
-        let line = text.substring(with: NSRange(location: lineStart, length: contentsEnd - lineStart))
+        let newline = MarkdownFormatting.lineBreak(endingLine: NSRange(location: lineStart, length: contentsEnd - lineStart), in: text)
+        let (depth, marksEnd) = quoteMarks(in: text, from: lineStart, to: contentsEnd, upTo: keepingQuote ? .max : 0)
+        var marks = text.substring(with: NSRange(location: lineStart, length: marksEnd - lineStart))
+        if depth > 0, marks.last.map(isBlank) != true {
+            marks += " "
+        }
+        let blankLine = String(marks.dropLast())
+        let line = text.substring(with: NSRange(location: marksEnd, length: contentsEnd - marksEnd))
 
         var prefix = ""
         if !line.allSatisfy(isBlank) {
-            prefix = newline + newline
-        } else if !line.isEmpty || (lineStart > 0 && !isBlankLine(at: lineStart - 1, in: text)) {
+            prefix = newline + blankLine + newline
+        } else if depth > 0 || !line.isEmpty || (lineStart > 0 && !isBlankLine(at: lineStart - 1, in: text)) {
             prefix = newline
         }
         // The last row needs a line break, and a blank line under it unless one is there already.
         var suffix = ""
-        if lineEnd == contentsEnd || (lineEnd < text.length && !isBlankLine(at: lineEnd, in: text)) {
-            suffix = newline
+        if lineEnd == contentsEnd {
+            suffix = newline + marks
+        } else if !isBlankLine(at: lineEnd, in: text, inQuote: depth > 0) {
+            suffix = newline + blankLine
         }
 
-        let table = emptyTable.joined(separator: newline)
+        let table = emptyTable.map { marks + $0 }.joined(separator: newline)
         let tableStart = contentsEnd + (prefix as NSString).length
-        // Past the last row's line break, which may be the one already in the note.
-        let caret = tableStart + (table as NSString).length + (newline as NSString).length
-        return (TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: prefix + table + suffix, caret: caret), tableStart)
+        let inserted = prefix + table + suffix
+        // Past the last row's line break, which may be the one already in the note, and the quote marks after it.
+        var caret = contentsEnd + (inserted as NSString).length
+        if suffix.isEmpty {
+            let next = text.lineRange(for: NSRange(location: lineEnd, length: 0))
+            caret += quoteMarks(in: text, from: lineEnd, to: NSMaxRange(next), upTo: .max).end - contentsEnd
+        }
+        return (TextEdit(range: NSRange(location: contentsEnd, length: 0), replacement: inserted, caret: caret), tableStart, depth)
+    }
+
+    /// Whether the line at `location` is blank. In a quote, a line with nothing after its quote marks counts too.
+    private static func isBlankLine(at location: Int, in text: NSString, inQuote: Bool) -> Bool {
+        guard inQuote else { return isBlankLine(at: location, in: text) }
+        let line = text.lineRange(for: NSRange(location: location, length: 0))
+        let marksEnd = quoteMarks(in: text, from: line.location, to: NSMaxRange(line), upTo: .max).end
+        let rest = text.substring(with: NSRange(location: marksEnd, length: NSMaxRange(line) - marksEnd))
+        return rest.allSatisfy { isBlank($0) || $0.isNewline }
     }
 
     private static func isBlankLine(at location: Int, in text: NSString) -> Bool {

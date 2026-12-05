@@ -259,6 +259,9 @@ private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? 
         #expect(pick(.callout, "/") == "> [!note] ‸")
         #expect(pick(.callout, "- /") == "> [!note] ‸")
         #expect(pick(.callout, "Text /callout") == "> [!note]\n> Text ‸")
+        #expect(pick(.callout, "> [!tip]+ Título\n> Texto /callout") == "> [!tip]+ Título\n> > [!note]\n> > Texto ‸")
+        #expect(pick(.callout, "> [!tip] Título\n> /callout") == "> [!tip] Título\n> > [!note] ‸")
+        #expect(pick(.callout, "> [!warning] /callout‸\n> corpo") == "> [!note]\n> > [!warning] ‸\n> > corpo")
     }
 
     @Test func turnsTheLineIntoACodeOrMathBlock() {
@@ -279,6 +282,9 @@ private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? 
         #expect(pick(.table, "Text /table") == "Text \n\n" + MarkdownTable.emptyTable.joined(separator: "\n") + "\n‸")
         let below = SlashMenu.edit(for: .table, in: "Text /table", replacing: NSRange(location: 5, length: 6))
         #expect(below.table == 7)
+        let rows = MarkdownTable.emptyTable.map { "> " + $0 }.joined(separator: "\n")
+        #expect(pick(.table, "> [!note] T\n> um\n> /table‸\n> dois") == "> [!note] T\n> um\n> \n" + rows + "\n>‸\n> dois")
+        #expect(pick(.table, "> um\n> /table‸\n> dois") == "> um\n> \n\n" + MarkdownTable.emptyTable.joined(separator: "\n") + "\n‸\n> dois")
     }
 
     @Test func putsADividerOnAnEmptyLineOrUnderTheLine() {
@@ -286,6 +292,8 @@ private func slashAfterEdit(open: Int?, typed: String?, _ text: String) -> Int? 
         #expect(pick(.divider, "Para\n\n/hr") == "Para\n\n---\n‸")
         #expect(pick(.divider, "Para\n\n- /hr") == "Para\n\n---\n‸")
         #expect(pick(.divider, "Text /hr") == "Text \n\n---\n‸")
+        #expect(pick(.divider, "> [!warning] /hr‸\n> corpo") == "> [!warning] \n>\n> ---\n> ‸\n> corpo")
+        #expect(pick(.divider, "> [!note] T\n> um\n> /hr‸\n> dois") == "> [!note] T\n> um\n>\n> ---\n> ‸\n> dois")
     }
 
     @Test func startsALinkOrAnEmbed() {

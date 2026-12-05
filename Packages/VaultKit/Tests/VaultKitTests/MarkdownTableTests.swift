@@ -511,6 +511,7 @@ import Testing
         ("Um ‸dois", "Um dois\n\n|     |     |\n| --- | --- |\n|     |     |\n"),
         ("Um ‸dois\ntrês", "Um dois\n\n|     |     |\n| --- | --- |\n|     |     |\n\ntrês"),
         ("a\r\n‸\r\n", "a\r\n\r\n|     |     |\r\n| --- | --- |\r\n|     |     |\r\n"),
+        ("a\r\nb‸", "a\r\nb\r\n\r\n|     |     |\r\n| --- | --- |\r\n|     |     |\r\n"),
     ])
     func insertsAnEmptyTable(before: String, after: String) throws {
         let caret = (before as NSString).range(of: "‸")
@@ -524,6 +525,51 @@ import Testing
         // The caret lands under the table, out of its lines.
         let caretAfter = try #require(edit.caret)
         #expect(caretAfter == NSMaxRange(table.range))
+    }
+
+    /// In a callout, every line the table adds keeps the quote marks, so the lines under it stay inside.
+    /// The caret goes past the marks of the line under the table.
+    @Test(arguments: [
+        ("> [!note] T\n> um‸\n> dois", "> [!note] T\n> um\n>\n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> dois"),
+        ("> [!note] T\n> um\n> ‸\n> dois", "> [!note] T\n> um\n> \n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> dois"),
+        ("> [!note] T\n> um\n> ‸\n>\n> dois", "> [!note] T\n> um\n> \n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> dois"),
+        ("> [!warning]‸\n> corpo", "> [!warning]\n>\n> |     |     |\n> | --- | --- |\n> |     |     |\n>‸\n> corpo"),
+        ("> [!note] T\n> > fundo‸", "> [!note] T\n> > fundo\n> >\n> > |     |     |\n> > | --- | --- |\n> > |     |     |\n> > ‸"),
+    ])
+    func insertsAnEmptyTableInACallout(before: String, after: String) throws {
+        let caret = (before as NSString).range(of: "‸")
+        let text = (before as NSString).replacingCharacters(in: caret, with: "")
+        let (edit, start) = MarkdownTable.insertion(below: NSRange(location: caret.location, length: 0), in: text as NSString)
+        let result = try applying(edit, to: text)
+        let caretAfter = try #require(edit.caret)
+        #expect((result as NSString).replacingCharacters(in: NSRange(location: caretAfter, length: 0), with: "‸") == after)
+        let table = try self.table(result)
+        #expect(table.range.location == start)
+        // The editor's grid over the table starts there too, so the first cell can take the keyboard.
+        #expect(LivePreview.analyze(result).renderedTables.first?.range.location == start)
+        #expect(table.quoteDepth == (after.contains("> > |") ? 2 : 1))
+        #expect(table.columnCount == 2 && table.rowCount == 2)
+    }
+
+    /// The editor draws a table in a quote only inside a callout, so anywhere else the table goes under the quote,
+    /// where it shows as a grid.
+    @Test(arguments: [
+        ("> um‸", "> um\n\n|     |     |\n| --- | --- |\n|     |     |\n‸"),
+        ("> um‸\n> dois", "> um\n\n|     |     |\n| --- | --- |\n|     |     |\n‸\n> dois"),
+        ("> um\n> ‸\n> dois", "> um\n> \n\n|     |     |\n| --- | --- |\n|     |     |\n‸\n> dois"),
+        ("> > fundo‸", "> > fundo\n\n|     |     |\n| --- | --- |\n|     |     |\n‸"),
+        ("> um‸\n\nFim", "> um\n\n|     |     |\n| --- | --- |\n|     |     |\n‸\nFim"),
+        ("> fora\n> > [!tip] T\n> > um‸", "> fora\n> > [!tip] T\n> > um\n\n|     |     |\n| --- | --- |\n|     |     |\n‸"),
+        ("- > [!note] T\n  > um‸", "- > [!note] T\n  > um\n\n|     |     |\n| --- | --- |\n|     |     |\n‸"),
+    ])
+    func putsAnEmptyTableUnderAPlainQuote(before: String, after: String) throws {
+        let caret = (before as NSString).range(of: "‸")
+        let text = (before as NSString).replacingCharacters(in: caret, with: "")
+        let (edit, start) = MarkdownTable.insertion(below: NSRange(location: caret.location, length: 0), in: text as NSString)
+        let result = try applying(edit, to: text)
+        let caretAfter = try #require(edit.caret)
+        #expect((result as NSString).replacingCharacters(in: NSRange(location: caretAfter, length: 0), with: "‸") == after)
+        #expect(LivePreview.analyze(result).renderedTables.first?.range.location == start)
     }
 
     /// Selected text stays, and the table goes under the line where the selection ends.
