@@ -19,7 +19,8 @@ import Markdown
 /// Folds are kept by the line they start on. Reading view and a freshly loaded editor fold a heading's whole section,
 /// and every block of a list item but its first, so a move must leave each fold over the lines it hides now. When a
 /// line would land in a folded section, it jumps on to the first place outside it, as under the heading that ends it.
-/// When no place works, as for a folded heading going above the lines before the first heading, nothing moves.
+/// A folded list item or callout jumps past a paragraph that would continue its last line. When no place works, as
+/// for a folded heading going above the lines before the first heading, nothing moves.
 ///
 /// Folds the editor keeps but shows, as the source editor does, don't move as blocks. Their lines move one at a time.
 /// A move that puts a line into one unfolds it, as Obsidian unfolds a fold that a list move cuts through, and a line
@@ -138,6 +139,9 @@ private struct LineLayout {
         case move(BlockMoves.Move)
         /// The moving lines land in a folded fold, so a place past it can work.
         case landsInFold
+        /// A folded callout or list item among the moving lines takes in a line it lands next to, as a paragraph that
+        /// would continue its last line, so a place past that line can work.
+        case takesInNextLine
         /// A folded heading among the moving lines takes in the lines after it, down to the next heading of `level`
         /// or a higher one.
         case takesLinesBelow(level: Int)
@@ -287,7 +291,7 @@ private struct LineLayout {
                 return move
             case .fails:
                 return nil
-            case .landsInFold:
+            case .landsInFold, .takesInNextLine:
                 break
             case .takesLinesBelow(let level):
                 let end = sections().first { $0.heading.lowerBound > neighbor.upperBound && $0.level <= level }?.heading.lowerBound ?? lines.count
@@ -451,8 +455,8 @@ private struct LineLayout {
             switch follow(fold, hiding: hides, isKept: isKept, to: location(of: fold.header.location, after: candidate), in: after, moving: moves, copying: copies) {
             case .kept(let moved):
                 foldsAfter.append(moved)
-            case .lost(let hidden, _) where !isKept:
-                let failure = whyBroken(fold, hiding: hidden, in: after, by: candidate)
+            case .lost(let hidden, let takesIn) where !isKept:
+                let failure = whyBroken(fold, hiding: hidden, takesIn: takesIn, in: after, by: candidate)
                 guard case .fails = failure else {
                     broken = broken ?? failure
                     continue
@@ -527,8 +531,9 @@ private struct LineLayout {
         return .kept(FoldRanges.Fold(kind: natural?.kind ?? fold.kind, header: after.lines[after.line(at: header)], body: body))
     }
 
-    /// Whether a place further on can keep `fold` over its lines, when `candidate` makes it hide `hidden`.
-    private func whyBroken(_ fold: FoldRanges.Fold, hiding hidden: IndexSet, in after: FoldLines, by candidate: Candidate) -> Check {
+    /// Whether a place further on can keep `fold` over its lines, when `candidate` makes it hide `hidden`, which
+    /// `takesIn` lines it didn't hide.
+    private func whyBroken(_ fold: FoldRanges.Fold, hiding hidden: IndexSet, takesIn: Bool, in after: FoldLines, by candidate: Candidate) -> Check {
         guard let moving = candidate.moving else { return .fails }
         let carried = NSLocationInRange(fold.header.location, moving.from)
         if !carried, !hidden.intersection(after.lines(of: NSRange(location: moving.to, length: moving.length))).isEmpty {
@@ -537,6 +542,10 @@ private struct LineLayout {
         // Going down, a carried heading can still get past the lines it took in. Going up, it only takes in more.
         if carried, case .heading(let level) = fold.kind, moving.to > moving.from.location {
             return .takesLinesBelow(level: level)
+        }
+        // A carried callout or list item takes in only the lines that continue it, which a place past them leaves out.
+        if carried, takesIn, fold.kind == .listItem || fold.isCallout {
+            return .takesInNextLine
         }
         return .fails
     }

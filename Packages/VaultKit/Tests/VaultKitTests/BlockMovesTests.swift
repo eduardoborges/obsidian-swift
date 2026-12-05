@@ -217,6 +217,18 @@ import Testing
         #expect(move(.down, "para|\n\(callout)\n\nafter") == "> [!faq]- Title\npara|\n> body\n> more\n\nafter")
     }
 
+    /// Right next to a folded list item or callout, a paragraph would continue its last line and join the fold, so
+    /// the block goes past the paragraph, as a paragraph goes past it.
+    @Test func aFoldedBlockGoesPastAParagraphRatherThanTakeItIn() {
+        #expect(move(.down, "x\n\n- al|fa\n  - c\n\npara\n\nz\n", folded: ["- alfa"]) == "x\n\n\npara\n- al|fa\n  - c\n\nz\n")
+        let callout = "> [!tip]- Di|ca\n> a\n> b"
+        #expect(move(.down, "intro\n\n\(callout)\n\nXis\nfim\n", folded: ["> [!tip]"]) == "intro\n\n\nXis\nfim\n\(callout)\n")
+        #expect(move(.up, "intro\n\nXis\n\n\(callout)\n", folded: ["> [!tip]"]) == "intro\n\nXis\n\(callout)\n\n")
+        #expect(move(.up, "intro\n\nXis\n\(callout)\n\n", folded: ["> [!tip]"]) == "intro\n\(callout)\n\nXis\n\n")
+        // With no blank line past the paragraph, no place keeps it out.
+        #expect(move(.up, "Xis\n\(callout)\n", folded: ["> [!tip]"]) == nil)
+    }
+
     /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
     @Test func aFoldThatIsJumpedOverStaysFolded() {
         // The fold's first line before the move, and after it when a number changes.
