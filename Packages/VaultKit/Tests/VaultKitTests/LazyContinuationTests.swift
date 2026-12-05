@@ -29,6 +29,59 @@ import Testing
         #expect(visibleAway(text).components(separatedBy: "\n").last == line)
     }
 
+    /// cmark-gfm counts where a code span or an HTML tag that breaks a line ends from the start of that line's text.
+    @Test(arguments: [
+        ("- a `code\nmore` end", "more end"),
+        ("- b `code\n  more` end", "  more end"),
+        ("- b ``code\n     more`` end", "     more end"),
+        ("> c `code\n> more` end", "more end"),
+        ("> [!note] T\n> c `code\n> more` end", "more end"),
+        ("plain `code\nmore` end", "more end"),
+        ("plain `co\nde\n   more` end", "   more end"),
+    ])
+    func hidesTheBackticksOfACodeSpanThatBreaksALine(text: String, line: String) {
+        #expect(visibleAway(text).components(separatedBy: "\n").last == line)
+    }
+
+    /// cmark-gfm leaves a strikethrough's end on the line it starts on.
+    @Test(arguments: [
+        ("> q ~~zeta\nlazy xi~~ end", "q zeta\nlazy xi end"),
+        ("- task ~~zeta\n  cont xi~~ end", "task zeta\n  cont xi end"),
+        ("plain ~~sa\nsb~~ end", "plain sa\nsb end"),
+        ("plain ~sa\nsb~ end", "plain sa\nsb end"),
+    ])
+    func hidesTheTildesOfAStrikethroughThatBreaksALine(text: String, lines: String) {
+        #expect(visibleAway(text).hasSuffix(lines), "\(visibleAway(text).debugDescription)")
+    }
+
+    @Test(arguments: [
+        ("> q ~~zeta\nlazy xi~~ end", "~~zeta\nlazy xi~~"),
+        ("plain ~~sa\nsb~~ end", "~~sa\nsb~~"),
+    ])
+    func strikesThroughBothLines(text: String, struck: String) {
+        let spans = SyntaxHighlighter.spans(in: text).filter { $0.role == .strikethrough }
+        #expect(spans.map { (text as NSString).substring(with: $0.range) } == [struck])
+    }
+
+    @Test(arguments: [
+        "- a <span\nclass=\"x\"> end",
+        "- b <span\n  class=\"x\"> end",
+        "> c <span\n> class=\"x\"> end",
+        "plain <span\nclass=\"x\"> end",
+        "- d <span\n class=\"x\"> end",
+    ])
+    func mapsAnHTMLTagThatBreaksALineOntoItsBrackets(text: String) throws {
+        let note = ParsedNote(text)
+        let html = try #require(Self.first(InlineHTML.self, in: note.document))
+        let found = text[try #require(note.map.range(of: html))]
+        #expect(found.hasPrefix("<span") && found.hasSuffix("class=\"x\">"), "\(found.debugDescription)")
+    }
+
+    private static func first<Node: Markup>(_ type: Node.Type, in markup: Markup) -> Node? {
+        if let node = markup as? Node { return node }
+        return markup.children.lazy.compactMap { first(type, in: $0) }.first
+    }
+
     @Test(arguments: ["- item\n", "> q\n"])
     func findsAFormulaOnALazyLineButNotInItsCode(container: String) {
         let text = container + "lazy **b** e $x$ e `$a$` fim"
@@ -53,6 +106,13 @@ import Testing
             "1.  x\n  lazy **b**",
             "- **a\nlazy b** fim",
             "- > q\n\tlazy `c` fim",
+            "- a `code\nmore` fim",
+            "- b ``code\n  more`` fim",
+            "> c `code\n> more` e `x` fim",
+            "- a `code\n more` fim",
+            "1.  x `c\n  more` fim",
+            "> q ~~zeta\nlazy xi~~ fim",
+            "- task ~~zeta\n  cont **xi**~~ fim",
         ]
         let files = FileManager.default.enumerator(at: sampleVault, includingPropertiesForKeys: nil)
         while let url = files?.nextObject() as? URL {
