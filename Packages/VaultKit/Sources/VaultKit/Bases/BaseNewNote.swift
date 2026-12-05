@@ -18,6 +18,12 @@ public struct BaseNewNote: Equatable, Sendable {
     /// Relative to the vault. `nil` when no filter names one.
     public var folder: String?
     public var properties: [Property]
+
+    /// The name the table's New row gives its note: the day of `date` in local time, as in `2026-12-04`, so a row
+    /// made at 23:30 in São Paulo isn't named after the next day in UTC.
+    public static func rowName(for date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        MomentFormat.string(from: date, format: "YYYY-MM-DD", timeZone: timeZone, locale: Locale(identifier: "en_US_POSIX"))
+    }
 }
 
 extension BaseFile {

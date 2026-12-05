@@ -206,6 +206,14 @@ import Testing
         #expect(base.newNote(forView: 1) == BaseNewNote(folder: "🏠 Pessoal/Tarefas", properties: []))
     }
 
+    @Test func namesANewRowAfterTheLocalDay() throws {
+        let saoPaulo = try #require(TimeZone(identifier: "America/Sao_Paulo"))
+        // 23:30 in São Paulo is already the next day in UTC.
+        let lateEvening = try Date("2026-12-04T23:30:00-03:00", strategy: .iso8601)
+        #expect(BaseNewNote.rowName(for: lateEvening, timeZone: saoPaulo) == "2026-12-04")
+        #expect(BaseNewNote.rowName(for: lateEvening, timeZone: .gmt) == "2026-12-05")
+    }
+
     /// Whether the note New makes for view `index` shows in that view.
     func newNoteShows(in base: BaseFile, view index: Int = 0) -> Bool {
         let template = base.newNote(forView: index)

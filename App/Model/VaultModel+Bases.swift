@@ -47,7 +47,7 @@ extension VaultModel {
     /// note also gets the group's value, or goes in its folder.
     func addRow(to document: BaseDocument, inGroup value: BaseValue? = nil) {
         let grouping = value == nil ? nil : document.currentView?.groupBy.map { BaseKanban.grouping(of: $0.property) }
-        let name = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
+        let name = BaseNewNote.rowName(for: .now)
         guard let path = makeNote(inViewOf: document, named: name, groupValue: value, grouping: grouping) else { return }
         document.rowToEdit = path
     }
