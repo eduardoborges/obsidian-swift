@@ -281,6 +281,27 @@ import Testing
         }
     }
 
+    /// A list item with its nested lines, a heading and a paragraph are each a block, even with no blank line between
+    /// them.
+    @Test func aFoldedBlockPassesOnlyTheFirstOfBlocksThatTouch() {
+        let callout = "> [!tip]- Di|ca\n> a"
+        let cases = [
+            ("\(callout)\n\n- one\n  - deep\n- two", "- one\n  - deep\n\n\(callout)\n- two"),
+            ("\(callout)\n\npara\n- x\n- y", "para\n\n\(callout)\n- x\n- y"),
+        ]
+        for (before, after) in cases {
+            #expect(move(.down, before, folded: ["> [!tip]"]) == after)
+        }
+        // So does a list item that ends with a folded one.
+        #expect(move(.down, "- A|\n  - B\n    - b1\n\npara\n\nz", folded: ["  - B"]) == "para\n\n- A|\n  - B\n    - b1\n\nz")
+        #expect(move(.up, "para\n\n- A|\n  - B\n    - b1\n\nz", folded: ["  - B"]) == "- A|\n  - B\n    - b1\n\npara\n\nz")
+        // Past the heading alone, the text under it would continue the callout, so it only goes past the blank line.
+        #expect(move(.down, "\(callout)\n\n# H\ntext", folded: ["> [!tip]"]) == "\n\(callout)\n# H\ntext")
+        // Moving up, only the block right above goes past.
+        #expect(move(.up, "- one\n- two\n\n\(callout)", folded: ["> [!tip]"]) == "- one\n\(callout)\n\n- two")
+        #expect(move(.up, "# H\ntext\n\n\(callout)", folded: ["> [!tip]"]) == "# H\n\(callout)\n\ntext")
+    }
+
     /// The lines a move jumps over keep their text, so the editor's fold of them stays folded through each edit.
     @Test func aFoldThatIsJumpedOverStaysFolded() {
         // The fold's first line before the move, and after it when a number changes.
