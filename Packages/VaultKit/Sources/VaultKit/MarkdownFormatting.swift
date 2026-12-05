@@ -334,7 +334,7 @@ public enum MarkdownFormatting {
         let lineBreak = self.lineBreak(endingLine: ranges[0], in: nsText)
         let firstOuter = nsText.substring(with: outerMarks(of: ranges[0]))
         let separator = depthAbove > depth ? String(firstOuter.reversed().drop(while: { $0 == " " || $0 == "\t" }).reversed()) + lineBreak : ""
-        let header = separator + firstOuter + "> [!note]"
+        let header = separator + spaced(firstOuter) + "> [!note]"
         let first = MarkdownLine(nsText.substring(with: ranges[0]))
         if ranges.count == 1, first.isBlank, !first.isCalloutTitle {
             let replacement = header + " "
@@ -345,12 +345,18 @@ public enum MarkdownFormatting {
         for (index, range) in ranges.enumerated() {
             let marks = outerMarks(of: range)
             let outer = nsText.substring(with: marks)
-            let line = MarkdownLine(nsText.substring(with: range))
-            let isBlank = line.isBlank && !line.isCalloutTitle
-            let prefix = (index == 0 ? header + lineBreak : "") + outer + (isBlank ? ">" : "> ")
+            // A line with nothing after the outer marks gets a bare `>`. A line with its own marks or text gets `> `.
+            let rest = nsText.substring(with: NSRange(location: NSMaxRange(marks), length: NSMaxRange(range) - NSMaxRange(marks)))
+            let isEmpty = rest.allSatisfy { $0 == " " || $0 == "\t" }
+            let prefix = (index == 0 ? header + lineBreak : "") + spaced(outer) + (isEmpty ? ">" : "> ")
             edits.append(TextEdit(range: marks, replacement: prefix, caret: nil))
         }
         return TextChange(edits: edits, selection: mappedPastPrefixes(selection, after: edits))
+    }
+
+    /// Quote marks copied from a line, with a space after the last `>` if the line had none.
+    private static func spaced(_ marks: String) -> String {
+        marks.hasSuffix(">") ? marks + " " : marks
     }
 
     /// `ranges`, with the lines under them that belong to a callout whose title is among them: those quoted at least
@@ -409,7 +415,7 @@ public enum MarkdownFormatting {
             let above = EditingRules.contentRange(ofLineAt: line.location - 1, in: nsText)
             lead = isEmpty(above) ? "" : blankLine + lineBreak
         }
-        let replacement = lead + marks + "---" + lineBreak + marks
+        let replacement = lead + spaced(marks) + "---" + lineBreak + spaced(marks)
         let edit = TextEdit(range: NSRange(location: location, length: isBlank ? line.length : 0), replacement: replacement, caret: nil)
         return TextChange(edits: [edit], selection: NSRange(location: location + (replacement as NSString).length, length: 0))
     }

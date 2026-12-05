@@ -213,7 +213,7 @@ import Testing
     @Test func nestsACalloutInTheQuoteItsLineIsIn() {
         let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
         #expect(callout("> [!tip]+ Título\n> te|xto") == "> [!tip]+ Título\n> > [!note]\n> > te|xto")
-        #expect(callout("> [!tip] Título\n> ⟦um\n>\n> dois⟧") == "> [!tip] Título\n> > [!note]\n> > ⟦um\n>>\n> > dois⟧")
+        #expect(callout("> [!tip] Título\n> ⟦um\n>\n> dois⟧") == "> [!tip] Título\n> > [!note]\n> > ⟦um\n> >\n> > dois⟧")
         #expect(callout("> [!tip] Título\n> |") == "> [!tip] Título\n> > [!note] |")
         #expect(callout("> [!tip] Título\n|> texto") == "> [!tip] Título\n> > [!note]\n> > |texto")
         #expect(callout("> [!tip] Fora\n> > [!note] De|ntro") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro")
@@ -268,6 +268,18 @@ import Testing
     }
 
     /// A note that ends its lines with `\r\n` gets them in a new callout or rule too, even on its last line.
+    /// Quote marks copied from a line without a space after its last `>` get one.
+    @Test func spacesQuoteMarksCopiedFromABareQuoteLine() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
+        #expect(callout("> [!tip] T\n>|") == "> [!tip] T\n> > [!note] |")
+        #expect(callout("> [!tip] T\n>te|xto") == "> [!tip] T\n> > [!note]\n> > te|xto")
+        #expect(callout("> [!warning]|\n> um\n>\n> dois") == "> [!note]\n> > [!warning]|\n> > um\n> >\n> > dois")
+        #expect(callout("> [!tip] Fora\n> > [!note] De|ntro\n> >\n> > corpo") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro\n> > >\n> > > corpo")
+        #expect(rule("> [!note] T\n>|") == "> [!note] T\n>\n> ---\n> |")
+        #expect(rule("> [!note] T\n>um|") == "> [!note] T\n>um\n>\n> ---\n> |")
+    }
+
     @Test func keepsTheNotesLineBreaksInCalloutsAndRules() {
         let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
         let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
