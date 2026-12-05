@@ -320,10 +320,11 @@ public enum MarkdownFormatting {
     /// Puts the selected lines, or the caret's line, in a `> [!note]` callout. On a blank line, the caret goes after
     /// `> [!note] `, where the callout's title goes. Lines inside a quote or callout get the new callout nested in it,
     /// after the quote marks they share with the line above, so the outer one stays whole. Under a line quoted
-    /// deeper, a line of the outer marks goes before the callout, or its first line would carry on that quote.
+    /// deeper, a line of the outer marks goes before the callout, or its first line would carry on that quote. A
+    /// callout's title takes its body along, so that callout goes inside the new one whole.
     public static func insertCallout(in text: String, selection: NSRange) -> TextChange {
         let nsText = text as NSString
-        let ranges = lines(covering: selection, in: nsText)
+        let ranges = extendingThroughCalloutBody(lines(covering: selection, in: nsText), in: nsText)
         let (depth, depthAbove) = quoteDepths(of: ranges[0], in: nsText)
         // The outer quote marks are part of each edit, so a caret before them still lands in the line's text.
         func outerMarks(of line: NSRange) -> NSRange {
@@ -349,6 +350,23 @@ public enum MarkdownFormatting {
             edits.append(TextEdit(range: marks, replacement: prefix, caret: nil))
         }
         return TextChange(edits: edits, selection: mappedPastPrefixes(selection, after: edits))
+    }
+
+    /// `ranges`, with the lines under them that belong to a callout whose title is among them: those quoted at least
+    /// as deep as the title.
+    private static func extendingThroughCalloutBody(_ ranges: [NSRange], in text: NSString) -> [NSRange] {
+        let depth = { (line: NSRange) in MarkdownTable.quoteMarks(in: text, from: line.location, to: NSMaxRange(line), upTo: .max).count }
+        let titles = ranges.filter { MarkdownLine(text.substring(with: $0)).isCalloutTitle }
+        guard let titleDepth = titles.map(depth).min() else { return ranges }
+        var ranges = ranges
+        while let last = ranges.last {
+            let next = NSMaxRange(text.lineRange(for: NSRange(location: last.location, length: 0)))
+            guard next > NSMaxRange(last), next < text.length else { break }
+            let line = EditingRules.contentRange(ofLineAt: next, in: text)
+            guard depth(line) >= titleDepth else { break }
+            ranges.append(line)
+        }
+        return ranges
     }
 
     /// How many quote marks `line` shares with the line above it, which is the depth of the quote or callout it sits

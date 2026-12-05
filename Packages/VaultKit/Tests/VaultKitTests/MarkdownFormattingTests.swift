@@ -217,8 +217,10 @@ import Testing
         #expect(callout("> [!tip] Título\n> |") == "> [!tip] Título\n> > [!note] |")
         #expect(callout("> [!tip] Título\n|> texto") == "> [!tip] Título\n> > [!note]\n> > |texto")
         #expect(callout("> [!tip] Fora\n> > [!note] De|ntro") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro")
-        // An empty callout title keeps its type and goes inside the new callout.
-        #expect(callout("> [!warning]|\n> corpo") == "> [!note]\n> > [!warning]|\n> corpo")
+        // A callout's title takes the whole callout inside the new one, and an empty title keeps its type.
+        #expect(callout("> [!warning]|\n> corpo") == "> [!note]\n> > [!warning]|\n> > corpo")
+        #expect(callout("> [!tip] Tí|tulo\n> um\n> dois\n\nFora") == "> [!note]\n> > [!tip] Tí|tulo\n> > um\n> > dois\n\nFora")
+        #expect(callout("> [!tip] Fora\n> > [!note] De|ntro\n> > corpo\n> resto") == "> [!tip] Fora\n> > [!note]\n> > > [!note] De|ntro\n> > > corpo\n> resto")
         // A whole callout, or a quote under a paragraph, goes inside the new callout.
         #expect(callout("⟦> [!tip] Título\n> texto⟧") == "> [!note]\n> ⟦> [!tip] Título\n> > texto⟧")
         #expect(callout("Antes\n> te|xto") == "Antes\n> [!note]\n> > te|xto")
