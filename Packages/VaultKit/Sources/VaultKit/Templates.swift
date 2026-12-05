@@ -89,11 +89,17 @@ public enum Templates {
     /// inside the YAML. When the editor hides heading markers, a caret at the start of a heading's text (where the
     /// editor keeps it, past the hidden `#`) moves to the start of the line, so the body goes above the heading
     /// instead of into it. In an empty heading the caret stays, so the body fills the heading in. A body that goes
-    /// in right above a heading ends with the note's line break, so the heading keeps its own line.
+    /// in right above a heading ends with the note's line break, so the heading keeps its own line. One that goes
+    /// in right after a closing `---` with no line break, as in a note of only properties written by another tool,
+    /// starts with one, so the block stays properties.
     public static func bodyPlacement(
         of body: String, at selection: NSRange, in note: String, merged: String, hidesHeadingMarkers: Bool
     ) -> (body: String, selection: NSRange) {
         var placed = movedSelection(selection, in: note, merged: merged)
+        let lineBreak = note.contains("\r\n") ? "\r\n" : "\n"
+        if !body.isEmpty, endsUnbrokenFrontmatter(merged, at: placed.location) {
+            return (lineBreak + body, placed)
+        }
         guard placed.length == 0 else { return (body, placed) }
         let headings = LivePreview.analyze(merged).blocks.filter {
             if case .heading = $0.kind { true } else { false }
@@ -105,7 +111,7 @@ public enum Templates {
         }
         let endsLine = body.isEmpty || body.last?.isNewline == true
         if !endsLine, headings.contains(where: { $0.range.location == placed.location }) {
-            return (body + (note.contains("\r\n") ? "\r\n" : "\n"), placed)
+            return (body + lineBreak, placed)
         }
         return (body, placed)
     }
@@ -124,6 +130,13 @@ public enum Templates {
         }
         let shift = (merged as NSString).length - (note as NSString).length
         return NSRange(location: max(selection.location + shift, newBodyStart), length: selection.length)
+    }
+
+    /// True when `text` ends with the closing `---` of its frontmatter, with no line break after it, and
+    /// `location` is right after that `---`.
+    private static func endsUnbrokenFrontmatter(_ text: String, at location: Int) -> Bool {
+        let end = (text as NSString).length
+        return location == end && bodyStart(of: text) == end && end > 0 && text.last?.isNewline == false
     }
 
     /// Where the text after the frontmatter starts, in UTF-16 units.
