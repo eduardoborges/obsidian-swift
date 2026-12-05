@@ -224,6 +224,16 @@ import Testing
         #expect(callout("Antes\n> te|xto") == "Antes\n> [!note]\n> > te|xto")
     }
 
+    /// Right under a line quoted deeper, the new callout's first line would carry on that line's quote, so a line
+    /// of the outer quote marks goes between them.
+    @Test func separatesACalloutFromADeeperQuoteAbove() {
+        let callout = { (marked: String) in self.run(marked) { MarkdownFormatting.insertCallout(in: $0, selection: $1) } }
+        #expect(callout("> [!tip] T\n> > dentro\n> te|xto") == "> [!tip] T\n> > dentro\n>\n> > [!note]\n> > te|xto")
+        #expect(callout("> [!tip] T\n> > dentro\n> |") == "> [!tip] T\n> > dentro\n>\n> > [!note] |")
+        #expect(callout("> [!tip] T\n> > dentro\n> >\n> te|xto") == "> [!tip] T\n> > dentro\n> >\n>\n> > [!note]\n> > te|xto")
+        #expect(callout("> fora\nte|xto") == "> fora\n\n> [!note]\n> te|xto")
+    }
+
     @Test func insertsRulesThatDontMakeHeadings() {
         let rule = { (marked: String) in self.run(marked) { MarkdownFormatting.insertRule(in: $0, selection: $1) } }
         #expect(rule("texto|") == "texto\n\n---\n|")
